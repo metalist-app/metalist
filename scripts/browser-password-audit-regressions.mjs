@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertSentInCommands, watchRequests } from './browser-in-command.mjs';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 
@@ -165,9 +166,11 @@ async function auditCases(page, ids) {
   await page.waitForSelector('#password-audit-panel .password-audit-replacing');
   const newPassword = await page.$eval('#password-audit-panel .password-audit-new', element => element.textContent);
   assert.ok(newPassword.length >= 16 && newPassword !== 'hunter2', 'a strong new password is offered');
+  await watchRequests(page, /\/password-replace$/);
   await page.click(`#password-audit-panel [data-audit-save="${ids.lone}:note:0"]`);
   await page.waitForFunction(() => document.querySelector('.password-audit-summary').textContent.includes('tagged @password:')
       && document.querySelector('.password-audit-replacing') === null);
+  await assertSentInCommands(page, [/\/password-replace$/], 'Password Audit, Save');
   await settle(page);
   const kept = await page.evaluate(() => [...document.querySelectorAll('.password-audit-group')]
     .filter(group => group.querySelector('h4').textContent.startsWith('Replaced, to delete'))

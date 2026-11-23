@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { assertSentInCommands, watchRequests } from './browser-in-command.mjs';
+import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // Edit tag relationships (app/services/agent/skills/help-ontology.md, "Relationship dialogs"), as reported on 2026-10-22:
 // - with no focus tag the columns' + buttons are dimmed and say why, and pressing one
@@ -14,6 +16,9 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 //   so it reads as one condition; a long part wraps instead of being cut off.
 
 const FOCUS = 'zq-copy-paste';
+// A tag a search context searches for, renamed in the dialog: the search follows it.
+const RENAMED_FROM = 'zq-rename-from';
+const RENAMED_TO = 'zq-rename-to';
 // zq-ctrl-v is on 3 notes, all copy-paste; zq-keyboard on 5, 2 of them copy-paste;
 // zq-journal on 8, none copy-paste, and the most used of these.
 const NOTES = [
@@ -21,6 +26,7 @@ const NOTES = [
   ...Array.from({length: 2}, () => `${FOCUS} zq-keyboard`),
   ...Array.from({length: 3}, () => 'zq-keyboard'),
   ...Array.from({length: 8}, () => 'zq-journal'),
+  RENAMED_FROM,
 ];
 const ADD_BUTTONS = ['add-left', 'add-middle', 'add-right'];
 const PASTED_CONDITION = 'zq-ctrl-v zq-not-used-yet "pasted text" /paste(d)?/';
@@ -252,6 +258,41 @@ async function paletteEditCase(page) {
   await idle(page);
 }
 
+// A tag renamed while a search context searches for it: the tabs and the search box take the new
+// name inside the rename's command, not after it (the dialogs' audit, 2026-11-23).
+async function renameSearchedTagCase(page) {
+  await clickAndSelectAll(page, '#search-input');
+  await page.keyboard.type(RENAMED_FROM);
+  await page.keyboard.press('Escape');
+  await idle(page);
+  await openEditor(page);
+  await page.type('#ontology-search-input', RENAMED_FROM);
+  await idle(page);
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('[data-action="rename-focus"]', {visible: true});
+  await idle(page);
+  await page.click('[data-action="rename-focus"]');
+  await page.waitForSelector('#ontology-dialog-input', {visible: true});
+  await clickAndSelectAll(page, '#ontology-dialog-input');
+  await page.keyboard.type(RENAMED_TO);
+  await page.click('[data-action="dialog-submit"]');
+  await page.waitForFunction(name => document.querySelector('#ontology-modal').textContent.includes(`to '${name}'?`), {}, RENAMED_TO);
+  await watchRequests(page, /\/rename-tag$|^GET .*\/tab-state$/);
+  await page.click('[data-action="dialog-submit"]');
+  await page.waitForFunction(name => document.getElementById('search-input').value === name, {}, RENAMED_TO);
+  await idle(page);
+  await assertSentInCommands(page, [/\/rename-tag$/, /^GET .*\/tab-state$/], 'Rename tag');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => {
+    const modal = document.getElementById('ontology-modal');
+    return modal === null || modal.style.display === 'none';
+  });
+  await clickAndSelectAll(page, '#search-input');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Escape');
+  await idle(page);
+}
+
 export async function checkTagRelationships(page) {
   const viewport = page.viewport();
   const ids = await createNotes(page);
@@ -267,7 +308,7 @@ export async function checkTagRelationships(page) {
     for (const [label, run] of [['no focus tag', noFocusCase], ['choose a focus tag', chooseFocus],
       ['condition of several parts', groupedConditionCase], ['related suggestions', relatedSuggestionsCase],
       ['paste as copied', pasteAsCopiedCase], ["a part's tag focuses it", groupedPartFocusCase],
-      ['palette finds "edit"', paletteEditCase]]) {
+      ['palette finds "edit"', paletteEditCase], ['a searched tag renamed', renameSearchedTagCase]]) {
       try {
         await run(page);
       } catch (error) {

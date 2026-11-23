@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
+import { assertSentInCommands, watchRequests } from './browser-in-command.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
@@ -20,6 +21,7 @@ const TODO = 'fctxtodo';
 const FOLDER_A = 'Fctxa/';
 const FOLDER_B = 'Fctxb/';
 const RENAMED_B = 'Fctxrenamed/';
+const MOVED_B = `${RENAMED_B}Fctxb/`;
 const NOTE_COUNT = 24;
 // Every third note in A, the next in B; every other note is a to-do.
 const FOLDER_EVERY = 3;
@@ -320,10 +322,30 @@ async function checkReloadAndRename(page, todoTab) {
   await page.waitForSelector('#folder-name-input', {visible: true});
   await clickAndSelectAll(page, '#folder-name-input');
   await page.keyboard.type(RENAMED_B.slice(0, -1));
+  await watchRequests(page, /\/virtual-folders\/rename$|^GET .*\/tab-state$/);
   await page.keyboard.press('Enter');
   await idle(page);
+  await assertSentInCommands(page, [/\/virtual-folders\/rename$/, /^GET .*\/tab-state$/], 'Rename Folder');
   after = await state(page);
   assert.deepEqual([after.searchInput, after.labels[todoTab], after.chosen], [RENAMED_B, RENAMED_B, [RENAMED_B]], 'the search follows the folder');
+}
+
+// A folder dragged onto another moves into it, in a command (the dialogs' audit of 2026-11-23:
+// it shares Rename Folder's code, which acted outside one).
+async function checkAFolderDraggedOntoAnother(page) {
+  await watchRequests(page, /\/virtual-folders\/move$|^GET .*\/tab-state$/);
+  await page.evaluate(({dragged, onto}) => {
+    const row = folder => document.querySelector(`#virtual-folders [data-virtual-folder="${folder}"]`);
+    const at = {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()};
+    row(dragged).dispatchEvent(new DragEvent('dragstart', at));
+    row(onto).dispatchEvent(new DragEvent('dragover', at));
+    row(onto).dispatchEvent(new DragEvent('drop', at));
+  }, {dragged: FOLDER_B, onto: RENAMED_B});
+  await page.waitForSelector(`#virtual-folders [data-virtual-folder="${MOVED_B}"]`);
+  await idle(page);
+  await assertSentInCommands(page, [/\/virtual-folders\/move$/], 'a folder dragged onto another');
+  const rows = await page.$$eval('#virtual-folders [data-virtual-folder]', all => all.map(row => row.dataset.virtualFolder));
+  assert.deepEqual([rows.includes(MOVED_B), rows.includes(FOLDER_B)], [true, false], 'the folder is inside the one it was dropped on');
 }
 
 export async function checkFolderContext(page) {
@@ -340,6 +362,7 @@ export async function checkFolderContext(page) {
     await checkCmdClickingFolders(page, ids);
     await checkAReferenceViewKeepsTheTree(page, ids, todoTab);
     await checkReloadAndRename(page, todoTab);
+    await checkAFolderDraggedOntoAnother(page);
     console.log('PASS folders tab: it only shows or hides the tree; folders clicked and ⌘-clicked are the search');
   }, async () => {
     // Leave one search context and the tree hidden, as the suite found the vault; contexts go with

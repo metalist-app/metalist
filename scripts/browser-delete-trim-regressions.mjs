@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { assertSentInCommands, watchRequests } from './browser-in-command.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // Deleting notes in bulk takes their files with them (the maintainer, 2026-11-18; before, the
@@ -154,8 +155,10 @@ async function checkDeleteFolder(page) {
     text: `Also delete its 2 notes and their 2 files (${await sizeText(page, TOTAL_MIB)})`,
     button: 'Delete Folder and Notes',
   });
+  await watchRequests(page, /\/virtual-folders\/delete$/);
   await page.click('#delete-folder-submit-btn');
   await idle(page);
+  await assertSentInCommands(page, [/\/virtual-folders\/delete$/], 'Delete Folder and Notes');
   assert.deepEqual(await notesThere(page, ids), [], 'Delete Folder and Notes: the notes are gone');
   // Case 9: only the file unused from before is left for Trim; the deleted notes' files went.
   assert.equal(await unusedBytes(page), OLD_UNUSED_MIB * MIB, 'Delete Folder and Notes: the notes\' files went with them');

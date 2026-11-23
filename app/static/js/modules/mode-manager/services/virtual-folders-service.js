@@ -10,6 +10,7 @@ import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { initVirtualFoldersWidth } from './virtual-folders-width.js';
 import { FloatingMessages } from '../../floating-messages.js';
 import { TrimReminder } from '../../trim-reminder-service.js';
+import { CommandGate } from './command-gate-service.js';
 
 export { isVirtualFoldersShown } from './virtual-folders-state.js';
 
@@ -575,9 +576,18 @@ function knownPaths() {
 async function moveFolder(folder, into) {
     const newPath = `${into}${nameOf(folder)}${FOLDER_MARK}`;
     if (knownPaths().has(newPath) && !(await confirmMerge(folder, newPath))) return;
-    await NotesAPI.moveVirtualFolder(folder, into);
-    openTo(newPath);
-    await handlers.afterRename();
+    await asCommand('virtualFolders.move', async () => {
+        await NotesAPI.moveVirtualFolder(folder, into);
+        openTo(newPath);
+        await handlers.afterRename();
+    });
+}
+
+// What changes notes or tabs once a folder dialog is answered runs in a command, waiting for one
+// still running: the dialog asks outside (a command cannot wait for the user), the answer acts
+// inside (docs/ui/command-gate.md, the dialogs' audit of 2026-11-23).
+async function asCommand(name, change) {
+    await CommandGate.runWhenFree(name, change, null);
 }
 
 async function confirmMerge(folder, newPath) {
@@ -622,9 +632,11 @@ async function renameFolder(path) {
         return;
     }
     if (knownPaths().has(newPath) && !(await confirmMerge(path, newPath))) return;
-    await NotesAPI.renameVirtualFolder(path, newPath);
-    openTo(newPath);
-    await handlers.afterRename();
+    await asCommand('virtualFolders.rename', async () => {
+        await NotesAPI.renameVirtualFolder(path, newPath);
+        openTo(newPath);
+        await handlers.afterRename();
+    });
 }
 
 async function deleteFolder(path) {
@@ -642,8 +654,10 @@ async function deleteFolder(path) {
     });
     if (choice === null) return;
     const expectedNoteCount = choice.deleteNotes ? counted.noteCount : NO_NOTES;
-    await NotesAPI.deleteVirtualFolder(path, choice.deleteNotes, expectedNoteCount);
-    await handlers.afterChange();
+    await asCommand('virtualFolders.delete', async () => {
+        await NotesAPI.deleteVirtualFolder(path, choice.deleteNotes, expectedNoteCount);
+        await handlers.afterChange();
+    });
     // The deleted notes' files went with them (the maintainer, 2026-11-18). The trim reminder
     // still checks at once: files unused before, or kept for another tab's undo, may remain.
     await TrimReminder.check();
