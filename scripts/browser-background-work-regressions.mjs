@@ -72,7 +72,9 @@ export async function checkBackgroundWork(page) {
       width: Math.round(card.getBoundingClientRect().width),
     };
   });
-  assert.match(shown.text, new RegExp(`^Reading document text: \\d+ of ${PDF_COUNT}$`), 'the card says what runs and how far it got');
+  // Whichever step runs when the card is read: on a fast server the text is read before the card
+  // is looked at, and the first pages are being drawn (GitHub, Firefox, 2026-11-23).
+  assert.match(shown.text, new RegExp(`^(Reading document text|Drawing PDF first pages): \\d+ of ${PDF_COUNT}$`), 'the card says what runs and how far it got');
   assert.match(shown.spent, /^\d+:\d\d$/, 'the time spent, with no words');
   assert.match(shown.left, /^(~\d+:\d\d)?$/, 'the time left after ~, with no words (none before an estimate)');
   assert.equal(shown.isSpentAtLeftAboveBar, true, 'the time spent is above the bar at its left');

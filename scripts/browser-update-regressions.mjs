@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 
+// A page that reloads lets go of the requests it was waiting on. Firefox then has nothing left to
+// answer and says "no such request" (GitHub, floating-messages, 2026-11-23: the suite reloaded as
+// an update check was being answered, and the refusal ended the whole run). That one refusal is
+// the page's doing, not a failure; any other is raised.
+const LET_GO_BY_THE_PAGE = /no such request/;
+async function respondUnlessLetGo(request, response) {
+    const [answered] = await Promise.allSettled([request.respond(response)]);
+    if (answered.status === 'rejected' && !LET_GO_BY_THE_PAGE.test(String(answered.reason))) throw answered.reason;
+}
 
 // Intercept only release metadata and installer jobs. App startup, authentication,
 // preference persistence, menu search and modal rendering use the disposable server.
@@ -14,22 +23,22 @@ export async function prepareUpdateFixture(page) {
             fixture.checks += 1;
             if (fixture.checks === 1) await initial;
             if (fixture.outage) {
-                await request.respond({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'Could not reach PyPI'})});
+                await respondUnlessLetGo(request, {status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'Could not reach PyPI'})});
                 return;
             }
-            await request.respond({status: 200, contentType: 'application/json', body: JSON.stringify({
+            await respondUnlessLetGo(request, {status: 200, contentType: 'application/json', body: JSON.stringify({
                 supported: true, update_available: true, current_version: '0.6.2',
                 target_version: fixture.version, message: `Version ${fixture.version} is available.`,
             })});
         } else if (path === '/api2/auth/app-update' && request.method() === 'POST') {
             fixture.installs += 1;
-            await request.respond({status: 202, contentType: 'application/json', body: JSON.stringify({
+            await respondUnlessLetGo(request, {status: 202, contentType: 'application/json', body: JSON.stringify({
                 job_id: 'e1a65e72-2ac2-40a7-a6e4-e8beee60ad3c', status: 'preparing',
                 message: 'Checking the update', log_path: '/disposable/update.log',
             })});
         } else if (path.startsWith('/api2/auth/app-update/jobs/')) {
             fixture.polls += 1;
-            await request.respond({status: 200, contentType: 'application/json', body: JSON.stringify({
+            await respondUnlessLetGo(request, {status: 200, contentType: 'application/json', body: JSON.stringify({
                 job_id: 'e1a65e72-2ac2-40a7-a6e4-e8beee60ad3c', status: 'complete',
                 message: 'Updated successfully', log_path: '/disposable/update.log',
             })});

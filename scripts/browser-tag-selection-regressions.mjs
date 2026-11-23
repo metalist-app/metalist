@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 export async function checkTagDoubleClickSelection(page) {
   const noteId = await page.evaluate(async () => {
@@ -37,6 +38,10 @@ export async function checkTagDoubleClickSelection(page) {
 
 async function checkInput(page, selector) {
   for (const [tag, characterOffset] of [['foo-bar', 1], ['foo-bar', 5], ['@red', 0], ['@red', 2], ['alpha_beta', 7], ['a/b.c', 3]]) {
+    // The box is measured once nothing moves any more. Firefox on GitHub, now and then, selected
+    // nothing: the record showed the first click's caret at 0, left of the letter aimed at, with no
+    // write to the box and no blur. So the box had moved after it was measured (2026-11-23).
+    await waitForAppFinished(page);
     const point = await page.$eval(selector, (input, tag, characterOffset) => {
       input.focus();
       input.scrollLeft = 0;
