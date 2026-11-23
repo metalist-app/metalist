@@ -56,7 +56,6 @@ async function startEditingAfter(page, noteId, text) {
   }, {noteId, text});
   await page.mouse.click(point.x, point.y);
   await idle(page);
-  await pause(SETTLE_MS);
   assert.deepEqual(await modeState(page), {editing: true, current: noteId}, 'the note is being edited');
 }
 

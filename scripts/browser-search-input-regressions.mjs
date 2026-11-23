@@ -71,7 +71,6 @@ export async function checkSearchInputRejected(page) {
   // Searching: a polite explanation instead of an error.
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(300);
   const searchBanner = await bannerText(page);
   assert.match(searchBanner, /no space \(for example -tag\)/, `searching "- tag" explains the fix politely, got "${searchBanner}"`);
   assert.equal(await fatalText(page), '', 'searching "- tag" must not show the fatal error overlay');
@@ -82,7 +81,6 @@ export async function checkSearchInputRejected(page) {
   await pause(300);
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(300);
   const createBanner = await bannerText(page);
   assert.match(createBanner, /no space \(for example -tag\)/, `adding a note under "- tag" explains the fix politely, got "${createBanner}"`);
   assert.equal(await fatalText(page), '', 'adding a note under "- tag" must not show the fatal error overlay');

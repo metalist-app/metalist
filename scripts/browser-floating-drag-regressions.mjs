@@ -17,16 +17,13 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 
 const WINDOW = {width: 1100, height: 800};
 const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 400;
 const ITEMS = 25;
 // How far a sideways drag goes, in pixels: past the 20 the drag needs to count.
 const SIDEWAYS_PX = 70;
 const DRAG_STEPS = 8;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
 }
 
 async function makeNotes(page) {

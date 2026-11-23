@@ -106,7 +106,6 @@ function startScrollSampling(page) {
 async function clickArrow(page, which) {
   await page.click(which === 'down' ? '#scroll-to-bottom-button' : '#scroll-to-top-button');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 function assertAtBottom(label, state, lastRoot) {
@@ -232,7 +231,6 @@ async function menuGoToBottomCase(page) {
     await pause(SETTLE_MS);
   }
   await idle(page);
-  await pause(SETTLE_MS);
   assertAtBottom('menu Go to Bottom', await pageState(page), 'Short 3');
 }
 

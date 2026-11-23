@@ -66,7 +66,6 @@ async function searchFor(page, query) {
   else await page.keyboard.type(query);
   await page.keyboard.press('Escape');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function clickFolder(page, folder) {
@@ -75,7 +74,6 @@ async function clickFolder(page, folder) {
   await page.waitForSelector(row, {visible: true});
   await page.click(row);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // ⌘-click (the tree takes Ctrl-click too, off the Mac).
@@ -168,7 +166,6 @@ async function clickInList(page, selector) {
   await pause(SETTLE_MS);
   await page.click(selector);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function clickTab(page, tabId) {
@@ -190,7 +187,6 @@ async function reload(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 
@@ -203,7 +199,6 @@ async function deleteFromList(page, tabId) {
 async function clickFoldersTab(page) {
   await page.click('#virtual-folders-button');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // §1: the folders tab shows the tree and changes nothing else; again, it hides it.
@@ -297,7 +292,6 @@ async function checkAReferenceViewKeepsTheTree(page, ids, todoTab) {
     await CommandGate.run('test.reference', () => openReferenceInNewTab(noteId));
   }, inB(ids)[1]);
   await idle(page);
-  await pause(SETTLE_MS);
   const frames = await watchedFrames(page);
   let after = await state(page);
   const referenceTab = after.activeTabId;
@@ -331,7 +325,6 @@ async function checkReloadAndRename(page, todoTab) {
   await page.keyboard.type(RENAMED_B.slice(0, -1));
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
   after = await state(page);
   assert.deepEqual([after.searchInput, after.labels[todoTab], after.chosen], [RENAMED_B, RENAMED_B, [RENAMED_B]], 'the search follows the folder');
 }

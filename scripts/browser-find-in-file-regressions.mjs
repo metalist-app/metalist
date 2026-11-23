@@ -144,14 +144,12 @@ async function typeFind(page, text) {
   await page.keyboard.type(text);
   await pause(TYPING_SETTLE_MS);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function pressNext(page) {
   await page.keyboard.press('Enter');
   await pause(SETTLE_MS);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 function state(page, ids) {
@@ -349,7 +347,6 @@ async function loadingWordsAreNoText(page, ids) {
     await pause(TYPING_SETTLE_MS);
   }
   await idle(page);
-  await pause(SETTLE_MS);
   const shown = await state(page, ids);
   assert.equal(shown.count, '1 of 1', '8: the caption\'s "loading" is the one stop');
   assert.equal(shown.currentText.toLowerCase(), 'loading', '8: marked in the caption');

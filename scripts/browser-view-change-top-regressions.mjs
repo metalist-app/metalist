@@ -8,7 +8,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // its bottom, then widens it again. The sort order and Notes with Files: browser-file-size-sort-regressions.mjs.
 
 const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 700;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
 const FOLDER = 'Vctopfolder/';
@@ -17,11 +16,9 @@ const OLD_DATETIME = '@datetime=2020-01-15';
 const OLD_RANGE = {field: 'created', rangeKind: 'custom', fromDate: '2020-01-01', toDate: '2020-01-31'};
 // Enough notes above the three that their place in the full list is far down the page.
 const FILLER_NOTES = 40;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
 }
 
 async function seed(page) {

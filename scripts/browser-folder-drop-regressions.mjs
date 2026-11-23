@@ -58,7 +58,6 @@ async function checkFilesOnAFolder(page) {
   await page.waitForFunction(() => [...document.querySelectorAll('#notes-container > .note')]
     .some(note => note.textContent.includes('folder-drop.csv')), {timeout: WIZARD_STEP_TIMEOUT_MS});
   await idle(page);
-  await pause(SETTLE_MS);
   const dropped = await page.evaluate(async () => {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     const note = [...document.querySelectorAll('#notes-container > .note')].find(node => node.textContent.includes('folder-drop.csv'));
@@ -150,7 +149,6 @@ async function importDroppedFolder(page, {name, into, prefixText, files}) {
   await page.waitForFunction(() => document.getElementById('import-wizard') === null
     || getComputedStyle(document.getElementById('import-wizard')).display === 'none', {timeout: WIZARD_STEP_TIMEOUT_MS});
   await idle(page);
-  await pause(SETTLE_MS);
   return uploadId;
 }
 
@@ -186,7 +184,6 @@ async function typeSearch(page, text) {
   await page.keyboard.type(text);
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // An import's tag goes down to the minute: the imports before this one, made in the same minute,
@@ -390,13 +387,11 @@ async function importFromSummary(page) {
   await page.waitForFunction(() => document.getElementById('import-wizard') === null
     || getComputedStyle(document.getElementById('import-wizard')).display === 'none', {timeout: WIZARD_STEP_TIMEOUT_MS});
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function chooseOnSummary(page, value) {
   await page.click(`#import-wizard input[name="wizard-earlier-notes"][value="${value}"]`);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // The notes of the folder, as the list shows them with the folder chosen: [id, text] each.
@@ -452,7 +447,6 @@ async function checkAFolderDroppedAgain(page, created, contexts) {
   })), {said: NOTHING_TO_BRING_IN, isWaiting: true}, 'Replace with nothing changed');
   await page.keyboard.press('Escape');
   await idle(page);
-  await pause(SETTLE_MS);
   assert.equal((await notesOfAgainFolder(page)).length, afterSecond.length, 'nothing came in');
   // The search contexts the imports opened go with the suite's others.
   const order = await page.evaluate(async () => {
@@ -507,5 +501,4 @@ async function deleteFromList(page, tabId) {
   await pause(SETTLE_MS);
   await page.click(minus);
   await idle(page);
-  await pause(SETTLE_MS);
 }

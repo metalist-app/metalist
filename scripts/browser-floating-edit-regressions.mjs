@@ -42,7 +42,6 @@ async function goToLineEnd(page) {
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
 }
 
 async function makeNotes(page) {
@@ -305,7 +304,7 @@ async function theCaretStaysInTheWindow(page, ids) {
     return {caretTop: caret.top, caretBottom: caret.bottom, barTop: bar.top, areaTop: area.getBoundingClientRect().top,
       areaScrolled: area.scrollTop, pageTop: window.scrollY};
   }, ids.packing);
-  assert.equal(where.pageTop, pageTop, 'the page behind the window stays still');
+  assert.equal(where.pageTop, pageTop, `the page behind the window stays still: ${JSON.stringify({before: pageTop, ...where})}`);
   assert.ok(where.areaScrolled > 0, 'the window scrolled');
   assert.ok(where.caretTop >= where.areaTop && where.caretBottom <= where.barTop,
     `the caret is in the window, above the tag bar: ${JSON.stringify(where)}`);

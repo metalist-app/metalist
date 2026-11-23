@@ -9,7 +9,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // the viewport), so a note that sorts to the far end is outside the band.
 
 const ROOT_COUNT = 200;
-const SETTLE_MS = 1500;
 const TOLERANCE_PX = 2;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
@@ -62,7 +61,6 @@ async function runPaletteCommand(page, query) {
   await pause(300);
   await page.keyboard.press('Enter');
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(300);
 }
 
 function modeState(page) {
@@ -390,7 +388,6 @@ async function frozenWhileEditingCase(page, sortCommand, label) {
   const afterTop = await noteTop(page, after);
   await page.keyboard.press('Escape');
   await waitIdle(page);
-  await pause(SETTLE_MS);
   const exitedOrder = await rootOrder(page);
   assert.equal(exitedOrder[0], target, `${label}: after leaving edit mode the note moves to its sorted place (the top)`);
   const afterTopNow = await noteTop(page, after);

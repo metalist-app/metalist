@@ -97,7 +97,6 @@ async function moveTo(page, point) {
 async function release(page) {
   await page.mouse.up();
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function noteTop(page, noteId) {
@@ -133,7 +132,6 @@ async function messages(page) {
 async function chooseFolder(page, folder) {
   await page.click(`${rowSelector(folder)} .virtual-folder-name`);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function showEveryFolder(page) {
@@ -184,7 +182,6 @@ async function checkDropWithEveryFolderShown(page, ids) {
   assert.deepEqual(await messages(page), [{text: `Moved to ${FOLDER_B}`, action: 'Undo'}], 'case 10: the message says where, with Undo');
   await page.click('#floating-messages .floating-message-action');
   await idle(page);
-  await pause(SETTLE_MS);
   assert.deepEqual(await folderTags(page, ids.mover), [FOLDER_A], 'case 11: Undo in the message puts it back');
   assert.equal(await noteTop(page, ids.mover), top, 'case 11: still in its place');
   assert.deepEqual(await messages(page), [], 'case 11: the message leaves with its Undo');
@@ -215,7 +212,6 @@ async function checkDropLeavingTheFolderView(page, ids) {
   await page.keyboard.press('z');
   await page.keyboard.up(UNDO_MODIFIER);
   await idle(page);
-  await pause(SETTLE_MS);
   assert.deepEqual(await folderTags(page, ids.mover), [FOLDER_A], 'case 11: ⌘Z puts it back');
   assert.deepEqual({above: await noteTop(page, ids.above), mover: await noteTop(page, ids.mover), below: await noteTop(page, ids.below)},
     tops, 'case 11: back in its old place, the others where they were');

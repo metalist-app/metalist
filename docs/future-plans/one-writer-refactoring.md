@@ -124,7 +124,12 @@ What it took to get there, each found by a suite that then never became idle or 
 - **The harness must not watch with the page's timers.** `page.waitForFunction` does, and would count itself: the harness asks from outside, every 50 ms.
 - **Measure on a quiet machine.** Two whole-suite runs were made while the Mac rendered something else (load above 100): the server stalled and eight suites failed for that alone. A run's failures mean nothing until the load has been looked at.
 
-Not done: the 421 fixed pauses in the suite files, and removing the unread `quietMs` from 95 of them. Checked so far in Chrome, suite by suite; the first whole run in both browsers is GitHub's.
+**Stage 1 of the fixed pauses, 2026-11-22** (branch `feature/suites-wait-on-idle`): the 98 settle pauses that directly followed an idle wait are gone, in 34 suite files; the whole Chrome run went from 939 to about 805 seconds. Two things they had hidden:
+
+- **A transition still running.** Idle now also means no transition or animation that runs to an end is still running (`document.getAnimations()`; one that never ends, a spinner, is not waited for). A chip was measured mid-slide.
+- **A bug in the app.** Typing in a tall note in a floating window scrolled the page behind (683px in the suite): a change shown in the list held the edited note's caret still, but that caret was in the window (`live-changes-service.js`, `captureWhatStaysStill`). The suite read the scroll position before the jump came. Released in 0.35.0, fixed with this stage.
+
+Not done: stage 2, the about 205 settle pauses that follow an action with no idle wait; stage 3, removing the unread `quietMs` from 138 calls. About 127 pauses are deliberate timings (a drag's steps, a hover's delay, "long enough that it would have asked") and stay. Checked so far in Chrome, suite by suite; the first whole run in both browsers is GitHub's.
 
 ### 6. Move decisions out of the big event files
 

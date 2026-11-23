@@ -25,7 +25,6 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
 }
 
 // Runs in the page: a list of {name, base64} or {name, text} as Files.

@@ -8,7 +8,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // there edits it and a press-and-drag moves it. The link's button used to fill the note's
 // width, so a click an inch right of the name downloaded the file (2026-10-21).
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 // The least room beside the card that a click there can land in.
@@ -36,7 +35,6 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
 }
 
 // Top to bottom: the note holding the file, then a neighbor.

@@ -9,7 +9,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // that started editing would take the diagram away from the second); and a
 // press-and-drag that starts on it moves the note.
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 // Opening the editor loads its bundle the first time.
@@ -22,7 +21,6 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
 }
 
 // Top to bottom: the note holding the diagram, then a neighbor.

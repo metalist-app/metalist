@@ -11,7 +11,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // into it once it is editable, so none is lost on a slow machine or connection
 // (agreed 2026-10-28; before, they were dropped).
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 const ROUNDS = 4;
@@ -54,7 +53,6 @@ async function clickAndType(page, noteId) {
   await pause(CLICK_TO_TYPING_MS);
   await page.keyboard.type(TYPED);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 function noteState(page, ids) {

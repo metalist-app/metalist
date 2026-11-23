@@ -155,6 +155,20 @@ async function isAppIdle(quiet) {
       if (link.sheet === null) busyWith.push(`a stylesheet is loading: ${link.href}`);
     }
   }
+  // Nothing is still moving: a transition or animation that runs to an end (a chip sliding into
+  // place, a panel opening) has reached it. One that never ends (a spinner) is not waited for.
+  // Found when the settle pauses went (2026-11-22): a chip was measured mid-slide.
+  const moving = document.getAnimations().filter(animation => animation.playState === 'running'
+    && animation.effect !== null && Number.isFinite(animation.effect.getComputedTiming().endTime));
+  if (moving.length > 0) {
+    // A CSS transition names its property, a CSS animation its keyframes; one made by script has neither.
+    const what = moving.map((animation) => {
+      if (animation instanceof CSSTransition) return `transition of ${animation.transitionProperty}`;
+      if (animation instanceof CSSAnimation) return `animation ${animation.animationName}`;
+      return 'an animation made by script';
+    });
+    busyWith.push(`still moving: ${[...new Set(what)].join(', ')}`);
+  }
   if (busyWith.length > 0) {
     const now = Date.now();
     requests.lastActivityAt = now;

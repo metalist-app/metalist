@@ -27,7 +27,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 const WINDOW = {width: 1100, height: 1400};
 const REQUESTS_QUIET_MS = 300;
 const TYPING_SETTLE_MS = 500;
-const SETTLE_MS = 400;
 const DRAWN_WAIT_MS = 8000;
 const FIXTURE_TAG = 'finddiagramfixture';
 const CURRENT_HIGHLIGHT = 'metalist-find-current';
@@ -95,7 +94,6 @@ async function typeFind(page, text) {
   await page.keyboard.type(text);
   await pause(TYPING_SETTLE_MS);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // The bar's count, the current match and where it is, and the marks inside each diagram.
@@ -187,7 +185,6 @@ async function foldedOpens(page, ids) {
   await page.waitForFunction(id => document.querySelector(`.note[data-note-id="${id}"] .meta-mermaid-diagram`) !== null,
     {timeout: DRAWN_WAIT_MS}, ids.folded);
   await idle(page);
-  await pause(SETTLE_MS);
   const shown = await state(page, ids);
   assert.equal(shown.count, '1 of 1', '6: one stop');
   assert.equal(shown.foldedOpen, true, '6: the folded note opens for this view');
@@ -230,7 +227,6 @@ async function startAt(page, ids, scrollY, text) {
   await page.keyboard.type(text);
   await pause(TYPING_SETTLE_MS);
   await idle(page);
-  await pause(SETTLE_MS);
   return {before, after: await diagramAndBar(page, ids), shown: await state(page, ids)};
 }
 

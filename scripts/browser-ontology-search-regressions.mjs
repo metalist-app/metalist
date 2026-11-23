@@ -10,16 +10,13 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // wait for the new list. Each case holds the tag search response, so the old
 // list is on screen for certain.
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 const TAGS = ['quxalpha', 'quxbeta', 'zebrafoo'];
 const INPUT = '#ontology-search-input';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
 }
 
 async function createNotes(page) {

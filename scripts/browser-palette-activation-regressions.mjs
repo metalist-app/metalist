@@ -25,12 +25,9 @@ const TOGGLE_ITEM = 'pref.show_search_results_count';
 const TOGGLE_QUERY = 'results count';
 const SECOND_DIALOG_ITEM = 'form.version_info';
 const SECOND_DIALOG_QUERY = 'pypi';
-const SETTLE_MS = 400;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
 }
 
 function fatalText(page) {

@@ -103,7 +103,6 @@ async function waitForText(page, id, expected) {
     return content !== null && content.textContent.includes(expected);
   }, {timeout: SHOWS_WITHIN_MS}, id, expected);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // Case 2: a note above the window grows there; the note at the window's top stays put.
@@ -137,7 +136,6 @@ async function windowTopDeletedCase(here, there, ids) {
   }, ids['Root 8']);
   await here.waitForFunction(id => document.querySelector(`[data-note-id="${id}"]`) === null, {timeout: SHOWS_WITHIN_MS}, ids['Root 8']);
   await idle(here);
-  await pause(SETTLE_MS);
   assertAt('window top deleted', '"Root 9"', await noteTop(here, 'Root 9'), Math.max(before, await inset(here)));
 }
 
@@ -301,7 +299,6 @@ async function searchChangedCase(here, there, ids) {
   await typeSearchThere(there, TAG);
   await here.waitForFunction(tag => document.getElementById('search-input').value === tag, {timeout: SHOWS_WITHIN_MS}, TAG);
   await idle(here);
-  await pause(SETTLE_MS);
   assert.equal(await here.evaluate(() => window.scrollY), 0, 'search changed there: the list should show from the top');
   const labelOf = Object.fromEntries(Object.entries(ids).map(([label, id]) => [id, label]));
   assert.deepEqual((await shownRootIds(here)).map(id => labelOf[id]), ['Root 1', 'Root 2', 'Root 3'], 'search changed there: the tagged notes should show');
@@ -341,7 +338,6 @@ async function holdContextsReading(page) {
 async function releaseContextsReading(page) {
   await page.evaluate(() => window.__heldReading.release());
   await idle(page);
-  await pause(SETTLE_MS);
   await idle(page);
   await page.evaluate(() => window.__restoreFetch());
 }
@@ -421,7 +417,6 @@ async function holdContextsAnswer(page) {
 async function releaseContextsAnswer(page) {
   await page.evaluate(() => window.__heldAnswer.release());
   await idle(page);
-  await pause(SETTLE_MS);
   await idle(page);
   await page.evaluate(() => window.__restoreFetch());
 }
@@ -567,7 +562,6 @@ async function contextsCase(here, there) {
   await releaseContextsReading(here);
   await here.waitForFunction(added => document.getElementById('search-input').value === 'livechangesnothing', {timeout: SHOWS_WITHIN_MS}, added);
   await idle(here);
-  await pause(SETTLE_MS);
   assert.deepEqual(await shownRootIds(here), [], 'context deleted there: the context left should run its own search here');
   assert.equal((await contextIds(here)).active, added);
 }
@@ -618,7 +612,6 @@ async function askedOfADeletedContextCase(here, there) {
       return !ModeContextInstance.tabOrder.includes(gone);
     }, {timeout: SHOWS_WITHIN_MS}, gone);
     await idle(here);
-    await pause(SETTLE_MS);
     assert.deepEqual((await contextIds(here)).order, kept, `${name} of a context deleted there: the list should be as before it was made`);
     // The context shown instead was not the one asked: it keeps its own order and view.
     const shownInstead = await here.evaluate(async () => {

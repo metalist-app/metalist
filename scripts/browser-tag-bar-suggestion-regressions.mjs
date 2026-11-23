@@ -9,11 +9,9 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // the arrows wait for the new list. Each case holds the suggestions response,
 // so the old list is on screen for certain.
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 const TAGS = ['quxalpha', 'quxbeta', 'zebrafoo'];
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -61,7 +59,6 @@ async function release(page) {
     for (const resolve of window.tagSuggestionHold.waiting.splice(0)) resolve();
   });
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function waitForHeldRequest(page) {
@@ -88,7 +85,6 @@ async function clearTagBar(page) {
   await clickAndSelectAll(page, '.note.editing .note-tag-bar-input');
   await page.keyboard.press('Backspace');
   await idle(page);
-  await pause(SETTLE_MS);
   assert.equal((await tagBarState(page)).value, '', 'the tag bar is empty');
 }
 
@@ -96,7 +92,6 @@ async function clearTagBar(page) {
 async function typeAndWaitForList(page, text) {
   await page.keyboard.type(text);
   await idle(page);
-  await pause(SETTLE_MS);
   const state = await tagBarState(page);
   assert.equal(state.value, text, `typed ${text}`);
   assert.ok(state.open && state.entries.length > 0, `a list is shown for ${text}: ${JSON.stringify(state)}`);
@@ -125,7 +120,6 @@ async function freshEnterCase(page) {
   assert.equal(shown.selected, 0, 'the first suggestion is highlighted');
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
   assert.equal((await tagBarState(page)).value, shown.entries[0], 'Enter applies the highlighted suggestion');
 }
 
@@ -137,7 +131,6 @@ async function freshArrowCase(page) {
   assert.equal((await tagBarState(page)).selected, 1, 'the arrow moves the highlight');
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
   assert.equal((await tagBarState(page)).value, shown.entries[1], 'Enter applies the suggestion the arrow picked');
 }
 

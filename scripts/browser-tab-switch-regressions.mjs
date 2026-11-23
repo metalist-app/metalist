@@ -49,7 +49,6 @@ async function searchFor(page, query) {
   await page.keyboard.type(query);
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function viewState(page) {
@@ -135,14 +134,12 @@ async function checkUntaggedViewStaysWithItsTab(page, firstTabId, secondTabId, u
     await CommandGate.run('test.reference', () => openReferenceInNewTab(noteId));
   }, untaggedNoteId);
   await idle(page);
-  await pause(SETTLE_MS);
   state = await viewState(page);
   assert.notEqual(state.activeTabId, firstTabId, 'case 6: the reference opens in its own view');
   assert.deepEqual(untagged(state), OFF, 'case 6: the reference view starts without the Untagged view');
   // From the first reference page ◀ goes back to the search (⏮ shows only deeper).
   await page.click('#reference-view-chip-back');
   await idle(page);
-  await pause(SETTLE_MS);
   state = await viewState(page);
   assert.deepEqual([state.activeTabId, ...untagged(state)], [firstTabId, ...ON], 'case 6: coming back keeps it');
 
@@ -197,7 +194,6 @@ async function checkDuplicateCopiesEverything(page, firstTabId) {
   await pause(SETTLE_MS);
   await page.click(plus);
   await idle(page);
-  await pause(SETTLE_MS);
   const duplicateTabId = (await viewState(page)).activeTabId;
   assert.notEqual(duplicateTabId, firstTabId, 'the duplicate is shown');
   assert.deepEqual(await everything(), narrowed, 'the duplicate copies everything');
@@ -259,7 +255,6 @@ async function checkEnterInTheSearchBoxMakesNoContext(page, rowSelector, situati
   const orderBefore = await tabOrder(page);
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
   const after = await viewState(page);
   assert.deepEqual(await tabOrder(page), orderBefore, `${situation}: Enter must not add a search context`);
   assert.equal(after.activeTabId, before.activeTabId, `${situation}: Enter must stay in this search context`);
@@ -275,7 +270,6 @@ async function checkEnterOverTheListMakesANewContext(page, rowSelector) {
   const orderBefore = await tabOrder(page);
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
   const after = await viewState(page);
   const orderAfter = await tabOrder(page);
   assert.equal(orderAfter.length, orderBefore.length + 1, 'Enter over the list makes a new search context');
@@ -298,7 +292,6 @@ async function clickTab(page, tabId) {
   await pause(SETTLE_MS);
   await page.click(`#search-contexts-list .tab-context-item[data-tab-id="${tabId}"] .tab-context-query`);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 function expectTab(state, tabId, query, label) {
@@ -319,7 +312,6 @@ async function checkNumberKeysSwitchContexts(page, firstTabId, secondTabId) {
   const press = async key => {
     await page.keyboard.press(key);
     await idle(page);
-    await pause(SETTLE_MS);
   };
   await page.$eval('#search-input', input => input.blur());
   await press(digitOf(firstTabId));
@@ -353,7 +345,6 @@ async function checkNumberKeysSwitchContexts(page, firstTabId, secondTabId) {
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Escape');
   await idle(page);
-  await pause(SETTLE_MS);
   expectTab(await viewState(page), secondTabId, TAB_QUERIES[1], 'typing a number in a note switches nothing');
   // With a dialog open (the cheat sheet) a number does nothing.
   await page.keyboard.press('?');
@@ -362,7 +353,6 @@ async function checkNumberKeysSwitchContexts(page, firstTabId, secondTabId) {
   assert.equal((await viewState(page)).activeTabId, secondTabId, 'a number with a dialog open switches nothing');
   await page.keyboard.press('Escape');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 export async function checkTabSwitching(page) {
@@ -440,14 +430,12 @@ export async function checkTabSwitching(page) {
     await clickAndSelectAll(page, '#search-input');
     await page.keyboard.type(TAB_QUERIES[0].slice(0, 3));
     await idle(page);
-    await pause(SETTLE_MS);
     assert.equal(await page.$eval('#search-suggestions', list => !list.hidden), true, 'search suggestions are open');
     await checkEnterInTheSearchBoxMakesNoContext(page, label, 'search suggestions open');
     // with the tree shown it does,
     await page.setViewport({width: 1440, height: 900});
     await page.click('#virtual-folders-button');
     await idle(page);
-    await pause(SETTLE_MS);
     await checkEnterOverTheListMakesANewContext(page, label);
     // and just after a folder was clicked in its tree.
     await page.setViewport({width: 1440, height: 900});
@@ -457,7 +445,6 @@ export async function checkTabSwitching(page) {
     }
     await page.click(`#virtual-folders [data-virtual-folder="${FOLDER}"] .virtual-folder-name`);
     await idle(page);
-    await pause(SETTLE_MS);
     const folderTabRow = await page.evaluate(async () => {
       const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
       return mode.activeTabId;

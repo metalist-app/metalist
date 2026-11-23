@@ -9,7 +9,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // pictures in a note being viewed, and left alone while the note is edited.
 // Copy Image and Save Image in the picture's menu take a picture out instead.
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 const DRAG_STEPS = 12;
@@ -24,7 +23,6 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
 }
 
 // Top to bottom: a parent the picture's note can be indented under, the note with the picture, a neighbor.

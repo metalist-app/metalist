@@ -214,7 +214,6 @@ async function neighbourMovedAboveEditedCase(here, there, ids) {
     return roots.indexOf(moved) === roots.indexOf(edited) - 1;
   }, {timeout: SHOWS_WITHIN_MS}, {moved: ids['Root 10'], edited: ids['Root 9']});
   await idle(here);
-  await pause(SETTLE_MS);
   assertAt('neighbour moved', 'the edited "Root 9"', await noteTop(here, ids['Root 9']), editedTop);
   assert.ok(await isEditing(here, ids['Root 9']), 'neighbour moved: "Root 9" should still be edited');
   await here.keyboard.press('Escape');
@@ -241,7 +240,6 @@ async function movedWhileEditedCase(here, there, ids) {
   assertAt('moved while edited', 'the edited "Root 6"', await noteTop(here, ids['Root 6']), editedTop);
   await here.keyboard.press('Escape');
   await idle(here);
-  await pause(SETTLE_MS);
   const firstRoot = await here.evaluate(() => document.querySelector('#notes-container > .note').dataset.noteId);
   assert.equal(firstRoot, ids['Root 6'], 'moved while edited: "Root 6" should be at the top once editing ends');
   assertAt('moved while edited', '"Root 5" at the window\'s top', await noteTop(here, ids['Root 5']), windowTop);

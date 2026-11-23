@@ -8,11 +8,9 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // searches what was typed, and the arrows wait for the new list. Each case
 // holds the suggestions response, so the old list is on screen for certain.
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 const TAGS = ['scratchpad', 'today', 'todo'];
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -56,7 +54,6 @@ async function release(page) {
     for (const resolve of window.suggestionHold.waiting.splice(0)) resolve();
   });
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function waitForHeldRequest(page) {
@@ -87,14 +84,12 @@ async function clearSearch(page) {
   await clickAndSelectAll(page, '#search-input');
   await page.keyboard.press('Backspace');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // Type, then wait for the list built for what was typed.
 async function typeAndWaitForList(page, text) {
   await page.keyboard.type(text);
   await idle(page);
-  await pause(SETTLE_MS);
   const state = await suggestionState(page);
   assert.equal(state.value, text, `typed ${text}`);
   assert.ok(state.open && state.tags.length > 0, `a list is shown for ${text}: ${JSON.stringify(state)}`);
@@ -128,7 +123,6 @@ async function freshEnterCase(page) {
   assert.equal(shown.selected, 0, 'the first suggestion is highlighted');
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
   const state = await suggestionState(page);
   assert.equal(state.value, shown.tags[0], 'Enter applies the highlighted suggestion');
   assert.equal(state.executed, shown.tags[0], 'and searches for it');
@@ -142,7 +136,6 @@ async function freshArrowCase(page) {
   assert.equal((await suggestionState(page)).selected, 1, 'the arrow moves the highlight');
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
   const state = await suggestionState(page);
   assert.equal(state.value, shown.tags[1], 'Enter applies the suggestion the arrow picked');
   assert.equal(state.executed, shown.tags[1], 'and searches for it');
@@ -211,7 +204,6 @@ async function valuedTagCase(page) {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
   const afterPick = await suggestionState(page);
   assert.equal(await page.evaluate(() => {
     const overlay = document.getElementById('fatal-error-overlay');

@@ -135,7 +135,6 @@ async function moveToBottomFromMenu(page, prefix) {
   await startScrollSampling(page);
   await item.click();
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // Long list, the note in the middle of the window: it leaves, the note above
@@ -163,7 +162,6 @@ async function undoCase(page) {
   await page.keyboard.press('z');
   await page.keyboard.up('Meta');
   await idle(page);
-  await pause(SETTLE_MS);
   const roots = await order(page, '#notes-container > .note');
   assert.deepEqual(roots.slice(roots.indexOf('Root 5'), roots.indexOf('Root 5') + 3), ['Root 5', 'Root 6', 'Root 7'], 'undo: "Root 6" should be back between "Root 5" and "Root 7"');
 }
@@ -269,7 +267,6 @@ async function editingShortcutCase(page) {
   await page.keyboard.up('Shift');
   await page.keyboard.up('Meta');
   await idle(page);
-  await pause(SETTLE_MS);
   const label = 'editing, ⇧⌘↓';
   assert.equal(await page.evaluate(async () => (await import('/static/js/modules/mode-manager/mode-context.js')).ModeContextInstance.isEditing), false,
     `${label}: edit mode should end`);

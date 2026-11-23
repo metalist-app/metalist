@@ -37,7 +37,6 @@ async function reload(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // Notes carrying the tags, each holding a file of random bytes (stored as large as it is).
@@ -91,7 +90,6 @@ async function isTreeShown(page) {
 async function clickFoldersTab(page) {
   await page.click('#virtual-folders-button');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function searchFor(page, query) {
@@ -100,7 +98,6 @@ async function searchFor(page, query) {
   else await page.keyboard.type(query);
   await page.keyboard.press('Escape');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function openDeleteFolder(page, folder) {
@@ -161,7 +158,6 @@ async function checkDeleteFolder(page) {
   });
   await page.click('#delete-folder-submit-btn');
   await idle(page);
-  await pause(SETTLE_MS);
   assert.deepEqual(await notesThere(page, ids), [], 'Delete Folder and Notes: the notes are gone');
   // Case 9: only the file unused from before is left for Trim; the deleted notes' files went.
   assert.equal(await unusedBytes(page), OLD_UNUSED_MIB * MIB, 'Delete Folder and Notes: the notes\' files went with them');
@@ -175,7 +171,6 @@ async function checkDeleteFolder(page) {
   assert.equal((await folderDialog(page)).button, 'Delete Folder');
   await page.click('#delete-folder-submit-btn');
   await idle(page);
-  await pause(SETTLE_MS);
   assert.deepEqual(await notesThere(page, kept), kept, 'Delete Folder: its notes stay');
   assert.equal(await unusedBytes(page), OLD_UNUSED_MIB * MIB, 'Delete Folder: its notes\' files stay in use');
   // Deleted as a view's notes, so its file goes with it (a single delete would keep the file for undo).
@@ -206,7 +201,6 @@ async function checkDeleteInView(page) {
   await page.waitForFunction(() => [...document.querySelectorAll('.floating-message-text')]
     .some(text => text.textContent === 'Deleted 2 notes and 2 files.'));
   await idle(page);
-  await pause(SETTLE_MS);
   assert.deepEqual(await notesThere(page, ids), [], `${DELETE_IN_VIEW}: the notes are gone`);
   assert.equal(await unusedBytes(page), 0, `${DELETE_IN_VIEW}: the notes' files went with them`);
   assert.equal(await cardText(page), null, 'no trim card');
