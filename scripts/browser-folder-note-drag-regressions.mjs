@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // Dragging a note from the column onto a virtual folder (docs/ready-to-build/
@@ -9,7 +9,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 // check per agreed case (the maintainer, 2026-11-02), positions exact.
 
 const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 300;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
 // Every note of the suite carries it, so its search shows only them.
@@ -20,7 +19,6 @@ const FOLDER_B = 'Dragbeta/';
 const GRAB_OFFSET_PX = 12;
 // Pointer steps for a drag, so every move is seen.
 const DRAG_STEPS = 16;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const UNDO_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function idle(page) {
@@ -91,7 +89,7 @@ async function startDrag(page, noteId) {
 
 async function moveTo(page, point) {
   await page.mouse.move(point.x, point.y, {steps: DRAG_STEPS});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function release(page) {
@@ -206,7 +204,7 @@ async function checkDropLeavingTheFolderView(page, ids) {
   assert.deepEqual(await messages(page), [{text: `Moved to ${FOLDER_B}`, action: 'Undo'}], 'case 10: the message shows');
   // Doing anything else closes the message, so its Undo never undoes something else.
   await page.keyboard.press('Shift');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.deepEqual(await messages(page), [], 'the message closes on the next thing done');
   await page.keyboard.down(UNDO_MODIFIER);
   await page.keyboard.press('z');
@@ -257,7 +255,7 @@ async function searchFor(page, query) {
   // No Enter: it would open the first match for editing, and a note being edited can't be dragged.
   await idle(page);
   await page.evaluate(() => document.getElementById('search-input').blur());
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 export async function checkFolderNoteDrag(page) {

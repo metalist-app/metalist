@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // An action's refresh while another view request is in flight waits its turn, then runs
 // (docs/ui/state-handling.md, "Refreshes in flight"; 2026-10-26). It used to be dropped:
@@ -10,7 +10,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // icon refreshes leave one in flight), does the action, then lets the held answer through.
 
 const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 400;
 // Long enough for an action that does not wait to reach its refresh and give up.
 const ACTION_REACHES_REFRESH_MS = 600;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -65,7 +64,7 @@ async function releaseHeldView(page) {
     window.__releaseHeldView();
     await window.__backgroundView;
   });
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -86,13 +85,13 @@ function appState(page) {
 async function editNote(page, noteId) {
   await page.click(`.note[data-note-id="${noteId}"] > .note-content`);
   await page.waitForSelector(`.note.editing[data-note-id="${noteId}"]`);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
 async function leaveEditing(page) {
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 

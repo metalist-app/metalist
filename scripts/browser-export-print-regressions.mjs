@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
@@ -16,7 +16,6 @@ const REQUESTS_QUIET_MS = 300;
 // print dialog is not shown here: the test stands in for it (headless Firefox
 // would stop running the page's scripts after print()).
 
-const SETTLE_MS = 400;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
@@ -162,7 +161,7 @@ async function openNoteMenu(page, noteId) {
   await page.evaluate(id => document.querySelector(`.note[data-note-id="${id}"]`).scrollIntoView({block: 'center'}), noteId);
   const box = await (await page.$(`.note[data-note-id="${noteId}"] > .note-content`)).boundingBox();
   await page.mouse.click(box.x + 10, box.y + box.height / 2, {button: 'right'});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 // Downloads are caught, not saved: the files an export hands the browser, and their names.
@@ -199,7 +198,7 @@ async function exportPasswordsCase(browser, page, ids) {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     window.exporting = exportNotes(id, CommandPalette.getAiSettings());
   }, ids.day1);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const plain = await optionsState(page);
   assert.deepEqual([plain.dialogOpen, plain.title, plain.selected, plain.focused, plain.passwords, plain.submit],
     [true, 'Day one temples', [0, 'Day one temples'.length], 'export-title-input', null, 'Export'], 'a title, selected; nothing about passwords');
@@ -222,7 +221,7 @@ async function exportPasswordsCase(browser, page, ids) {
     submit: 'Export', frame: null, documentTitle: asked.documentTitle,
   }, 'the title, and Include Unredacted Usernames and Passwords unchecked, its box beside its words; no AI is set up here');
   await page.keyboard.press('Enter');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   files = await caughtDownloads(page);
   assert.equal(files.length, 2);
@@ -236,7 +235,7 @@ async function exportPasswordsCase(browser, page, ids) {
       const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
       window.exporting = exportNotes(id, CommandPalette.getAiSettings());
     }, id);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     assert.equal((await optionsState(page)).passwords, label);
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.exporting);
@@ -246,7 +245,7 @@ async function exportPasswordsCase(browser, page, ids) {
   await openNoteMenu(page, ids.trip);
   await chooseFromMenu(page, ['Export', 'Note as HTML…']);
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal((await caughtDownloads(page)).length, 2, 'cancelled');
 
   // Include: the warning shows in the place kept for it, and nothing moves.
@@ -258,7 +257,7 @@ async function exportPasswordsCase(browser, page, ids) {
   assert.deepEqual([including.included, including.warningShown], [true, true]);
   assert.deepEqual(including.box, before.box, 'the dialog does not move or grow');
   await page.click('#export-options-submit-btn');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   files = await caughtDownloads(page);
   assert.equal(files.length, 3);
@@ -309,7 +308,7 @@ async function chooseFromMenu(page, path) {
     }
     assert(found !== null, `${label} is not in the menu`);
     await found.click();
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
   }
   await idle(page);
 }
@@ -328,7 +327,7 @@ async function printNoteCase(page, ids) {
 
   await page.keyboard.type('Spring in Kyoto');
   await page.keyboard.press('Enter');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const printing = await optionsState(page);
   assert.equal(printing.dialogOpen, false);
@@ -396,7 +395,7 @@ const STAND_IN_MADE_FROM = 'stand-in-notes:1';
 
 async function answerAi(page, line) {
   await page.evaluate(line => window.aiTitle.requests.at(-1).answer(line), line);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function openPrintDialog(page, ids) {
@@ -454,7 +453,7 @@ async function aiTitleCase(page, ids) {
   // Escape while it asks: nothing prints, and the request stops.
   await page.click('#export-title-ai-btn');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.deepEqual([(await optionsState(page)).dialogOpen, (await aiRequests(page)).at(-1).stopped], [false, true]);
 
   // Export asks the same way, and its file is named after the title.
@@ -465,7 +464,7 @@ async function aiTitleCase(page, ids) {
   assert.equal((await aiRequests(page)).at(-1).exported, 'note');
   await answerAi(page, {type: 'title', title: 'Spring in Kyoto', from: STAND_IN_MADE_FROM});
   await page.keyboard.press('Enter');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   assert.equal((await caughtNames(page)).at(-1), 'Spring in Kyoto.html');
 
@@ -475,31 +474,31 @@ async function aiTitleCase(page, ids) {
   const hidden = await optionsState(page);
   assert.deepEqual([hidden.aiButton.disabled, hidden.aiNote], [true, "These notes are private, so the AI can't suggest a title."]);
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.evaluate(() => { window.fetch = window.realFetch; });
 }
 
 async function printViewCase(page) {
   // The background menu prints the view; Escape at the title step prints nothing.
   await page.mouse.click(5, 300, {button: 'right'});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await chooseFromMenu(page, ['Export & Print', 'Print View…']);
   const asked = await optionsState(page);
   assert.equal(asked.dialogOpen, true);
   assert.equal(asked.title, 'MetaList', 'a view without a search');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const cancelled = await optionsState(page);
   assert.equal(cancelled.dialogOpen, false);
   assert.equal(cancelled.frame, null, 'nothing prints');
 
   // Included passwords print readable, not blurred.
   await page.mouse.click(5, 300, {button: 'right'});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await chooseFromMenu(page, ['Export & Print', 'Print View…']);
   await page.click('#export-passwords-include');
   await page.click('#export-options-submit-btn');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const printed = await page.evaluate(() => {
     const printedDocument = document.querySelector('iframe.print-frame').contentDocument;

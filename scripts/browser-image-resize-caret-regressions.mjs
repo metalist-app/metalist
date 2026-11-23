@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Resizing an image from its menu while its note is edited leaves the caret where the
 // user put it (docs/ui/interaction-principles.md, principle 1). The resize replaces the
@@ -9,14 +9,12 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // instead of landing before it (2026-10-21, ShockHarness DOM003). Each case types X
 // after the resize: where the X lands is where the caret was.
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 const MIDDLE = 0.5;
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAQklEQVR4nO3OQQ0AIAwAsQlDBLKRhQuOR5MK6Jy9vjL5QEhISKgeCAkJCdUDISEhoXogJCQkVA+EhISE6oGQkNBjF21V9KbVaAsfAAAAAElFTkSuQmCC';
 const IMAGE = `<img src="data:image/png;base64,${PNG_BASE64}" alt="dot">`;
 const SIZED_TAGS = '{@size=1.25}';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -61,7 +59,7 @@ async function editWithSelection(page, noteId, from, to) {
     const [focusNode, focusOffset] = at(to);
     window.getSelection().setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
   }, {noteId, from, to});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function resizeFromMenu(page, noteId, imageIndex, choice) {
@@ -100,7 +98,7 @@ async function typeAfterResize(page, label, {html, tags, from, to, image, choice
     await editWithSelection(page, noteId, from, to);
     await resizeFromMenu(page, noteId, image, choice);
     await page.keyboard.type('X');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     const actual = await contentWithImages(page, noteId);
     assert.equal(actual, expected, `${label}: X lands where the caret was: ${JSON.stringify(actual)} (expected ${JSON.stringify(expected)})`);
   } finally {

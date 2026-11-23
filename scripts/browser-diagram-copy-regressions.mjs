@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // A copied note's diagrams are its own (docs/ui/excalidraw.md, "Copies"; the maintainer,
 // 2026-11-22: "if I copy a note that has a diagram in it, just make a new identical diagram").
@@ -11,10 +11,8 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 
 const WINDOW = {width: 1100, height: 800};
 const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 400;
 // A new file's content revision (file_storage.py): its previews are stored for it.
 const FIRST_REVISION = 1;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -49,12 +47,12 @@ async function chooseFromNoteMenu(page, noteId, group, label) {
   const box = await line.boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, {button: 'right'});
   await page.waitForSelector('.context-menu.is-visible');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const choose = async (selector, wanted) => {
     for (const entry of await page.$$(selector)) {
       if (await entry.$eval('.context-menu-item-label', found => found.textContent) === wanted) {
         await entry.click();
-        await pause(SETTLE_MS);
+        await waitForAppFinished(page);
         return true;
       }
     }

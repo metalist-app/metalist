@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Files and folders dropped from the desktop (docs/ready-to-build/desktop-drops-into-folders.md).
 // A test browser can't fake a dropped folder (its entry), so the folder's part starts where the
 // drop hands over: the walkthrough opened with the folder's files as the browser read them.
 
 const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 300;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
 const FOLDER = 'Dropzone/';
@@ -18,7 +17,6 @@ const KEPT_FIRST_NOTES = 1;
 const EARLIER_IMPORT_TAG = 'imported:source=files:at=2020-01-02T03:04';
 // The note's own file and the one dropped while it is edited.
 const TOKENS_AFTER_SECOND_DROP = 2;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -33,7 +31,7 @@ async function waitForStep(page, title) {
     const node = document.querySelector('#import-wizard .wizard-screen:not(.is-leaving) .wizard-screen-title');
     return node !== null && node.textContent === expected;
   }, {timeout: WIZARD_STEP_TIMEOUT_MS}, title);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function next(page) {
@@ -120,7 +118,7 @@ async function importDroppedFolder(page, {name, into, prefixText, files}) {
       node.value = text;
       node.dispatchEvent(new Event('input', {bubbles: true}));
     }, prefixText);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
   }
   await next(page);
   await waitForStep(page, 'What should be imported?');
@@ -141,7 +139,7 @@ async function importDroppedFolder(page, {name, into, prefixText, files}) {
       const node = document.querySelector('#import-wizard .wizard-screen:not(.is-leaving) .wizard-screen-title');
       return node !== null && node.textContent !== previous;
     }, {timeout: WIZARD_STEP_TIMEOUT_MS}, title);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
   }
   await page.waitForFunction(() => !document.querySelector('#import-wizard .wizard-preview').textContent.includes('Reading'),
     {timeout: WIZARD_STEP_TIMEOUT_MS});
@@ -374,10 +372,10 @@ async function walkToSummary(page, {files, changedSince}) {
       const node = document.querySelector('#import-wizard .wizard-screen:not(.is-leaving) .wizard-screen-title');
       return node !== null && node.textContent !== previous;
     }, {timeout: WIZARD_STEP_TIMEOUT_MS}, title);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
   }
   await page.waitForSelector('#import-wizard .wizard-preview-counts', {timeout: WIZARD_STEP_TIMEOUT_MS});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const before = await page.$eval('#import-wizard .wizard-again', node => node.innerText.replace(/\s+/g, ' ').trim());
   return {offered, before};
 }
@@ -397,7 +395,7 @@ async function chooseOnSummary(page, value) {
 // The notes of the folder, as the list shows them with the folder chosen: [id, text] each.
 async function notesOfAgainFolder(page) {
   await chooseTreeFolder(page, `${AGAIN_FOLDER}/`);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const shown = await shownNow(page);
   return shown.noteIds.map((id, index) => [id, shown.noteTexts[index]]);
 }
@@ -498,7 +496,7 @@ async function deleteFromList(page, tabId) {
   await page.mouse.move(zone.x + zone.width / 2, zone.y + zone.height / 2);
   const minus = `#search-contexts-list .delete-context[data-delete-tab-id="${tabId}"]`;
   await page.waitForSelector(minus, {visible: true});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.click(minus);
   await idle(page);
 }

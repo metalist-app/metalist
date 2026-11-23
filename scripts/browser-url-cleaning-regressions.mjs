@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 import { COMMAND_KEY } from './browser-command-key.mjs';
 
 // Requests count as quiet after this long without one starting or ending.
@@ -10,8 +10,6 @@ const REQUESTS_QUIET_MS = 300;
 // tracking parameters silently; nothing else changes, undo restores the
 // paste as it was on the clipboard, and typed text is never touched.
 
-const SETTLE_MS = 400;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -100,28 +98,28 @@ async function pastedTextCases(page) {
 
   // A bare URL: MetaList inserts the cleaned text itself.
   assert.equal(await paste(page, noteId, JUNK, ''), true);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal(await noteText(page, noteId), `Links:${CLEAN}`, 'the tracking parameters are gone');
 
   // Undo brings back exactly what was on the clipboard.
   await undo(page);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal(await noteText(page, noteId), 'Links:', 'the paste is one undo step');
 
   // Prose with two URLs, Markdown syntax and a trailing full stop.
   await paste(page, noteId, ' See [this](https://a.com/x?utm_campaign=c) and https://www.youtube.com/watch?v=abc&si=tok&t=9s.', '');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal(await noteText(page, noteId), 'Links: See [this](https://a.com/x) and https://www.youtube.com/watch?v=abc&t=9s.', 'each URL cleaned in place');
 
   // Typing is never touched.
   await page.keyboard.type(' https://typed.com/?utm_source=typed');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert((await noteText(page, noteId)).endsWith(' https://typed.com/?utm_source=typed'), 'a typed URL keeps its parameters');
 
   // Nothing to remove: the paste is left to the browser, as before this feature.
   const before = await noteText(page, noteId);
   assert.equal(await paste(page, noteId, ' https://Example.com/a%20b/?q=caf%C3%A9+x&empty=#:~:text=hi', ''), false, 'untouched: not taken over');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal(await noteText(page, noteId), before);
 
   await page.keyboard.press('Escape');
@@ -138,7 +136,7 @@ async function pastedHtmlCases(page) {
   const html = `<meta charset="utf-8"><p>Read <a href="${JUNK}">the article</a> or <a href="${JUNK}">${JUNK}</a>, `
     + `then https://x.com/u/status/1?s=20&amp;t=abc and <a href="${amazon}">buy it</a>.</p>`;
   await paste(page, noteId, 'ignored plain text', html);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   assert.deepEqual(await noteLinks(page, noteId), [
     [CLEAN, 'the article'],
@@ -159,7 +157,7 @@ async function newTopNoteCase(page) {
     data.setData('text/plain', junk);
     document.body.dispatchEvent(Object.defineProperty(new ClipboardEvent('paste', {bubbles: true, cancelable: true}), 'clipboardData', {value: data}));
   }, JUNK);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const first = await page.evaluate(() => {
     const note = document.querySelector('#notes-container .note');

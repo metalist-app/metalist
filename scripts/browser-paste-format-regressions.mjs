@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 import { COMMAND_KEY } from './browser-command-key.mjs';
 
 // Requests count as quiet after this long without one starting or ending.
@@ -16,7 +16,6 @@ const REQUESTS_QUIET_MS = 300;
 // after removes it with the paste. Certain formats (a fence naming its
 // language) are tagged at once, without a card.
 
-const SETTLE_MS = 400;
 // How long a click on a note may take to start editing it.
 const EDIT_START_TIMEOUT_MS = 10_000;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -80,7 +79,7 @@ async function leaveEditing(page) {
   });
   if (!isEditing) return;
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -147,7 +146,7 @@ async function clickCardButton(page, label) {
   for (const button of buttons) {
     if ((await button.evaluate(element => element.textContent)) === label) {
       await button.click();
-      await pause(SETTLE_MS);
+      await waitForAppFinished(page);
       return;
     }
   }
@@ -166,7 +165,7 @@ async function undo(page) {
     await page.keyboard.press('z');
     await page.keyboard.up('Control');
   }
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 // card: the exact buttons expected, or null to only require a card.
@@ -174,7 +173,7 @@ async function offeredCase(page, noteId, {pasted, card}) {
   await edit(page, noteId);
   const before = await state(page, noteId);
   await paste(page, noteId, pasted, '');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const after = await state(page, noteId);
   assert.notEqual(after.card, null, 'a card offers the format');
   if (card !== null) assert.deepEqual(after.card, card, 'the card offers the format');
@@ -244,26 +243,26 @@ async function dismissCases(page, ids) {
   assert.equal(now.isEditing, true);
   // Escape closes only the card.
   await paste(page, noteId, CSV, '');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.notEqual((await state(page, noteId)).card, null);
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   now = await state(page, noteId);
   assert.equal(now.card, null, 'Escape closes the card');
   assert.equal(now.isEditing, true, 'Escape closes only the card');
   // Scrolling the page yourself closes it.
   await paste(page, noteId, CSV, '');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.notEqual((await state(page, noteId)).card, null);
   await page.mouse.move(300, 300);
   await page.mouse.wheel({deltaY: 120});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal((await state(page, noteId)).card, null, 'scrolling with the wheel closes the card');
   // Typing on closes it and the typing goes into the note.
   await paste(page, noteId, CSV, '');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.keyboard.type('x');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   now = await state(page, noteId);
   assert.equal(now.card, null, 'typing closes the card');
   assert(now.text.endsWith('x'), `the typing reaches the note (the note ends ${JSON.stringify(now.text.slice(-24))})`);
@@ -278,7 +277,7 @@ async function notOfferedCases(page, ids) {
     ids.push(noteId);
     await edit(page, noteId);
     await paste(page, noteId, pasted, '');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     const now = await state(page, noteId);
     assert.equal(now.card, null, `no card into a note tagged ${tags}`);
     assert.equal(now.tags, tags);
@@ -289,7 +288,7 @@ async function notOfferedCases(page, ids) {
   ids.push(noteId);
   await edit(page, noteId);
   await paste(page, noteId, MARKDOWN, '<h1>Shopping</h1><ul><li>milk</li><li>eggs</li></ul>');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal((await state(page, noteId)).card, null, 'no card for formatted HTML');
   await leaveEditing(page);
 }
@@ -299,7 +298,7 @@ async function certainFenceCase(page, ids) {
   ids.push(noteId);
   await edit(page, noteId);
   await paste(page, noteId, FENCED_PYTHON, '');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const now = await state(page, noteId);
   assert.equal(now.card, null, 'a fence naming its language needs no card');
   assert.equal(now.tags, 'scratchpad @markdown', 'it is tagged at once, visible while editing');
@@ -345,7 +344,7 @@ async function nearBottomCase(page, ids) {
     await edit(page, noteId);
     const before = await state(page, noteId);
     await paste(page, noteId, CSV, '');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     const after = await state(page, noteId);
     // Which side it opens on is unit-tested (paste_format_offer.test.mjs); here: it fits the
     // short window and never covers the line where the paste ended.
@@ -376,7 +375,7 @@ export async function checkPasteFormats(page) {
       failures.push(`${name}: ${error.message}`);
       console.error(`paste format case failed: ${name}: ${error.message}`);
       await page.keyboard.press('Escape');
-      await pause(300);
+      await waitForAppFinished(page);
       await leaveEditing(page);
     }
   };

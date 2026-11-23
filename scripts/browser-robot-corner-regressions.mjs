@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // The robot count (🤖 N) sits in its note's top-right corner, 4 px inside the border, over the
 // end of a long first line on a background as solid as the note's: nothing moves when it
@@ -13,7 +13,6 @@ const WINDOW = {width: 1280, height: 800};
 const PHONE = {width: 390, height: 844};
 const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
-const SETTLE_MS = 400;
 const ROBOT_INSET_PX = 4;
 // Browsers place boxes on a layout grid: 1/64 px in Chrome, 1/60 px in Firefox.
 const LAYOUT_STEP_PX = 1 / 60;
@@ -27,7 +26,6 @@ const LONG_LINE = 'abcdefghijklmnopqrstuvwxyz'.repeat(12);
 const DARK_ROBOT_COLOR = 'rgb(199, 210, 254)';
 const LIGHT_ROBOT_COLOR = 'rgb(67, 56, 202)';
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function settle(page) {
   await page.evaluate(frames => new Promise(resolve => {
@@ -175,7 +173,7 @@ async function arrivesAndGoesCase(page, ids) {
   const item = await page.evaluateHandle(() => [...document.querySelectorAll('#context-menu.is-visible .context-menu-item')]
     .find(node => node.querySelector('.context-menu-item-label').textContent.trim() === 'Reject All Suggested Tags'));
   await item.asElement().click();
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const gone = await robotLayout(page, ids.arrives);
   assert.equal(gone.robot, null, 'the robot goes with its last proposal');
@@ -195,7 +193,7 @@ async function editingCase(page, ids) {
   // Among the line's last letters, just left of the robot (or of the line's end, if it ends first).
   const click = {x: Math.min(editing.robot.left, firstLine.right) - BESIDE_ROBOT_PX, y: (firstLine.top + firstLine.bottom) / 2};
   await page.mouse.click(click.x, click.y);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const caret = await page.evaluate(async () => {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     const range = window.getSelection().getRangeAt(0).cloneRange();

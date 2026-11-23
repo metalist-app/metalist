@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Everything on the right of the window stands beside the scrollbar, never over it, and
 // covers no note (docs/ui/controls.md, "The right edge"; agreed 2026-10-25). The visible
@@ -19,7 +19,6 @@ const SCROLLBARS = ['always', 'overlay'];
 const NOTE_COUNT = 30;
 const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
-const SETTLE_MS = 400;
 // docs/ui/controls.md: the buttons 10 px from the visible right edge, 9 px from the chat;
 // floating messages 8 px left of the buttons; the reminder cards 18 px from the corner.
 const BUTTONS_EDGE_PX = 10;
@@ -33,7 +32,6 @@ const LAYOUT_STEP_PX = 1 / 60;
 const WHOLE_PIXEL_ROUNDING = 0.5;
 const OVERLAY_STYLE_ID = 'right-edge-overlay-scrollbars';
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function settle(page) {
   await page.evaluate(frames => new Promise(resolve => {
@@ -171,7 +169,7 @@ function checkRobotCorner(layout, label) {
 // R1: pressing the robot opens its note with the caret hidden.
 async function checkRobotPress(page, robotId, label) {
   await page.click(`.note[data-note-id="${robotId}"] .note-proposal-indicator`);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const state = await page.evaluate(async () => {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Image sizes from the note menu while editing (docs/ui/content-formatting.md,
 // docs/ui/interaction-principles.md): right-clicking an image in the note being
@@ -122,7 +122,7 @@ async function imageMenu(page, noteId, choice) {
     .map(node => node.textContent.trim()));
   if (choice === null) {
     await page.keyboard.press('Escape');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     return labels;
   }
   assert(labels.includes(choice), `the image menu offers ${choice}; it showed ${labels.join(' | ')}`);
@@ -182,7 +182,7 @@ async function typingUndoCase(page) {
   await reloadApp(page);
   await startEditingAtEndOf(page, ids.typed, 'Typed photo');
   await page.keyboard.type(' now');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const typed = await editState(page, ids.typed);
   assert(typed.text.startsWith('Typed photo now {'), `typing: ${typed.text}`);
   await imageMenu(page, ids.typed, 'Make Smaller');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import {installRequestMonitor, waitForAppQuiet} from './browser-app-idle.mjs';
+import { installRequestMonitor, waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // One editor per root note (multi-view editing step 4; docs/design/multi-view-editing.md,
 // "Step 4's cases"). Two browser tabs on one vault: "here" (the suite's page, in front) and "there"
@@ -14,7 +14,6 @@ const SHOWS_WITHIN_MS = 6000;
 const TAKES_OVER_WITHIN_MS = 10000;
 // Long enough for a moved note to have moved, had it not been kept in place.
 const WAITS_AT_LEAST_MS = 4000;
-const SETTLE_MS = 800;
 // The other tab is in the background, where animation frames (waitForFunction's default) never come.
 const BACKGROUND_POLL_MS = 100;
 // A typed search's lock (edit_locks.py SEARCH_LOCK_SECONDS, 5 s) plus a status check and its refresh.
@@ -65,7 +64,7 @@ function noteTop(page, id) {
 
 async function scrollNoteTopTo(page, id, viewportY) {
   await page.evaluate((id, y) => window.scrollBy(0, document.querySelector(`[data-note-id="${id}"]`).getBoundingClientRect().top - y), id, viewportY);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 function assertAt(label, what, actual, expected) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Edit tag relationships (app/services/agent/skills/help-ontology.md, "Relationship dialogs"), as reported on 2026-10-22:
 // - with no focus tag the columns' + buttons are dimmed and say why, and pressing one
@@ -13,7 +13,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // - a condition of several parts shows one part per line, held together by a bracket,
 //   so it reads as one condition; a long part wraps instead of being cut off.
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 const FOCUS = 'zq-copy-paste';
@@ -33,7 +32,6 @@ const GROUPED_PARTS = ['zq-shortcut-key', '"pasted text"', '/paste(d)?/',
 const RULES = [`(${GROUPED_PARTS.join(' ')}) => ${FOCUS}`, `zq-clipboard-key => ${FOCUS}`];
 // A desktop window, where the short parts fit on one line.
 const WIDE_VIEWPORT = {width: 1440, height: 900};
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -102,7 +100,7 @@ async function noFocusCase(page) {
   assert.deepEqual(hints, ['Pick a focus tag first: search for one above', 'Pick a focus tag first: search for one above'],
     'the condition and implied columns say how to get a focus tag');
   await page.click('[data-action="add-left"]');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const dialogShown = await page.evaluate(() => {
     const input = document.querySelector('#ontology-dialog-input');
     return input !== null && input.offsetParent !== null;

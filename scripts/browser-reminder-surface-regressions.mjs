@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // The Reminders popup handles its own clicks (docs/ui/reminders.md): pressing
 // "Dismiss" while a note is being edited clears the reminder on the first press,
@@ -8,11 +8,9 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 400;
 const MS_PER_MINUTE = 60 * 1000;
 const ACKNOWLEDGE_SELECTOR = '#reminder-surface [data-reminder-surface-action="acknowledge"]';
 const OPEN_REMINDERS_SELECTOR = '#reminder-surface [data-reminder-surface-open-registry]';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -74,7 +72,7 @@ export async function checkReminderSurfaceWhileEditing(page) {
     assert.deepEqual(await modeState(page), {editing: true, current: noteId}, 'the note is being edited');
 
     await page.click(ACKNOWLEDGE_SELECTOR);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     assert.equal((await reminderIds(page)).includes(reminderId), false, 'one press of Dismiss clears the reminder');
     assert.deepEqual(await modeState(page), {editing: true, current: noteId}, 'the note stays in edit mode');
@@ -85,7 +83,7 @@ export async function checkReminderSurfaceWhileEditing(page) {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await page.waitForSelector(OPEN_REMINDERS_SELECTOR, {visible: true});
     // The popup draws its items again as the reminder snapshot refreshes; press once it has settled.
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     assert.equal((await modeState(page)).editing, true, 'still editing when the second reminder shows');
     await page.click(OPEN_REMINDERS_SELECTOR);
@@ -93,7 +91,7 @@ export async function checkReminderSurfaceWhileEditing(page) {
     await idle(page);
     assert.equal((await modeState(page)).editing, false, 'opening Reminders leaves edit mode');
     await page.keyboard.press('Escape');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
   }, async () => {
     await page.evaluate(async ({noteId, reminderId}) => {
@@ -163,13 +161,13 @@ async function openReminders(page) {
     await CommandPalette.openReminders({search: ''});
   });
   await page.waitForSelector('#reminder-title', {visible: true});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
 async function closeDialogs(page) {
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -183,7 +181,7 @@ export async function checkReminderCardsBehindDialogs(page) {
     await page.waitForSelector('[data-app-ready="true"]');
     await idle(page);
     await page.waitForSelector(CARD_SELECTOR, {visible: true});
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     // 5: with no dialog open the card floats above the page.
     const card = await cardBox(page);
     const corner = await stackCorner(page);
@@ -202,7 +200,7 @@ export async function checkReminderCardsBehindDialogs(page) {
     // 3: a reminder comes due while the dialog is open: behind it.
     reminders.push(await createDueReminder(page, 'Water the plants'));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     const cards = await page.$$eval(CARD_SELECTOR, items => items.map(item => {
       const rect = item.getBoundingClientRect();
@@ -221,10 +219,10 @@ export async function checkReminderCardsBehindDialogs(page) {
       `2: in the same corner (${JSON.stringify(cornerNow)} instead of ${JSON.stringify(corner)})`);
     const before = (await reminderIds(page)).length;
     // The cards draw again as the reminder snapshot refreshes; press once they have settled.
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     await page.click(ACKNOWLEDGE_SELECTOR);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     assert.equal((await reminderIds(page)).length, before - 1, '2: Dismiss works on the first press');
 
@@ -236,7 +234,7 @@ export async function checkReminderCardsBehindDialogs(page) {
     });
     await page.click(OPEN_REMINDERS_SELECTOR);
     await page.waitForSelector('#reminder-modal', {visible: true});
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     assert.equal((await topAt(page, title)).isCard, false, '6: Reminders opens over the card');
     assert.deepEqual(await dialogButtonsReachable(page, '#reminder-modal'), [], '6: no button of Reminders is covered');

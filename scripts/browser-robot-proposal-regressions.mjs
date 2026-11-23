@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
@@ -14,8 +14,6 @@ const REQUESTS_QUIET_MS = 300;
 // Suggested Tags for exactly what it counts: one undo step, nothing opens,
 // collapses or scrolls, and a note being edited keeps its caret.
 
-const SETTLE_MS = 400;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -82,7 +80,7 @@ async function robotPoint(page, noteId) {
   });
   if (!isOnScreen) {
     await page.evaluate(id => document.querySelector(`.note[data-note-id="${id}"]`).scrollIntoView({block: 'center'}), noteId);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
   }
   const point = await page.$eval(`.note[data-note-id="${noteId}"] > .note-proposal-indicator`, robot => {
     const box = robot.getBoundingClientRect();
@@ -111,7 +109,7 @@ function caretTextOffset(page, noteId) {
 
 async function leaveEditing(page) {
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -125,7 +123,7 @@ async function chooseMenuItem(page, label) {
   for (const item of items) {
     if (await item.$eval('.context-menu-item-label', node => node.textContent) === label) {
       await item.click();
-      await pause(SETTLE_MS);
+      await waitForAppFinished(page);
       await idle(page);
       return;
     }
@@ -135,7 +133,7 @@ async function chooseMenuItem(page, label) {
 
 async function clickRobotCase(page, ids) {
   await page.evaluate(id => document.querySelector(`.note[data-note-id="${id}"]`).scrollIntoView({block: 'center'}), ids.root);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const before = await viewState(page, ids);
   assert.deepEqual(before.notes.root, {collapsed: true, robot: '🤖 4', tags: 'travel'}, 'the robot counts the hidden children');
   assert.equal(before.notes.days, 'hidden');
@@ -144,10 +142,10 @@ async function clickRobotCase(page, ids) {
   // A hand's click: the press opens the note for editing well before the release.
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   await page.mouse.up();
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const after = await viewState(page, ids);
   assert.equal(after.editingNoteId, ids.root, 'the note opens for editing, as before');
@@ -178,7 +176,7 @@ async function clickRobotOnOpenNoteCase(page, ids) {
   const point = await robotPoint(page, ids.day1);
   const before = await viewState(page, ids);
   await page.mouse.click(point.x, point.y);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const after = await viewState(page, ids);
   assert.equal(after.editingNoteId, ids.day1, 'clicking opens the note for editing, as before');
@@ -209,9 +207,9 @@ async function robotEditsTheHighestNoteWithProposalsCase(page, plan, ids) {
   assert.deepEqual(before.notes.root, {collapsed: true, robot: '🤖 1', tags: ''});
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.mouse.up();
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const after = await viewState(page, {root: plan.plan, bags: plan.bags});
   assert.equal(after.editingNoteId, plan.bags, 'the first note with proposals is edited, not the pressed one');
@@ -228,21 +226,21 @@ async function robotEditsTheHighestNoteWithProposalsCase(page, plan, ids) {
 
 async function acceptAllCase(page, ids) {
   await page.evaluate(id => document.querySelector(`.note[data-note-id="${id}"]`).scrollIntoView({block: 'center'}), ids.root);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const before = await viewState(page, ids);
   assert.deepEqual(before.notes.root, {collapsed: true, robot: '🤖 4', tags: 'travel'});
 
   // Elsewhere on the note: the note menu, as before.
   const rootBox = await (await page.$(`.note[data-note-id="${ids.root}"] > .note-content`)).boundingBox();
   await page.mouse.click(rootBox.x + 10, rootBox.y + rootBox.height / 2, {button: 'right'});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert((await menuLabels(page)).includes('Copy Note'), 'right-clicking the note itself opens the note menu');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 
   const point = await robotPoint(page, ids.root);
   await page.mouse.click(point.x, point.y, {button: 'right'});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.deepEqual(await menuLabels(page), ['Accept All Suggested Tags', 'Reject All Suggested Tags']);
   assert.equal((await viewState(page, ids)).editingNoteId, null, 'right-clicking the robot does not open the note');
   await chooseMenuItem(page, 'Accept All Suggested Tags');
@@ -256,7 +254,7 @@ async function acceptAllCase(page, ids) {
   await page.keyboard.down('Meta');
   await page.keyboard.press('z');
   await page.keyboard.up('Meta');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const undone = await viewState(page, ids);
   assert.deepEqual(undone.notes.root, {collapsed: true, robot: '🤖 4', tags: 'travel'}, 'one undo restores them all');
@@ -276,7 +274,7 @@ async function rejectAllWhileEditingCase(page, ids) {
   assert.equal(caretBefore, 5);
   const point = await robotPoint(page, ids.root);
   await page.mouse.click(point.x, point.y, {button: 'right'});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal(await caretTextOffset(page, ids.root), caretBefore, 'right-clicking the robot leaves the caret');
   await chooseMenuItem(page, 'Reject All Suggested Tags');
   const after = await viewState(page, ids);
@@ -291,7 +289,7 @@ async function rejectAllWhileEditingCase(page, ids) {
 // Editing another note: it is saved first, and stays edited.
 async function acceptAllWhileEditingAnotherCase(page, ids, other) {
   await page.evaluate(id => document.querySelector(`.note[data-note-id="${id}"]`).scrollIntoView({block: 'center'}), other.root);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.click(`.note[data-note-id="${ids.root}"] > .note-content`);
   await page.waitForSelector(`.note.editing[data-note-id="${ids.root}"]`);
   await idle(page);
@@ -306,7 +304,7 @@ async function acceptAllWhileEditingAnotherCase(page, ids, other) {
   await page.keyboard.type(' and more');
   const point = await robotPoint(page, other.root);
   await page.mouse.click(point.x, point.y, {button: 'right'});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await chooseMenuItem(page, 'Accept All Suggested Tags');
   const after = await viewState(page, {...other, edited: ids.root});
   assert.equal(after.editingNoteId, ids.root, 'the edited note stays edited');

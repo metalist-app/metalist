@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Deleting or cutting a note other notes reference (docs/ui/references.md):
 // MetaList asks first, saying how many notes would have broken references
@@ -9,7 +9,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // before, and one undo brings the note back. An unreferenced note is deleted
 // or cut at once, as before.
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -79,7 +78,7 @@ function dialog(page) {
 
 async function answer(page, button) {
   await page.click(button === 'cancel' ? '#confirmation-cancel-btn' : '#confirmation-submit-btn');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -96,7 +95,7 @@ async function shortcut(page, key) {
   await page.keyboard.down('Meta');
   await page.keyboard.press(key);
   await page.keyboard.up('Meta');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -109,7 +108,7 @@ async function menuDelete(page, noteId) {
   const element = item.asElement();
   assert.notEqual(element, null, 'the menu offers Delete Note');
   await element.click();
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -258,7 +257,7 @@ async function editedShapesCase(page) {
   await startEditing(page, ids.source);
   await shortcut(page, 'Enter');
   await page.keyboard.type('Just added');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await shortcut(page, 'Backspace');
   const added = await page.evaluate(() => [...document.querySelectorAll('.note > .note-content')].some(node => node.textContent.includes('Just added')));
   assert.equal(added, false, 'a just-added note: deleted');
@@ -273,7 +272,7 @@ async function searchFor(page, query) {
   await pause(1200);
   await idle(page);
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 // In a tag search: edit a matching note, copy its selected text, click it

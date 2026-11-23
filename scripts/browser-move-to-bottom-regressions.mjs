@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
@@ -12,12 +12,10 @@ const REQUESTS_QUIET_MS = 300;
 // sibling, a root in a search after the last matching root. Moving the note
 // being edited saves it and leaves edit mode. ⌘Z puts it back.
 
-const SETTLE_MS = 1500;
 // Positions are compared to the pixel; 1px covers sub-pixel rounding only.
 const EXACT_PX = 1;
 const SEARCH_TAG = 'movebottomfixture';
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function paragraphs(label, count) {
   return Array.from({length: count}, (_, index) =>
@@ -89,7 +87,7 @@ async function scrollNoteTopTo(page, prefix, viewportY) {
   const rect = await noteRect(page, prefix);
   assert.notEqual(rect, null, `"${prefix}" should be loaded`);
   await page.evaluate(delta => window.scrollBy(0, delta), rect.top - viewportY);
-  await pause(400);
+  await waitForAppFinished(page);
 }
 
 function startScrollSampling(page) {
@@ -128,7 +126,7 @@ async function moveToBottomFromMenu(page, prefix) {
   const moveGroup = (await find('Move')).asElement();
   if (moveGroup !== null && (await moveGroup.evaluate(node => node.textContent.trim())).startsWith('Move›')) {
     await moveGroup.hover();
-    await pause(400);
+    await waitForAppFinished(page);
   }
   const item = (await find('Move to Bottom')).asElement();
   assert.notEqual(item, null, `"${prefix}": the menu should offer Move to Bottom`);
@@ -211,10 +209,10 @@ async function shortListSearchCase(page) {
   await page.click('#search-input');
   // The search runs as you type (Enter would add a note at the top).
   await page.keyboard.type(SEARCH_TAG);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   await page.keyboard.press('Escape');
-  await pause(300);
+  await waitForAppFinished(page);
   assert.deepEqual(await order(page, '#notes-container > .note'), ['Listed 1', 'Listed 2', 'Listed 3'], 'short list: the search should show the three listed notes');
   const first = await noteRect(page, 'Listed 1:');
   const third = await noteRect(page, 'Listed 3:');
@@ -233,10 +231,10 @@ async function clearSearch(page) {
   await page.focus('#search-input');
   await page.evaluate(() => document.getElementById('search-input').select());
   await page.keyboard.press('Backspace');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   await page.keyboard.press('Escape');
-  await pause(300);
+  await waitForAppFinished(page);
 }
 
 // ⇧⌘↓ on the note being edited: the edit is saved, edit mode ends, the note
@@ -256,10 +254,10 @@ async function editingShortcutCase(page) {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     return mode.isEditing && !mode.isLoading;
   });
-  await pause(400);
+  await waitForAppFinished(page);
   // The click put the caret at the end of the line (no End key: Firefox scrolls the page on it).
   await page.keyboard.type(' edited');
-  await pause(400);
+  await waitForAppFinished(page);
   assertAt('editing, ⇧⌘↓ (setup)', '"Root 10" before the shortcut', (await noteRect(page, 'Root 10 paragraph 1:')).top, moved.top);
   await page.keyboard.down('Meta');
   await page.keyboard.down('Shift');
@@ -289,7 +287,7 @@ export async function checkMoveToBottom(page) {
       if (!(error instanceof assert.AssertionError)) throw error;
       failures.push(`${name}: ${error.message}`);
       await page.keyboard.press('Escape');
-      await pause(500);
+      await waitForAppFinished(page);
     }
   };
   await runThenCleanUp('move to bottom', async () => {

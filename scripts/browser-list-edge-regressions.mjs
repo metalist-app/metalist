@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
@@ -13,13 +13,11 @@ const REQUESTS_QUIET_MS = 300;
 // first leaves edit mode, saving the note. Go to Bottom in the background menu
 // does what the down arrow does.
 
-const SETTLE_MS = 1200;
 // Positions are compared to the pixel; 1px covers sub-pixel rounding only.
 const EXACT_PX = 1;
 const TALL_TAG = 'edgetallfixture';
 const SHORT_TAG = 'edgeshortfixture';
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -69,10 +67,10 @@ async function search(page, query) {
   await page.keyboard.press('Backspace');
   // The search runs as you type (Enter would add a note at the top).
   if (query.length > 0) await page.keyboard.type(query);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   await page.keyboard.press('Escape');
-  await pause(300);
+  await waitForAppFinished(page);
 }
 
 function pageState(page) {
@@ -175,10 +173,10 @@ async function editAtEndOfLine(page, prefix) {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     return mode.isEditing && !mode.isLoading;
   });
-  await pause(400);
+  await waitForAppFinished(page);
   // The click put the caret at the end of the line.
   await page.keyboard.type(' edited');
-  await pause(400);
+  await waitForAppFinished(page);
 }
 
 async function assertSavedAfterReload(page, label, prefix) {
@@ -228,7 +226,7 @@ async function menuGoToBottomCase(page) {
     const item = await page.evaluateHandle(({menu, label}) => [...document.querySelectorAll(`${menu} .context-menu-item`)]
       .find(node => node.querySelector('.context-menu-item-label').textContent.trim() === label), {menu, label});
     await item.asElement().click();
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
   }
   await idle(page);
   assertAtBottom('menu Go to Bottom', await pageState(page), 'Short 3');
@@ -244,7 +242,7 @@ export async function checkListEdges(page) {
       if (!(error instanceof assert.AssertionError)) throw error;
       failures.push(`${name}: ${error.message}`);
       await page.keyboard.press('Escape');
-      await pause(500);
+      await waitForAppFinished(page);
     }
   };
   await runThenCleanUp('list edge', async () => {

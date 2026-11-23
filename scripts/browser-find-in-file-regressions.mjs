@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // Find (Cmd+F) inside files (docs/ui/find.md, "Inside files"; the cases agreed 2026-11-01):
@@ -23,7 +23,7 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 const WINDOW = {width: 1100, height: 1400};
 const REQUESTS_QUIET_MS = 300;
 const TYPING_SETTLE_MS = 500;
-const SETTLE_MS = 400;
+const GATE_HELD_SETTLE_MS = 400;
 const FIXTURE_TAG = 'findinfilefixture';
 const LEASE_PAGES = [
   'Lease agreement between the landlord and Sam Rivera for the flat on Harbor Road.',
@@ -148,7 +148,7 @@ async function typeFind(page, text) {
 
 async function pressNext(page) {
   await page.keyboard.press('Enter');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -233,7 +233,7 @@ async function stopInFoldedNote(page, ids) {
 async function closingCleansUp(page, ids) {
   const opened = await state(page, ids);
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const closed = await state(page, ids);
   assert.equal(closed.count, null, '4: Escape closes find');
@@ -257,7 +257,7 @@ async function searchSnippetGivesWay(page, ids) {
   assert.match(onFile.card.findSnippet, /Harbor Road/, '5: find\'s snippet shows while find stops on the file');
   assert.equal(onFile.card.searchSnippetShown, false, '5: in place of the search\'s');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const closed = await state(page, ids);
   assert.equal(closed.card.findSnippet, null, '5: closing find, its snippet goes');
@@ -271,7 +271,7 @@ async function snippetTextIsNoNoteText(page, ids) {
   const found = await state(page, ids);
   assert.match(found.count, / of 2$/, '6: the shown snippet\'s words count only as their file (the card and the folded note\'s)');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -305,7 +305,7 @@ async function snippetStaysWhileTyping(page, ids) {
   });
   assert.equal(missing, 0, '7: the snippet never left the page while typing');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -351,7 +351,7 @@ async function loadingWordsAreNoText(page, ids) {
   assert.equal(shown.count, '1 of 1', '8: the caption\'s "loading" is the one stop');
   assert.equal(shown.currentText.toLowerCase(), 'loading', '8: marked in the caption');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -411,7 +411,8 @@ async function typingOnAfterAFarFileMatch(page) {
     await page.keyboard.type(FAR_WORD);
     await page.waitForFunction(far => document.getElementById('find-in-list-count').textContent === '1 of 1'
       && document.querySelector(`#notes-container .note[data-note-id="${far}"] .note-find-snippet`) !== null, {timeout: FAR_FIND_TIMEOUT_MS}, ids.far);
-    await pause(SETTLE_MS);
+    // A pause on purpose: the gate says busy for this whole case, so MetaList never counts as finished.
+    await pause(GATE_HELD_SETTLE_MS);
     assert.deepEqual(await shown(), {count: '1 of 1', isCurrentTheFar: true, isFarOnPage: true}, 'find loads the far match and shows it');
     await page.keyboard.type(' l');
     await pause(FAR_TYPED_ON_SETTLE_MS);

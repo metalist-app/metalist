@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Switching tabs: after each switch, the notes shown, the search box and the
 // server's active tab all belong to the tab that was picked.
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 // Each tab is switched to and from this many times.
@@ -16,7 +15,6 @@ const TAB_QUERIES = ['scratchpad', 'todo'];
 const MARKUP_QUERY = '"<b>x</b>"';
 // A folder (a tag ending in /) one of the notes is filed in.
 const FOLDER = 'Tabswitchfolder/';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -191,7 +189,7 @@ async function checkDuplicateCopiesEverything(page, firstTabId) {
   await showTabList(page);
   const plus = `#search-contexts-list .tab-context-item[data-tab-id="${firstTabId}"] .duplicate-context`;
   await page.waitForSelector(plus, {visible: true});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.click(plus);
   await idle(page);
   const duplicateTabId = (await viewState(page)).activeTabId;
@@ -233,10 +231,10 @@ async function pointAtTheOpenList(page, rowSelector) {
   const zone = await (await page.$('#tab-hover-zone')).boundingBox();
   await page.mouse.move(zone.x + zone.width / 2, zone.y + zone.height / 2);
   await page.waitForSelector(rowSelector, {visible: true});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const row = await (await page.$(rowSelector)).boundingBox();
   await page.mouse.move(row.x + row.width / 2, row.y + row.height / 2);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 function tabOrder(page) {
@@ -289,7 +287,7 @@ async function clickTab(page, tabId) {
   const zone = await (await page.$('#tab-hover-zone')).boundingBox();
   await page.mouse.move(zone.x + zone.width / 2, zone.y + zone.height / 2);
   await page.waitForSelector(`#search-contexts-list .tab-context-item[data-tab-id="${tabId}"]`, {visible: true});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.click(`#search-contexts-list .tab-context-item[data-tab-id="${tabId}"] .tab-context-query`);
   await idle(page);
 }
@@ -424,7 +422,7 @@ export async function checkTabSwitching(page) {
     await checkEnterOverTheListMakesANewContext(page, label);
     // Not with the cursor in the search box,
     await page.click('#search-input');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await checkEnterInTheSearchBoxMakesNoContext(page, label, 'cursor in the search box');
     // with search suggestions open under it or not,
     await clickAndSelectAll(page, '#search-input');

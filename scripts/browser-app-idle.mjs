@@ -242,6 +242,13 @@ async function untilIdle(page, quiet, timeoutMs) {
   }
 }
 
+// MetaList has finished what it was asked (isAppIdle with everything it put off done): what a
+// step waits for after a key, a click or anything else that starts work, in place of a fixed
+// pause. waitForAppQuiet is the same wait under its older name, with a time it no longer reads.
+export async function waitForAppFinished(page) {
+  await untilIdle(page, {quietMs: 0, startedAt: Date.now()}, page.getDefaultTimeout());
+}
+
 // MetaList is idle and has been quiet for quietMs (see isAppIdle): what a step
 // waits for before it reloads, reads the server, or checks that nothing else changes.
 export async function waitForAppQuiet(page, quietMs) {

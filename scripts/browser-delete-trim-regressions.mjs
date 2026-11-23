@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // Deleting notes in bulk takes their files with them (the maintainer, 2026-11-18; before, the
@@ -12,7 +12,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 // search, the command palette's Delete Notes (Current View)…, confirm.
 
 const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 300;
 const PALETTE_OPEN_MS = 400;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
@@ -192,7 +191,7 @@ async function checkDeleteInView(page) {
   await page.keyboard.up('Meta');
   await pause(PALETTE_OPEN_MS);
   await page.keyboard.type(DELETE_IN_VIEW);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.keyboard.press('Enter');
   await page.waitForSelector('#confirmation-submit-btn', {visible: true});
   const said = await page.$eval('#confirmation-modal .alphabetize-root-notes-warning p', text => text.textContent);

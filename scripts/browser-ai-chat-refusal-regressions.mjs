@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // A Send the server refuses before it starts the turn (the AI not set up, the
 // active tab changed, a message it rejects) stays on screen with the server's
@@ -16,7 +16,6 @@ const REFUSAL_STATUS = 409;
 const REFUSAL_DETAIL = 'Active MetaList tab changed before Send';
 const ANSWER = 'Fake answer';
 const SETTLE_MS = 300;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function installFakeServer(page) {
     await page.evaluate(async ({status, detail, answer}) => {
@@ -116,7 +115,7 @@ export async function checkAiChatRefusal(page) {
         assert.deepEqual(await shownChat(page), afterThreeRefusals, 'two refusals stay in order above the next answer');
 
         await page.click('#ai-chat-close');
-        await pause(SETTLE_MS);
+        await waitForAppFinished(page);
         await page.click('#chat-toggle-button');
         await waitForAppQuiet(page, SETTLE_MS);
         assert.deepEqual(await shownChat(page), afterThreeRefusals, 'closing and reopening the chat keeps refused turns');

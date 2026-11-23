@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // The folders tab only shows or hides the tree (docs/ready-to-build/folders-tab-and-multiple-folders.md
@@ -12,7 +12,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 // Server-only: older saved states with folder contexts (tests/unit/test_folders_tab.py).
 
 const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 300;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
 // Every note of the suite carries it, so its search shows only them.
@@ -30,7 +29,6 @@ const TODO_EVERY = 2;
 // Far enough down the column that a jump to the top would show.
 const SCROLLED_Y = 600;
 const EMPTY_LABEL = '(empty)';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -127,7 +125,7 @@ function shown(state, ids) {
 
 async function scrollTo(page, y) {
   await page.evaluate(top => window.scrollTo(0, top), y);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 // Every frame while an action runs: whether the tree shows, the search box, and where the column is.
@@ -163,7 +161,7 @@ async function showTabList(page) {
 async function clickInList(page, selector) {
   await showTabList(page);
   await page.waitForSelector(selector, {visible: true});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.click(selector);
   await idle(page);
 }

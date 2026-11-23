@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
@@ -78,7 +78,7 @@ export async function checkSearchInputRejected(page) {
   // Enter outside the search field adds a note with the search's tags: the
   // same polite explanation, no note, no fatal error.
   await page.mouse.click(5, 400);
-  await pause(300);
+  await waitForAppFinished(page);
   await page.keyboard.press('Enter');
   await idle(page);
   const createBanner = await bannerText(page);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Sorted tabs: which new root notes may be added, the order staying frozen
 // while a note is edited, and the surrounding notes staying on screen when the
@@ -56,9 +56,9 @@ async function runPaletteCommand(page, query) {
   await page.keyboard.down('Meta');
   await page.keyboard.press('/');
   await page.keyboard.up('Meta');
-  await pause(400);
+  await waitForAppFinished(page);
   await page.keyboard.type(query);
-  await pause(300);
+  await waitForAppFinished(page);
   await page.keyboard.press('Enter');
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
 }
@@ -80,7 +80,7 @@ async function waitForEditing(page, noteId) {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     return mode.isEditing && mode.currentNoteId === noteId && !mode.isLoading;
   }, {}, noteId);
-  await pause(400);
+  await waitForAppFinished(page);
 }
 
 function rootOrder(page) {
@@ -408,7 +408,7 @@ export async function checkSortedTabs(page) {
       failures.push(`${name}: ${error.message}`);
       if ((await modeState(page)).isEditing) {
         await page.keyboard.press('Escape');
-        await pause(500);
+        await waitForAppFinished(page);
       }
     }
   };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Floating controls pressed while a note is being edited (docs/ui/interaction-principles.md):
 // - a floating message's × closes it on the first press and leaves the note in edit mode,
@@ -8,14 +8,12 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // - Zoom Image is full screen, so opening it saves and leaves the note first
 //   (principle 6), and its × then closes it on the first press.
 
-const SETTLE_MS = 400;
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
 // Where in the image the menu is opened: its middle.
 const MIDDLE = 0.5;
 // A 48×48 red PNG (as in browser-image-menu-regressions.mjs).
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAQklEQVR4nO3OQQ0AIAwAsQlDBLKRhQuOR5MK6Jy9vjL5QEhISKgeCAkJCdUDISEhoXogJCQkVA+EhISE6oGQkNBjF21V9KbVaAsfAAAAAElFTkSuQmCC';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -67,11 +65,11 @@ async function bannerCase(page, noteId) {
   });
   await page.waitForSelector('.floating-message.is-shown .floating-message-close', {visible: true});
   // The card fades in; press its × once it has settled, with a real mouse press.
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const close = await (await page.$('.floating-message .floating-message-close')).boundingBox();
   assert.notEqual(close, null, 'the card shows its ×');
   await page.mouse.click(close.x + close.width / 2, close.y + close.height / 2);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   assert.equal(await page.$('.floating-message'), null, 'one press of × closes the card');
   assert.deepEqual(await modeState(page), {editing: true, current: noteId}, 'the note stays in edit mode');
@@ -96,11 +94,11 @@ async function zoomCase(page, noteId) {
   await page.waitForSelector('.image-zoom-overlay', {visible: true});
   await idle(page);
   assert.equal((await modeState(page)).editing, false, 'opening Zoom Image saves and leaves the note');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const zoomClose = await (await page.$('.image-zoom-overlay .image-zoom-close')).boundingBox();
   assert.notEqual(zoomClose, null, 'the zoom shows its ×');
   await page.mouse.click(zoomClose.x + zoomClose.width / 2, zoomClose.y + zoomClose.height / 2);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   assert.equal(await page.$('.image-zoom-overlay'), null, 'one press of × closes the zoom');
 }

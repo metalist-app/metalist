@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 // Requests count as quiet after this long without one starting or ending.
 const REQUESTS_QUIET_MS = 300;
@@ -19,11 +19,9 @@ const REQUESTS_QUIET_MS = 300;
 // proposals float under it. Right-click never shows the browser's own menu.
 // The AI's answer is stubbed: no request reaches a provider.
 
-const SETTLE_MS = 400;
 const ITEM = 'Suggest Tags with AI';
 const TEST_KEY = 'sk-test-0123456789abcdefghijklmnop';
 const PRIVATE_TAG = 'zorb-private';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppQuiet(page, REQUESTS_QUIET_MS);
@@ -101,7 +99,7 @@ async function sendSuggestionLine(page, line) {
     }
     test.stream.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\n'));
   }, line);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function answerSuggestionRequest(page, line) {
@@ -110,7 +108,7 @@ async function answerSuggestionRequest(page, line) {
     window.aiNoteTagTest.stream.close();
     window.aiNoteTagTest.stream = null;
   });
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -174,7 +172,7 @@ async function startEditing(page, noteId) {
 
 async function leaveEditing(page) {
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   assert.equal(await page.evaluate(async () => {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
@@ -192,7 +190,7 @@ async function openNoteMenu(page, noteId) {
   const box = await (await page.$(`[data-note-id="${noteId}"] > .note-content`)).boundingBox();
   await page.mouse.click(box.x + box.width - 20, box.y + Math.min(box.height / 2, 12), {button: 'right'});
   await page.waitForSelector('.context-menu.is-visible', {timeout: 5_000});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   return menuLabels(page);
 }
 
@@ -200,7 +198,7 @@ async function openNoteMenu(page, noteId) {
 async function rightClickTagBarEnd(page, noteId) {
   const box = await (await page.$(`.note.editing[data-note-id="${noteId}"] .note-tag-bar-input`)).boundingBox();
   await page.mouse.click(box.x + box.width - 30, box.y + box.height / 2, {button: 'right'});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -217,7 +215,7 @@ async function placeCaretAtTextEnd(page, noteId) {
 
 async function closeMenu(page) {
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal(await page.$('.context-menu.is-visible'), null, 'Escape closes the menu');
 }
 
@@ -228,14 +226,14 @@ async function chooseItem(page, choice) {
     if (await item.$eval('.context-menu-item-label', label => label.textContent) === ITEM) {
       assert.equal(await item.$eval('.context-menu-item-icon', icon => icon.textContent), '🤖', 'the robot icon');
       await item.click();
-      await pause(SETTLE_MS);
+      await waitForAppFinished(page);
       if (choice !== undefined) {
         const entries = await page.$$('.context-menu-submenu.is-visible .context-menu-item');
         const labels = [];
         for (const entry of entries) labels.push(await entry.$eval('.context-menu-item-label', label => label.textContent));
         assert.deepEqual(labels, ['This Note', 'This Note and Its Children'], 'a note with children: a submenu');
         await entries[labels.indexOf(choice)].click();
-        await pause(SETTLE_MS);
+        await waitForAppFinished(page);
       }
       return;
     }
@@ -264,7 +262,7 @@ async function typeInTagBar(page, text) {
   await page.click('.note.editing .note-tag-bar-input');
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
   await page.keyboard.type(text);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 // Records, after every handler, whether the browser's own menu was prevented.
@@ -303,7 +301,7 @@ async function privacyCase(page, ids) {
   // Clear the tag bar itself (the note menu's right-click moved focus to the text).
   await page.$eval('.note.editing .note-tag-bar-input', input => { input.focus(); input.select(); });
   await page.keyboard.press('Backspace');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal(await page.$eval('.note.editing .note-tag-bar-input', input => input.value.trim()), '');
   assert((await openNoteMenu(page, ids.privateNote)).includes(ITEM), 'removing the tag brings it back');
   await closeMenu(page);
@@ -428,7 +426,7 @@ async function acceptFromNoteMenuCase(page, ids) {
 // remaining: the proposals left in the row once the tag is accepted.
 async function acceptSuggestionKeepingEdit(page, noteId, tag, typed, remaining) {
   await page.click(`.note.editing[data-note-id="${noteId}"] .note-tag-proposal-accept[data-proposal="${tag}"]`);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const accepted = await screenState(page, noteId);
   assert(accepted.tagBar.value.split(/\s+/u).includes(tag), `+ puts ${tag} in the tag bar: ${JSON.stringify(accepted.tagBar.value)}`);
@@ -449,20 +447,20 @@ async function acceptFromTagBarCase(page, ids) {
   const inputSelector = `.note.editing[data-note-id="${ids.acceptFromTagBar}"] .note-tag-bar-input`;
   await startEditing(page, ids.acceptFromTagBar);
   await page.click(inputSelector);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await rightClickTagBarEnd(page, ids.acceptFromTagBar);
   await chooseItem(page);
   // While the AI works: tags typed in the tag bar, wider than the bar.
   await page.keyboard.press('End');
   await page.keyboard.type(TYPED_TAGS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   // Back to the start, so the caret moving is the change under test.
   await page.keyboard.press('Home');
   assert.equal(await page.$eval(inputSelector, input => input.scrollWidth > input.clientWidth), true, 'the tags are wider than the bar');
   await answerSuggestionRequest(page, {type: 'tags', tags: ['kyoto', 'bar-accepted']});
   assert.deepEqual((await screenState(page, ids.acceptFromTagBar)).row, ['kyoto', 'bar-accepted [new]']);
   await page.click(`${inputSelector.replace(' .note-tag-bar-input', '')} .note-tag-proposal-accept[data-proposal="bar-accepted"]`);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const accepted = await page.$eval(inputSelector, input => ({
     value: input.value, caret: [input.selectionStart, input.selectionEnd], isFocused: document.activeElement === input,
@@ -521,7 +519,7 @@ async function withChildrenCase(page) {
   await page.keyboard.down('Meta');
   await page.keyboard.press('z');
   await page.keyboard.up('Meta');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   for (const id of [family.parent, family.first, family.second]) {
     assert.equal((await screenState(page, id)).robot, null, 'one undo removes every added proposal');
@@ -536,7 +534,7 @@ async function tagBarCase(page, ids) {
   const inputSelector = `.note.editing[data-note-id="${ids.fromTagBar}"] .note-tag-bar-input`;
   await startEditing(page, ids.fromTagBar);
   await page.$eval(inputSelector, input => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); });
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 
   // On a tag's letters: its own menu, as before.
   const tagPoint = await page.$eval(inputSelector, input => {
@@ -546,13 +544,13 @@ async function tagBarCase(page, ids) {
   });
   await page.mouse.click(tagPoint.x, tagPoint.y, {button: 'right'});
   await page.waitForSelector('.context-menu.is-visible', {timeout: 5_000});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.deepEqual(await menuLabels(page), ['Edit Tag Relationships…'], "a tag's letters open its tag menu");
   await closeMenu(page);
 
   // Past the tags: the tag bar's menu, and the tag bar stays as it was.
   await page.$eval(inputSelector, input => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); });
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const ready = await screenState(page, ids.fromTagBar);
   assert.equal(ready.tagBar.isFocused, true);
   await rightClickTagBarEnd(page, ids.fromTagBar);
@@ -586,9 +584,9 @@ const px = value => Math.round(value * 100) / 100;
 async function floatingCase(page, ids) {
   // Into the long note near its top, so its end (and tag bar) lie far below the window.
   await page.evaluate(id => document.querySelector(`[data-note-id="${id}"]`).scrollIntoView({block: 'center'}), ids.long);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.evaluate(id => window.scrollBy(0, document.querySelector(`[data-note-id="${id}"]`).getBoundingClientRect().top - 200), ids.long);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const line = await (await page.$(`[data-note-id="${ids.long}"] > .note-content p:nth-child(3)`)).boundingBox();
   await page.mouse.click(line.x + 20, line.y + line.height / 2);
   await page.waitForSelector(`.note.editing[data-note-id="${ids.long}"] .note-tag-bar-input`);
@@ -620,7 +618,7 @@ async function floatingCase(page, ids) {
   // Reject proposals until one line is left: the tag bar comes down with the row.
   for (let index = 0; index < 6; index += 1) {
     await page.click(`.note.editing[data-note-id="${ids.long}"] .note-tag-proposal-reject`);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
   }
   const oneLine = await screenState(page, ids.long);
@@ -637,17 +635,17 @@ async function floatingCase(page, ids) {
     window.scrollBy(0, distance);
     return distance;
   }, ids.long);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const atEnd = await screenState(page, ids.long);
   assert(px(atEnd.windowHeight - atEnd.rowBox.bottom) > aloneGap, 'no longer floating');
   assert.equal(px(atEnd.rowBox.top - atEnd.tagBar.bottom), gap, 'in place, the same gap');
   await page.evaluate(distance => window.scrollBy(0, -distance), scrolledBy);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 
   // The last proposals go: the tag bar returns to the bottom on its own.
   for (let index = 0; index < 4; index += 1) {
     await page.click(`.note.editing[data-note-id="${ids.long}"] .note-tag-proposal-reject`);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
   }
   const done = await screenState(page, ids.long);
@@ -669,9 +667,9 @@ async function noBrowserMenuCase(page, ids) {
   ];
   for (const point of points) {
     await page.mouse.click(point.x, point.y, {button: 'right'});
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await page.keyboard.press('Escape');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
   }
   await startEditing(page, ids.trip);
   await rightClickTagBarEnd(page, ids.trip);
