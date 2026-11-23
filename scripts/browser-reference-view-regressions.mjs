@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Reference pages (docs/ready-to-build/reference-cards.md, §1, §2 and §10). Following a reference,
@@ -14,8 +14,6 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // input. One check per agreed case, positions compared exactly. Notes are put in place with the
 // mouse wheel, as a person scrolls.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const SEARCH = 'refview';
 const FILLERS_ABOVE = 10;
 const FILLERS_BELOW = 14;
@@ -47,7 +45,7 @@ const INPUT_RIGHT_PADDING_PX = 12;
 const HALF = 0.5;
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function createNotes(page) {

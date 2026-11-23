@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Files not aimed at a note get one note each; files aimed at a note go in it (the maintainer,
 // 2026-11-08). Images dropped on a folder in the tree go through the import's Images screen.
 // Each check below is one of the agreed cases, by its number (docs/ui/references.md).
 
-const REQUESTS_QUIET_MS = 300;
 const WINDOW = {width: 1440, height: 900};
 const FOLDER = 'Dropzone/';
 const IMAGES_TITLE = 'Should images be compressed?';
@@ -22,7 +21,7 @@ const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk
 const GIF_BASE64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // Runs in the page: a list of {name, base64} or {name, text} as Files.

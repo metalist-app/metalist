@@ -1,21 +1,17 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The view has settled: no command running, requests quiet, and the scroll
 // position unchanged for a few frames. Any scroll closes an open context menu,
 // so a right-click waits for the scroll restored after a reload to land.
 const SETTLED_FRAMES = 5;
-const SETTLED_QUIET_MS = 300;
-// After a floating window opens: requests quiet this long (the window asks for its
-// note every 500 ms, so this must stay shorter).
-const REQUESTS_QUIET_MS = 100;
 // The status check runs once a second; the refresh for the lock it takes follows at once.
 const LIVE_REFRESH_WITHIN_MS = 5000;
 // How far the window is dragged by its title, in pixels: it moves by exactly this.
 const TITLE_DRAG = {x: 40, y: 25};
 
 async function settled(page) {
-  await waitForAppQuiet(page, SETTLED_QUIET_MS);
+  await waitForAppFinished(page);
   await page.evaluate(frames => new Promise(resolve => {
     let last = window.scrollY;
     let still = 0;
@@ -104,14 +100,14 @@ export async function checkFloatingNotes(page) {
   await waitForWindowText(page, first, 'Floating child original');
   assert.equal(await page.$eval('.floating-note-window', host => host.shadowRoot.textContent.includes('Floating parent excluded')), false);
   assert.equal(await page.$eval('.floating-note-window', host => host.shadowRoot.querySelectorAll('.note').length), 3);
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   const second = await page.evaluate(async root => {
     const {openFloatingNote} = await import('/static/js/modules/mode-manager/services/floating-note-service.js');
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
     return CommandGate.run('smoke.floating-second', () => openFloatingNote(root));
   }, fixture.child);
   await waitForWindowText(page, second, 'Floating child original');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 
   // Real pointer drags move and resize independently of document scrolling.
   const before = await readRect(page, second);
@@ -191,7 +187,7 @@ export async function checkFloatingNotes(page) {
   const firstCredential = await windowPoint(page, first, '.meta-credential-value');
   await page.mouse.click(firstCredential.x, firstCredential.y);
   await page.evaluate(() => window.__heldView.release());
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await page.evaluate(() => window.__restoreFetch());
   await page.keyboard.type('must-not-edit-background');
   assert.equal(await page.$eval(`[data-note-id="${fixture.parent}"] > .note-content`, node => node.innerHTML), beforeEditor);
@@ -254,7 +250,7 @@ export async function checkFloatingNotes(page) {
   const viewBefore = await viewNow();
   const titleText = await windowPoint(page, first, '.floating-note-title');
   await page.mouse.click(titleText.x, titleText.y);
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   assert.deepEqual(await viewNow(), viewBefore, 'a click on the title goes nowhere');
   assert.equal(await page.$eval(`[data-floating-note-id="${first}"]`, host => host.shadowRoot.querySelector('.floating-note-title').tagName), 'SPAN');
   const rectBefore = await readRect(page, first);

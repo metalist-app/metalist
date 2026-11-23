@@ -47,6 +47,8 @@ Before, only commands took turns among themselves. Background work looked whethe
 4. The × clicked twice quickly: the second click is dropped, and the server is asked once. The two × are commands at their click, as the date and file chips' × were.
 5. Everything else is as before: a click during a command is ignored.
 
+A click during a command stays ignored (decided with the maintainer 2026-11-23). A click is aimed at a place on screen: one that waited would land after the running command has redrawn the list, possibly on another note. An ignored click costs one more click. A palette entry is chosen by name and means the same a moment later, which is why it waits. A place where clicks are dropped often is answered by making that command faster, not by queueing clicks.
+
 `asCommand` takes "a command is running" to mean "this was called by it". That holds because nothing else starts one meanwhile: input is dropped during a command, background work waits its turn, and the palette waits for the gate.
 
 Commands already, before this: the fold arrow, deleting a note, the right-click menus' view entries, the phone sheet, a tab click. Still outside the gate: suites that call internal functions directly, which is where most entries of `refreshesOutsideTurns()` come from.

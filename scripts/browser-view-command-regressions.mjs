@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A change of what the view shows is a command, whatever asks for it (agreed with the maintainer
 // 2026-11-22, cases 1 to 5; docs/ui/command-gate.md, "Turns"). The list is sorted by Created.
@@ -12,14 +12,13 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // 5. (Everything else is as before: a click during a command is ignored.)
 
 const WINDOW = {width: 1200, height: 800};
-const REQUESTS_QUIET_MS = 300;
 // Long enough for a change that does not wait to have asked the server.
 const WOULD_HAVE_ASKED_MS = 400;
 const ROWS_TO_LOOK_THROUGH = 12;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // What this view shows now.

@@ -1,19 +1,17 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The Reminders popup handles its own clicks (docs/ui/reminders.md): pressing
 // "Dismiss" while a note is being edited clears the reminder on the first press,
 // and the note stays in edit mode with its caret, as pressing any floating card does.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const MS_PER_MINUTE = 60 * 1000;
 const ACKNOWLEDGE_SELECTOR = '#reminder-surface [data-reminder-surface-action="acknowledge"]';
 const OPEN_REMINDERS_SELECTOR = '#reminder-surface [data-reminder-surface-open-registry]';
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 function modeState(page) {

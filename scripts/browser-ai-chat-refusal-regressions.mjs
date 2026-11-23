@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A Send the server refuses before it starts the turn (the AI not set up, the
 // active tab changed, a message it rejects) stays on screen with the server's
@@ -15,7 +15,6 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 const REFUSAL_STATUS = 409;
 const REFUSAL_DETAIL = 'Active MetaList tab changed before Send';
 const ANSWER = 'Fake answer';
-const SETTLE_MS = 300;
 
 async function installFakeServer(page) {
     await page.evaluate(async ({status, detail, answer}) => {
@@ -81,7 +80,7 @@ async function send(page, text, {refused}) {
         const {AiChatPanel} = await import('/static/js/modules/ai-chat/ai-chat-panel-controller.js');
         return window.chatRefusalTest.chats === before + 1 && !AiChatPanel._isBusy;
     }, {}, before);
-    await waitForAppQuiet(page, SETTLE_MS);
+    await waitForAppFinished(page);
 }
 
 const refusedTurn = text => [`user: ${text}`, `error: ${REFUSAL_DETAIL}`];
@@ -117,7 +116,7 @@ export async function checkAiChatRefusal(page) {
         await page.click('#ai-chat-close');
         await waitForAppFinished(page);
         await page.click('#chat-toggle-button');
-        await waitForAppQuiet(page, SETTLE_MS);
+        await waitForAppFinished(page);
         assert.deepEqual(await shownChat(page), afterThreeRefusals, 'closing and reopening the chat keeps refused turns');
 
         // The server trims its oldest turn, the one the second and third refusals followed.
@@ -128,7 +127,7 @@ export async function checkAiChatRefusal(page) {
         ], 'refused turns after a trimmed message go with it; one from before any message stays');
 
         await page.click('#ai-chat-clear');
-        await waitForAppQuiet(page, SETTLE_MS);
+        await waitForAppFinished(page);
         assert.deepEqual(await shownChat(page), [], 'Clear chat clears refused turns too');
 
         await send(page, 'Refused before a reload', {refused: true});
@@ -138,6 +137,6 @@ export async function checkAiChatRefusal(page) {
     }
     await page.reload();
     await page.waitForSelector('[data-app-ready="true"]');
-    await waitForAppQuiet(page, SETTLE_MS);
+    await waitForAppFinished(page);
     assert.deepEqual(await shownChat(page), [], 'a page reload forgets refused turns');
 }

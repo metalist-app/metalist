@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 const BUBBLE_INSET_PX = 8;
-const MENU_QUIET_MS = 100;
-const LOAD_QUIET_MS = 300;
 
 function copiedResponseHtml(paragraph) {
     return '<div class="ai-chat-message-content meta-markdown" data-markdown-rendered="true">'
@@ -46,7 +44,7 @@ export async function checkAiResponseMenu(page) {
     });
     // The mark is set before the load it starts returns, and that load would drop the answer too
     // (Firefox, CI, 2026-11-15): the load finishes first.
-    await waitForAppQuiet(page, LOAD_QUIET_MS);
+    await waitForAppFinished(page);
     await page.evaluate(async () => {
         const {AiChatPanel} = await import('/static/js/modules/ai-chat/ai-chat-panel-controller.js');
         AiChatPanel._messages.push({
@@ -99,7 +97,7 @@ export async function checkAiResponseMenu(page) {
             return [rect.left + inset, rect.top + inset];
         }, BUBBLE_INSET_PX);
         await page.mouse.click(x, y, {button: 'right'});
-        await waitForAppQuiet(page, MENU_QUIET_MS);
+        await waitForAppFinished(page);
         const labels = await page.$$eval('.context-menu.is-visible button', buttons => buttons.map(button => button.textContent.trim()));
         assert(!labels.includes('Copy Response'), `${role}/${status} must not offer Copy Response`);
         await page.keyboard.press('Escape');

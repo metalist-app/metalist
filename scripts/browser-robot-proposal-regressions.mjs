@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 
 // The robot count on a note with AI tag proposals (🤖 N; docs/ui/tag-bar.md,
 // docs/ui/interaction-principles.md). On a collapsed note it also counts the
@@ -16,7 +14,7 @@ const REQUESTS_QUIET_MS = 300;
 
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // A tree: root (proposal japan) > days > day1 (temples gion); root > costs > hotel;

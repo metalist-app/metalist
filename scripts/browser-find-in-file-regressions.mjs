@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // Find (Cmd+F) inside files (docs/ui/find.md, "Inside files"; the cases agreed 2026-11-01):
@@ -21,7 +21,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 //      stopped on words that were not there and find failed (2026-11-02)
 
 const WINDOW = {width: 1100, height: 1400};
-const REQUESTS_QUIET_MS = 300;
 const TYPING_SETTLE_MS = 500;
 const GATE_HELD_SETTLE_MS = 400;
 const FIXTURE_TAG = 'findinfilefixture';
@@ -76,7 +75,7 @@ function pdf(pages) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function search(page, text) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import {installRequestMonitor, waitForAppQuiet} from './browser-app-idle.mjs';
+import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
 
 // The vault's one AI conversation, live in every view (multi-view editing step 5;
 // docs/design/multi-view-editing.md, "Step 5's cases"). Two browser tabs on one vault:
@@ -12,7 +12,8 @@ import {installRequestMonitor, waitForAppQuiet} from './browser-app-idle.mjs';
 export const SHARED_AI_CHAT_SUITE = 'shared-ai-chat';
 export const SHARED_AI_CHAT_SCRIPT = 'tests/fixtures/scripted-ai/slow-answer.json';
 
-const REQUESTS_QUIET_MS = 300;
+// Long enough for an error raised late in the other tab to have arrived.
+const LATE_ERROR_MS = 300;
 const FIRST_PART = 'Part one.';
 const LAST_PART = 'Part five.';
 // The live state is asked for every half second while an answer is written: a part shows within it.
@@ -26,7 +27,7 @@ const BACKGROUND_POLL_MS = 200;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 function chatTexts(page) {
@@ -163,7 +164,7 @@ export async function checkSharedAiChat(here, browser) {
     await questionBoxCase(here, there);
     await waitingAndStopCase(here, there);
     await clearCase(here, there);
-    await pause(REQUESTS_QUIET_MS);
+    await pause(LATE_ERROR_MS);
     assert.deepEqual(errors, [], 'the other tab should raise no errors');
   } finally {
     await there.close();

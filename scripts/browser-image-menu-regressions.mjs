@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Image sizes from the note menu while editing (docs/ui/content-formatting.md,
 // docs/ui/interaction-principles.md): right-clicking an image in the note being
@@ -9,8 +9,6 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 // the size, then the typing.
 
 const SETTLE_MS = 400;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // Halfway across or down a box: its middle.
 const MIDDLE = 0.5;
 // Positions are compared to the pixel; 1px covers sub-pixel rounding only.
@@ -27,7 +25,7 @@ const WIDE_IMAGE_PX = 2000;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {

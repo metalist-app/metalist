@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Password Audit's Go to (docs/ui/password-audit.md; the maintainer, 2026-11-12: "the
 // go-to should take you directly to the root note that the password is in instead of bringing up
@@ -8,7 +8,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // Source note view; the panel stays where it is; back returns to the view before, and the first
 // view's × to the search, where the list is as it was. Cases agreed 2026-11-12; positions exact.
 
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const WINDOW = {width: 1280, height: 520};
 const DESKTOP_WINDOW = {width: 1280, height: 900};
@@ -17,7 +16,7 @@ const SOURCE_NOTE_LABEL = 'Source note';
 const ESCAPES_AFTER_A_FAILURE = 3;
 
 async function settle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await page.evaluate(frames => new Promise(resolve => {
     const step = left => (left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
     step(frames);

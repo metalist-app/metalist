@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // The tag bar's suggestions act only on a list built for the text in the bar,
@@ -9,12 +9,10 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // the arrows wait for the new list. Each case holds the suggestions response,
 // so the old list is on screen for certain.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const TAGS = ['quxalpha', 'quxbeta', 'zebrafoo'];
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // The edited note first, then one note per tag giving it its use.

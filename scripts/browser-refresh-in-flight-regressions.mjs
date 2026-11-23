@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // An action's refresh while another view request is in flight waits its turn, then runs
 // (docs/ui/state-handling.md, "Refreshes in flight"; 2026-10-26). It used to be dropped:
@@ -9,13 +9,12 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 // Each case holds the answer to a background view request in the page (as the link-title and
 // icon refreshes leave one in flight), does the action, then lets the held answer through.
 
-const REQUESTS_QUIET_MS = 300;
 // Long enough for an action that does not wait to reach its refresh and give up.
 const ACTION_REACHES_REFRESH_MS = 600;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function seedNotes(page) {

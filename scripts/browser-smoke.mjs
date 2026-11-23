@@ -89,7 +89,7 @@ import {SCALE_IMPORT_FILE_COUNT, SCALE_NOTE_COUNT, checkScale, prepareScaleVault
 import {checkPaletteActivation} from './browser-palette-activation-regressions.mjs';
 import {checkSearchHighlight} from './browser-search-highlight-regressions.mjs';
 import {checkReferenceViews} from './browser-reference-view-regressions.mjs';
-import {installRequestMonitor, waitForAppQuiet} from './browser-app-idle.mjs';
+import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
 import {checkLoginLogo} from './browser-login-logo-regressions.mjs';
 import {checkLoginLoadingLine} from './browser-login-loading-line-regressions.mjs';
 import {checkLoginFade} from './browser-login-fade-regressions.mjs';
@@ -129,14 +129,10 @@ import {assertLoginLogoGeometry} from './browser-validation/login-logo-geometry.
 
 assertInstalledDriverIsPinned();
 
-// Requests count as quiet after this long without one starting or ending: after a
-// step, and longer before the document mouse-movement checks.
-const REQUESTS_QUIET_MS = 100;
 // How long the browser may take to start. Puppeteer's 30 s default ran out for Firefox on
 // GitHub's 4-core machines starting two browsers at once (CI, 2026-10-28); a slow start
 // is the machine, not MetaList.
 const BROWSER_LAUNCH_TIMEOUT_MS = 120_000;
-const BEFORE_MOUSE_CHECKS_QUIET_MS = 500;
 // How long the server may take to answer its first request, in 100 ms tries: 30 s, and
 // 2 minutes for the scale suite's server, which loads a vault of 100,000 notes as it starts.
 const READINESS_TRIES = 300;
@@ -690,7 +686,7 @@ try {
     await checkDeleteWarning(page);
     await checkSortedTabs(page);
   }
-  await waitForAppQuiet(page, BEFORE_MOUSE_CHECKS_QUIET_MS);
+  await waitForAppFinished(page);
   // Exercise initial document mouse movement, including stationary axes and
   // duplicate browser observations that must not become duplicate state writes.
   await page.mouse.move(30, 300);
@@ -760,7 +756,7 @@ try {
     if (release !== 'held') await page.mouse.move(5, 500);
     if (release === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     await page.mouse.up();
-    await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+    await waitForAppFinished(page);
     assert.equal(await page.$eval(`[data-note-id="${noteId}"]`, note => note.classList.contains('collapsed')), !before);
     assert.deepEqual(errors, []);
   }
@@ -876,7 +872,7 @@ try {
       const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
       await CommandPalette[method](...args);
     }, {method, args});
-    await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+    await waitForAppFinished(page);
     if (method === 'openVersionInfo') {
       await page.waitForSelector('#version-info-modal .version-info-table');
       const version = await page.evaluate(async () => {
@@ -972,7 +968,7 @@ try {
       if (state.activeTabId !== originalTabId) throw new Error('Original tab was not restored');
     });
   });
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   assert.deepEqual(errors, []);
   console.log('PASS tab creation and switching with shared query and scroll values');
 

@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { COMMAND_KEY } from './browser-command-key.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 
 // Tracking junk removed from pasted URLs (docs/ui/paste-sanitization.md): a
 // pasted URL, URLs in pasted prose, and links in pasted HTML lose their
@@ -12,7 +10,7 @@ const REQUESTS_QUIET_MS = 300;
 
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {

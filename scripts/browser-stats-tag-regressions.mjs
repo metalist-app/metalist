@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // @stats and @sum, @avg, @min, @max, @count (docs/ui/content-formatting.md, Stats of a
@@ -14,7 +14,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 // checked by tests/unit/test_subtree_stats.py and tests/unit/test_stats_search.py.
 
 const WINDOW = {width: 1100, height: 760};
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 // The stats take back the paragraph's bottom margin and start this far under its box
 // (main.css, .note-content > p + .meta-stats); before, the margin left 23px.
@@ -29,7 +28,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

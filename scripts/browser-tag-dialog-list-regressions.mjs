@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A tag dialog's suggestion list never moves the dialog (docs/ui/interaction-principles.md: keep
 // the user's point of attention still; the maintainer, 2026-11-11: "it slightly horizontally
@@ -10,7 +10,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // on both sides. Cases agreed 2026-11-11; positions exact.
 
 const FRAMES_TO_SETTLE = 3;
-const REQUESTS_QUIET_MS = 300;
 const TAG_PREFIX = 'listcheck';
 // More tags than a list shows (MAX_TAG_SUGGESTIONS, 20): the longest list there is.
 const TAG_COUNT = 24;
@@ -36,7 +35,7 @@ const DIALOGS = [
 const tagNames = () => Array.from({length: TAG_COUNT}, (_, index) => `${TAG_PREFIX}${String(index).padStart(TAG_DIGITS, '0')}`);
 
 async function settle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await page.evaluate(frames => new Promise(resolve => {
     const step = left => (left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
     step(frames);

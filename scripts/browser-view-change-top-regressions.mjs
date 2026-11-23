@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A view that now shows other notes starts at its top (docs/ui/interaction-principles.md, principle
 // 2). Reported 2026-11-09: the view held on to the note that had been on top, so a note the new view
 // lists far down took the page with it. Each case narrows the list to a note the full list has at
 // its bottom, then widens it again. The sort order and Notes with Files: browser-file-size-sort-regressions.mjs.
 
-const REQUESTS_QUIET_MS = 300;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
 const FOLDER = 'Vctopfolder/';
@@ -18,7 +17,7 @@ const OLD_RANGE = {field: 'created', rangeKind: 'custom', fromDate: '2020-01-01'
 const FILLER_NOTES = 40;
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function seed(page) {

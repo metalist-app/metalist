@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Search suggestions act only on a list built for the text in the box. While
@@ -8,12 +8,10 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // searches what was typed, and the arrows wait for the new list. Each case
 // holds the suggestions response, so the old list is on screen for certain.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const TAGS = ['scratchpad', 'today', 'todo'];
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function createNotes(page) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Restoring the open vault restarts the server, which ends the session (docs/BUGS.md,
 // 2026-10-18). A background request the restarted server answers "not logged in" (a
@@ -10,7 +10,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // The page stands in for the server: the restore answers that the open vault restarted,
 // and every other request after it is answered "not logged in".
 
-const SETTLE_MS = 300;
 // The checks a tab shown again runs: backup, trim, password audit, reminders.
 const REMINDER_CHECKS = 4;
 const BACKUP = Object.freeze({
@@ -92,7 +91,7 @@ async function closeRestore(page) {
     await page.waitForFunction(() => document.querySelector('#backup-restore-modal .modal-content') === null
         || document.getElementById('backup-restore-modal').style.display === 'none');
     await page.evaluate(() => { window.fetch = window.chooseFileTest.originalFetch; });
-    await waitForAppQuiet(page, SETTLE_MS);
+    await waitForAppFinished(page);
 }
 
 function restoreList(page) {
@@ -121,7 +120,7 @@ async function checkChooseFile(page) {
 
     await openRestoreWith(page, {canChooseFile: true, picked: {selected: false, backups: [], file_path: ''}});
     await page.click('#backup-restore-choose-file-btn');
-    await waitForAppQuiet(page, SETTLE_MS);
+    await waitForAppFinished(page);
     assert.deepEqual(await restoreList(page), {rows: [{...listed, isChosen: true}], target: 'default', hasButton: true},
         'the file dialog cancelled: the list stays as it was');
     await closeRestore(page);
@@ -155,7 +154,7 @@ export async function checkRestoreSession(page) {
     });
     assert.equal(outcome.status, 'rejected', 'the request was refused');
     assert(outcome.unauthorized >= 1, 'the server answered "not logged in"');
-    await waitForAppQuiet(page, SETTLE_MS);
+    await waitForAppFinished(page);
 
     assert.equal(page.url(), appUrl, 'the page stays instead of going to Session locked');
     assert(await page.evaluate(() => document.body.textContent.includes('Close this modal to reload the app')),
@@ -169,7 +168,7 @@ export async function checkRestoreSession(page) {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await page.waitForFunction(before => window.restoreSessionTest.unauthorized >= before.refused + before.checks,
         {}, {refused: refusedBefore, checks: REMINDER_CHECKS});
-    await waitForAppQuiet(page, SETTLE_MS);
+    await waitForAppFinished(page);
     assert.equal(await page.$('#fatal-error-overlay'), null, 'a request refused after the restore should show no red error');
     assert(await page.evaluate(() => document.body.textContent.includes('Close this modal to reload the app')),
         'the dialog still says the backup was restored');

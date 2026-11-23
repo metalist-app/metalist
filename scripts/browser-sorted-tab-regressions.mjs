@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Sorted tabs: which new root notes may be added, the order staying frozen
 // while a note is edited, and the surrounding notes staying on screen when the
@@ -10,8 +10,6 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 const ROOT_COUNT = 200;
 const TOLERANCE_PX = 2;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const BLOCKED_MESSAGE = 'sort order';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -41,7 +39,7 @@ async function deleteNotes(page, ids) {
 async function reload(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function goToTop(page) {
@@ -49,7 +47,7 @@ async function goToTop(page) {
   if (isAtTop) return;
   await page.click('#scroll-to-top-button');
   await page.waitForFunction(() => document.getElementById('scroll-to-top-button').disabled);
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function runPaletteCommand(page, query) {
@@ -60,7 +58,7 @@ async function runPaletteCommand(page, query) {
   await page.keyboard.type(query);
   await waitForAppFinished(page);
   await page.keyboard.press('Enter');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 function modeState(page) {
@@ -72,7 +70,7 @@ function modeState(page) {
 }
 
 async function waitIdle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function waitForEditing(page, noteId) {

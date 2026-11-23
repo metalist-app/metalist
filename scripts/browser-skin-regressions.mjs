@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { runThenCleanUp } from './suite-outcome.mjs';
 
 // The Illuminated skin (docs/ui/skins.md), chosen under Theme: it takes over the page and goes
 // without a trace. Run in Chrome and Firefox: Firefox draws ::first-letter differently.
 
-const REQUESTS_QUIET_MS = 300;
 const POINTER_SETTLE_MS = 120;
 const LONG_TAIL = '<div>Another line</div><div>Another line</div><div>Another line</div>';
 const longNote = firstLine => `<div>${firstLine}</div>${LONG_TAIL}`;
@@ -56,7 +55,7 @@ async function reloadApp(page) {
   await page.evaluate(() => document.fonts.ready);
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // What the page shows for the skin; a note's letter offset is where its second letter starts.

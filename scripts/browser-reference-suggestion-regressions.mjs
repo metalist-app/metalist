@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Typing `[[` in a note opens a list of notes to reference (docs/ui/references.md,
@@ -22,7 +22,6 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // moving off, typing or a click hides it; a deleted note shows none; with the list
 // open only the list's card shows.
 
-const REQUESTS_QUIET_MS = 300;
 // The list's gap below the `[[` (paste-format-offer-service.js), and the preview's beside the list.
 const LIST_GAP_PX = 6;
 const PREVIEW_GAP_PX = 6;
@@ -41,7 +40,7 @@ const CARD_WAIT_MS = 1000;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {

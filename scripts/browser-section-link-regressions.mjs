@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Links to a place in a note, `[[note#words]]` (docs/ui/references.md, "Links to a place in a
 // note"; agreed with the maintainer, 2026-11-21):
@@ -13,7 +13,6 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 //   typed; choosing one writes the link; `![[` offers none.
 
 const WINDOW = {width: 1100, height: 800};
-const REQUESTS_QUIET_MS = 300;
 const LIST_WAIT_MS = 5000;
 const FILLER_LINES = 40;
 const TRIP = 'Sectionlink trip plan';
@@ -22,7 +21,7 @@ const OTHER_MARKS = 'metalist-find';
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function makeNotes(page) {

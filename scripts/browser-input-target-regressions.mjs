@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Typing reaches only the note being edited. A note is editable only while it
 // is edited, so typing into another one is a bug the input handler reports
@@ -11,8 +11,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // into it once it is editable, so none is lost on a slow machine or connection
 // (agreed 2026-10-28; before, they were dropped).
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const ROUNDS = 4;
 const TYPED = 'qz';
 // From the click to the first key: quicker than a person, slower than the 20 ms above.
@@ -23,7 +21,7 @@ const SLOW_CONNECTION = {offline: false, download: 1_000_000, upload: 1_000_000,
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function createNotes(page) {

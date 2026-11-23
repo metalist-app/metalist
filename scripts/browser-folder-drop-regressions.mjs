@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Files and folders dropped from the desktop (docs/ready-to-build/desktop-drops-into-folders.md).
 // A test browser can't fake a dropped folder (its entry), so the folder's part starts where the
 // drop hands over: the walkthrough opened with the folder's files as the browser read them.
 
-const REQUESTS_QUIET_MS = 300;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
 const FOLDER = 'Dropzone/';
@@ -19,7 +18,7 @@ const EARLIER_IMPORT_TAG = 'imported:source=files:at=2020-01-02T03:04';
 const TOKENS_AFTER_SECOND_DROP = 2;
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function stepTitle(page) {

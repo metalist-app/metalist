@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet, waitForPageSettled } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 
 // Leaving edit mode keeps your place: the text you were working on (the caret,
 // when it is on screen) or reading (the line about a third down the screen)
@@ -73,7 +71,7 @@ async function waitForAppReady(page) {
 async function reload(page) {
   await page.reload();
   await waitForAppReady(page);
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function setCollapsed(page, noteId, collapsed) {
@@ -93,7 +91,7 @@ async function runPaletteCommand(page, query) {
   await page.keyboard.type(query);
   await waitForAppFinished(page);
   await page.keyboard.press('Enter');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // Screen Y of the paragraph whose text starts with `prefix` (edit or view DOM).

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The snippet under a PDF's card when a quoted phrase of the search is in the PDF's text
 // (docs/ui/references.md, "File text snippets"; the cases agreed 2026-11-01, interaction
@@ -16,7 +16,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 //      fixed 2026-11-01, scripts/browser-folded-file-regressions.mjs.)
 
 const WINDOW = {width: 1100, height: 900};
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const FIXTURE_TAG = 'filetextsnippetfixture';
 const PHRASE = 'rent is due';
@@ -66,7 +65,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

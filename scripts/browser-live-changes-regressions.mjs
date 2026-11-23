@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { installRequestMonitor, waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Changes made in another view show here without a reload, and what the user is looking at stays
@@ -9,8 +9,6 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // docs/ui/interaction-principles.md, principles 1, 2 and 5). Two browser tabs on one vault: "here"
 // (the suite's page, in front) and "there" (a second tab, its own view), which makes the changes.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // A change shows within the 2-second status check, plus its refresh.
 const SHOWS_WITHIN_MS = 6000;
 // Long enough for a change made in the page to have been sent to the server.
@@ -36,7 +34,7 @@ function paragraphs(label, count) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // "Root 1" … "Root 16" top to bottom, three lines each; the first three tagged.

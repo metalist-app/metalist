@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A copied note's diagrams are its own (docs/ui/excalidraw.md, "Copies"; the maintainer,
 // 2026-11-22: "if I copy a note that has a diagram in it, just make a new identical diagram").
@@ -10,12 +10,11 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 // 2. A note that was cut and pasted goes on with the diagram it had.
 
 const WINDOW = {width: 1100, height: 800};
-const REQUESTS_QUIET_MS = 300;
 // A new file's content revision (file_storage.py): its previews are stored for it.
 const FIRST_REVISION = 1;
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function makeNotes(page) {

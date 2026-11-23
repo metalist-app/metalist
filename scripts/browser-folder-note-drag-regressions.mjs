@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // Dragging a note from the column onto a virtual folder (docs/ready-to-build/
@@ -8,7 +8,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 // the pointer, the note ends up in exactly that folder, and what changed stays visible. One
 // check per agreed case (the maintainer, 2026-11-02), positions exact.
 
-const REQUESTS_QUIET_MS = 300;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
 // Every note of the suite carries it, so its search shows only them.
@@ -22,7 +21,7 @@ const DRAG_STEPS = 16;
 const UNDO_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function createNotes(page) {

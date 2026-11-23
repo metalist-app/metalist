@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A file embedded in a note (`.MD pkms_multi_provider_ai_integration.md`) is a card: only its
 // Open and Download buttons act on the file (files-shown-not-copied.md §3, 2026-11-03: before,
@@ -8,8 +8,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // there edits it and a press-and-drag moves it. The link's button used to fill the note's
 // width, so a click an inch right of the name downloaded the file (2026-10-21).
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // The least room beside the card that a click there can land in.
 const MIN_BESIDE_GAP_PX = 8;
 // A floating window is narrower: its click goes halfway into the gap after the name, which must be this wide.
@@ -34,7 +32,7 @@ const ESCAPES_TO_LEAVE = 2;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // Top to bottom: the note holding the file, then a neighbor.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A site's icon before a fetched link title (docs/ui/content-formatting.md, Link icons;
 // agreed 2026-10-25): as tall as the title's text and centred on it, a fixed gap before the
@@ -10,7 +10,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 
 const WINDOW = {width: 1280, height: 800};
 const URL = 'https://example.com/article';
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const GAP_EM = 0.3;
 // Sub-pixel layout rounds each edge to a device pixel at most.
@@ -32,7 +31,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

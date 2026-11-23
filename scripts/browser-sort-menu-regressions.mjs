@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import {waitForAppQuiet, waitForPageSettled} from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 100;
 
 export async function openSortMenu(page) {
   // A menu click while a command runs is dropped (CommandGate), and the check before
@@ -74,7 +72,7 @@ export async function checkBackgroundSortMenu(page) {
           await switchToTabContext(originalTabId, {animateNoteChanges: false});
         });
       });
-      await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+      await waitForAppFinished(page);
       await waitForSortMode(page, nextMode);
     }
     currentMode = nextMode;

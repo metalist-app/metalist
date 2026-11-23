@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Previews while editing (docs/ui/content-formatting.md, "Previews while editing"; agreed
 // 2026-10-29): with the caret inside a formula of the note being edited, a panel 6 px below
@@ -38,7 +38,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // @csv draws; with two languages, pointing at one shows the paste in it.
 
 const WINDOW = {width: 1100, height: 800};
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 // Longer than the wait after typing (150 ms) and the answer: no panel by then means none.
 const NO_PANEL_WAIT_MS = 600;
@@ -79,7 +78,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

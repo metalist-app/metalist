@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Embeds (docs/ui/references.md): a note whose only content is an embed
 // reference, ![[UUID]], shows its source in place (a lone [[UUID]] is a link).
@@ -11,14 +11,12 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 // The holder folds as its source does (collapse below), and each note inside
 // an embed has its own arrow, which folds that note everywhere.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const SEARCH_TAG = 'zz-embed-search';
 // A host excluded from the search while its parent matches is shown redacted.
 const EXCLUDED_TAG = 'zz-embed-hidden';
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Error dialogs (docs/ui/modals.md, "Errors and status"; agreed case by case
 // 2026-10-25, step 5a): an action that is refused or fails opens a small error dialog over
@@ -12,7 +12,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // - Input mistakes that crashed to the red error screen show here instead.
 // - A dialog that fails to load shows the error, and closing it closes both.
 
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const OPEN_DIALOG_MS = 400;
 // A port outside 1–65535.
@@ -26,7 +25,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

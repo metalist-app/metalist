@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Everything on the right of the window stands beside the scrollbar, never over it, and
 // covers no note (docs/ui/controls.md, "The right edge"; agreed 2026-10-25). The visible
@@ -17,7 +17,6 @@ const WINDOW_WIDTHS = [800, 1280];
 const WINDOW_HEIGHT = 800;
 const SCROLLBARS = ['always', 'overlay'];
 const NOTE_COUNT = 30;
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 // docs/ui/controls.md: the buttons 10 px from the visible right edge, 9 px from the chat;
 // floating messages 8 px left of the buttons; the reminder cards 18 px from the corner.
@@ -41,7 +40,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

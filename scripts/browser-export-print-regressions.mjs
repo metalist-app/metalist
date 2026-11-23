@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 
 // Export and Print (docs/ui/controls.md): an exported file starts collapsed
 // and expanded as MetaList shows its notes, embeds too, and its arrows collapse
@@ -19,7 +17,7 @@ const REQUESTS_QUIET_MS = 300;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {

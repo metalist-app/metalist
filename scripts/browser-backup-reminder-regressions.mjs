@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { makeRunFolder, removeRunFolder, sweepStaleRunFolders } from './run-folders.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The backup reminder (docs/ui/controls.md, "Backup reminder"), one check per agreed
 // case. The card floats in the bottom-right notice stack: it takes no space, never
@@ -14,8 +14,6 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 // the test changing any backup file's timestamp: existing backups are immutable
 // (AGENTS.md). With no fixture the real server answers, as after a real backup.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // The notice stack's distance from the window's right and bottom edges (main.css).
 const STACK_EDGE_PX = 18;
 // Firefox lays out in sixtieths of a pixel, so two edges it places at the same spot
@@ -30,7 +28,7 @@ const FIXTURE_KEY = 'backup-reminder-test-times';
 const BACKUP_FOLDER_PREFIX = 'metalist-backup-reminder-';
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {

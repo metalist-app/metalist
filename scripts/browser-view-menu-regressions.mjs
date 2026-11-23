@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The menu past the notes (right-click beside the list, not on a note) fits a window 800 px
 // tall without scrolling (agreed 2026-10-25): related actions sit in submenus, as Move does in
@@ -17,7 +17,6 @@ const SHORT_LIST_QUERY = '"note 7"';
 const SHORT_LIST_MOST_NOTES = 5;
 const BELOW_LIST_X = 640;
 const BELOW_LIST_Y = 700;
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 // Add or Remove Tag… since 2026-11-11 (docs/ui/command-palette.md).
 const EXPECTED_ROWS = [
@@ -33,7 +32,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

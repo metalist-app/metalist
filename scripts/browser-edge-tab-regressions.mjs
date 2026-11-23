@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The pull tabs (the maintainer, 2026-11-02; docs/ui/controls.md): the virtual folders' on the
 // left edge, the AI chat's on the right, at the window's bottom (its middle until the maintainer
@@ -43,7 +43,6 @@ const WINDOW = {width: 1440, height: 900};
 // The widest window where the tree hides, and the narrowest where it shows (main.css).
 const TREE_HIDDEN_WIDTH = 900;
 const TREE_SHOWN_WIDTH = 901;
-const REQUESTS_QUIET_MS = 300;
 const FIXTURE_TAG = 'foldersbuttonfixture';
 // The tabs: --edge-tab-width; the tree's panel, --side-rail-edge + --virtual-folders-width.
 const TAB_WIDTH_PX = 28;
@@ -88,7 +87,7 @@ function scrollbarWidth(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // The tree shows in folder contexts (docs/ready-to-build/virtual-folders.md, "Folder contexts"): after the

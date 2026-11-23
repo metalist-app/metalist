@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Pasting a copied note (docs/ui/controls.md), and the keys and menus around it
 // that the reference-paste suite checked until Paste as Reference was removed
@@ -12,13 +12,11 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 // `commands`), so the Control cases stand for Windows and Linux on a Mac: run it
 // in Chrome, as the reference-paste suite it came from was.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // Clicks land this far inside the note's text, near its start.
 const CLICK_INSET_PX = 10;
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {

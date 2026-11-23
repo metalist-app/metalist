@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { installRequestMonitor, waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
 
 // One editor per root note (multi-view editing step 4; docs/design/multi-view-editing.md,
 // "Step 4's cases"). Two browser tabs on one vault: "here" (the suite's page, in front) and "there"
 // (a second tab of the same browser, so a root it edits is "in another tab").
 
-const REQUESTS_QUIET_MS = 300;
 // A lock shows within the 2-second status check, plus its refresh.
 const SHOWS_WITHIN_MS = 6000;
 // A click in a root edited there waits for the other tab to save and leave, at most the handover time.
@@ -31,7 +30,7 @@ function paragraphs(label, count) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // "Root 1" … "Root 12" top to bottom, three lines each; "Root 3" has a child.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The robot count (🤖 N) sits in its note's top-right corner, 4 px inside the border, over the
 // end of a long first line on a background as solid as the note's: nothing moves when it
@@ -11,7 +11,6 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 
 const WINDOW = {width: 1280, height: 800};
 const PHONE = {width: 390, height: 844};
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const ROBOT_INSET_PX = 4;
 // Browsers place boxes on a layout grid: 1/64 px in Chrome, 1/60 px in Firefox.
@@ -35,7 +34,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

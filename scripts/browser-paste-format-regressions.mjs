@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { COMMAND_KEY } from './browser-command-key.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 
 // Paste format guesses (docs/ui/content-formatting.md, "Paste format guesses"):
 // CSV-like, Markdown-like and code-like pastes are pasted as plain text and a
@@ -26,7 +24,7 @@ const RUBY = 'def greet(name)\n  puts "Hi #{name}"\nend';
 const FENCED_PYTHON = '```python\ndef f(x):\n    return x\n```';
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // A new note at the top, shown after a reload.

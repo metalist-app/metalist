@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Deleting or cutting a note other notes reference (docs/ui/references.md):
 // MetaList asks first, saying how many notes would have broken references
@@ -9,12 +9,10 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 // before, and one undo brings the note back. An unreferenced note is deleted
 // or cut at once, as before.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {

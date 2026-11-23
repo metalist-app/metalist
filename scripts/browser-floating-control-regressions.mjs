@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Floating controls pressed while a note is being edited (docs/ui/interaction-principles.md):
 // - a floating message's × closes it on the first press and leaves the note in edit mode,
@@ -8,15 +8,13 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 // - Zoom Image is full screen, so opening it saves and leaves the note first
 //   (principle 6), and its × then closes it on the first press.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // Where in the image the menu is opened: its middle.
 const MIDDLE = 0.5;
 // A 48×48 red PNG (as in browser-image-menu-regressions.mjs).
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAQklEQVR4nO3OQQ0AIAwAsQlDBLKRhQuOR5MK6Jy9vjL5QEhISKgeCAkJCdUDISEhoXogJCQkVA+EhISE6oGQkNBjF21V9KbVaAsfAAAAAElFTkSuQmCC';
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 function modeState(page) {

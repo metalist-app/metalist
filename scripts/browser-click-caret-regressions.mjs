@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { COMMAND_KEY } from './browser-command-key.mjs';
 
 // The caret after a click (docs/ui/interaction-principles.md, "Click into a
@@ -10,8 +10,6 @@ import { COMMAND_KEY } from './browser-command-key.mjs';
 // a collapsed note, and on a second click in the same note. Where nothing was
 // clicked in the text (a pasted note, a robot press) the caret stays hidden.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // Clicks this far inside the note's corner land on its padding, not its text.
 const PADDING_INSET_PX = 4;
 // Clicks this far into a line land between its first letters.
@@ -21,7 +19,7 @@ const LINES = ['First line of the note', 'Second line', 'Third line'];
 const COLLAPSED_NOTE_PARAGRAPHS = 12;
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {

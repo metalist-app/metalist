@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { runThenCleanUp } from './suite-outcome.mjs';
 
 // A folded note whose first line is a Mermaid diagram shows the whole diagram small, the size of
 // a folded Excalidraw drawing (docs/ui/content-formatting.md; cases agreed 2026-11-09). A diagram
 // further down leaves the note's first line of text, and an invalid diagram its first source line.
 
-const REQUESTS_QUIET_MS = 300;
 const FOLD_SETTLE_MS = 500;
 const THUMBNAIL_WIDTH_EM = 7.5;
 const THUMBNAIL_HEIGHT_EM = 4.5;
@@ -51,7 +50,7 @@ async function createNotes(page) {
 async function reloadApp(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function waitForDrawings(page, ids) {
@@ -72,7 +71,7 @@ async function toggleFold(page, noteId) {
     note.querySelector(':scope > .note-collapse-toggle').click();
   }, noteId);
   await pause(FOLD_SETTLE_MS);
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 function readNote(page, noteId) {

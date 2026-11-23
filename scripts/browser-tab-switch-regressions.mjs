@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Switching tabs: after each switch, the notes shown, the search box and the
 // server's active tab all belong to the tab that was picked.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // Each tab is switched to and from this many times.
 const ROUND_TRIPS = 4;
 const TAB_QUERIES = ['scratchpad', 'todo'];
@@ -17,7 +15,7 @@ const MARKUP_QUERY = '"<b>x</b>"';
 const FOLDER = 'Tabswitchfolder/';
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function createNotes(page) {

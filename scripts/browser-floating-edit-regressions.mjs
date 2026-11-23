@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Editing a note in a floating window (agreed with the maintainer 2026-11-21, cases 1 to 7;
 // docs/ui/state-handling.md, "Floating note windows"). The window holds "Trip plan" with
@@ -24,7 +24,6 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 //     everywhere, also while a note in the window is edited.
 
 const WINDOW = {width: 1100, height: 800};
-const REQUESTS_QUIET_MS = 300;
 const LONG_LINES = 40;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -40,7 +39,7 @@ async function goToLineEnd(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function makeNotes(page) {

@@ -114,7 +114,7 @@ Browser suites guess that MetaList is done by waiting for 300 ms of quiet (598 c
 - no change made elsewhere is about to be shown (`isChangeAboutToBeShown`, live-changes-service.js, the one addition to the app);
 - no image, font or stylesheet is loading.
 
-No time is waited on top: the `quietMs` the suites pass is no longer read, and goes when their fixed pauses do.
+No time is waited on top: the suites once passed a number of quiet milliseconds, a guess at how long late work takes to start. It went with their fixed pauses (stage 3 below).
 
 What it took to get there, each found by a suite that then never became idle or failed:
 
@@ -129,7 +129,11 @@ What it took to get there, each found by a suite that then never became idle or 
 - **A transition still running.** Idle now also means no transition or animation that runs to an end is still running (`document.getAnimations()`; one that never ends, a spinner, is not waited for). A chip was measured mid-slide.
 - **A bug in the app.** Typing in a tall note in a floating window scrolled the page behind (683px in the suite): a change shown in the list held the edited note's caret still, but that caret was in the window (`live-changes-service.js`, `captureWhatStaysStill`). The suite read the scroll position before the jump came. Released in 0.35.0, fixed with this stage.
 
-Not done: stage 2, the about 205 settle pauses that follow an action with no idle wait; stage 3, removing the unread `quietMs` from 138 calls. About 127 pauses are deliberate timings (a drag's steps, a hover's delay, "long enough that it would have asked") and stay. Checked so far in Chrome, suite by suite; the first whole run in both browsers is GitHub's.
+**Stage 2, 2026-11-23:** the 241 settle pauses (300 to 500 ms) that followed an action with no idle wait now call `waitForAppFinished(page)`. Three stay, each with a named length and its reason: the test holds a command or a request on purpose there, so the page cannot be finished (`find-in-files`, `live-changes`). It found no bug in the app and needed no change to the idle fact.
+
+**Stage 3, 2026-11-23:** the unread number is gone. `waitForAppQuiet(page, ms)` and its 138 calls became `waitForAppFinished(page)`, the one wait with everything put off done; `waitForAppQuietWithin` became `waitForAppFinishedWithin(page, timeoutMs)`; the constants that only fed the number are deleted.
+
+About 127 pauses are deliberate timings (a drag's steps, a hover's delay, "long enough that it would have asked") and stay. Checked in Chrome on this Mac; the first whole run in both browsers is GitHub's.
 
 ### 6. Move decisions out of the big event files
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Edit tag relationships (app/services/agent/skills/help-ontology.md, "Relationship dialogs"), as reported on 2026-10-22:
 // - with no focus tag the columns' + buttons are dimmed and say why, and pressing one
@@ -13,8 +13,6 @@ import { waitForAppFinished, waitForAppQuiet } from './browser-app-idle.mjs';
 // - a condition of several parts shows one part per line, held together by a bracket,
 //   so it reads as one condition; a long part wraps instead of being cut off.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const FOCUS = 'zq-copy-paste';
 // zq-ctrl-v is on 3 notes, all copy-paste; zq-keyboard on 5, 2 of them copy-paste;
 // zq-journal on 8, none copy-paste, and the most used of these.
@@ -34,7 +32,7 @@ const RULES = [`(${GROUPED_PARTS.join(' ')}) => ${FOCUS}`, `zq-clipboard-key => 
 const WIDE_VIEWPORT = {width: 1440, height: 900};
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 function fatalText(page) {
