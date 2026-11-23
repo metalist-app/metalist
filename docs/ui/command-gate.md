@@ -49,7 +49,17 @@ Before, only commands took turns among themselves. Background work looked whethe
 
 `asCommand` takes "a command is running" to mean "this was called by it". That holds because nothing else starts one meanwhile: input is dropped during a command, background work waits its turn, and the palette waits for the gate.
 
-Commands already, before this: the fold arrow, deleting a note, the right-click menus' view entries, the phone sheet, a tab click. Still outside the gate: palette entries other than the view's that do not take it themselves (not traced one by one), and suites that call internal functions directly, which is where most entries of `refreshesOutsideTurns()` come from.
+Commands already, before this: the fold arrow, deleting a note, the right-click menus' view entries, the phone sheet, a tab click. Still outside the gate: suites that call internal functions directly, which is where most entries of `refreshesOutsideTurns()` come from.
+
+**The command palette's entries, audited 2026-11-22** (all 81 in `endpoint-registry.js`, each followed to what it runs). None changes the notes or the tabs outside a command:
+
+- 20 view entries (sort orders, Reverse, All notes and Untagged, date field and ranges, file and link filters): commands through `asCommand`, above.
+- About 35 that open a dialog: `_prepareForModalOpen` leaves edit mode in a command (`<name>.exitEditing`), then the dialog opens. What a dialog's own buttons do was not part of this audit.
+- Those that change the list take the gate themselves: Expand and Collapse All (four), Reset view filters, Prioritize tag (two), Alphabetize (two), Reset updated dates, Tag and Delete notes in view, Trim unused files, Attach file, Insert format, Add diagram, Remove all tag suggestions, Create backup, Export, Print, and the two problem-report entries.
+- 9 preference switches and Reset all preferences: they save a preference and restyle the page; no list request and no tab change.
+- Link to and Embed type an opener into the note being edited; Summarize sends the AI chat an event; Find opens the find bar; the Folders entry goes through `runWhenFree`.
+
+Since 0.35.0 the palette waits for the gate before it runs an entry (`whenFree`), so an entry's own `CommandGate.run` is no longer dropped when something else happened to be running.
 
 What a slow server now means: a command asked for while background work waits on the server waits with it, where before it ran beside it. On the same computer that is milliseconds.
 
