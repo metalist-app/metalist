@@ -149,6 +149,7 @@ import { shouldCreateTopNoteForFileDrop } from '../services/file-drop-policy-ser
 import { COMPRESSIBLE_IMAGE_RE } from '../../wizard/compressible-images.js';
 import { scrollNoteIntoView } from '../services/scroll-restoration-service.js';
 import { shouldDeleteSelectedNoteFromKeyboard } from '../services/note-delete-shortcut-policy-service.js';
+import { SHORTCUT, decideShortcut, needsServer } from '../services/key-shortcut-policy-service.js';
 import {
     hideSearchContextsOverlay,
     initializeSearchContextsHover,
@@ -582,7 +583,6 @@ function handleKeyDown(event) {
         return;
     }
 
-	    const isMoveKey = MOVE_KEYS.has(event.key);
     const isSelectedDeleteShortcut = shouldDeleteSelectedNoteFromKeyboard({
         key: event.key,
         metaKey: Boolean(event.metaKey),
@@ -590,157 +590,69 @@ function handleKeyDown(event) {
         isEditing: ModeContext.isEditing,
         currentNoteId: ModeContext.currentNoteId,
     });
+    // Which shortcut the key names, and whether it waits for the server, are decided in
+    // key-shortcut-policy-service.js, where every case is tested.
+    const pressed = {
+        key: shortcutKeyOf(event),
+        metaOrCtrl,
+        isEditing: ModeContext.isEditing,
+        deletesSelectedNote: isSelectedDeleteShortcut,
+    };
 
-    // Check if we're disconnected from server for operations that need it
-	    if (!ModeContext.isConnected) {
-        let needsServer = false;
-        if (event.key === 'Enter' && (metaOrCtrl || !ModeContext.isEditing)) {
-            needsServer = true;
-        } else if (isSelectedDeleteShortcut) {
-            needsServer = true;
-	        } else if (isMoveKey && metaOrCtrl) {
-	            needsServer = true;
-        } else if (shortcutKeyOf(event) === 'v' && metaOrCtrl) {
-            needsServer = true;
-        } else if (shortcutKeyOf(event) === 'u' && metaOrCtrl) {
-            needsServer = true;
-        } else if (shortcutKeyOf(event) === 's' && metaOrCtrl) {
-            needsServer = true;
-        } else if (shortcutKeyOf(event) === 'c' && metaOrCtrl) {
-            needsServer = true;
-        } else if ((shortcutKeyOf(event) === 'z' || shortcutKeyOf(event) === 'y') && metaOrCtrl) {
-            needsServer = true;
-        }
-        
-        if (needsServer) {
-            Logger.logNoop('Keyboard shortcut ignored while disconnected from server', {
-                key: event.key,
-                meta: event.metaKey || event.ctrlKey,  // shockharness: ignore[DEF003] reason="a boolean OR of two conditions, not a fallback"
-                isConnected: false
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-        // Allow ESC and search while disconnected.
+    // Escape and the search still work while disconnected.
+    if (!ModeContext.isConnected && needsServer(pressed)) {
+        Logger.logNoop('Keyboard shortcut ignored while disconnected from server', {
+            key: event.key,
+            meta: metaOrCtrl,
+            isConnected: false
+        });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
     }
 
-    switch (shortcutKeyOf(event)) {
-        case 'Tab':
-            if (ModeContext.isEditing) {
-                handleToggleTagBarFocusShortcut(event);
-            } else {
-                handleViewModeSearchFocusShortcut(event);
-            }
-            break;
-        case 'Escape':
-            handleEscapeKey();
-            break;
-        case 'Enter':
-            if ((event.metaKey || event.ctrlKey) && event.altKey && !event.shiftKey) {
-                handleCreateNoteAfterParentShortcut(event);
-            } else if ((event.metaKey || event.ctrlKey) && event.shiftKey) {
-                handleCreateChildNoteShortcut(event);
-            } else if (event.metaKey || event.ctrlKey) {
-                handleCreateNoteShortcut(event);
-            } else {
-                handleEnterKey(event);
-            }
-            break;
-        case 'Backspace':
-        case 'Delete':
-            if (isSelectedDeleteShortcut) {
-                handleDeleteNoteShortcut(event);
-            }
-            break;
-        case '/':
-            if (event.metaKey || event.ctrlKey) {
-                event.preventDefault();
-                event.stopPropagation();
-                void CommandPalette.toggle();
-            }
-            break;
-	        case 'ArrowUp':
-	            if (event.metaKey || event.ctrlKey) {
-                    if (event.shiftKey) {
-                        handleMoveNoteToTopShortcut(event);
-                    } else {
-	                    handleMoveNoteUpShortcut(event);
-                    }
-	            }
-	            break;
-	        case 'ArrowDown':
-	            if (event.metaKey || event.ctrlKey) {
-                    if (event.shiftKey) {
-                        handleMoveNoteToBottomShortcut(event);
-                    } else {
-	                    handleMoveNoteDownShortcut(event);
-                    }
-	            }
-	            break;
-	        case 'ArrowLeft':
-	            if (event.metaKey || event.ctrlKey) {
-	                handleOutdentNoteShortcut(event);
-	            }
-	            break;
-	        case 'ArrowRight':
-	            if (event.metaKey || event.ctrlKey) {
-	                handleIndentNoteShortcut(event);
-	            }
-	            break;
-        // ⌘V / ⇧⌘V: the browser pastes, and handlePasteEvent decides from what
-        // was pasted. Only MetaList's note marker in the pasted HTML pastes the
-        // copied note; another app's ⌘V (a dictation app typing words) is text.
-        case 'z':
-            if (event.metaKey || event.ctrlKey) {
-                if (event.shiftKey) {
-                    handleRedoShortcut(event);
-                } else {
-                    handleUndoShortcut(event);
-                }
-            }
-            break;
-        case 'c':
-            if (event.metaKey || event.ctrlKey) {
-                // Not awaited: it decides and prevents the default before its first await,
-                // and the copy itself runs under the CommandGate.
-                void handleCopyNoteShortcut(event);
-            }
-            break;
-        case 'r':
-            if (event.metaKey || event.ctrlKey) {
-                handleRetiredReferenceShortcut(event);
-            }
-            break;
-        case 's':
-            if (event.metaKey || event.ctrlKey) {
-                void handleSplitNoteShortcut(event);
-            }
-            break;
-        case 'u':
-            if (event.metaKey || event.ctrlKey) {
-                void handleUnformatNoteShortcut(event);
-            }
-            break;
-        case 'x':
-            if (event.metaKey || event.ctrlKey) {
-                void handleCutNoteShortcut(event);
-            }
-            break;
-        case 'y':
-            if (event.metaKey || event.ctrlKey) {
-                handleRedoShortcut(event);
-            }
-            break;
-        case '?':
-            if (!event.metaKey && !event.ctrlKey) {
-                handleHelpModalShortcut(event);
-            }
-            break;
-        default:
-            break;
-                
+    const shortcut = decideShortcut({ ...pressed, shiftKey: Boolean(event.shiftKey), altKey: Boolean(event.altKey) });
+    if (shortcut === SHORTCUT.COMMAND_PALETTE) {
+        event.preventDefault();
+        event.stopPropagation();
+        void CommandPalette.toggle();
+        return;
     }
+    if (shortcut !== SHORTCUT.NONE) {
+        shortcutHandlers()[shortcut](event);
+    }
+}
+
+// What carries out each shortcut. ⌘V / ⇧⌘V is not among them: the browser pastes, and
+// handlePasteEvent decides from what was pasted. Only MetaList's note marker in the pasted HTML
+// pastes the copied note; another app's ⌘V (a dictation app typing words) is text.
+function shortcutHandlers() {
+    return {
+        [SHORTCUT.TAG_BAR_FOCUS]: handleToggleTagBarFocusShortcut,
+        [SHORTCUT.SEARCH_FOCUS]: handleViewModeSearchFocusShortcut,
+        [SHORTCUT.ESCAPE]: () => handleEscapeKey(),
+        [SHORTCUT.NEW_NOTE_AFTER_PARENT]: handleCreateNoteAfterParentShortcut,
+        [SHORTCUT.NEW_CHILD_NOTE]: handleCreateChildNoteShortcut,
+        [SHORTCUT.NEW_NOTE]: handleCreateNoteShortcut,
+        [SHORTCUT.ENTER]: handleEnterKey,
+        [SHORTCUT.DELETE_NOTE]: handleDeleteNoteShortcut,
+        [SHORTCUT.MOVE_TO_TOP]: handleMoveNoteToTopShortcut,
+        [SHORTCUT.MOVE_UP]: handleMoveNoteUpShortcut,
+        [SHORTCUT.MOVE_TO_BOTTOM]: handleMoveNoteToBottomShortcut,
+        [SHORTCUT.MOVE_DOWN]: handleMoveNoteDownShortcut,
+        [SHORTCUT.OUTDENT]: handleOutdentNoteShortcut,
+        [SHORTCUT.INDENT]: handleIndentNoteShortcut,
+        [SHORTCUT.UNDO]: handleUndoShortcut,
+        [SHORTCUT.REDO]: handleRedoShortcut,
+        // Not awaited: each decides and prevents the default before its first await, and its
+        // work runs under the CommandGate.
+        [SHORTCUT.COPY_NOTE]: (event) => { void handleCopyNoteShortcut(event); },
+        [SHORTCUT.CUT_NOTE]: (event) => { void handleCutNoteShortcut(event); },
+        [SHORTCUT.SPLIT_NOTE]: (event) => { void handleSplitNoteShortcut(event); },
+        [SHORTCUT.UNFORMAT_NOTE]: (event) => { void handleUnformatNoteShortcut(event); },
+        [SHORTCUT.RETIRED_REFERENCE]: handleRetiredReferenceShortcut,
+        [SHORTCUT.HELP]: handleHelpModalShortcut,
+    };
 }
 
 function handleViewModeSearchFocusShortcut(event) {
