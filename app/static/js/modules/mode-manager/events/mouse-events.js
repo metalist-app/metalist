@@ -35,6 +35,7 @@ import { NotesAPI } from '../../api-client.js';
 import { isContextMenuInteractionTarget } from '../../context-menu/context-menu-target-service.js';
 import { downloadEmailAttachment, downloadFileReference } from '../services/file-reference-service.js';
 import { openFileViewer, opensInViewer } from '../services/file-viewer-service.js';
+import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../services/file-click-policy-service.js';
 import { zoomGallery } from '../services/image-context-menu-action-service.js';
 import {
     galleryElementOf, galleryNoteIdOf, goToGalleryItem, isGalleryNoteListed, toggleGalleryOutline,
@@ -2547,23 +2548,28 @@ function handleFileReferenceClick(event) {
     event.preventDefault();
     event.stopPropagation();
 
-    // While a note is edited, Open and Download on another note's card still act, the edit
-    // saved and left first, as before any dialog (the maintainer, 2026-11-23: "I click Open in
-    // this mode and nothing happens"). Everything else here stays ignored while editing.
-    const isFileCardAction = button.classList.contains('note-file-action');
-    if (ModeContext.isEditing && !(isFileCardAction && isOutsideEditedNote(button))) {
+    // What the click does is decided in file-click-policy-service.js, where every case is tested.
+    const kind = fileButtonOf([...button.classList]);
+    const isCardOutsideEditedNote = ModeContext.isEditing && kind === FILE_BUTTON.CARD_ACTION && isOutsideEditedNote(button);
+    const { action, leavesEditing } = decideFileClick({
+        button: kind,
+        isEditing: ModeContext.isEditing,
+        isCardOutsideEditedNote,
+        isConnected: ModeContext.isConnected,
+        opensInViewer: opensInViewer(button),
+    });
+    if (action === FILE_CLICK.IGNORE) {
         return true;
     }
-    if (!ModeContext.isConnected) {
+    if (action === FILE_CLICK.IGNORE_DISCONNECTED) {
         Logger.logNoop('File reference click ignored while disconnected', {
             isConnected: false,
         });
         return true;
     }
-
     // A gallery's tile shows its picture full screen among the gallery's others, once it has
     // loaded (note_gallery.py); a picture written in a note's text has no file id.
-    if (button.classList.contains('meta-gallery-tile')) {
+    if (action === FILE_CLICK.SHOW_GALLERY) {
         showGalleryFullScreen(button);
         return true;
     }
@@ -2572,27 +2578,32 @@ function handleFileReferenceClick(event) {
     if (typeof fileId !== 'string' || fileId.length === 0) {
         throw new Error('File reference click missing file id');
     }
-
-    if (button.classList.contains('note-file-media-play')) {
+    if (action === FILE_CLICK.PLAY) {
         void CommandGate.run('mouse.play_media_file', async () => {
             await playMediaFile(button);
         });
         return true;
     }
-    // Open, or a link to a file the viewer shows, opens it; Download, or a link to any other,
-    // downloads it (files-shown-not-copied.md §3).
-    if (opensInViewer(button)) {
+    if (action === FILE_CLICK.OPEN) {
         void CommandGate.run('mouse.open_file_viewer', async () => {
-            await leaveEditingBeforeFileAction();
+            await leaveEditing(leavesEditing);
             await openFileViewer(fileId);
         });
         return true;
     }
     void CommandGate.run('mouse.download_file_reference', async () => {
-        await leaveEditingBeforeFileAction();
+        await leaveEditing(leavesEditing);
         await downloadFileReference(fileId);
     });
     return true;
+}
+
+// The edit saved and left, when the click asks for it and a note is still edited as its
+// command's turn comes.
+async function leaveEditing(leavesEditing) {
+    if (leavesEditing && ModeContext.isEditing) {
+        await actionDeselectNote();
+    }
 }
 
 // Whether `button` is in no part of the note being edited.
@@ -2602,12 +2613,6 @@ function isOutsideEditedNote(button) {
         throw new Error('A file card button must be in a note');
     }
     return note.dataset.noteId !== ModeContext.currentNoteId;
-}
-
-async function leaveEditingBeforeFileAction() {
-    if (ModeContext.isEditing) {
-        await actionDeselectNote();
-    }
 }
 
 function handleReferenceSourceIndicatorClick(event) {
