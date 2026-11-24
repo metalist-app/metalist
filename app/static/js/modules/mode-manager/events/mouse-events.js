@@ -513,10 +513,12 @@ function openNoteFromShellPress(action, noteId, enterEditOptions) {
 
 function handleOutsideMouseDown(event) {
     // Decided in page-press-policy-service.js, where every case is tested.
-    const isOnNote = event.target.closest('.note-content') !== null
-        || Boolean(resolveNonContentNoteSelectionTarget(event.target));
+    const isOnNoteParts = [
+        event.target.closest('.note-content') !== null,
+        Boolean(resolveNonContentNoteSelectionTarget(event.target)),
+    ];
     const { leavesEditing, leavesSearch, isTaken } = decideOutsidePress({
-        isOnNote,
+        isOnNote: isOnNoteParts.includes(true),
         isOnOwnControl: isMouseDownOutsideEditExclusion(event.target),
         isEditing: ModeContext.isEditing,
         isSearching: ModeContext.isSearching,
