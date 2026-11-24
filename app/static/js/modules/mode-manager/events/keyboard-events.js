@@ -149,7 +149,9 @@ import { shouldCreateTopNoteForFileDrop } from '../services/file-drop-policy-ser
 import { COMPRESSIBLE_IMAGE_RE } from '../../wizard/compressible-images.js';
 import { scrollNoteIntoView } from '../services/scroll-restoration-service.js';
 import { shouldDeleteSelectedNoteFromKeyboard } from '../services/note-delete-shortcut-policy-service.js';
-import { SHORTCUT, decideShortcut, needsServer } from '../services/key-shortcut-policy-service.js';
+import {
+    ENTER, ESCAPE, SHORTCUT, decideEnter, decideEscape, decideShortcut, isKeyLeftToTextBox, needsServer,
+} from '../services/key-shortcut-policy-service.js';
 import {
     hideSearchContextsOverlay,
     initializeSearchContextsHover,
@@ -469,28 +471,9 @@ function handleKeyDown(event) {
     // Never interpret typing/navigation within inputs as global shortcuts.
     // In particular, Backspace/Delete must not delete notes while editing the search box.
     // Exception: Enter in the search input is treated like a global "create note" action.
-	    if (event.key !== 'Escape') {
-	        const target = event.target;
-	        if (target instanceof HTMLElement) {
-	            const tagName = target.tagName;
-	            let isTextInput = false;
-	            if (tagName === 'INPUT') {
-	                isTextInput = true;
-	            } else if (tagName === 'TEXTAREA') {
-	                isTextInput = true;
-	            }
-	            const isSearchInput = tagName === 'INPUT' && target.id === 'search-input';
-	            const isTagBarInput = tagName === 'INPUT' && target.classList.contains('note-tag-bar-input');
-	            const isCommandPaletteShortcut = event.key === '/' && (event.metaKey || event.ctrlKey);
-                const isTagBarShortcut = isTagBarInput && ModeContext.isEditing && isTagBarNoteShortcut(event);
-
-	            if (isTextInput && !(isSearchInput && event.key === 'Enter') && !isCommandPaletteShortcut) {
-	                if (!isTagBarShortcut) {
-	                    return;
-	                }
-	            }
-	        }
-	    }
+    if (isKeyLeftToTextBox(textBoxKeyFacts(event))) {
+        return;
+    }
 
     if (ModeContext.isLoading) {
         // A character typed while a clicked note opens is kept for it (type-ahead-service.js).
@@ -652,6 +635,22 @@ function shortcutHandlers() {
         [SHORTCUT.UNFORMAT_NOTE]: (event) => { void handleUnformatNoteShortcut(event); },
         [SHORTCUT.RETIRED_REFERENCE]: handleRetiredReferenceShortcut,
         [SHORTCUT.HELP]: handleHelpModalShortcut,
+    };
+}
+
+// What isKeyLeftToTextBox (key-shortcut-policy-service.js) asks about a key and where it is typed.
+function textBoxKeyFacts(event) {
+    const target = event.target;
+    const tagName = target instanceof HTMLElement ? target.tagName : '';
+    const isInput = tagName === 'INPUT';
+    const isSearchInput = isInput && target.id === 'search-input';
+    const isTagBarInput = isInput && target.classList.contains('note-tag-bar-input');
+    return {
+        isEscape: event.key === 'Escape',
+        isInTextBox: ['INPUT', 'TEXTAREA'].includes(tagName),
+        isSearchBoxEnter: isSearchInput && event.key === 'Enter',
+        isCommandPaletteKey: event.key === '/' && [event.metaKey, event.ctrlKey].includes(true),
+        isTagBarShortcut: isTagBarInput && ModeContext.isEditing && isTagBarNoteShortcut(event),
     };
 }
 
@@ -821,48 +820,53 @@ function handleEscapeKey() {
     }
 
     const didHideSearchContexts = hideSearchContextsOverlay();
+    // Decided in key-shortcut-policy-service.js, where every case is tested.
+    const searchInput = document.getElementById('search-input');
+    const { action, leavesSearch } = decideEscape({
+        closedTabList: didHideSearchContexts,
+        isEditing: ModeContext.isEditing,
+        isOnReferencePage: isViewingReferenceSource(),
+        isSearchBoxFocused: searchInput !== null && document.activeElement === searchInput,
+        isSearching: ModeContext.isSearching,
+    });
 
-    if (!didHideSearchContexts && !ModeContext.isEditing && isViewingReferenceSource()) {
+    if (action === ESCAPE.REFERENCE_BACK) {
         void CommandGate.run('keyboard.escape.reference', async () => {
             await navigateBackFromReferenceContext();
         });
         return;
     }
-
-    if (blurFocusedSearchInput()) {
-        if (ModeContext.isSearching) {
+    if (action === ESCAPE.LEAVE_SEARCH_BOX) {
+        blurFocusedSearchInput();
+        if (leavesSearch) {
             actionExitSearchMode();
         }
         Logger.logDebug('Search input blurred via Escape key', {}, Logger.LogCategory.EVENT);
         return;
     }
-
-    if (didHideSearchContexts) {
+    if (action === ESCAPE.TAB_LIST_ONLY) {
         Logger.logDebug('Search contexts hidden via Escape key', {}, Logger.LogCategory.EVENT);
         return;
     }
-        
-    if (ModeContext.isSearching) {
+    if (action === ESCAPE.CANCEL_SEARCH) {
         ModeContext.setSearching(false);
         ModeContext.validate();
         Logger.logDebug('Search cancelled via Escape key', {}, Logger.LogCategory.EVENT);
+        return;
     }
-	else if (ModeContext.isEditing) {
-	    void CommandGate.run('keyboard.escape.deselect', async () => {
-	        await actionDeselectNote();
-	    });
-	            
-		Logger.logDebug('Editing cancelled via Escape key', {
-			previousNoteId: ModeContext.currentNoteId 
-		}, Logger.LogCategory.EVENT);
-	}
-    else {
-                
-        Logger.logNoop('Escape key pressed but had no effect', {
-            isSearching: ModeContext.isSearching,
-            isEditing: ModeContext.isEditing
+    if (action === ESCAPE.LEAVE_EDITING) {
+        void CommandGate.run('keyboard.escape.deselect', async () => {
+            await actionDeselectNote();
         });
+        Logger.logDebug('Editing cancelled via Escape key', {
+            previousNoteId: ModeContext.currentNoteId
+        }, Logger.LogCategory.EVENT);
+        return;
     }
+    Logger.logNoop('Escape key pressed but had no effect', {
+        isSearching: ModeContext.isSearching,
+        isEditing: ModeContext.isEditing
+    });
 }
 
 function handleEnterKey(event) {
@@ -879,29 +883,36 @@ function handleEnterKey(event) {
         noteId: ModeContext.currentNoteId
     });
 
-    if (ModeContext.isEditing) {
+    // Decided in key-shortcut-policy-service.js, where every case is tested. The pointer can
+    // drift over the open list while the user types in the search box: with the cursor there,
+    // Enter does what it always does there (the maintainer, 2026-11-09).
+    const { action, leavesSearch } = decideEnter({
+        isEditing: ModeContext.isEditing,
+        isSearchBoxFocused: document.activeElement === document.getElementById('search-input'),
+        isTabListCreateActive: isSearchContextsKeyboardCreateActive(),
+        isSearching: ModeContext.isSearching,
+    });
+    if (action === ENTER.TYPES) {
         return;
     }
 
     event.preventDefault();
     event.stopPropagation();
 
-    // The pointer can drift over the open list while the user types in the search box: with the
-    // cursor there, Enter does what it always does there (the maintainer, 2026-11-09).
-    if (document.activeElement !== document.getElementById('search-input') && isSearchContextsKeyboardCreateActive()) {
+    if (action === ENTER.NEW_BLANK_TAB) {
         void CommandGate.run('keyboard.enter.blank_search_context', async () => {
             await createBlankSearchContextFromHover();
         });
         return;
     }
 
-	if (ModeContext.isSearching) {
-		actionExitSearchMode();
-	}
+    if (leavesSearch) {
+        actionExitSearchMode();
+    }
 
-	void CommandGate.run('keyboard.enter.create', async () => {
-		await createNote();
-	});
+    void CommandGate.run('keyboard.enter.create', async () => {
+        await createNote();
+    });
 }
 
 function handleCreateNoteShortcut(event) {

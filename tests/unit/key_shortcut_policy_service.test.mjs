@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-    SHORTCUT, decideShortcut, needsServer,
+    ENTER, ESCAPE, SHORTCUT, decideEnter, decideEscape, decideShortcut, isKeyLeftToTextBox, needsServer,
 } from '../../app/static/js/modules/mode-manager/services/key-shortcut-policy-service.js';
 
 const plain = { metaOrCtrl: false, shiftKey: false, altKey: false, isEditing: false, deletesSelectedNote: false };
@@ -112,4 +112,78 @@ test('a key or fact of the wrong kind is refused', () => {
     assert.throws(() => decideShortcut({ key: undefined, ...plain }), /key must be a string/);
     assert.throws(() => decideShortcut({ key: 'a', ...plain, shiftKey: undefined }), /shiftKey must be a boolean/);
     assert.throws(() => needsServer({ key: 'a', ...reading, isEditing: null }), /isEditing must be a boolean/);
+});
+
+const typed = { isEscape: false, isInTextBox: true, isSearchBoxEnter: false, isCommandPaletteKey: false, isTagBarShortcut: false };
+// Every case: [what it is, the key, whether the text box keeps it].
+const TEXT_BOX_CASES = [
+    ['a letter typed in a text box', typed, true],
+    ['Backspace in the search box', typed, true],
+    ['a key typed outside any text box', { ...typed, isInTextBox: false }, false],
+    ['Escape in a text box', { ...typed, isEscape: true }, false],
+    ['Enter in the search box', { ...typed, isSearchBoxEnter: true }, false],
+    ['the command palette key in a text box', { ...typed, isCommandPaletteKey: true }, false],
+    ['a note shortcut in the edited note\'s tag bar', { ...typed, isTagBarShortcut: true }, false],
+];
+
+for (const [what, key, keeps] of TEXT_BOX_CASES) {
+    test(`${what}: the text box keeps it ${keeps}`, () => {
+        assert.equal(isKeyLeftToTextBox(key), keeps);
+    });
+}
+
+const idle = { closedTabList: false, isEditing: false, isOnReferencePage: false, isSearchBoxFocused: false, isSearching: false };
+// Every case: [what it is, the state, what Escape does, whether search mode is left].
+const ESCAPE_CASES = [
+    ['nothing going on', idle, ESCAPE.NOTHING, false],
+    ['editing a note', { ...idle, isEditing: true }, ESCAPE.LEAVE_EDITING, false],
+    ['searching, the caret elsewhere', { ...idle, isSearching: true }, ESCAPE.CANCEL_SEARCH, false],
+    // Search mode comes first: the note stays edited on this press.
+    ['searching and editing', { ...idle, isSearching: true, isEditing: true }, ESCAPE.CANCEL_SEARCH, false],
+    ['the caret in the search box, searching', { ...idle, isSearchBoxFocused: true, isSearching: true }, ESCAPE.LEAVE_SEARCH_BOX, true],
+    ['the caret in the search box, not searching', { ...idle, isSearchBoxFocused: true }, ESCAPE.LEAVE_SEARCH_BOX, false],
+    ['the list of tabs was open', { ...idle, closedTabList: true }, ESCAPE.TAB_LIST_ONLY, false],
+    ['the list of tabs was open while editing', { ...idle, closedTabList: true, isEditing: true }, ESCAPE.TAB_LIST_ONLY, false],
+    ['the list of tabs was open while searching', { ...idle, closedTabList: true, isSearching: true }, ESCAPE.TAB_LIST_ONLY, false],
+    // The search box still loses focus on the press that closes the list.
+    ['the list of tabs was open, the caret in the search box',
+        { ...idle, closedTabList: true, isSearchBoxFocused: true, isSearching: true }, ESCAPE.LEAVE_SEARCH_BOX, true],
+    ['on a reference page', { ...idle, isOnReferencePage: true }, ESCAPE.REFERENCE_BACK, false],
+    ['on a reference page, the caret in the search box',
+        { ...idle, isOnReferencePage: true, isSearchBoxFocused: true, isSearching: true }, ESCAPE.REFERENCE_BACK, false],
+    ['on a reference page, editing a note', { ...idle, isOnReferencePage: true, isEditing: true }, ESCAPE.LEAVE_EDITING, false],
+    ['on a reference page, the list of tabs was open', { ...idle, isOnReferencePage: true, closedTabList: true }, ESCAPE.TAB_LIST_ONLY, false],
+];
+
+for (const [what, state, action, leavesSearch] of ESCAPE_CASES) {
+    test(`Escape, ${what}: ${action}`, () => {
+        assert.deepEqual(decideEscape(state), { action, leavesSearch });
+    });
+}
+
+const list = { isEditing: false, isSearchBoxFocused: false, isTabListCreateActive: false, isSearching: false };
+// Every case: [what it is, the state, what Enter does, whether search mode is left].
+const ENTER_CASES = [
+    ['reading the list', list, ENTER.NEW_NOTE, false],
+    ['searching', { ...list, isSearching: true }, ENTER.NEW_NOTE, true],
+    ['the caret in the search box', { ...list, isSearchBoxFocused: true, isSearching: true }, ENTER.NEW_NOTE, true],
+    ['the pointer on the open list of tabs', { ...list, isTabListCreateActive: true }, ENTER.NEW_BLANK_TAB, false],
+    ['the pointer on the list of tabs while searching', { ...list, isTabListCreateActive: true, isSearching: true }, ENTER.NEW_BLANK_TAB, false],
+    // The caret in the search box wins over the pointer.
+    ['the caret in the search box, the pointer on the list of tabs',
+        { ...list, isSearchBoxFocused: true, isTabListCreateActive: true, isSearching: true }, ENTER.NEW_NOTE, true],
+    ['editing a note', { ...list, isEditing: true }, ENTER.TYPES, false],
+    ['editing a note, the pointer on the list of tabs', { ...list, isEditing: true, isTabListCreateActive: true }, ENTER.TYPES, false],
+];
+
+for (const [what, state, action, leavesSearch] of ENTER_CASES) {
+    test(`Enter, ${what}: ${action}`, () => {
+        assert.deepEqual(decideEnter(state), { action, leavesSearch });
+    });
+}
+
+test('Escape, Enter and the text box rule refuse a missing fact', () => {
+    assert.throws(() => decideEscape({ ...idle, closedTabList: undefined }), /closedTabList must be a boolean/);
+    assert.throws(() => decideEnter({ ...list, isSearching: null }), /isSearching must be a boolean/);
+    assert.throws(() => isKeyLeftToTextBox({ ...typed, isInTextBox: undefined }), /isInTextBox must be a boolean/);
 });

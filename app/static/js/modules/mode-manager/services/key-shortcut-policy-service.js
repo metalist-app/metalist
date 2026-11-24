@@ -135,3 +135,82 @@ export function needsServer({ key, metaOrCtrl, isEditing, deletesSelectedNote })
     }
     return metaOrCtrl && [...MOVE_KEYS, ...SERVER_LETTERS].includes(key);
 }
+
+function requireBooleans(what, facts) {
+    requireKey(what, '', facts);
+}
+
+/**
+ * Whether a key belongs to the text box it is typed in (the search box, a tag bar, any input)
+ * and is no shortcut. Escape never is; nor Enter in the search box, the command palette's key,
+ * or a note shortcut typed in the tag bar of the note being edited (`isTagBarShortcut`).
+ */
+export function isKeyLeftToTextBox({ isEscape, isInTextBox, isSearchBoxEnter, isCommandPaletteKey, isTagBarShortcut }) {
+    requireBooleans('Text box key', { isEscape, isInTextBox, isSearchBoxEnter, isCommandPaletteKey, isTagBarShortcut });
+    if (isEscape || !isInTextBox) {
+        return false;
+    }
+    return ![isSearchBoxEnter, isCommandPaletteKey, isTagBarShortcut].includes(true);
+}
+
+export const ESCAPE = Object.freeze({
+    // On a reference page: back to where it was opened from.
+    REFERENCE_BACK: 'referenceBack',
+    // The search box loses focus, and search mode is left (`leavesSearch`).
+    LEAVE_SEARCH_BOX: 'leaveSearchBox',
+    // The list of tabs was closed: that is all this Escape does.
+    TAB_LIST_ONLY: 'tabListOnly',
+    // Search mode is cancelled where it stands.
+    CANCEL_SEARCH: 'cancelSearch',
+    // The note being edited is saved and left.
+    LEAVE_EDITING: 'leaveEditing',
+    NOTHING: 'nothing',
+});
+
+/**
+ * What Escape does, one thing per press. `closedTabList`: this press closed the list of tabs.
+ * `isOnReferencePage`: a reference page shows. `isSearchBoxFocused`: the caret is in the search box.
+ */
+export function decideEscape({ closedTabList, isEditing, isOnReferencePage, isSearchBoxFocused, isSearching }) {
+    requireBooleans('Escape', { closedTabList, isEditing, isOnReferencePage, isSearchBoxFocused, isSearching });
+    if (!closedTabList && !isEditing && isOnReferencePage) {
+        return { action: ESCAPE.REFERENCE_BACK, leavesSearch: false };
+    }
+    if (isSearchBoxFocused) {
+        return { action: ESCAPE.LEAVE_SEARCH_BOX, leavesSearch: isSearching };
+    }
+    if (closedTabList) {
+        return { action: ESCAPE.TAB_LIST_ONLY, leavesSearch: false };
+    }
+    if (isSearching) {
+        return { action: ESCAPE.CANCEL_SEARCH, leavesSearch: false };
+    }
+    if (isEditing) {
+        return { action: ESCAPE.LEAVE_EDITING, leavesSearch: false };
+    }
+    return { action: ESCAPE.NOTHING, leavesSearch: false };
+}
+
+export const ENTER = Object.freeze({
+    // In the note being edited, Enter types a line: the key is left alone.
+    TYPES: 'types',
+    // The pointer is on the open list of tabs: a new blank tab.
+    NEW_BLANK_TAB: 'newBlankTab',
+    // A new note; search mode is left first (`leavesSearch`).
+    NEW_NOTE: 'newNote',
+});
+
+/**
+ * What Enter does without ⌘ or Control. With the caret in the search box, Enter does what it
+ * does there even when the pointer drifted over the open list of tabs (`isTabListCreateActive`).
+ */
+export function decideEnter({ isEditing, isSearchBoxFocused, isTabListCreateActive, isSearching }) {
+    requireBooleans('Enter', { isEditing, isSearchBoxFocused, isTabListCreateActive, isSearching });
+    if (isEditing) {
+        return { action: ENTER.TYPES, leavesSearch: false };
+    }
+    if (!isSearchBoxFocused && isTabListCreateActive) {
+        return { action: ENTER.NEW_BLANK_TAB, leavesSearch: false };
+    }
+    return { action: ENTER.NEW_NOTE, leavesSearch: isSearching };
+}
