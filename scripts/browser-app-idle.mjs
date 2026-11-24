@@ -19,7 +19,7 @@ export async function installRequestMonitor(page) {
     // work that repeats (setInterval: the status check, the infinite scroll's look) is not counted,
     // and what it starts is, as a request or a turn.
     const SOON_MS = 750;
-    const requests = {inFlight: 0, lastActivityAt: Date.now(), open: [], lastSaidBusyAt: 0, waiting: new Map()};
+    const requests = {inFlight: 0, lastActivityAt: Date.now(), open: [], lastSaidBusyAt: 0, waiting: new Map(), outsideTurnsAskedFor: null};
     Object.defineProperty(window, '__metalistRequests', {value: requests});
     const pageSetTimeout = window.setTimeout;
     const pageClearTimeout = window.clearTimeout;
@@ -92,7 +92,60 @@ export async function installRequestMonitor(page) {
       const url = new URL(resource instanceof Request ? resource.url : String(resource), location.href);
       return backgroundChecks.includes(url.pathname);
     };
+    // A change to the tabs sent while no command and no background work has the turn: said in
+    // the console, where the suite's runner collects it (browser-smoke.mjs,
+    // tabChangesOutsideTurns). Whatever changes the tabs runs in a turn
+    // (docs/ui/command-gate.md); one that does not can cross a command that takes the server's
+    // whole answer. The gate is the page's own module, fetched when the page first asks for its
+    // tabs, which is before it can change them. Judged as the request is sent: a change kept
+    // back behind an unanswered one (tab-state-service.js) is judged then, not when asked for.
+    // A suite's own request, sent from no module of MetaList's, is not the page's change.
+    // Every address tab-state-service.js sends a change to (config.js): the tabs', and the two
+    // of the folders tab.
+    const TAB_STATE = /\/tab-state(\/|$)|\/virtual-folders\/(folder-context|tree-shown)$/;
+    const FRAMES_SAID = 8;
+    const FRAMES_LOOKED_AT = 60;
+    const SUITES_OWN = /pptr:|__puppeteer_evaluation_script__/;
+    const PLUMBING = /input-recorder\.js|at (requestTabState|send|callTabStateApiAt) /;
+    let gate = null;
+    const noteTabChange = (resource, options) => {
+      const path = pathOf(resource);
+      if (!TAB_STATE.test(path)) return;
+      if (gate === null) {
+        gate = {module: null};
+        void import('/static/js/modules/mode-manager/services/command-gate-service.js')
+          .then((loaded) => { gate.module = loaded.CommandGate; });
+      }
+      const methods = [options].filter(given => given !== undefined && given.method !== undefined).map(given => given.method);
+      const method = ['GET', ...methods].pop();
+      if (method === 'GET') return;
+      // The whole way here, through what awaited it: a suite that calls one of MetaList's
+      // functions itself (chooseFolder, say) is seen by its own frame, and is not a control of
+      // the page's. Releasing a typed search's lock changes no tab and takes no answer.
+      if (path.includes('/search-lock/')) return;
+      const framesKept = Error.stackTraceLimit;
+      Error.stackTraceLimit = FRAMES_LOOKED_AT;
+      const frames = new Error().stack.split('\n');
+      Error.stackTraceLimit = framesKept;
+      // Frames nearer than MetaList's own sender are fetch itself and what stands in for it (the
+      // problem report's recorder, a suite holding an answer back): only what called the sender
+      // says who asked.
+      const sender = frames.findIndex(line => line.includes('/static/') && !line.includes('input-recorder.js'));
+      if (sender < 0) return;
+      const callers = frames.slice(sender);
+      if (callers.some(line => SUITES_OWN.test(line))) return;
+      const from = callers.filter(line => line.includes('/static/') && !PLUMBING.test(line))
+        .map(line => line.trim().replace(/https?:\/\/[^/]+\/static\/(v\/[0-9a-f]+\/)?js\/modules\//, ''));
+      if (from.length === 0) return;
+      if (gate.module !== null && gate.module.isTurnTaken()) return;
+      const turn = gate.module === null ? 'turn unknown' : 'no turn';
+      const said = `${method} ${path} (${turn}) ${from.slice(0, FRAMES_SAID).join(' < ')}`;
+      // The check of this record itself asks for one on purpose (view-commands, its last case).
+      if (requests.outsideTurnsAskedFor !== null) requests.outsideTurnsAskedFor.push(said);
+      else console.debug(`TAB-CHANGE-OUTSIDE-TURN ${said}`);
+    };
     window.fetch = (...args) => {
+      noteTabChange(args[0], args[1]);
       if (isBackgroundCheck(args[0])) return pageFetch.apply(window, args);
       const path = pathOf(args[0]);
       changed(1);

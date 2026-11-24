@@ -491,7 +491,7 @@ async function changedWhileAReadingIsAnsweredCase(here, there, other) {
   await actWhileAReadingIsAnswered(here, there, 'livechangesovertakenthree', async () => {
     opened = await here.evaluate(async () => {
       const keyboardEvents = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
-      return keyboardEvents.openSearchInNewSearchContext('livechangesopenedhere', 'live-changes-suite');
+      return await keyboardEvents.openSearchInNewSearchContext('livechangesopenedhere', 'live-changes-suite');
     });
   });
   state = await contextsState(here, other);
@@ -589,7 +589,7 @@ async function askedOfADeletedContextCase(here, there) {
     const kept = (await contextIds(here)).order;
     const gone = await here.evaluate(async () => {
       const keyboardEvents = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
-      return keyboardEvents.openSearchInNewSearchContext('livechangesaskedofgone', 'live-changes-suite');
+      return await keyboardEvents.openSearchInNewSearchContext('livechangesaskedofgone', 'live-changes-suite');
     });
     await idle(here);
     await holdContextsReading(here);

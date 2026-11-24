@@ -179,6 +179,15 @@ if (process.env.BROWSER_TEST_SUITE === SHARED_AI_CHAT_SUITE) {
 }
 let logs = '';  // shockharness: ignore[STATE001] reason="single-threaded Node: the server output callbacks and the run share one event loop"
 const server = spawn(resolve(python), ['serve_namespace.py','--namespace','default','--port',String(port)], {env, stdio:['ignore','pipe','pipe']});
+// The tab changes the page sent outside any turn (browser-app-idle.mjs says each in the
+// console), each once, without the time it was said at.
+const OUTSIDE_TURN_MARK = 'TAB-CHANGE-OUTSIDE-TURN ';
+function tabChangesOutsideTurns(diagnostics) {
+  const said = diagnostics.filter(line => line.includes(OUTSIDE_TURN_MARK))
+    .map(line => line.slice(line.indexOf(OUTSIDE_TURN_MARK) + OUTSIDE_TURN_MARK.length));
+  return [...new Set(said)];
+}
+
 // Ctrl-C or a kill skips the `finally` below: the server still stops.
 stopChildrenOnExitSignals([server]);
 server.stdout.on('data', chunk => { logs += chunk; });
@@ -1102,6 +1111,12 @@ try {
   console.log('Browser smoke passed');
   }
   await assertNoLoopStalls(loopStallLog);
+  // Chrome only: its stack says through what a request was asked for, so a suite that calls one
+  // of MetaList's functions itself is told from a control of the page's. Firefox's stack stops at
+  // the first await, and would name the suites' own calls. The page's code is the same in both.
+  if (process.env.BROWSER_TEST_BROWSER === 'chrome') {
+    assert.deepEqual(tabChangesOutsideTurns(browserDiagnostics), [], 'the page changed its tabs only in a command or a background turn (docs/ui/command-gate.md)');
+  }
 } catch (error) { // shockharness: ignore[EXC001] reason="the server and browser logs of the failed run are written, then the error is rethrown unchanged"
   await writeFile(join(directory,'server.log'), logs);
   await writeFile(join(directory,'browser.log'), browserDiagnostics.join('\n'));

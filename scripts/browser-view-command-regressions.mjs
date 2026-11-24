@@ -157,6 +157,42 @@ async function twoQuickClicksAskOnce(page, asked) {
 //    one: while the save of a typed search is not answered, the Untagged view chosen meanwhile
 //    is not asked for. Asked beside it, the search's answer, coming last, turned Untagged off
 //    again (docs/future-plans/one-writer-refactoring.md, idea 4).
+// The suites' runner fails a run in which the page changed its tabs with no turn taken
+// (browser-app-idle.mjs says each, browser-smoke.mjs reads them). Here that record is checked
+// itself: the tree's setting is sent to the server as it is, with no turn, by this script itself
+// and in a command, and only the first is said.
+async function aChangeOutsideATurnIsSaid(page) {
+  await idle(page);
+  const said = await page.evaluate(async () => {
+    const {setTreeShownOnServer} = await import('/static/js/modules/mode-manager/services/tab-state-service.js');
+    const {isVirtualFoldersShown} = await import('/static/js/modules/mode-manager/services/virtual-folders-state.js');
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    const requests = window.__metalistRequests;
+    requests.outsideTurnsAskedFor = [];
+    // From a timer, as a control of the page's would send it: a change this script sent itself
+    // would be told by its own frame, and left out.
+    // The timer calls MetaList's function itself, so no frame of this script is on the way.
+    setTimeout(setTreeShownOnServer, 0, isVirtualFoldersShown());
+    const SAID_WITHIN_MS = 5000;
+    const LOOK_EVERY_MS = 20;
+    const started = Date.now();
+    while (requests.outsideTurnsAskedFor.length === 0 && Date.now() - started < SAID_WITHIN_MS) {
+      await new Promise(resolve => setTimeout(resolve, LOOK_EVERY_MS));
+    }
+    const outside = [...requests.outsideTurnsAskedFor];
+    await setTreeShownOnServer(isVirtualFoldersShown());
+    const afterOwnCall = [...requests.outsideTurnsAskedFor];
+    await CommandGate.run('test.treeShown', () => setTreeShownOnServer(isVirtualFoldersShown()));
+    const afterCommand = [...requests.outsideTurnsAskedFor];
+    requests.outsideTurnsAskedFor = null;
+    return {outside, afterOwnCall, afterCommand};
+  });
+  assert.equal(said.outside.length, 1, `a tab change sent with no turn taken is said once (${JSON.stringify(said)})`);
+  assert.match(said.outside[0], /tree-shown.*no turn.*tab-state-service/, 'it names the request and where it came from');
+  assert.deepEqual(said.afterOwnCall, said.outside, 'a change the suite sends itself is not the page\'s, and is not said');
+  assert.deepEqual(said.afterCommand, said.outside, 'the same change sent in a command is not said');
+}
+
 async function aLateAnswerChangesNothing(page, asked) {
   await idle(page);
   await page.evaluate(() => {
@@ -210,6 +246,8 @@ export async function checkViewCommands(page) {
     await aPaletteEntryWaitsForACommand(page, asked);
     await twoQuickClicksAskOnce(page, asked);
     await aLateAnswerChangesNothing(page, asked);
+    // The record is Chrome's (browser-smoke.mjs says why).
+    if (process.env.BROWSER_TEST_BROWSER === 'chrome') await aChangeOutsideATurnIsSaid(page);
   }, async () => {
     page.off('request', note);
     await page.evaluate(() => { if (typeof window.__letTurnGo === 'function') window.__letTurnGo(); });

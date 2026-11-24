@@ -72,6 +72,14 @@ One more thing it found: the import wizard's Import ran in `CommandGate.run`, wh
 
 Left as they are: restoring a backup and deleting a vault write from their dialogs and then load the page anew; the Excalidraw editor saves a file's content while its overlay covers the list; an image pasted inline after the embed-or-attach question is typed into the note being edited, as any paste is.
 
+**Tab changes outside a turn fail the suites** (built 2026-11-23). In every browser suite the harness looks at each change the page sends to its tabs (the `tab-state` addresses and the folders tab's two) as it is sent, and the run fails when one goes with no command and no background turn taken (`scripts/browser-app-idle.mjs`, `noteTabChange`; `scripts/browser-smoke.mjs`, `tabChangesOutsideTurns`). Run over all 99 suites, it found no control of the page's that does.
+
+- Left out: releasing a typed search's lock when the search box loses focus (it changes no tab and takes no answer), and a suite that calls one of MetaList's functions itself, told by the suite's own frame in the stack.
+- Chrome only. Firefox's stack stops at the first `await`, so it cannot tell a suite's own call from a control. The page's code is the same in both.
+- A suite that calls such a function must `await` it inside its `page.evaluate`: returned without `await`, the suite's frame is not on the stack and the call is reported.
+- Judged when the request is sent. A change kept back behind an unanswered one is judged then, not when it was asked for.
+- The check is itself checked (`view-commands`, its last case): a change sent from a timer is reported, the same change in a command or sent by the suite is not.
+
 Since 0.35.0 the palette waits for the gate before it runs an entry (`whenFree`), so an entry's own `CommandGate.run` is no longer dropped when something else happened to be running.
 
 What a slow server now means: a command asked for while background work waits on the server waits with it, where before it ran beside it. On the same computer that is milliseconds.
