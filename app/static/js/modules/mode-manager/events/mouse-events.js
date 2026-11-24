@@ -39,6 +39,9 @@ import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../servi
 import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../services/reference-click-policy-service.js';
 import { TASK_BOX_PRESS, decideTaskBoxPress } from '../services/task-box-press-policy-service.js';
 import { NOTE_SHELL_PRESS, decideNoteShellPress, opensNote } from '../services/note-shell-press-policy-service.js';
+import {
+    ROBOT_EDIT, decideOutsidePress, decideRobotEdit, decideSearchFieldPress,
+} from '../services/page-press-policy-service.js';
 import { FOLD_TITLE_CLICK, decideFoldTitleClick } from '../services/fold-title-click-policy-service.js';
 import { VALUE_CLICK, decideCopyableClick, decideEmailClick } from '../services/value-click-policy-service.js';
 import {
@@ -392,14 +395,12 @@ function handleSearchFieldMouseDown(event, searchField) {
     }
     hideSearchContextsOverlay();
 
-    let shouldEnterSearch = false;
-    if (ModeContext.isEditing) {
-        shouldEnterSearch = true;
-    }
-    if (!ModeContext.isSearching) {
-        shouldEnterSearch = true;
-    }
-    if (!shouldEnterSearch) {
+    // Decided in page-press-policy-service.js, where every case is tested.
+    const { entersSearch } = decideSearchFieldPress({
+        isEditing: ModeContext.isEditing,
+        isSearching: ModeContext.isSearching,
+    });
+    if (!entersSearch) {
         return false;
     }
 
@@ -511,15 +512,17 @@ function openNoteFromShellPress(action, noteId, enterEditOptions) {
 }
 
 function handleOutsideMouseDown(event) {
-    if (event.target.closest('.note-content') || resolveNonContentNoteSelectionTarget(event.target)) {
-        return false;
-    }
-    if (isMouseDownOutsideEditExclusion(event.target)) {
-        return false;
-    }
+    // Decided in page-press-policy-service.js, where every case is tested.
+    const isOnNote = event.target.closest('.note-content') !== null
+        || Boolean(resolveNonContentNoteSelectionTarget(event.target));
+    const { leavesEditing, leavesSearch, isTaken } = decideOutsidePress({
+        isOnNote,
+        isOnOwnControl: isMouseDownOutsideEditExclusion(event.target),
+        isEditing: ModeContext.isEditing,
+        isSearching: ModeContext.isSearching,
+    });
 
-    let handled = false;
-    if (ModeContext.isEditing) {
+    if (leavesEditing) {
         void CommandGate.run('mouse.deselect', async () => {
             await actionDeselectNote();
         });
@@ -528,18 +531,16 @@ function handleOutsideMouseDown(event) {
             currentNoteId: null,
             pressed: describePressPath(event),
         }, Logger.LogCategory.EVENT);
-        handled = true;
     }
 
-    if (ModeContext.isSearching) {
+    if (leavesSearch) {
         actionExitSearchMode();
-        handled = true;
     }
 
-    if (handled) {
+    if (isTaken) {
         rememberMouseDownHandledClick(event.target, 'outside_note');
     }
-    return handled;
+    return isTaken;
 }
 
 // Pressing a note's robot count (🤖 N), unlike pressing the note: on a
@@ -579,13 +580,16 @@ function handleRobotPress(event, robot) {
                 });
             }
         }
-        if (ModeContext.isEditingNote(editNoteId)) {
-            return;
-        }
+        // Decided in page-press-policy-service.js, where every case is tested.
+        const edit = decideRobotEdit({
+            isEditingThatNote: ModeContext.isEditingNote(editNoteId),
+            hasCurrentNote: Boolean(ModeContext.currentNoteId),
+        });
         const enterEditOptions = { initialCaretVisibility: 'hidden' };
-        if (ModeContext.currentNoteId) {
+        if (edit === ROBOT_EDIT.SWITCH_NOTE) {
             await actionSwitchNotes(editNoteId, enterEditOptions);
-        } else {
+        }
+        if (edit === ROBOT_EDIT.SELECT_NOTE) {
             await actionSelectNote(editNoteId, enterEditOptions);
         }
     });
