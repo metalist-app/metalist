@@ -49,7 +49,7 @@ import {
     FOLD_ARROW, FOLD_ARROW_PRESS, decideChildrenDotsClick, decideFoldArrowAction, decideFoldArrowPress,
 } from '../services/fold-arrow-policy-service.js';
 import {
-    ROBOT_EDIT, decideOutsidePress, decideRobotEdit, decideSearchFieldPress,
+    ROBOT_EDIT, decideAddNoteClick, decideOutsidePress, decideRobotEdit, decideSearchFieldPress, decideTrashClick,
 } from '../services/page-press-policy-service.js';
 import { FOLD_TITLE_CLICK, decideFoldTitleClick } from '../services/fold-title-click-policy-service.js';
 import { VALUE_CLICK, decideCopyableClick, decideEmailClick } from '../services/value-click-policy-service.js';
@@ -1986,14 +1986,17 @@ function handleClick(event) {
     const deleteButton = event.target.closest('#trash-can');
 
     if (deleteButton) {
-                
-        if (ModeContext.isSearching) {
+        const noteId = ModeContext.currentNoteId;
+        // Decided in page-press-policy-service.js, where every case is tested.
+        const { deletesNote, leavesSearch } = decideTrashClick({
+            hasCurrentNote: Boolean(noteId),
+            isSearching: ModeContext.isSearching,
+        });
+        if (leavesSearch) {
             actionExitSearchMode();
         }
 
-        const noteId = ModeContext.currentNoteId;
-                
-        if (noteId) {
+        if (deletesNote) {
             Logger.logDebug('Delete button clicked for current note', { 
                 noteId,
                 coordinates 
@@ -2020,29 +2023,20 @@ function handleClick(event) {
 		});
 	                
 		Logger.logDebug('Click in search field', { coordinates }, Logger.LogCategory.EVENT);
-	} else if (createButton) {
-        
-        if (ModeContext.isLoading) {
-            Logger.logNoop('Create button clicked while system is loading - ignoring', {
-                coordinates,
-                isLoading: true
-            });
-            return; 
+    } else if (createButton) {
+        // Decided in page-press-policy-service.js, where every case is tested. A click while
+        // disconnected was refused above, and one while a view loads never reaches here.
+        const { createsNote, leavesSearch } = decideAddNoteClick({
+            isConnected: ModeContext.isConnected,
+            isSearching: ModeContext.isSearching,
+        });
+        if (!createsNote) {
+            return;
         }
-                
-        if (ModeContext.isSearching) {
-            console.log('DEBUG: About to call exitSearchMode', { 
-                isSearching: ModeContext.isSearching, 
-                where: 'create note button' 
-            });
+        if (leavesSearch) {
             actionExitSearchMode();
-        } else {
-            console.log('DEBUG: Search mode already inactive', { 
-                isSearching: ModeContext.isSearching, 
-                where: 'create note button' 
-            });
         }
-                
+
         Logger.logDebug('Create note button clicked', { coordinates }, Logger.LogCategory.EVENT);
 		void CommandGate.run('mouse.create_note', async () => {
 			await createNote();

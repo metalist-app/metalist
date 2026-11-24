@@ -59,3 +59,24 @@ export function decideRobotEdit({ isEditingThatNote, hasCurrentNote }) {
     }
     return ROBOT_EDIT.SELECT_NOTE;
 }
+
+/**
+ * A click on the trash can deletes the note being edited (`hasCurrentNote`); with none, nothing
+ * is deleted. Search mode is left either way.
+ */
+export function decideTrashClick({ hasCurrentNote, isSearching }) {
+    requireBooleans('Trash click', { hasCurrentNote, isSearching });
+    return { deletesNote: hasCurrentNote, leavesSearch: isSearching };
+}
+
+/**
+ * A click on the + that adds a note: refused while disconnected (the click is taken and nothing
+ * happens); otherwise search mode is left and the note is created.
+ */
+export function decideAddNoteClick({ isConnected, isSearching }) {
+    requireBooleans('Add note click', { isConnected, isSearching });
+    if (!isConnected) {
+        return { createsNote: false, leavesSearch: false };
+    }
+    return { createsNote: true, leavesSearch: isSearching };
+}

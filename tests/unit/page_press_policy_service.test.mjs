@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-    ROBOT_EDIT, decideOutsidePress, decideRobotEdit, decideSearchFieldPress,
+    ROBOT_EDIT, decideAddNoteClick, decideOutsidePress, decideRobotEdit, decideSearchFieldPress, decideTrashClick,
 } from '../../app/static/js/modules/mode-manager/services/page-press-policy-service.js';
 
 // Every case: [what it is, the press, whether search mode is entered].
@@ -74,4 +74,20 @@ test('a fact that is not a boolean is refused', () => {
     assert.throws(() => decideSearchFieldPress({ isEditing: undefined, isSearching: false }), /isEditing must be a boolean/);
     assert.throws(() => decideOutsidePress({ ...outside, isOnNote: null }), /isOnNote must be a boolean/);
     assert.throws(() => decideRobotEdit({ isEditingThatNote: false, hasCurrentNote: 'yes' }), /hasCurrentNote must be a boolean/);
+});
+
+test('the trash can deletes the note being edited and leaves search mode', () => {
+    assert.deepEqual(decideTrashClick({ hasCurrentNote: true, isSearching: false }), { deletesNote: true, leavesSearch: false });
+    assert.deepEqual(decideTrashClick({ hasCurrentNote: false, isSearching: false }), { deletesNote: false, leavesSearch: false });
+    assert.deepEqual(decideTrashClick({ hasCurrentNote: true, isSearching: true }), { deletesNote: true, leavesSearch: true });
+    assert.deepEqual(decideTrashClick({ hasCurrentNote: false, isSearching: true }), { deletesNote: false, leavesSearch: true });
+    assert.throws(() => decideTrashClick({ hasCurrentNote: 'note-1', isSearching: false }), /hasCurrentNote must be a boolean/);
+});
+
+test('the + creates a note and leaves search mode, unless disconnected', () => {
+    assert.deepEqual(decideAddNoteClick({ isConnected: true, isSearching: false }), { createsNote: true, leavesSearch: false });
+    assert.deepEqual(decideAddNoteClick({ isConnected: true, isSearching: true }), { createsNote: true, leavesSearch: true });
+    assert.deepEqual(decideAddNoteClick({ isConnected: false, isSearching: false }), { createsNote: false, leavesSearch: false });
+    assert.deepEqual(decideAddNoteClick({ isConnected: false, isSearching: true }), { createsNote: false, leavesSearch: false });
+    assert.throws(() => decideAddNoteClick({ isConnected: undefined, isSearching: false }), /isConnected must be a boolean/);
 });
