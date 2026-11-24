@@ -2087,6 +2087,7 @@ function handleNoteClick(event, noteElement, { isOnNote }) {
     const noteId = noteElement.dataset.noteId;
     const isEditedInPlace = typeof noteId === 'string' && noteId !== '' && isEditedHere(noteId, noteElement);
     const { action, leavesSearch } = decideNoteClick({
+        isConnected: ModeContext.isConnected,
         isLocked: noteElement.classList.contains('locked'),
         isHiddenBySearch: noteElement.classList.contains('search-redacted'),
         isOnNote,
@@ -2096,6 +2097,16 @@ function handleNoteClick(event, noteElement, { isOnNote }) {
         hasCurrentNote: Boolean(ModeContext.currentNoteId),
         isCaretHiddenInNote: ModeContext.isCaretHidden && Boolean(noteId) && ModeContext.currentNoteId === noteId,
     });
+    if (action === NOTE_SHELL_PRESS.REFUSE_DISCONNECTED) {
+        Logger.logNoop('Click event ignored while disconnected from server', {
+            eventType: event.type,
+            targetElement: event.target.tagName,
+            isConnected: false
+        });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+    }
     if (action === NOTE_SHELL_PRESS.REFUSE_LOCKED) {
         Logger.logNoop('Click on locked note ignored', {
             noteId,

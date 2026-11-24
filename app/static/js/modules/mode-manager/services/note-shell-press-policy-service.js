@@ -21,6 +21,9 @@ export const NOTE_SHELL_PRESS = Object.freeze({
     // edited is saved and left, or, with none edited, nothing happens (MISSED).
     LEAVE_EDITING: 'leaveEditing',
     MISSED: 'missed',
+    // A click only, while disconnected: the click is taken and nothing happens; the caller
+    // notes it.
+    REFUSE_DISCONNECTED: 'refuseDisconnected',
 });
 
 const OPENS_NOTE = Object.freeze([NOTE_SHELL_PRESS.SELECT_NOTE, NOTE_SHELL_PRESS.SWITCH_NOTE]);
@@ -74,21 +77,25 @@ function actionOnOpenNote({ isEditedHere, hasCurrentNote, isCaretHiddenInNote })
 
 /**
  * What a click on a note does: in its text, or on its shell when no press took it first. As the
- * press, without its pass: a click reaches here only once the view has loaded.
+ * press, without its pass: a click reaches here only once the view has loaded, and while
+ * disconnected it is refused wherever it lands, so no note opens that could not be saved.
  * `isOnNote`: the click is on the text or the shell itself; false for a click in the text's
  * element but outside its box, which opens nothing and leaves the note being edited
  * (`isEditing`).
  */
 export function decideNoteClick({
-    isLocked, isHiddenBySearch, isOnNote, isSearching, isEditing, isEditedHere, hasCurrentNote, isCaretHiddenInNote,
+    isConnected, isLocked, isHiddenBySearch, isOnNote, isSearching, isEditing, isEditedHere, hasCurrentNote, isCaretHiddenInNote,
 }) {
     if (typeof isOnNote !== 'boolean' || typeof isEditing !== 'boolean') {
         throw new Error('Note click isOnNote and isEditing must be booleans');
     }
     const press = decideNoteShellPress({
-        isConnected: true, isLoading: false,
+        isConnected, isLoading: false,
         isLocked, isHiddenBySearch, isSearching, isEditedHere, hasCurrentNote, isCaretHiddenInNote,
     });
+    if (!isConnected) {
+        return { action: NOTE_SHELL_PRESS.REFUSE_DISCONNECTED, leavesSearch: false };
+    }
     if (isOnNote || !opensOrKeepsNote(press.action)) {
         return press;
     }

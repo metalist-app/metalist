@@ -72,12 +72,12 @@ test('what cannot be is refused', () => {
 
 // A click on a note: [what it is, the click, what it does, whether search mode is left].
 const clickReading = {
-    isLocked: false, isHiddenBySearch: false, isOnNote: true, isSearching: false, isEditing: false,
+    isConnected: true, isLocked: false, isHiddenBySearch: false, isOnNote: true, isSearching: false, isEditing: false,
     isEditedHere: false, hasCurrentNote: false, isCaretHiddenInNote: false,
 };
 const clickEditingAnother = { ...clickReading, isEditing: true, hasCurrentNote: true };
 const clickEditingThis = { ...clickEditingAnother, isEditedHere: true };
-const { LEAVE_EDITING, MISSED } = NOTE_SHELL_PRESS;
+const { LEAVE_EDITING, MISSED, REFUSE_DISCONNECTED } = NOTE_SHELL_PRESS;
 
 const CLICK_CASES = [
     ['a click in a note, nothing edited', clickReading, SELECT_NOTE, false],
@@ -89,6 +89,15 @@ const CLICK_CASES = [
 
     ['a click in a locked note', { ...clickReading, isLocked: true }, REFUSE_LOCKED, false],
     ['a click in a note a search hides', { ...clickReading, isHiddenBySearch: true, isSearching: true }, REVEAL_HIDDEN, false],
+
+    // Disconnected: no note opens, on its text, its shell or beside it (found 2026-11-24: a
+    // click on a note's bullet row opened it).
+    ['a click on a note while disconnected', { ...clickReading, isConnected: false }, REFUSE_DISCONNECTED, false],
+    ['a click on another note while disconnected', { ...clickEditingAnother, isConnected: false }, REFUSE_DISCONNECTED, false],
+    ['a click on a locked note while disconnected', { ...clickReading, isConnected: false, isLocked: true }, REFUSE_DISCONNECTED, false],
+    ['a click on a hidden note while disconnected', { ...clickReading, isConnected: false, isHiddenBySearch: true }, REFUSE_DISCONNECTED, false],
+    ['a click beside a note while disconnected', { ...clickEditingAnother, isConnected: false, isOnNote: false }, REFUSE_DISCONNECTED, false],
+    ['a click while disconnected and searching', { ...clickReading, isConnected: false, isSearching: true }, REFUSE_DISCONNECTED, false],
 
     // Beside the text, in its element but outside its box.
     ['a click beside a note, nothing edited', { ...clickReading, isOnNote: false }, MISSED, false],
@@ -111,7 +120,7 @@ test('a click on a note does what a press on it does', () => {
         if (!press.isConnected || press.isLoading) {
             continue;
         }
-        const { isConnected, isLoading, ...facts } = press;
+        const { isLoading, ...facts } = press;
         const click = { ...facts, isOnNote: true, isEditing: press.hasCurrentNote };
         assert.deepEqual(decideNoteClick(click), decideNoteShellPress(press), what);
     }
