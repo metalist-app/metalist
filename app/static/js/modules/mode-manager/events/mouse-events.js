@@ -40,6 +40,10 @@ import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../servic
 import { TASK_BOX_PRESS, decideTaskBoxPress } from '../services/task-box-press-policy-service.js';
 import { NOTE_SHELL_PRESS, decideNoteShellPress, opensNote } from '../services/note-shell-press-policy-service.js';
 import {
+    CONTROL_CLICK, VIEW_CHIP_CLICK, VIEW_CHIP_PART,
+    decideEmbedArrowPress, decideGallerySwitchClick, decideShellRunClick, decideViewChipClick,
+} from '../services/control-click-policy-service.js';
+import {
     ROBOT_EDIT, decideOutsidePress, decideRobotEdit, decideSearchFieldPress,
 } from '../services/page-press-policy-service.js';
 import { FOLD_TITLE_CLICK, decideFoldTitleClick } from '../services/fold-title-click-policy-service.js';
@@ -2579,7 +2583,8 @@ function handleGallerySwitchClick(event) {
     }
     event.preventDefault();
     event.stopPropagation();
-    if (ModeContext.isEditing) {
+    // Decided in control-click-policy-service.js, where every case is tested.
+    if (decideGallerySwitchClick({ isEditing: ModeContext.isEditing }) === CONTROL_CLICK.NOTHING) {
         return true;
     }
     const gallery = galleryElementOf(toggle);
@@ -2686,53 +2691,70 @@ function handleReferenceSourceIndicatorClick(event) {
     event.preventDefault();
     event.stopPropagation();
 
-    const clearButton = event.target.closest('#reference-source-indicator-clear');
-    const backButton = event.target.closest('#reference-view-chip-back');
-    const forwardButton = event.target.closest('#reference-view-chip-forward');
-    if (!clearButton && !backButton && !forwardButton) {
-        return true;
-    }
-    // An arrow with nowhere to go is hidden and does nothing.
-    const clickedArrow = [clearButton, backButton, forwardButton].find((button) => button !== null);
-    if (clickedArrow.classList.contains('is-unavailable')) {
-        return true;
-    }
-
-    if (!ModeContext.isConnected) {
+    // Decided in control-click-policy-service.js, where every case is tested.
+    const { part, button } = viewChipPartOf(event.target);
+    const action = decideViewChipClick({
+        part,
+        // An arrow with nowhere to go is hidden and does nothing.
+        isUnavailable: button !== null && button.classList.contains('is-unavailable'),
+        isConnected: ModeContext.isConnected,
+    });
+    if (action === VIEW_CHIP_CLICK.REFUSE) {
         Logger.logNoop('Reference source indicator close ignored while disconnected', {
             isConnected: false,
         });
-        return true;
     }
-
-    if (backButton) {
+    if (action === VIEW_CHIP_CLICK.BACK) {
         void CommandGate.run('mouse.reference_view_back', async () => {
             await navigateBackFromReferenceContext();
         });
-        return true;
     }
-    if (forwardButton) {
+    if (action === VIEW_CHIP_CLICK.FORWARD) {
         void CommandGate.run('mouse.reference_view_forward', async () => {
             await navigateForwardReference();
         });
-        return true;
     }
-    void CommandGate.run('mouse.reference_source_close', async () => {
-        await navigateToReferenceOrigin();
-    });
+    if (action === VIEW_CHIP_CLICK.CLOSE) {
+        void CommandGate.run('mouse.reference_source_close', async () => {
+            await navigateToReferenceOrigin();
+        });
+    }
     return true;
+}
+
+// Which part of the chip naming a reference view was clicked, and its button (null for the
+// chip itself).
+function viewChipPartOf(target) {
+    const buttonSelectors = [
+        [VIEW_CHIP_PART.CLOSE, '#reference-source-indicator-clear'],
+        [VIEW_CHIP_PART.BACK, '#reference-view-chip-back'],
+        [VIEW_CHIP_PART.FORWARD, '#reference-view-chip-forward'],
+    ];
+    for (const [part, selector] of buttonSelectors) {
+        const button = target.closest(selector);
+        if (button !== null) {
+            return { part, button };
+        }
+    }
+    return { part: VIEW_CHIP_PART.CHIP, button: null };
+}
+
+function isLockedOrHiddenBySearch(noteElement) {
+    return ['locked', 'search-redacted'].some((name) => noteElement.classList.contains(name));
 }
 
 // An embedded note's arrow: collapses or expands that note everywhere.
 function handleEmbedCollapseToggle(event, toggle) {
-    if (!ModeContext.isConnected) {
-        return false;
-    }
     const hostElement = toggle.closest('.note');
     if (!hostElement) {
         throw new Error('Embed collapse arrow missing its host note element');
     }
-    if (hostElement.classList.contains('locked') || hostElement.classList.contains('search-redacted')) {
+    // Decided in control-click-policy-service.js, where every case is tested.
+    const action = decideEmbedArrowPress({
+        isConnected: ModeContext.isConnected,
+        isHostLockedOrHidden: isLockedOrHiddenBySearch(hostElement),
+    });
+    if (action === CONTROL_CLICK.PASS) {
         return false;
     }
     const noteId = toggle.dataset.embedCollapseNoteId;
@@ -3038,24 +3060,22 @@ function handleShellRunClick(event) {
         return false;
     }
 
-    if (ModeContext.isEditing) {
-        return false;
-    }
-
-    if (!ModeContext.isConnected) {
-        return false;
-    }
-
-    if (shellElement.classList.contains(SHELL_RUNNING_CLASS)) {
-        return true;
-    }
-
     const noteElement = shellElement.closest('.note');
     if (!noteElement) {
         throw new Error('Shell click missing parent note element');
     }
-    if (noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted')) {
+    // Decided in control-click-policy-service.js, where every case is tested.
+    const action = decideShellRunClick({
+        isEditing: ModeContext.isEditing,
+        isConnected: ModeContext.isConnected,
+        isRunning: shellElement.classList.contains(SHELL_RUNNING_CLASS),
+        isNoteLockedOrHidden: isLockedOrHiddenBySearch(noteElement),
+    });
+    if (action === CONTROL_CLICK.PASS) {
         return false;
+    }
+    if (action === CONTROL_CLICK.NOTHING) {
+        return true;
     }
     const noteId = noteElement.dataset.noteId;
     if (!noteId) {

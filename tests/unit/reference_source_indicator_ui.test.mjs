@@ -37,7 +37,7 @@ test('a reference page shows in the search bar: ⏮ back to the search, ◀ back
     assert.match(css, /\.controls \.reference-view-chip\.is-shown/);
     assert.match(
         mouseEvents,
-        /event\.target\.closest\('#reference-source-indicator-clear'\)/,
+        /VIEW_CHIP_PART\.CLOSE, '#reference-source-indicator-clear'/,
     );
     assert.match(mouseEvents, /await navigateToReferenceOrigin\(\)/);
     assert.match(mouseEvents, /await navigateBackFromReferenceContext\(\)/);
