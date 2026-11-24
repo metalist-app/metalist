@@ -36,6 +36,7 @@ import { isContextMenuInteractionTarget } from '../../context-menu/context-menu-
 import { downloadEmailAttachment, downloadFileReference } from '../services/file-reference-service.js';
 import { openFileViewer, opensInViewer } from '../services/file-viewer-service.js';
 import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../services/file-click-policy-service.js';
+import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../services/reference-click-policy-service.js';
 import { zoomGallery } from '../services/image-context-menu-action-service.js';
 import {
     galleryElementOf, galleryNoteIdOf, goToGalleryItem, isGalleryNoteListed, toggleGalleryOutline,
@@ -2256,13 +2257,17 @@ function handleAiChatOpenAllReferencesClick(event) {
     event.preventDefault();
     event.stopPropagation();
 
-    const isCopiedAiResponse = link.closest(
-        '.ai-chat-message-content[data-markdown-rendered="true"]',
-    ) !== null;
-    if (ModeContext.isEditing && !isCopiedAiResponse) {
+    // What the click does is decided in reference-click-policy-service.js, where every case is tested.
+    const { action, leavesEditing } = decideReferenceClick({
+        link: REFERENCE_LINK.AI_ALL_REFERENCES,
+        isEditing: ModeContext.isEditing,
+        isInCopiedAiAnswer: isInCopiedAiAnswer(link),
+        isConnected: ModeContext.isConnected,
+    });
+    if (action === REFERENCE_CLICK.IGNORE) {
         return true;
     }
-    if (!ModeContext.isConnected) {
+    if (action === REFERENCE_CLICK.IGNORE_DISCONNECTED) {
         Logger.logNoop('AI reference collection click ignored while disconnected', {
             isConnected: false,
         });
@@ -2275,12 +2280,15 @@ function handleAiChatOpenAllReferencesClick(event) {
     }
 
     void CommandGate.run('mouse.open_reference_collection_in_new_tab', async () => {
-        if (ModeContext.isEditing) {
-            await actionDeselectNote();
-        }
+        await leaveEditing(leavesEditing);
         await openReferenceQueryInNewTab(referenceQuery, 'references');
     });
     return true;
+}
+
+// An AI answer copied into a note: its links act while that note is edited.
+function isInCopiedAiAnswer(link) {
+    return link.closest('.ai-chat-message-content[data-markdown-rendered="true"]') !== null;
 }
 
 function handleBacklinksLinkClick(event) {
@@ -2382,29 +2390,35 @@ function handleReferenceLinkClick(event) {
     event.preventDefault();
     event.stopPropagation();
 
-    const isCopiedAiResponse = link.closest(
-        '.ai-chat-message-content[data-markdown-rendered="true"]',
-    ) !== null;
-    if (ModeContext.isEditing && !isCopiedAiResponse) {
+    // An AI answer's reference carries the search that found its evidence, and opens that.
+    const referenceQueryElement = link.closest('[data-ref-query]');
+    let kind = REFERENCE_LINK.NOTE;
+    if (referenceQueryElement !== null) {
+        kind = REFERENCE_LINK.AI_REFERENCE;
+    }
+    const { action, leavesEditing } = decideReferenceClick({
+        link: kind,
+        isEditing: ModeContext.isEditing,
+        isInCopiedAiAnswer: isInCopiedAiAnswer(link),
+        isConnected: ModeContext.isConnected,
+    });
+    if (action === REFERENCE_CLICK.IGNORE) {
         return true;
     }
-    if (!ModeContext.isConnected) {
+    if (action === REFERENCE_CLICK.IGNORE_DISCONNECTED) {
         Logger.logNoop('Reference link click ignored while disconnected', {
             isConnected: false,
         });
         return true;
     }
 
-    const referenceQueryElement = link.closest('[data-ref-query]');
-    if (referenceQueryElement) {
+    if (action === REFERENCE_CLICK.OPEN_QUERY) {
         const referenceQuery = referenceQueryElement.dataset.refQuery;
         if (typeof referenceQuery !== 'string' || referenceQuery.length === 0) {
             throw new Error('AI reference link missing exact evidence query');
         }
         void CommandGate.run('mouse.open_ai_reference_in_new_tab', async () => {
-            if (ModeContext.isEditing) {
-                await actionDeselectNote();
-            }
+            await leaveEditing(leavesEditing);
             await openReferenceQueryInNewTab(referenceQuery, 'reference');
         });
         return true;
@@ -2422,6 +2436,7 @@ function handleReferenceLinkClick(event) {
     // A link to a place in the note ([[note#words]]) carries its words; a link to the whole note, none.
     const section = container.getAttribute('data-ref-section');
     void CommandGate.run('mouse.open_reference_in_new_tab', async () => {
+        await leaveEditing(leavesEditing);
         await openReferenceInNewTab(referenceNoteId);
         if (section !== null) {
             await showLinkedText(section);

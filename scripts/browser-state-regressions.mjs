@@ -214,8 +214,15 @@ export async function checkAdditionalStateTransitions(page) {
       const itemFont = getComputedStyle(card.querySelector('.ai-chat-confirmation-items code')).fontFamily;
       // The chat panel may be hidden in this run, so check the computed rules, not the layout.
       const yesStyle = getComputedStyle(card.querySelector('button[data-answer="yes"]'));
+      // What this browser calls flex-end in a computed style: Chrome 158 answers "flow-end"
+      // where 157 answered "flex-end" (2026-11-24), the buttons packed to the end as before.
+      const packedToEnd = document.createElement('div');
+      packedToEnd.style.justifyContent = 'flex-end';
+      card.append(packedToEnd);
+      const flexEnd = getComputedStyle(packedToEnd).justifyContent;
+      packedToEnd.remove();
       const buttonSizing = {flexGrow: yesStyle.flexGrow, width: yesStyle.width, fontSize: yesStyle.fontSize,
-        justify: getComputedStyle(card.querySelector('.form-actions')).justifyContent};
+        justify: getComputedStyle(card.querySelector('.form-actions')).justifyContent, flexEnd};
       const buttons = [...card.querySelectorAll('button')].map((button) => button.textContent);
       card.querySelector('button[data-answer="yes"]').click();
       await submitted;
@@ -235,7 +242,8 @@ export async function checkAdditionalStateTransitions(page) {
   assert.match(confirmation.itemFont, /monospace|Menlo|Monaco|SFMono/);
   // Compact buttons: sized by their label, not stretched across the card.
   assert.equal(confirmation.buttonSizing.flexGrow, '0', JSON.stringify(confirmation.buttonSizing));
-  assert.equal(confirmation.buttonSizing.justify, 'flex-end');
+  assert.match(confirmation.buttonSizing.flexEnd, /^fl(ex|ow)-end$/, 'the browser names flex-end as expected');
+  assert.equal(confirmation.buttonSizing.justify, confirmation.buttonSizing.flexEnd);
   assert.equal(confirmation.buttonSizing.fontSize, '13px');
   assert.deepEqual(confirmation.buttons, ['Cancel', 'Apply']);
   assert.deepEqual(confirmation.answers, [{question_id:'question-1', value:'yes'}]);
