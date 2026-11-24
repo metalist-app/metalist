@@ -1,0 +1,74 @@
+// What a press on a note does, outside its text: on its shell, its bullet's row, its margin
+// (docs/ui/interaction-principles.md, "Click into a note"). The decision alone, so a test can run
+// every case; mouse-events.js reads the press and carries it out
+// (docs/future-plans/one-writer-refactoring.md, idea 6).
+
+export const NOTE_SHELL_PRESS = Object.freeze({
+    // Not the note's to take: the press goes on to whatever else handles it.
+    PASS: 'pass',
+    // A locked note: the press is taken and nothing happens; the caller notes it.
+    REFUSE_LOCKED: 'refuseLocked',
+    // A note a search hides is shown.
+    REVEAL_HIDDEN: 'revealHidden',
+    // The note is opened for editing: from no note edited, or from another one, saved first.
+    SELECT_NOTE: 'selectNote',
+    SWITCH_NOTE: 'switchNote',
+    // The note is edited here already and its caret was hidden: the caret shows again.
+    SHOW_CARET: 'showCaret',
+    // The note is edited here already: the press is taken and nothing changes.
+    NOTHING: 'nothing',
+});
+
+const OPENS_NOTE = Object.freeze([NOTE_SHELL_PRESS.SELECT_NOTE, NOTE_SHELL_PRESS.SWITCH_NOTE]);
+
+/**
+ * - Disconnected, or while a view loads: the press passes.
+ * - A locked note refuses it; a note a search hides is shown, and nothing else changes.
+ * - Otherwise search mode is left (`leavesSearch`) and the note is opened for editing, unless
+ *   it is edited here already (`isEditedHere`: in this list or this floating window).
+ * `hasCurrentNote`: some note is being edited, here or elsewhere. `isCaretHiddenInNote`: this
+ * note is the one edited and its caret is hidden.
+ */
+export function decideNoteShellPress({
+    isConnected, isLoading, isLocked, isHiddenBySearch, isSearching, isEditedHere, hasCurrentNote, isCaretHiddenInNote,
+}) {
+    const facts = {
+        isConnected, isLoading, isLocked, isHiddenBySearch, isSearching, isEditedHere, hasCurrentNote, isCaretHiddenInNote,
+    };
+    for (const [name, value] of Object.entries(facts)) {
+        if (typeof value !== 'boolean') {
+            throw new Error(`Note shell press ${name} must be a boolean`);
+        }
+    }
+    if (!hasCurrentNote && (isEditedHere || isCaretHiddenInNote)) {
+        throw new Error('A note edited here, or with a hidden caret, is the note being edited');
+    }
+    if (!isConnected || isLoading) {
+        return { action: NOTE_SHELL_PRESS.PASS, leavesSearch: false };
+    }
+    if (isLocked) {
+        return { action: NOTE_SHELL_PRESS.REFUSE_LOCKED, leavesSearch: false };
+    }
+    if (isHiddenBySearch) {
+        return { action: NOTE_SHELL_PRESS.REVEAL_HIDDEN, leavesSearch: false };
+    }
+    return { action: actionOnOpenNote({ isEditedHere, hasCurrentNote, isCaretHiddenInNote }), leavesSearch: isSearching };
+}
+
+function actionOnOpenNote({ isEditedHere, hasCurrentNote, isCaretHiddenInNote }) {
+    if (!isEditedHere && hasCurrentNote) {
+        return NOTE_SHELL_PRESS.SWITCH_NOTE;
+    }
+    if (!isEditedHere) {
+        return NOTE_SHELL_PRESS.SELECT_NOTE;
+    }
+    if (isCaretHiddenInNote) {
+        return NOTE_SHELL_PRESS.SHOW_CARET;
+    }
+    return NOTE_SHELL_PRESS.NOTHING;
+}
+
+/** Whether the press opens the note for editing. */
+export function opensNote(action) {
+    return OPENS_NOTE.includes(action);
+}

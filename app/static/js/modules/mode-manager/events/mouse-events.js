@@ -38,6 +38,7 @@ import { openFileViewer, opensInViewer } from '../services/file-viewer-service.j
 import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../services/file-click-policy-service.js';
 import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../services/reference-click-policy-service.js';
 import { TASK_BOX_PRESS, decideTaskBoxPress } from '../services/task-box-press-policy-service.js';
+import { NOTE_SHELL_PRESS, decideNoteShellPress, opensNote } from '../services/note-shell-press-policy-service.js';
 import { FOLD_TITLE_CLICK, decideFoldTitleClick } from '../services/fold-title-click-policy-service.js';
 import { VALUE_CLICK, decideCopyableClick, decideEmailClick } from '../services/value-click-policy-service.js';
 import {
@@ -416,29 +417,37 @@ function handleNoteShellMouseDown(event, noteElement) {
         return false;
     }
 
-    if (!ModeContext.isConnected) {
+    const noteId = noteElement.dataset.noteId;
+    // What the press does is decided in note-shell-press-policy-service.js, where every case is
+    // tested.
+    const isEditedInPlace = typeof noteId === 'string' && noteId !== '' && isEditedHere(noteId, noteElement);
+    const { action, leavesSearch } = decideNoteShellPress({
+        isConnected: ModeContext.isConnected,
+        isLoading: ModeContext.isLoading,
+        isLocked: noteElement.classList.contains('locked'),
+        isHiddenBySearch: noteElement.classList.contains('search-redacted'),
+        isSearching: ModeContext.isSearching,
+        isEditedHere: isEditedInPlace,
+        hasCurrentNote: Boolean(ModeContext.currentNoteId),
+        isCaretHiddenInNote: ModeContext.isCaretHidden && Boolean(noteId) && ModeContext.currentNoteId === noteId,
+    });
+    if (action === NOTE_SHELL_PRESS.PASS) {
         return false;
     }
-    if (ModeContext.isLoading) {
-        return false;
-    }
-
-    if (noteElement.classList.contains('locked')) {
+    if (action === NOTE_SHELL_PRESS.REFUSE_LOCKED) {
         Logger.logNoop('Mousedown on locked note shell ignored', {
-            noteId: noteElement.dataset.noteId,
+            noteId,
             reason: 'note_locked',
         });
         event.preventDefault();
         event.stopPropagation();
         return true;
     }
-
-    const noteId = noteElement.dataset.noteId;
     if (!noteId) {
         throw new Error('Note shell mousedown target missing data-note-id attribute');
     }
 
-    if (noteElement.classList.contains('search-redacted')) {
+    if (action === NOTE_SHELL_PRESS.REVEAL_HIDDEN) {
         const revealResult = revealRedactedNoteWithScrollPreservation(noteId);
         Logger.logAction('reveal search-redacted note', {
             noteId,
@@ -452,10 +461,6 @@ function handleNoteShellMouseDown(event, noteElement) {
         return true;
     }
 
-    if (ModeContext.isSearching) {
-        actionExitSearchMode();
-    }
-
     // Captured now, before anything changes: the clicked spot stays under
     // the pointer once the note shows its editable source, with the caret
     // showing there (docs/ui/interaction-principles.md, "Click into a note").
@@ -463,30 +468,14 @@ function handleNoteShellMouseDown(event, noteElement) {
         initialCaretVisibility: 'visible',
         clickAnchor: captureClickAnchor(noteElement, event.clientX, event.clientY),
     };
-    if (!isEditedHere(noteId, noteElement)) {
-        if (ModeContext.currentNoteId) {
-            // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-            // only the command that runs opens it (a click right after a mouse-down finds it busy).
-            let opening = TypeAhead.NONE;
-            void CommandGate.run('mouse.switch_note', async () => {
-                opening = TypeAhead.begin(noteId);
-                await actionSwitchNotes(noteId, enterEditOptions);
-            }).then(() => TypeAhead.finish(opening));
-        } else {
-            // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-            // only the command that runs opens it (a click right after a mouse-down finds it busy).
-            let opening = TypeAhead.NONE;
-            void CommandGate.run('mouse.select_note', async () => {
-                opening = TypeAhead.begin(noteId);
-                await actionSelectNote(noteId, enterEditOptions);
-            }).then(() => TypeAhead.finish(opening));
-        }
+    if (leavesSearch) {
+        actionExitSearchMode();
+    }
 
-        Logger.logDebug('Mouse down in note shell - selecting note', {
-            noteId,
-            isEditing: true,
-        }, Logger.LogCategory.EVENT);
-    } else if (ModeContext.isCaretHidden && ModeContext.currentNoteId === noteId) {
+    if (opensNote(action)) {
+        openNoteFromShellPress(action, noteId, enterEditOptions);
+    }
+    if (action === NOTE_SHELL_PRESS.SHOW_CARET) {
         DOMUtils.revealCaret(noteElement);
         ModeContext.markCaretVisible();
     }
@@ -495,6 +484,30 @@ function handleNoteShellMouseDown(event, noteElement) {
     event.preventDefault();
     event.stopPropagation();
     return true;
+}
+
+// The note opened for editing by a press on its shell: from another note being edited
+// (SWITCH_NOTE), which is saved first, or from none (SELECT_NOTE).
+function openNoteFromShellPress(action, noteId, enterEditOptions) {
+    // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
+    // only the command that runs opens it (a click right after a mouse-down finds it busy).
+    let opening = TypeAhead.NONE;
+    if (action === NOTE_SHELL_PRESS.SWITCH_NOTE) {
+        void CommandGate.run('mouse.switch_note', async () => {
+            opening = TypeAhead.begin(noteId);
+            await actionSwitchNotes(noteId, enterEditOptions);
+        }).then(() => TypeAhead.finish(opening));
+    } else {
+        void CommandGate.run('mouse.select_note', async () => {
+            opening = TypeAhead.begin(noteId);
+            await actionSelectNote(noteId, enterEditOptions);
+        }).then(() => TypeAhead.finish(opening));
+    }
+
+    Logger.logDebug('Mouse down in note shell - selecting note', {
+        noteId,
+        isEditing: true,
+    }, Logger.LogCategory.EVENT);
 }
 
 function handleOutsideMouseDown(event) {
