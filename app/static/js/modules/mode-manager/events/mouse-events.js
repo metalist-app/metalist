@@ -37,6 +37,9 @@ import { downloadEmailAttachment, downloadFileReference } from '../services/file
 import { openFileViewer, opensInViewer } from '../services/file-viewer-service.js';
 import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../services/file-click-policy-service.js';
 import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../services/reference-click-policy-service.js';
+import {
+    SEARCH_LINK_GOES, VIEW_LINK, VIEW_LINK_CLICK, decideSearchLinkTarget, decideViewLinkClick,
+} from '../services/view-link-click-policy-service.js';
 import { zoomGallery } from '../services/image-context-menu-action-service.js';
 import {
     galleryElementOf, galleryNoteIdOf, goToGalleryItem, isGalleryNoteListed, toggleGalleryOutline,
@@ -2291,6 +2294,17 @@ function isInCopiedAiAnswer(link) {
     return link.closest('.ai-chat-message-content[data-markdown-rendered="true"]') !== null;
 }
 
+// What a click on a link that opens another view does (the Referenced by badge, a search link,
+// an embedded search) is decided in view-link-click-policy-service.js, where every case is
+// tested. Returns the decision, having noted a click ignored while disconnected.
+function decideViewLink(link, what) {
+    const decided = decideViewLinkClick({ link, isEditing: ModeContext.isEditing, isConnected: ModeContext.isConnected });
+    if (decided.action === VIEW_LINK_CLICK.IGNORE_DISCONNECTED) {
+        Logger.logNoop(`${what} click ignored while disconnected`, { isConnected: false });
+    }
+    return decided;
+}
+
 function handleBacklinksLinkClick(event) {
     const link = event.target.closest('.note-backlinks-link');
     if (!link) {
@@ -2298,7 +2312,8 @@ function handleBacklinksLinkClick(event) {
     }
     event.preventDefault();
     event.stopPropagation();
-    if (!ModeContext.isConnected) {
+    const { action, leavesEditing } = decideViewLink(VIEW_LINK.BACKLINKS, 'Referenced by badge');
+    if (action !== VIEW_LINK_CLICK.OPEN_BACKLINKS) {
         return true;
     }
     const sourceNoteId = link.dataset.sourceNoteId;
@@ -2308,9 +2323,7 @@ function handleBacklinksLinkClick(event) {
     // The Referenced by badge (docs/ui/references.md): a note being edited is saved and
     // left first, as for any view the badge opens over it.
     void CommandGate.run('mouse.open_backlinks', async () => {
-        if (ModeContext.isEditing) {
-            await actionDeselectNote();
-        }
+        await leaveEditing(leavesEditing);
         await openBacklinksInNewTab(sourceNoteId);
     });
     return true;
@@ -2325,8 +2338,8 @@ function handleSearchLinkClick(event) {
     }
     event.preventDefault();
     event.stopPropagation();
-    if (!ModeContext.isConnected) {
-        Logger.logNoop('Search link click ignored while disconnected', { isConnected: false });
+    const { action, leavesEditing } = decideViewLink(VIEW_LINK.SEARCH, 'Search link');
+    if (action !== VIEW_LINK_CLICK.OPEN_SEARCH) {
         return true;
     }
     const search = link.dataset.searchQuery;
@@ -2334,19 +2347,28 @@ function handleSearchLinkClick(event) {
         throw new Error('A search link must carry its search');
     }
     void CommandGate.run('mouse.open_search_link', async () => {
-        if (ModeContext.isEditing) {
-            await actionDeselectNote();
-        }
+        await leaveEditing(leavesEditing);
         const answer = await NotesAPI.searchContextForSearch(search);
-        if (answer.found !== true) {
+        const goes = decideSearchLinkTarget({ found: answer.found, tabId: answer.tabId, activeTabId: ModeContext.activeTabId });
+        if (goes === SEARCH_LINK_GOES.NEW_CONTEXT) {
             await openSearchInNewSearchContext(search, 'search-link');
-            return;
         }
-        if (answer.tabId !== ModeContext.activeTabId) {
+        if (goes === SEARCH_LINK_GOES.OTHER_CONTEXT) {
             await switchToTabContext(answer.tabId, {});
         }
     });
     return true;
+}
+
+// Which part of an embedded search was clicked.
+function searchEmbedPartOf(target) {
+    if (target.closest('.note-search-embed-toggle') !== null) {
+        return VIEW_LINK.EMBED_FOLD;
+    }
+    if (target.closest('.note-search-embed-result[data-result-note-id]') !== null) {
+        return VIEW_LINK.EMBED_RESULT;
+    }
+    return VIEW_LINK.EMBED_ELSEWHERE;
 }
 
 // An embedded search (search_links.py, search-links.md §11): its arrow folds it; a result goes to its
@@ -2358,21 +2380,20 @@ function handleSearchEmbedClick(event) {
     }
     event.preventDefault();
     event.stopPropagation();
-    const toggle = event.target.closest('.note-search-embed-toggle');
-    if (toggle !== null) {
+    const { action, leavesEditing } = decideViewLink(searchEmbedPartOf(event.target), 'Embedded search result');
+    if (action === VIEW_LINK_CLICK.FOLD_EMBED) {
+        const toggle = event.target.closest('.note-search-embed-toggle');
         void CommandGate.run('mouse.fold_search_embed', async () => {
             await toggleSearchEmbedFold(toggle);
         });
         return true;
     }
-    const result = event.target.closest('.note-search-embed-result[data-result-note-id]');
-    if (result === null || !ModeContext.isConnected) {
+    if (action !== VIEW_LINK_CLICK.OPEN_NOTE) {
         return true;
     }
+    const result = event.target.closest('.note-search-embed-result[data-result-note-id]');
     void CommandGate.run('mouse.open_search_embed_result', async () => {
-        if (ModeContext.isEditing) {
-            await actionDeselectNote();
-        }
+        await leaveEditing(leavesEditing);
         await openReferenceInNewTab(result.dataset.resultNoteId);
     });
     return true;
