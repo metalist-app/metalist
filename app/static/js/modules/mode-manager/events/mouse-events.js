@@ -38,7 +38,9 @@ import { openFileViewer, opensInViewer } from '../services/file-viewer-service.j
 import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../services/file-click-policy-service.js';
 import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../services/reference-click-policy-service.js';
 import { TASK_BOX_PRESS, decideTaskBoxPress } from '../services/task-box-press-policy-service.js';
-import { NOTE_SHELL_PRESS, decideNoteShellPress, opensNote } from '../services/note-shell-press-policy-service.js';
+import {
+    NOTE_SHELL_PRESS, decideNoteClick, decideNoteShellPress, opensNote,
+} from '../services/note-shell-press-policy-service.js';
 import {
     CONTROL_CLICK, VIEW_CHIP_CLICK, VIEW_CHIP_PART,
     decideEmbedArrowPress, decideGallerySwitchClick, decideShellRunClick, decideViewChipClick,
@@ -2009,217 +2011,9 @@ function handleClick(event) {
         if (!noteElement) {
             throw new Error('Found .note-content without parent .note element');
         }
-        
-        // Check if note is locked - don't allow interaction
-        if (noteElement.classList.contains('locked')) {
-            Logger.logNoop('Click on locked note ignored', {
-                noteId: noteElement.dataset.noteId,
-                reason: 'note_locked'
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-
-        const noteId = noteElement.dataset.noteId;
-        if (!noteId) {
-            throw new Error('Note element missing data-note-id attribute');
-        }
-
-        if (noteElement.classList.contains('search-redacted')) {
-            const revealResult = revealRedactedNoteWithScrollPreservation(noteId);
-            Logger.logAction('reveal search-redacted note', {
-                noteId,
-                result: revealResult.reason,
-                revealedCount: revealResult.revealedCount,
-                scopeNoteId: revealResult.scopeNoteId,
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-                
-        const rect = noteContent.getBoundingClientRect();
-        if (!rect || typeof rect.left !== 'number' || typeof rect.right !== 'number' || 
-                typeof rect.top !== 'number' || typeof rect.bottom !== 'number') {
-            throw new Error(`Invalid bounding rect for note content: ${JSON.stringify(rect)}`);
-        }
-                
-        const isWithinBounds = (
-            coordinates.x >= rect.left &&
-            coordinates.x <= rect.right &&
-            coordinates.y >= rect.top &&
-            coordinates.y <= rect.bottom
-        );
-                
-        if (isWithinBounds) {
-            if (ModeContext.isSearching) {
-                console.log('DEBUG: About to call exitSearchMode', {
-                    isSearching: ModeContext.isSearching,
-                    where: 'click in note'
-                });
-                actionExitSearchMode();
-            } else {
-                console.log('DEBUG: Search mode already inactive', {
-                    isSearching: ModeContext.isSearching,
-                    where: 'click in note'
-                });
-            }
-
-            // Captured now, before anything changes: the clicked spot stays under
-            // the pointer once the note shows its editable source, with the caret showing there.
-            const enterEditOptions = {
-                initialCaretVisibility: 'visible',
-                clickAnchor: captureClickAnchor(noteElement, event.clientX, event.clientY),
-            };
-            if (!isEditedHere(noteId, noteElement)) {
-                // Don't calculate or save cursor position when entering edit mode
-                // The click position on rendered content (e.g., LaTeX) doesn't map meaningfully
-                // to cursor position in source text
-
-                if (ModeContext.currentNoteId) {
-                    // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-                    // only the command that runs opens it (a click right after a mouse-down finds it busy).
-                    let opening = TypeAhead.NONE;
-                    void CommandGate.run('mouse.switch_note', async () => {
-                        opening = TypeAhead.begin(noteId);
-                        await actionSwitchNotes(noteId, enterEditOptions);
-                    }).then(() => TypeAhead.finish(opening));
-                } else {
-                    // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-                    // only the command that runs opens it (a click right after a mouse-down finds it busy).
-                    let opening = TypeAhead.NONE;
-                    void CommandGate.run('mouse.select_note', async () => {
-                        opening = TypeAhead.begin(noteId);
-                        await actionSelectNote(noteId, enterEditOptions);
-                    }).then(() => TypeAhead.finish(opening));
-                }
-
-                Logger.logDebug('Click in note content - selecting note', {
-                    noteId,
-                    coordinates,
-                    isEditing: true
-                }, Logger.LogCategory.EVENT);
-            } else {
-                // A click in a note selected without a caret (a pasted note) shows it.
-                if (ModeContext.isCaretHidden && ModeContext.currentNoteId === noteId) {
-                    DOMUtils.revealCaret(noteElement);
-                    ModeContext.markCaretVisible();
-                }
-
-                Logger.logNoop('Click in already selected note - no action needed', {
-                    noteId,
-                    coordinates,
-                    isEditing: true
-                });
-            }
-        } else {
-			            
-			if (ModeContext.isEditing) {
-				void CommandGate.run('mouse.deselect', async () => {
-					await actionDeselectNote();
-				});
-			}
-                        
-            Logger.logDebug('Click near note but outside content bounds', {
-                noteId,
-                coordinates,
-                elementBounds: {
-                    left: rect.left,
-                    right: rect.right,
-                    top: rect.top,
-                    bottom: rect.bottom
-                },
-                isEditing: false
-            }, Logger.LogCategory.EVENT);
-        }
-	} else if (noteShellSelectionTarget) {
-        const noteElement = noteShellSelectionTarget;
-
-        if (noteElement.classList.contains('locked')) {
-            Logger.logNoop('Click on locked note ignored', {
-                noteId: noteElement.dataset.noteId,
-                reason: 'note_locked'
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-
-        const noteId = noteElement.dataset.noteId;
-        if (!noteId) {
-            throw new Error('Note shell selection target missing data-note-id attribute');
-        }
-
-        if (noteElement.classList.contains('search-redacted')) {
-            const revealResult = revealRedactedNoteWithScrollPreservation(noteId);
-            Logger.logAction('reveal search-redacted note', {
-                noteId,
-                result: revealResult.reason,
-                revealedCount: revealResult.revealedCount,
-                scopeNoteId: revealResult.scopeNoteId,
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-
-        if (ModeContext.isSearching) {
-            console.log('DEBUG: About to call exitSearchMode', {
-                isSearching: ModeContext.isSearching,
-                where: 'click in note shell'
-            });
-            actionExitSearchMode();
-        } else {
-            console.log('DEBUG: Search mode already inactive', {
-                isSearching: ModeContext.isSearching,
-                where: 'click in note shell'
-            });
-        }
-
-        // Captured now, before anything changes: the clicked spot stays under
-        // the pointer once the note shows its editable source, with the caret showing there.
-        const enterEditOptions = {
-            initialCaretVisibility: 'visible',
-            clickAnchor: captureClickAnchor(noteElement, event.clientX, event.clientY),
-        };
-        if (!isEditedHere(noteId, noteElement)) {
-            if (ModeContext.currentNoteId) {
-                // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-                // only the command that runs opens it (a click right after a mouse-down finds it busy).
-                let opening = TypeAhead.NONE;
-                void CommandGate.run('mouse.switch_note', async () => {
-                    opening = TypeAhead.begin(noteId);
-                    await actionSwitchNotes(noteId, enterEditOptions);
-                }).then(() => TypeAhead.finish(opening));
-            } else {
-                // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-                // only the command that runs opens it (a click right after a mouse-down finds it busy).
-                let opening = TypeAhead.NONE;
-                void CommandGate.run('mouse.select_note', async () => {
-                    opening = TypeAhead.begin(noteId);
-                    await actionSelectNote(noteId, enterEditOptions);
-                }).then(() => TypeAhead.finish(opening));
-            }
-
-            Logger.logDebug('Click in note shell - selecting note', {
-                noteId,
-                coordinates,
-                isEditing: true
-            }, Logger.LogCategory.EVENT);
-        } else {
-            // A click on a note selected without a caret (a pasted note) shows it.
-            if (ModeContext.isCaretHidden && ModeContext.currentNoteId === noteId) {
-                DOMUtils.revealCaret(noteElement);
-                ModeContext.markCaretVisible();
-            }
-
-            Logger.logNoop('Click in already selected note shell - no action needed', {
-                noteId,
-                coordinates,
-                isEditing: true
-            });
-        }
+        handleNoteClick(event, noteElement, { isOnNote: isPointInside(noteContent, coordinates) });
+    } else if (noteShellSelectionTarget) {
+        handleNoteClick(event, noteShellSelectionTarget, { isOnNote: true });
 	} else if (searchField) {
 		void CommandGate.run('mouse.enter_search_mode', async () => {
 			await actionEnterSearchMode();
@@ -2253,32 +2047,105 @@ function handleClick(event) {
 		void CommandGate.run('mouse.create_note', async () => {
 			await createNote();
 		});
-	} else {
-
-		if (ModeContext.isEditing) {
-			void CommandGate.run('mouse.deselect', async () => {
-				await actionDeselectNote();
-			});
-			            
-			Logger.logDebug('Click outside any note - exiting edit mode', {
-				coordinates,
+    } else {
+        // Decided in page-press-policy-service.js, where every case is tested.
+        const { leavesEditing, leavesSearch } = decideOutsidePress({
+            isOnNote: false,
+            isOnOwnControl: false,
+            isEditing: ModeContext.isEditing,
+            isSearching: ModeContext.isSearching,
+        });
+        if (leavesEditing) {
+            void CommandGate.run('mouse.deselect', async () => {
+                await actionDeselectNote();
+            });
+            Logger.logDebug('Click outside any note - exiting edit mode', {
+                coordinates,
                 isEditing: false,
                 currentNoteId: null
             }, Logger.LogCategory.EVENT);
         }
-
-        if (ModeContext.isSearching) {
-            console.log('DEBUG: About to call exitSearchMode', { 
-                isSearching: ModeContext.isSearching, 
-                where: 'click outside handler' 
-            });
+        if (leavesSearch) {
             actionExitSearchMode();
-        } else {
-            console.log('DEBUG: Search mode already inactive', { 
-                isSearching: ModeContext.isSearching, 
-                where: 'click outside handler' 
-            });
         }
+    }
+}
+
+function isPointInside(element, coordinates) {
+    const rect = element.getBoundingClientRect();
+    const sides = [rect.left, rect.right, rect.top, rect.bottom];
+    if (!sides.every((side) => typeof side === 'number')) {
+        throw new Error(`Invalid bounding rect for note content: ${JSON.stringify(rect)}`);
+    }
+    return coordinates.x >= rect.left && coordinates.x <= rect.right
+        && coordinates.y >= rect.top && coordinates.y <= rect.bottom;
+}
+
+// A click on a note: in its text, or on its shell when no press took it first. What it does is
+// decided in note-shell-press-policy-service.js (decideNoteClick), where every case is tested.
+function handleNoteClick(event, noteElement, { isOnNote }) {
+    const noteId = noteElement.dataset.noteId;
+    const isEditedInPlace = typeof noteId === 'string' && noteId !== '' && isEditedHere(noteId, noteElement);
+    const { action, leavesSearch } = decideNoteClick({
+        isLocked: noteElement.classList.contains('locked'),
+        isHiddenBySearch: noteElement.classList.contains('search-redacted'),
+        isOnNote,
+        isSearching: ModeContext.isSearching,
+        isEditing: ModeContext.isEditing,
+        isEditedHere: isEditedInPlace,
+        hasCurrentNote: Boolean(ModeContext.currentNoteId),
+        isCaretHiddenInNote: ModeContext.isCaretHidden && Boolean(noteId) && ModeContext.currentNoteId === noteId,
+    });
+    if (action === NOTE_SHELL_PRESS.REFUSE_LOCKED) {
+        Logger.logNoop('Click on locked note ignored', {
+            noteId,
+            reason: 'note_locked'
+        });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+    }
+    if (!noteId) {
+        throw new Error('Note element missing data-note-id attribute');
+    }
+    if (action === NOTE_SHELL_PRESS.REVEAL_HIDDEN) {
+        const revealResult = revealRedactedNoteWithScrollPreservation(noteId);
+        Logger.logAction('reveal search-redacted note', {
+            noteId,
+            result: revealResult.reason,
+            revealedCount: revealResult.revealedCount,
+            scopeNoteId: revealResult.scopeNoteId,
+        });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+    }
+    if (action === NOTE_SHELL_PRESS.LEAVE_EDITING) {
+        void CommandGate.run('mouse.deselect', async () => {
+            await actionDeselectNote();
+        });
+        return;
+    }
+    if (action === NOTE_SHELL_PRESS.MISSED) {
+        return;
+    }
+
+    if (leavesSearch) {
+        actionExitSearchMode();
+    }
+    // The clicked spot stays under the pointer once the note shows its editable source, with
+    // the caret showing there.
+    const enterEditOptions = {
+        initialCaretVisibility: 'visible',
+        clickAnchor: captureClickAnchor(noteElement, event.clientX, event.clientY),
+    };
+    if (opensNote(action)) {
+        openNoteFromShellPress(action, noteId, enterEditOptions);
+    }
+    // A click in a note selected without a caret (a pasted note) shows it.
+    if (action === NOTE_SHELL_PRESS.SHOW_CARET) {
+        DOMUtils.revealCaret(noteElement);
+        ModeContext.markCaretVisible();
     }
 }
 

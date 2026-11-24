@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-    NOTE_SHELL_PRESS, decideNoteShellPress, opensNote,
+    NOTE_SHELL_PRESS, decideNoteClick, decideNoteShellPress, opensNote,
 } from '../../app/static/js/modules/mode-manager/services/note-shell-press-policy-service.js';
 
 const {
@@ -68,4 +68,56 @@ test('what cannot be is refused', () => {
     assert.throws(() => decideNoteShellPress({ ...reading, isLoading: undefined }), /isLoading must be a boolean/);
     assert.throws(() => decideNoteShellPress({ ...reading, isEditedHere: true }), /is the note being edited/);
     assert.throws(() => decideNoteShellPress({ ...reading, isCaretHiddenInNote: true }), /is the note being edited/);
+});
+
+// A click on a note: [what it is, the click, what it does, whether search mode is left].
+const clickReading = {
+    isLocked: false, isHiddenBySearch: false, isOnNote: true, isSearching: false, isEditing: false,
+    isEditedHere: false, hasCurrentNote: false, isCaretHiddenInNote: false,
+};
+const clickEditingAnother = { ...clickReading, isEditing: true, hasCurrentNote: true };
+const clickEditingThis = { ...clickEditingAnother, isEditedHere: true };
+const { LEAVE_EDITING, MISSED } = NOTE_SHELL_PRESS;
+
+const CLICK_CASES = [
+    ['a click in a note, nothing edited', clickReading, SELECT_NOTE, false],
+    ['a click in a note while another is edited', clickEditingAnother, SWITCH_NOTE, false],
+    ['a click in the note edited here', clickEditingThis, NOTHING, false],
+    ['a click in the note edited here, its caret hidden', { ...clickEditingThis, isCaretHiddenInNote: true }, SHOW_CARET, false],
+    ['a click in a note while searching', { ...clickReading, isSearching: true }, SELECT_NOTE, true],
+    ['a click in another note while searching', { ...clickEditingAnother, isSearching: true }, SWITCH_NOTE, true],
+
+    ['a click in a locked note', { ...clickReading, isLocked: true }, REFUSE_LOCKED, false],
+    ['a click in a note a search hides', { ...clickReading, isHiddenBySearch: true, isSearching: true }, REVEAL_HIDDEN, false],
+
+    // Beside the text, in its element but outside its box.
+    ['a click beside a note, nothing edited', { ...clickReading, isOnNote: false }, MISSED, false],
+    ['a click beside a note while searching', { ...clickReading, isOnNote: false, isSearching: true }, MISSED, false],
+    ['a click beside a note while another is edited', { ...clickEditingAnother, isOnNote: false }, LEAVE_EDITING, false],
+    ['a click beside the note edited here', { ...clickEditingThis, isOnNote: false }, LEAVE_EDITING, false],
+    // Locked and hidden notes answer the same there.
+    ['a click beside a locked note', { ...clickEditingAnother, isOnNote: false, isLocked: true }, REFUSE_LOCKED, false],
+    ['a click beside a note a search hides', { ...clickReading, isOnNote: false, isHiddenBySearch: true }, REVEAL_HIDDEN, false],
+];
+
+for (const [what, click, action, leavesSearch] of CLICK_CASES) {
+    test(`${what}: ${action}`, () => {
+        assert.deepEqual(decideNoteClick(click), { action, leavesSearch });
+    });
+}
+
+test('a click on a note does what a press on it does', () => {
+    for (const [what, press] of CASES) {
+        if (!press.isConnected || press.isLoading) {
+            continue;
+        }
+        const { isConnected, isLoading, ...facts } = press;
+        const click = { ...facts, isOnNote: true, isEditing: press.hasCurrentNote };
+        assert.deepEqual(decideNoteClick(click), decideNoteShellPress(press), what);
+    }
+});
+
+test('a note click with a missing fact is refused', () => {
+    assert.throws(() => decideNoteClick({ ...clickReading, isOnNote: undefined }), /must be booleans/);
+    assert.throws(() => decideNoteClick({ ...clickReading, isLocked: undefined }), /isLocked must be a boolean/);
 });

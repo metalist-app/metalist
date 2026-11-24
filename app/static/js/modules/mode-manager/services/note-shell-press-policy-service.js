@@ -17,6 +17,10 @@ export const NOTE_SHELL_PRESS = Object.freeze({
     SHOW_CARET: 'showCaret',
     // The note is edited here already: the press is taken and nothing changes.
     NOTHING: 'nothing',
+    // A click only (decideNoteClick), beside the note's text and not on it: the note being
+    // edited is saved and left, or, with none edited, nothing happens (MISSED).
+    LEAVE_EDITING: 'leaveEditing',
+    MISSED: 'missed',
 });
 
 const OPENS_NOTE = Object.freeze([NOTE_SHELL_PRESS.SELECT_NOTE, NOTE_SHELL_PRESS.SWITCH_NOTE]);
@@ -66,6 +70,38 @@ function actionOnOpenNote({ isEditedHere, hasCurrentNote, isCaretHiddenInNote })
         return NOTE_SHELL_PRESS.SHOW_CARET;
     }
     return NOTE_SHELL_PRESS.NOTHING;
+}
+
+/**
+ * What a click on a note does: in its text, or on its shell when no press took it first. As the
+ * press, without its pass: a click reaches here only once the view has loaded.
+ * `isOnNote`: the click is on the text or the shell itself; false for a click in the text's
+ * element but outside its box, which opens nothing and leaves the note being edited
+ * (`isEditing`).
+ */
+export function decideNoteClick({
+    isLocked, isHiddenBySearch, isOnNote, isSearching, isEditing, isEditedHere, hasCurrentNote, isCaretHiddenInNote,
+}) {
+    if (typeof isOnNote !== 'boolean' || typeof isEditing !== 'boolean') {
+        throw new Error('Note click isOnNote and isEditing must be booleans');
+    }
+    const press = decideNoteShellPress({
+        isConnected: true, isLoading: false,
+        isLocked, isHiddenBySearch, isSearching, isEditedHere, hasCurrentNote, isCaretHiddenInNote,
+    });
+    if (isOnNote || !opensOrKeepsNote(press.action)) {
+        return press;
+    }
+    if (isEditing) {
+        return { action: NOTE_SHELL_PRESS.LEAVE_EDITING, leavesSearch: false };
+    }
+    return { action: NOTE_SHELL_PRESS.MISSED, leavesSearch: false };
+}
+
+function opensOrKeepsNote(action) {
+    return [
+        NOTE_SHELL_PRESS.SELECT_NOTE, NOTE_SHELL_PRESS.SWITCH_NOTE, NOTE_SHELL_PRESS.SHOW_CARET, NOTE_SHELL_PRESS.NOTHING,
+    ].includes(action);
 }
 
 /** Whether the press opens the note for editing. */
