@@ -38,6 +38,8 @@ import { openFileViewer, opensInViewer } from '../services/file-viewer-service.j
 import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../services/file-click-policy-service.js';
 import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../services/reference-click-policy-service.js';
 import { TASK_BOX_PRESS, decideTaskBoxPress } from '../services/task-box-press-policy-service.js';
+import { FOLD_TITLE_CLICK, decideFoldTitleClick } from '../services/fold-title-click-policy-service.js';
+import { VALUE_CLICK, decideCopyableClick, decideEmailClick } from '../services/value-click-policy-service.js';
 import {
     SEARCH_LINK_GOES, VIEW_LINK, VIEW_LINK_CLICK, decideSearchLinkTarget, decideViewLinkClick,
 } from '../services/view-link-click-policy-service.js';
@@ -2810,14 +2812,20 @@ function handleMarkdownTaskToggleClick(event, toggleElement) {
 // only, and a locked or search-hidden note changes nothing.
 function handleMarkdownCalloutTitleClick(event) {
     const summary = viewModeCalloutTitleAt(event.target);
-    if (summary === null || !ModeContext.isConnected) {
-        return;
-    }
-    if (summary.closest('.note-embed-node') !== null) {
+    if (summary === null) {
         return;
     }
     const noteElement = summary.closest('.note');
-    if (noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted')) {
+    // Decided in fold-title-click-policy-service.js, where every case is tested.
+    const click = decideFoldTitleClick({
+        isConnected: ModeContext.isConnected,
+        isInEmbed: summary.closest('.note-embed-node') !== null,
+        isNoteLockedOrHidden: noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted'),
+    });
+    if (click === FOLD_TITLE_CLICK.FOLD_HERE_ONLY) {
+        return;
+    }
+    if (click === FOLD_TITLE_CLICK.REFUSE) {
         event.preventDefault();
         return;
     }
@@ -2885,7 +2893,7 @@ function handleEmailClick(event) {
         return false;
     }
 
-    if (ModeContext.isEditing) {
+    if (decideEmailClick({ isEditing: ModeContext.isEditing }) === VALUE_CLICK.PASS) {
         return false;
     }
 
@@ -2906,28 +2914,23 @@ function handleCopyableClick(event) {
         return false;
     }
 
-    if (ModeContext.isEditing) {
-        return false;
-    }
-
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed) {
-        return false;
-    }
-
-    if (event.target.closest('a')) {
-        return false;
-    }
-
     let copyValue = '';
     if (typeof copyableElement.dataset.copyValue === 'string') {
         copyValue = copyableElement.dataset.copyValue;
     } else if (copyableElement.textContent !== null) {
         copyValue = copyableElement.textContent;
     }
-
     copyValue = normalizeCopyableText(copyValue);
-    if (copyValue === '') {
+
+    const selection = window.getSelection();
+    // Decided in value-click-policy-service.js, where every case is tested.
+    const click = decideCopyableClick({
+        isEditing: ModeContext.isEditing,
+        hasSelection: selection !== null && !selection.isCollapsed,
+        isOnLink: event.target.closest('a') !== null,
+        text: copyValue,
+    });
+    if (click === VALUE_CLICK.PASS) {
         return false;
     }
 

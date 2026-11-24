@@ -8,6 +8,12 @@ import {
     resolveNonContentNoteSelectionTarget,
     viewModeCalloutTitleAt,
 } from '../../app/static/js/modules/mode-manager/services/note-click-target-service.js';
+import {
+    FOLD_TITLE_CLICK, decideFoldTitleClick,
+} from '../../app/static/js/modules/mode-manager/services/fold-title-click-policy-service.js';
+import {
+    VALUE_CLICK, decideCopyableClick, decideEmailClick,
+} from '../../app/static/js/modules/mode-manager/services/value-click-policy-service.js';
 
 const source = readFileSync(new URL(
     '../../app/static/js/modules/mode-manager/events/mouse-events.js', import.meta.url,
@@ -34,9 +40,16 @@ function harness(isEditing) {
         Element, isViewModeNoteDisclosureToggle, isViewModeNoteLink,
         resolveNonContentNoteSelectionTarget, viewModeCalloutTitleAt,
         toggleMarkdownCallout: () => {}, toggleMarkdownFold: () => {},
+        // What a fold title's click does: the real decision.
+        FOLD_TITLE_CLICK, decideFoldTitleClick,
+        // What a click on a copyable value or an email does: the real decisions. The clipboard
+        // takes the text and never answers, so nothing after the write runs here.
+        VALUE_CLICK, decideCopyableClick, decideEmailClick,
+        window: { getSelection: () => null },
+        navigator: { clipboard: { writeText: (text) => { events.push(`copied ${text}`); return new Promise(() => {}); } } },
         ModeContext: { isEditing, currentNoteId: isEditing ? 'note-1' : null, isConnected: true, isLoading: false },
         isContextMenuInteractionTarget: () => false,
-        Logger: { logNoop() {}, logDebug() {} },
+        Logger: { logNoop() {}, logDebug() {}, logAction() {} },
         performance: { now: () => 100 },
         CommandGate: { run: (name) => events.push(name) },
         SHELL_SELECTOR: '.meta-shell', SHELL_CLOSE_SELECTOR: '.meta-shell-close',
@@ -47,7 +60,7 @@ function harness(isEditing) {
         startDraggingInWindow() {}, stopDraggingInWindow() {},
     };
     const handlers = new Function('ApplicationState', ...Object.keys(dependencies), `${source}\nreturn {
-        handleImmediateMouseDown, handleMoveDragMouseDown, handleClick,
+        handleImmediateMouseDown, handleMoveDragMouseDown, handleClick, handleCopyableClick, handleEmailClick,
         dragContext: () => moduleState.moveDragContext,
     };`).bind(null, ApplicationState)(...Object.values(dependencies));
     return { handlers, events, label, anchor, event: {
@@ -181,4 +194,33 @@ test('a <details> fold written in HTML folds and saves like a callout', () => {
     h.handlers.handleMoveDragMouseDown(h.event);
     h.handlers.handleClick(h.event);
     assert.deepEqual(h.events, ['mouse.toggle_markdown_fold']);
+});
+
+// A click on a value a note shows for copying: `selector` is its class, `text` what it holds.
+function valueHarness(isEditing, selector, text) {
+    const h = harness(isEditing);
+    const value = { dataset: {}, textContent: text };
+    h.event.target = { closest: (asked) => asked === selector ? value : null };
+    return h;
+}
+
+test('a click on a copyable value copies it; while a note is edited it is text', () => {
+    const reading = valueHarness(false, '.meta-copyable', 'ABC-123');
+    assert.equal(reading.handlers.handleCopyableClick(reading.event), true);
+    assert.deepEqual(reading.events, ['prevent-default', 'stop-propagation', 'copied ABC-123']);
+    const editing = valueHarness(true, '.meta-copyable', 'ABC-123');
+    assert.equal(editing.handlers.handleCopyableClick(editing.event), false);
+    assert.deepEqual(editing.events, []);
+    const empty = valueHarness(false, '.meta-copyable', '   ');
+    assert.equal(empty.handlers.handleCopyableClick(empty.event), false);
+    assert.deepEqual(empty.events, []);
+});
+
+test('a click on an email address selects no note; while a note is edited it is text', () => {
+    const reading = valueHarness(false, '.meta-email-value', 'someone@example.com');
+    assert.equal(reading.handlers.handleEmailClick(reading.event), true);
+    assert.deepEqual(reading.events, ['stop-propagation']);
+    const editing = valueHarness(true, '.meta-email-value', 'someone@example.com');
+    assert.equal(editing.handlers.handleEmailClick(editing.event), false);
+    assert.deepEqual(editing.events, []);
 });
