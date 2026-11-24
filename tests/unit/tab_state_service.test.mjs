@@ -505,6 +505,24 @@ test('a move waits for a save on its way, so the two are never sent together', a
     assert.deepEqual(h.requests.map(request => request.endpoint), ['/tabs/scroll', '/tabs/move']);
 });
 
+// Every change of the page's own goes one at a time (idea 4): an answer that came after a newer
+// one put the screen back (a typed search answered late turned the Untagged view off again).
+test('a view change waits for a save on its way, and is sent even when that save fails', async () => {
+    const h = await harness();
+    h.window.scrollY = 100;
+    const earlier = h.poll();
+    const chosen = h.service.setTabUntaggedViewOnServer('first', true);
+    await settle();
+    assert.deepEqual(h.requests.map(request => request.endpoint), ['/tabs/scroll']);
+    const failure = new Error('Connection reset');
+    const refused = assert.rejects(earlier, error => error === failure);
+    h.requests[0].reject(failure);
+    await refused;
+    await h.answerAll();
+    await chosen;
+    assert.deepEqual(h.requests.map(request => request.endpoint), ['/tabs/scroll', '/tabs/untagged']);
+});
+
 // The server takes this view's scroll in a tab by name (idea 1; cases agreed 2026-11-17), and the
 // page's copy of the tabs carries no scroll the server takes.
 test('a scroll is asked for by name, with the version the page holds, and no copy follows', async () => {

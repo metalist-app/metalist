@@ -58,6 +58,8 @@ const moduleState = ApplicationState.createFields('tab-state-service', {
     changesUnanswered: 0,
     whenChangesAnswered: null,
     announceChangesAnswered: null,
+    // The page's last change to the tabs, answered or on its way (callTabStateApiAt).
+    lastChange: Promise.resolve(),
     isScrollPersisting: false,
 });
 
@@ -283,7 +285,9 @@ function scheduleTabStatePersist() {
     }
     moduleState.pendingPersistTimeout = window.setTimeout(() => {
         moduleState.pendingPersistTimeout = null;
-        void persistTabStateSnapshot();
+        // In a turn of its own, after a command still running: its answer is taken between
+        // commands, never in the middle of one that is applying its own.
+        void CommandGate.queueBackground('tabs.save', persistTabStateSnapshot);
     }, TAB_STATE_PERSIST_DEBOUNCE_MS);
 }
 
@@ -414,8 +418,23 @@ async function callTabStateApiAt(endpoint, method, body) {
         return await requestTabState(endpoint, method, body);
     }
     // Answered or failed, the change is no longer on its way (fetchTabStateNotOvertaken).
+    // The page's own changes go one at a time: each is sent once the one before is answered,
+    // failed or not, so the server's answers come back in the order it made them and none is
+    // taken after a newer one (docs/future-plans/one-writer-refactoring.md, idea 4: a typed
+    // search answered late turned off the Untagged view chosen meanwhile). With none on its
+    // way it is sent at once.
+    const isOnlyChange = moduleState.changesUnanswered === 0;
     changeSent();
-    return await requestTabState(endpoint, method, body).finally(changeAnswered);
+    const send = () => requestTabState(endpoint, method, body);
+    let sent = null;
+    if (isOnlyChange) {
+        sent = send();
+    } else {
+        sent = Promise.allSettled([moduleState.lastChange]).then(send);
+    }
+    const answer = sent.finally(changeAnswered);
+    moduleState.lastChange = answer;
+    return await answer;
 }
 
 async function requestTabState(endpoint, method, body) {

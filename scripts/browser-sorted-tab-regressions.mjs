@@ -10,6 +10,8 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 
 const ROOT_COUNT = 200;
 const TOLERANCE_PX = 2;
+// Long enough for a change that does not wait to have asked the server.
+const WOULD_HAVE_ASKED_MS = 400;
 const BLOCKED_MESSAGE = 'sort order';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -298,11 +300,13 @@ async function sortWhileViewReachesServerLateCase(page, ids) {
 // picks a sort order and reaches the server after it. It belongs to the old order, which it
 // must not put back: the tab reverted, also after a reload, while the menu still ticked the
 // new order (then the save was a copy of the tabs carrying the old order; the scroll goes by
-// name since 2026-11-17). The page holds the save before it is sent until the sort order is saved.
+// name since 2026-11-17). Since 2026-11-23 the page's changes to the tabs go one at a time
+// (tab-state-service.js, callTabStateApiAt): the page holds the save, and the sort order is not
+// asked for until that save is answered, so it can no longer reach the server after it.
 async function staleSnapshotAfterSortCase(page, ids) {
   await setSortModeAndWait(page, 'normal');
   assert.equal((await rootOrder(page))[0], ids[ids.length - 1], 'normal order: the newest root is first');
-  await page.evaluate(async () => {
+  await page.evaluate(async (wouldHaveAskedMs) => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     const {persistTabStateSnapshot} = await import('/static/js/modules/mode-manager/services/tab-state-service.js');
@@ -310,12 +314,14 @@ async function staleSnapshotAfterSortCase(page, ids) {
     let releaseSnapshot = null;
     const snapshotHeld = new Promise(resolve => { releaseSnapshot = resolve; });
     let snapshotSeen = false;
+    let isSortAsked = false;
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.url;
       if (url.endsWith('/notes/tab-state/scroll') && init.method === 'POST' && !snapshotSeen) {
         snapshotSeen = true;
         await snapshotHeld;
       }
+      if (url.endsWith('/tab-state/sort-mode')) isSortAsked = true;
       return pageFetch(input, init);
     };
     try {
@@ -323,13 +329,15 @@ async function staleSnapshotAfterSortCase(page, ids) {
       mode.updateActiveTabScroll(1);
       const staleSave = persistTabStateSnapshot();
       while (!snapshotSeen) await new Promise(resolve => setTimeout(resolve, 10));
-      await CommandPalette.setSortMode('alphabetical');
+      const sorting = CommandPalette.setSortMode('alphabetical');
+      await new Promise(resolve => setTimeout(resolve, wouldHaveAskedMs));
+      if (isSortAsked) throw new Error('the sort order was asked for beside a scroll save not yet answered');
       releaseSnapshot();
-      await staleSave;
+      await Promise.all([staleSave, sorting]);
     } finally {
       window.fetch = pageFetch;
     }
-  });
+  }, WOULD_HAVE_ASKED_MS);
   await reload(page);
   const state = await page.evaluate(async () => {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');

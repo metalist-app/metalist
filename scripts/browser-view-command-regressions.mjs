@@ -15,6 +15,7 @@ const WINDOW = {width: 1200, height: 800};
 // Long enough for a change that does not wait to have asked the server.
 const WOULD_HAVE_ASKED_MS = 400;
 const ROWS_TO_LOOK_THROUGH = 12;
+const LATE_SEARCH = 'zqlateanswer';
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
@@ -152,6 +153,48 @@ async function twoQuickClicksAskOnce(page, asked) {
     'the × clicked twice: the server is asked once');
 }
 
+// 6. The page's own changes to the tabs go one at a time, so no answer arrives after a newer
+//    one: while the save of a typed search is not answered, the Untagged view chosen meanwhile
+//    is not asked for. Asked beside it, the search's answer, coming last, turned Untagged off
+//    again (docs/future-plans/one-writer-refactoring.md, idea 4).
+async function aLateAnswerChangesNothing(page, asked) {
+  await idle(page);
+  await page.evaluate(() => {
+    const send = window.fetch;
+    const held = {asked: false, release: null, restore: () => { window.fetch = send; }};
+    const released = new Promise((resolve) => { held.release = resolve; });
+    window.__heldSearchAnswer = held;
+    window.fetch = async (resource, options) => {
+      const answer = await send(resource, options);
+      if (String(resource).endsWith('/tab-state/search') && !held.asked) {
+        held.asked = true;
+        await released;
+      }
+      return answer;
+    };
+  });
+  const version = () => page.evaluate(async () => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return mode.tabStateVersion;
+  });
+  await page.evaluate(async (text) => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    mode.setSearchQuery(text);
+  }, LATE_SEARCH);
+  await page.waitForFunction(() => window.__heldSearchAnswer.asked);
+  const before = asked.length;
+  const versionBefore = await version();
+  // Not awaited: it is done only once the search is answered.
+  const chosen = setView(page, 'setIsUntaggedView', true);
+  await pause(WOULD_HAVE_ASKED_MS);
+  assert.equal(asked.length - before, 0, 'a typed search not answered yet: the Untagged view is not asked for');
+  await page.evaluate(() => window.__heldSearchAnswer.release());
+  await chosen;
+  await idle(page);
+  assert.deepEqual({asked: asked.length - before, untagged: (await view(page)).untagged, newer: (await version()) > versionBefore},
+    {asked: 1, untagged: true, newer: true}, 'then it is asked for, once, and stays');
+}
+
 export async function checkViewCommands(page) {
   await page.setViewport(WINDOW);
   // Each request that changes the order or the Untagged view of a search context.
@@ -166,9 +209,19 @@ export async function checkViewCommands(page) {
     await aPaletteEntryWaitsForBackgroundWork(page, asked);
     await aPaletteEntryWaitsForACommand(page, asked);
     await twoQuickClicksAskOnce(page, asked);
+    await aLateAnswerChangesNothing(page, asked);
   }, async () => {
     page.off('request', note);
     await page.evaluate(() => { if (typeof window.__letTurnGo === 'function') window.__letTurnGo(); });
+    await page.evaluate(() => {
+      if (window.__heldSearchAnswer === undefined) return;
+      window.__heldSearchAnswer.release();
+      window.__heldSearchAnswer.restore();
+    });
+    await page.evaluate(async () => {
+      const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+      if (mode.searchQuery !== '') mode.setSearchQuery('');
+    });
     await closePalette(page);
     await setView(page, 'setIsUntaggedView', false);
     await setView(page, 'setSortMode', 'normal');

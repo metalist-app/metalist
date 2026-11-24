@@ -2547,7 +2547,11 @@ function handleFileReferenceClick(event) {
     event.preventDefault();
     event.stopPropagation();
 
-    if (ModeContext.isEditing) {
+    // While a note is edited, Open and Download on another note's card still act, the edit
+    // saved and left first, as before any dialog (the maintainer, 2026-11-23: "I click Open in
+    // this mode and nothing happens"). Everything else here stays ignored while editing.
+    const isFileCardAction = button.classList.contains('note-file-action');
+    if (ModeContext.isEditing && !(isFileCardAction && isOutsideEditedNote(button))) {
         return true;
     }
     if (!ModeContext.isConnected) {
@@ -2579,14 +2583,31 @@ function handleFileReferenceClick(event) {
     // downloads it (files-shown-not-copied.md §3).
     if (opensInViewer(button)) {
         void CommandGate.run('mouse.open_file_viewer', async () => {
+            await leaveEditingBeforeFileAction();
             await openFileViewer(fileId);
         });
         return true;
     }
     void CommandGate.run('mouse.download_file_reference', async () => {
+        await leaveEditingBeforeFileAction();
         await downloadFileReference(fileId);
     });
     return true;
+}
+
+// Whether `button` is in no part of the note being edited.
+function isOutsideEditedNote(button) {
+    const note = button.closest('.note');
+    if (note === null) {
+        throw new Error('A file card button must be in a note');
+    }
+    return note.dataset.noteId !== ModeContext.currentNoteId;
+}
+
+async function leaveEditingBeforeFileAction() {
+    if (ModeContext.isEditing) {
+        await actionDeselectNote();
+    }
 }
 
 function handleReferenceSourceIndicatorClick(event) {
