@@ -37,6 +37,7 @@ import { downloadEmailAttachment, downloadFileReference } from '../services/file
 import { openFileViewer, opensInViewer } from '../services/file-viewer-service.js';
 import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../services/file-click-policy-service.js';
 import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../services/reference-click-policy-service.js';
+import { TASK_BOX_PRESS, decideTaskBoxPress } from '../services/task-box-press-policy-service.js';
 import {
     SEARCH_LINK_GOES, VIEW_LINK, VIEW_LINK_CLICK, decideSearchLinkTarget, decideViewLinkClick,
 } from '../services/view-link-click-policy-service.js';
@@ -2739,33 +2740,23 @@ function handleTodoToggleClick(event) {
         return false;
     }
 
-    if (!ModeContext.isConnected) {
-        return false;
-    }
-
     const noteElement = toggleElement.closest('.note');
     if (!noteElement) {
         throw new Error('Todo toggle missing parent note element');
     }
-    if (noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted')) {
+    const press = decideTaskBoxPressOn(toggleElement, noteElement);
+    if (press === TASK_BOX_PRESS.PASS) {
         return false;
     }
-
-    // An embed shows its source but never changes it: its checkboxes show the
-    // status and a press on one does nothing (no toggle, no edit mode, and a
-    // note being edited keeps its focus).
-    if (toggleElement.closest('.note-embed-node, .note-search-embed') !== null) {
-        event.preventDefault();
-        event.stopPropagation();
+    event.preventDefault();
+    event.stopPropagation();
+    if (press === TASK_BOX_PRESS.NOTHING) {
         return true;
     }
     const noteId = noteElement.dataset.noteId;
     if (!noteId) {
         throw new Error('Todo toggle note missing its note id');
     }
-
-    event.preventDefault();
-    event.stopPropagation();
 
     void CommandGate.run('mouse.toggle_todo', async () => {
         await toggleTodoDone(noteId);
@@ -2774,23 +2765,31 @@ function handleTodoToggleClick(event) {
     return true;
 }
 
+// What a press on a task's box in `noteElement` does, decided in
+// task-box-press-policy-service.js, where every case is tested.
+function decideTaskBoxPressOn(box, noteElement) {
+    return decideTaskBoxPress({
+        isConnected: ModeContext.isConnected,
+        isNoteLockedOrHidden: noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted'),
+        isInEmbed: box.closest('.note-embed-node, .note-search-embed') !== null,
+    });
+}
+
 // As the @todo box (handleTodoToggleClick): a press ticks or empties the task; in an
 // embed it shows its source's state and does nothing; a locked or search-hidden note
 // changes nothing.
 function handleMarkdownTaskToggleClick(event, toggleElement) {
-    if (!ModeContext.isConnected) {
-        return false;
-    }
     const noteElement = toggleElement.closest('.note');
     if (!noteElement) {
         throw new Error('Markdown task box missing its note element');
     }
-    if (noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted')) {
+    const press = decideTaskBoxPressOn(toggleElement, noteElement);
+    if (press === TASK_BOX_PRESS.PASS) {
         return false;
     }
     event.preventDefault();
     event.stopPropagation();
-    if (toggleElement.closest('.note-embed-node, .note-search-embed') !== null) {
+    if (press === TASK_BOX_PRESS.NOTHING) {
         return true;
     }
     const noteId = noteElement.dataset.noteId;

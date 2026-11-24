@@ -77,6 +77,7 @@ import {checkSuperTags} from './browser-super-tag-regressions.mjs';
 import {checkDiagramClicks} from './browser-diagram-click-regressions.mjs';
 import {checkFileLinkClicks} from './browser-file-link-click-regressions.mjs';
 import {checkSearchLinks} from './browser-search-link-regressions.mjs';
+import {checkTaskBoxes} from './browser-task-box-regressions.mjs';
 import {checkImageResizeCaret} from './browser-image-resize-caret-regressions.mjs';
 import {checkTagRelationships} from './browser-tag-relationship-regressions.mjs';
 import {checkFindInList} from './browser-find-in-list-regressions.mjs';
@@ -381,6 +382,8 @@ try {
     await checkFileLinkClicks(page);
   } else if (process.env.BROWSER_TEST_SUITE === 'search-links') {
     await checkSearchLinks(page);
+  } else if (process.env.BROWSER_TEST_SUITE === 'task-boxes') {
+    await checkTaskBoxes(page);
     assert.deepEqual(errors, []);
     console.log(`PASS file link click regressions in ${await browser.version()}`);
   } else if (process.env.BROWSER_TEST_SUITE === 'super-tags') {
