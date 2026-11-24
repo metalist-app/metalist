@@ -44,6 +44,9 @@ import {
     decideEmbedArrowPress, decideGallerySwitchClick, decideShellRunClick, decideViewChipClick,
 } from '../services/control-click-policy-service.js';
 import {
+    FOLD_ARROW, FOLD_ARROW_PRESS, decideChildrenDotsClick, decideFoldArrowAction, decideFoldArrowPress,
+} from '../services/fold-arrow-policy-service.js';
+import {
     ROBOT_EDIT, decideOutsidePress, decideRobotEdit, decideSearchFieldPress,
 } from '../services/page-press-policy-service.js';
 import { FOLD_TITLE_CLICK, decideFoldTitleClick } from '../services/fold-title-click-policy-service.js';
@@ -1540,7 +1543,12 @@ function handleCollapseToggleMouseDown(event) {
         throw new Error('Collapse toggle mousedown missing parent note element');
     }
 
-    if (ModeContext.isLoading) {
+    // Decided in fold-arrow-policy-service.js, where every case is tested.
+    const press = decideFoldArrowPress({
+        isLoading: ModeContext.isLoading,
+        isConnected: ModeContext.isConnected,
+    });
+    if (press === FOLD_ARROW_PRESS.IGNORE_LOADING) {
         Logger.logNoop('Collapse toggle mousedown ignored while system is loading', {
             eventType: event.type,
             isLoading: true
@@ -1548,7 +1556,7 @@ function handleCollapseToggleMouseDown(event) {
         return;
     }
 
-    if (!ModeContext.isConnected) {
+    if (press === FOLD_ARROW_PRESS.REFUSE_DISCONNECTED) {
         Logger.logNoop('Collapse toggle mousedown ignored while disconnected from server', {
             eventType: event.type,
             targetElement: collapseToggle.tagName,
@@ -3256,26 +3264,32 @@ function handleCollapseToggleInteraction(event, collapseToggle, interactionSourc
     if (searchInput && typeof searchInput.blur === 'function') {
         searchInput.blur();
     }
-    if (ModeContext.isSearching) {
+    // Decided in fold-arrow-policy-service.js, where every case is tested.
+    const { action, leavesSearch } = decideFoldArrowAction({
+        isCollapsed: isCurrentlyCollapsed,
+        canCollapse,
+        isSearching: ModeContext.isSearching,
+    });
+    if (leavesSearch) {
         actionExitSearchMode();
     }
 
     event.preventDefault();
     event.stopPropagation();
 
-	if (isCurrentlyCollapsed) {
-		void CommandGate.run('mouse.expand_note', async () => {
-			await expandNote(noteId);
-		});
-		return;
-	}
+    if (action === FOLD_ARROW.EXPAND) {
+        void CommandGate.run('mouse.expand_note', async () => {
+            await expandNote(noteId);
+        });
+        return;
+    }
 
-	if (canCollapse) {
-		void CommandGate.run('mouse.collapse_note', async () => {
-			await collapseNote(noteId);
-		});
-		return;
-	}
+    if (action === FOLD_ARROW.COLLAPSE) {
+        void CommandGate.run('mouse.collapse_note', async () => {
+            await collapseNote(noteId);
+        });
+        return;
+    }
 
     Logger.logNoop('Collapse toggle ignored: note cannot collapse', {
         noteId
@@ -3307,12 +3321,16 @@ function handleCollapsedChildrenIndicatorClick(event, indicator) {
     if (searchInput && typeof searchInput.blur === 'function') {
         searchInput.blur();
     }
-    if (ModeContext.isSearching) {
+    // Decided in fold-arrow-policy-service.js, where every case is tested.
+    const { action, leavesSearch } = decideChildrenDotsClick({
+        isCollapsed: noteElement.dataset.isCollapsed === 'true',
+        isSearching: ModeContext.isSearching,
+    });
+    if (leavesSearch) {
         actionExitSearchMode();
     }
 
-    const isCurrentlyCollapsed = noteElement.dataset.isCollapsed === 'true';
-    if (!isCurrentlyCollapsed) {
+    if (action === FOLD_ARROW.NOTHING) {
         Logger.logNoop('Collapsed children indicator ignored: note is already expanded', {
             noteId,
         });

@@ -7,6 +7,9 @@ import { resolveVerticalSiblingDropDestination, updateMoveDragGestureState } fro
 import { selectTagOnDoubleClick } from '../../app/static/js/modules/mode-manager/services/tag-input-selection-service.js';
 import { selectUuidOnDoubleClick } from '../../app/static/js/modules/mode-manager/services/uuid-double-click-service.js';
 import { unlessDiagramEditorOpen } from '../../app/static/js/modules/excalidraw/excalidraw-editor-state.js';
+import {
+    FOLD_ARROW_PRESS, decideFoldArrowPress,
+} from '../../app/static/js/modules/mode-manager/services/fold-arrow-policy-service.js';
 
 const source = readFileSync(new URL(
     '../../app/static/js/modules/mode-manager/events/mouse-events.js', import.meta.url,
@@ -62,7 +65,9 @@ function harness() {
             getSelection: () => null, addEventListener: register,
             getComputedStyle: () => ({ borderLeftWidth: '1px', paddingLeft: '4px' }),
         },
-        ModeContext: { isEditing: false, isConnected: true, activeTabSortMode: 'normal' },
+        ModeContext: { isEditing: false, isConnected: true, isLoading: false, activeTabSortMode: 'normal' },
+        // What a press on a fold arrow does: the real decision.
+        FOLD_ARROW_PRESS, decideFoldArrowPress,
         performance: { now: () => now },
         Node: Object,
         Element: Object,
