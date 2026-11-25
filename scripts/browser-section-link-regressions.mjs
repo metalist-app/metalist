@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Links to a place in a note, `[[note#words]]` (docs/ui/references.md, "Links to a place in a
 // note"; agreed with the maintainer, 2026-11-21):
@@ -13,8 +13,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 //   typed; choosing one writes the link; `![[` offers none.
 
 const WINDOW = {width: 1100, height: 800};
-const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 400;
 const LIST_WAIT_MS = 5000;
 const FILLER_LINES = 40;
 const TRIP = 'Sectionlink trip plan';
@@ -23,8 +21,7 @@ const OTHER_MARKS = 'metalist-find';
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function makeNotes(page) {
@@ -170,7 +167,7 @@ async function theListOffersANotesLines(page, ids) {
   await page.waitForFunction(() => document.querySelectorAll('.reference-suggestions .reference-suggestion').length === 1, {timeout: LIST_WAIT_MS});
   assert.deepEqual(await listRows(page), [`Day 3: Porto${TRIP}`], 'letters after the # narrow the lines');
   await page.keyboard.press('Enter');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.equal(await page.$eval(content, node => node.innerText.trim()), `Sectionlink typing [[${ids.trip}#Day 3: Porto]]`,
     'choosing a line writes the link and closes it');
   // An embed shows its whole note: `![[` offers no lines.

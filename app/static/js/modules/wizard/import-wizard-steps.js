@@ -278,7 +278,8 @@ export async function runImport(wizard, progress) {
     let result = null;
     // No watchdog: an import takes as long as its files, its bar showing it at work, and a
     // failure rejects (0.26.0, 2026-11-05: 1,127 files passed the 15 seconds and were called stuck).
-    await CommandGate.run('importWizard.import', async () => {
+    // Waiting for a command still running: dropped, the wizard closed having imported nothing.
+    await CommandGate.runWhenFree('importWizard.import', async () => {
         if (isBookmarks) {
             result = await NotesAPI.importBookmarks({
                 ...bookmarksRequest(wizard.choices), addToExisting: wizard.choices.addToExisting,

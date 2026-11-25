@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 
 // A search that does not parse (here "- tag": a space after the minus) is an
 // expected failure: MetaList explains it in a polite banner and carries on.
@@ -41,7 +39,7 @@ function rootCount(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function clearSearch(page) {
@@ -71,7 +69,6 @@ export async function checkSearchInputRejected(page) {
   // Searching: a polite explanation instead of an error.
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(300);
   const searchBanner = await bannerText(page);
   assert.match(searchBanner, /no space \(for example -tag\)/, `searching "- tag" explains the fix politely, got "${searchBanner}"`);
   assert.equal(await fatalText(page), '', 'searching "- tag" must not show the fatal error overlay');
@@ -79,10 +76,9 @@ export async function checkSearchInputRejected(page) {
   // Enter outside the search field adds a note with the search's tags: the
   // same polite explanation, no note, no fatal error.
   await page.mouse.click(5, 400);
-  await pause(300);
+  await waitForAppFinished(page);
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(300);
   const createBanner = await bannerText(page);
   assert.match(createBanner, /no space \(for example -tag\)/, `adding a note under "- tag" explains the fix politely, got "${createBanner}"`);
   assert.equal(await fatalText(page), '', 'adding a note under "- tag" must not show the fatal error overlay');

@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { openSortMenu } from './browser-sort-menu-regressions.mjs';
 
 // The File size order (docs/ui/command-palette.md, Sort Order): offered only with Notes with
 // Files on, what it ranks by, and the sizes it shows.
 
-const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 700;
 const WIDE = {width: 1440, height: 900};
 const NO_MARGIN = {width: 900, height: 900};
 const KIB = 1024;
@@ -15,14 +13,12 @@ const KIB = 1024;
 const TOTAL_MARGIN_PX = 8;
 // Enough plain notes above the sized ones that their place in Normal order is far down the page.
 const PLAIN_NOTES = 40;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // Largest total first; created in this order, so Normal order (newest first) lists them reversed.
 const SIZED_NOTES = ['Huge zip', 'Big picture', 'Trip', 'Used twice', 'Small pdf'];
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function seed(page) {

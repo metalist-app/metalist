@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Floating messages (docs/ui/modals.md, "Errors and status"; agreed case by
 // case 2026-10-24):
@@ -21,7 +21,6 @@ const PHONE = {width: 390, height: 844, isMobile: true, hasTouch: true, deviceSc
 const GAP_PX = 8;
 // The phone page's side padding (main.css, .container under 640 px).
 const PHONE_SIDE_PX = 8;
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 // Ordinary news stays this long (floating-messages.js).
 const NEWS_MS = 4000;
@@ -50,7 +49,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

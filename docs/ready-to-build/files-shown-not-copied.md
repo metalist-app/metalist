@@ -120,6 +120,7 @@ Decided with the maintainer the same day: a click on a card outside its buttons 
 1. PDF, text, Markdown, code, CSV, JSON, Word, RTF and web page: badge, name, then **Open** and **Download** on the same line after the name.
 2. Any other file: badge, name, **Download**.
 3. Clicking the name or badge downloads nothing; elsewhere on the card it edits the note.
+   While another note is being edited (its parent included), Open and Download still act: the edit is saved and left first, as before any dialog (2026-11-23; before, the click did nothing).
 4. Phone width: the buttons wrap under the name, no sideways scroll; dark theme followed.
 5. A folded note whose first line is a card keeps its buttons on that line.
 6. A note being edited shows its card as its `![[…]]` reference, as today.

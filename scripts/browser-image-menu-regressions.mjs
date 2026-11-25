@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Image sizes from the note menu while editing (docs/ui/content-formatting.md,
 // docs/ui/interaction-principles.md): right-clicking an image in the note being
@@ -9,8 +9,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // the size, then the typing.
 
 const SETTLE_MS = 400;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // Halfway across or down a box: its middle.
 const MIDDLE = 0.5;
 // Positions are compared to the pixel; 1px covers sub-pixel rounding only.
@@ -27,7 +25,7 @@ const WIDE_IMAGE_PX = 2000;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {
@@ -73,7 +71,6 @@ async function startEditingAtEndOf(page, noteId, text) {
   }, {noteId, text, middle: MIDDLE});
   await page.mouse.click(point.x, point.y);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // Where things are: edit mode, the caret as characters from the editor's start,
@@ -123,7 +120,7 @@ async function imageMenu(page, noteId, choice) {
     .map(node => node.textContent.trim()));
   if (choice === null) {
     await page.keyboard.press('Escape');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     return labels;
   }
   assert(labels.includes(choice), `the image menu offers ${choice}; it showed ${labels.join(' | ')}`);
@@ -131,7 +128,6 @@ async function imageMenu(page, noteId, choice) {
     .find(node => node.querySelector('.context-menu-item-label').textContent.trim() === choice), choice);
   await item.asElement().click();
   await idle(page);
-  await pause(SETTLE_MS);
   return labels;
 }
 
@@ -184,7 +180,7 @@ async function typingUndoCase(page) {
   await reloadApp(page);
   await startEditingAtEndOf(page, ids.typed, 'Typed photo');
   await page.keyboard.type(' now');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const typed = await editState(page, ids.typed);
   assert(typed.text.startsWith('Typed photo now {'), `typing: ${typed.text}`);
   await imageMenu(page, ids.typed, 'Make Smaller');
@@ -196,7 +192,6 @@ async function typingUndoCase(page) {
   await page.keyboard.press('z');
   await page.keyboard.up('Meta');
   await idle(page);
-  await pause(SETTLE_MS);
   const undoneSize = await editState(page, ids.typed);
   assert.equal(undoneSize.tags, '{@size=0.5}', '⌘Z: the size first');
   assert.equal(undoneSize.text, typed.text, '⌘Z: the typing stays');
@@ -204,7 +199,6 @@ async function typingUndoCase(page) {
   await page.keyboard.press('z');
   await page.keyboard.up('Meta');
   await idle(page);
-  await pause(SETTLE_MS);
   const undoneTyping = await editState(page, ids.typed);
   assert(undoneTyping.text.startsWith('Typed photo {'), `⌘Z again: the typing goes: ${undoneTyping.text}`);
   await deleteNotes(page, [ids.typed]);
@@ -311,7 +305,6 @@ async function liveSizeCase(page) {
   await page.keyboard.press('z');
   await page.keyboard.up('Meta');
   await idle(page);
-  await pause(SETTLE_MS);
   assert.equal((await editState(page, ids.live)).tags, '{@size=0.25}', '⌘Z after Make Bigger: the tag bar shows the size before');
   assertWidths('⌘Z after Make Bigger', await imageWidths(page, ids.live), [12, 12, 48]);
 
@@ -345,7 +338,6 @@ async function liveSizeCase(page) {
   // saved, so a saved zoom would show on its images.
   await page.keyboard.press('Escape');
   await idle(page);
-  await pause(SETTLE_MS);
   const sizes = await page.evaluate(id => [...document.querySelectorAll(`.note[data-note-id="${id}"] > .note-content img`)]
     .map(image => image.style.getPropertyValue('--editing-image-size')), ids.live);
   assert.deepEqual(sizes, ['', '', ''], 'the saved note has no display size on its images');
@@ -404,7 +396,6 @@ async function wideImageCase(page) {
   const edited100 = (await imageWidths(page, ids.wide))[0];
   await page.keyboard.press('Escape');
   await idle(page);
-  await pause(SETTLE_MS);
   const viewed100 = (await imageWidths(page, ids.wide))[0];
   assert(Math.abs(edited075 - viewed075) <= EXACT_PX, `0.75: as wide editing (${edited075}) as outside edit mode (${viewed075})`);
   assert(Math.abs(edited100 - viewed100) <= EXACT_PX, `full size: as wide editing (${edited100}) as outside edit mode (${viewed100})`);
@@ -431,7 +422,6 @@ async function pressResizeKey(page, code) {
   await page.keyboard.press(code);
   await page.keyboard.up(modifier);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function pointAtImage(page, noteId) {

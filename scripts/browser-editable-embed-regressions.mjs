@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Embeds (docs/ui/references.md): a note whose only content is an embed
 // reference, ![[UUID]], shows its source in place (a lone [[UUID]] is a link).
@@ -11,16 +11,12 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // The holder folds as its source does (collapse below), and each note inside
 // an embed has its own arrow, which folds that note everywhere.
 
-const SETTLE_MS = 400;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const SEARCH_TAG = 'zz-embed-search';
 // A host excluded from the search while its parent matches is shown redacted.
 const EXCLUDED_TAG = 'zz-embed-hidden';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {
@@ -99,7 +95,7 @@ async function pressEmbeddedCheckbox(page, hostId, path) {
   const before = await checkbox.evaluate(node => ({top: node.getBoundingClientRect().top, scrollY: window.scrollY}));
   const box = await checkbox.boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   return before;
 }
@@ -119,7 +115,7 @@ function modeState(page) {
 
 async function leaveEditMode(page) {
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -152,7 +148,7 @@ async function checkboxCases(page) {
   const own = await page.$(ownCheckboxSelector(ids.host));
   const ownBox = await own.boundingBox();
   await page.mouse.click(ownBox.x + ownBox.width / 2, ownBox.y + ownBox.height / 2);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   assert.equal(await ownStatus(page, ids.host), 'done', "N5: the host's own checkbox toggles the host");
   assert.equal(await ownStatus(page, ids.task), 'todo', 'N5: the embedded note is untouched');
@@ -212,7 +208,7 @@ async function redactedCase(page) {
   await reloadApp(page);
   await page.click('#search-input');
   await page.keyboard.type(`${SEARCH_TAG} -${EXCLUDED_TAG}`);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   await page.keyboard.press('Escape');
   await idle(page);
@@ -223,14 +219,14 @@ async function redactedCase(page) {
     const box = await checkbox.boundingBox();
     if (box !== null) {
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-      await pause(SETTLE_MS);
+      await waitForAppFinished(page);
       await idle(page);
     }
   }
   await page.click('#search-input');
   await page.evaluate(() => document.getElementById('search-input').select());
   await page.keyboard.press('Backspace');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   await page.keyboard.press('Escape');
   await idle(page);
@@ -305,7 +301,7 @@ async function pressArrow(page, findArrow) {
   const before = await arrow.evaluate(node => ({top: node.getBoundingClientRect().top, scrollY: window.scrollY}));
   const box = await arrow.boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const after = await (await findArrow()).asElement()
     .evaluate(node => ({top: node.getBoundingClientRect().top, scrollY: window.scrollY}));
@@ -401,7 +397,7 @@ async function holderUndoCase(page) {
   await page.keyboard.down('Meta');
   await page.keyboard.press('z');
   await page.keyboard.up('Meta');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   assert.equal((await holderView(page, ids.host)).collapsed, false, 'F6: undone, the holder is unfolded');
   assert.equal(await mainTreeCollapsed(page, ids.source), false, 'F6: and so is the source');

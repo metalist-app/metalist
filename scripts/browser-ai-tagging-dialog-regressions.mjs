@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The AI tagging dialogs on MetaList's own dialogs (agreed case by case 2026-10-25): AI-Proposed
 // Tags opens like every other dialog (a × at the top right, the shared button row), 560 px wide;
@@ -9,7 +9,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 
 const WINDOW = {width: 1280, height: 900};
 const DIALOG_WIDTH_PX = 560;
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const POLL_MS = 100;
 const CARD_WAIT_MS = 3000;
@@ -23,7 +22,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

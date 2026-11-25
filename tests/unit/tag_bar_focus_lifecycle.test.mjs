@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ApplicationState } from '../../app/static/js/modules/application-state.js';
+import {
+    CARET_BACK, TAG_BAR_FOCUS, decideCaretBack, decideTagBarFocus,
+} from '../../app/static/js/modules/mode-manager/services/key-shortcut-policy-service.js';
 
 const source = readFileSync(new URL('../../app/static/js/modules/mode-manager/events/keyboard-events.js', import.meta.url), 'utf8');
 const stateDeclaration = source.slice(source.indexOf('const moduleState ='), source.indexOf('function isTagBarNoteShortcut('));
@@ -42,6 +45,7 @@ function harness() {
     };
     const dependencies = {
         ApplicationState, document, ModeContext: context,
+        CARET_BACK, TAG_BAR_FOCUS, decideCaretBack, decideTagBarFocus,
         window: { getSelection: () => selection },
         DOMUtils: {
             getNoteById: id => notes.get(id), getNoteContent: note => note.content,

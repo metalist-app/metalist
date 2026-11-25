@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet, waitForAppQuietWithin } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppFinishedWithin } from './browser-app-idle.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 
-// A drop's uploads and preview children follow one another; requests quiet this long
-// mean the last has been made.
-const DROP_REQUESTS_QUIET_MS = 800;
+// A drop's uploads and preview children follow one another: how long the last may take.
 const DROP_SETTLE_TIMEOUT_MS = 15000;
 
 // Dropped files are shown, not copied (docs/ready-to-build/files-shown-not-copied.md, agreed
@@ -15,7 +11,7 @@ const DROP_SETTLE_TIMEOUT_MS = 15000;
 // (checks 22 to 26). Before, every text, CSV or JSON file got a preview child.
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // A synthetic file drop, as Finder or Explorer sends one, at a point in `selector`.
@@ -77,7 +73,7 @@ function byFirstPill(view, title) {
 // A drop is finished when its uploads and preview children are in (while
 // editing, a pill shows as its raw ![[…]] token, so wait for the requests).
 async function settle(page) {
-  await waitForAppQuietWithin(page, DROP_REQUESTS_QUIET_MS, DROP_SETTLE_TIMEOUT_MS);
+  await waitForAppFinishedWithin(page, DROP_SETTLE_TIMEOUT_MS);
 }
 
 async function waitForNote(page, title) {

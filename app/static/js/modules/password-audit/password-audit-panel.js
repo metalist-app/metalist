@@ -333,7 +333,9 @@ async function onClick(event) {
         await update();
         const row = replacingRow();
         if (row === null) return;  // Gone from its note: the panel says so, the new one stays to copy.
-        await NotesAPI.replacePassword(row, state.newPassword);
+        // The note is rewritten in a command, waiting for one still running: the panel stays open
+        // beside the list, so Save can be pressed while anything else happens.
+        await CommandGate.runWhenFree('passwordAudit.replace', async () => NotesAPI.replacePassword(row, state.newPassword), null);
         setField('replacing', null);
         setField('newPassword', '');
         await update();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Summarize Now (docs/ui/ai-chat.md, Long chats): every turn the AI still sees becomes a
 // summary, whose entry lands at the end of the chat where it was chosen. While it is
@@ -10,7 +10,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // The page stands in for the server's chat: a transcript of answered turns, and a
 // Summarize Now that answers when the test lets it.
 
-const SETTLE_MS = 300;
 const TURN_COUNT = 6;
 const LONG_ANSWER_SENTENCES = 12;
 // How late the fake server answers a read of the chat, for the Clear-during-a-summary race.
@@ -134,7 +133,7 @@ async function finishSummary(page) {
         const {AiChatPanel} = await import('/static/js/modules/ai-chat/ai-chat-panel-controller.js');
         return !AiChatPanel._isSummarizing;
     });
-    await waitForAppQuiet(page, SETTLE_MS);
+    await waitForAppFinished(page);
 }
 
 export async function checkAiChatSummary(page) {
@@ -197,7 +196,7 @@ export async function checkAiChatSummary(page) {
         // Opening the entry keeps its header line where it is.
         const headerBefore = await placeInChat(page, '[data-summary-id="summary-1"] > summary');
         await page.click('[data-summary-id="summary-1"] > summary');
-        await waitForAppQuiet(page, SETTLE_MS);
+        await waitForAppFinished(page);
         const headerAfter = await placeInChat(page, '[data-summary-id="summary-1"] > summary');
         assert.equal(Math.round(headerAfter.top), Math.round(headerBefore.top), 'opening the entry keeps its header line still');
         await page.click('[data-summary-id="summary-1"] > summary');

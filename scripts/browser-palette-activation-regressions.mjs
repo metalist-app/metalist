@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 
 // One activation of a command palette item does one thing. Picking an item first
 // records the use (a round trip to the server) and only then runs it; a second
@@ -25,12 +23,9 @@ const TOGGLE_ITEM = 'pref.show_search_results_count';
 const TOGGLE_QUERY = 'results count';
 const SECOND_DIALOG_ITEM = 'form.version_info';
 const SECOND_DIALOG_QUERY = 'pypi';
-const SETTLE_MS = 400;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 function fatalText(page) {

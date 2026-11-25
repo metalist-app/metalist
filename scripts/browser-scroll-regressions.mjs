@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import {waitForAppQuiet, waitForPageSettled} from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 
 // Leaving edit mode keeps your place: the text you were working on (the caret,
 // when it is on screen) or reading (the line about a third down the screen)
@@ -63,7 +61,7 @@ async function waitForAppReady(page) {
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       if (attempt >= 5 || !/detached Frame/.test(error.message)) throw error;
-      await pause(300);
+      await waitForAppFinished(page);
       continue;
     }
     return;
@@ -73,7 +71,7 @@ async function waitForAppReady(page) {
 async function reload(page) {
   await page.reload();
   await waitForAppReady(page);
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function setCollapsed(page, noteId, collapsed) {
@@ -89,11 +87,11 @@ async function runPaletteCommand(page, query) {
   await page.keyboard.down('Meta');
   await page.keyboard.press('/');
   await page.keyboard.up('Meta');
-  await pause(400);
+  await waitForAppFinished(page);
   await page.keyboard.type(query);
-  await pause(300);
+  await waitForAppFinished(page);
   await page.keyboard.press('Enter');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // Screen Y of the paragraph whose text starts with `prefix` (edit or view DOM).
@@ -124,7 +122,7 @@ async function waitForEditing(page, noteId) {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     return mode.isEditing && mode.currentNoteId === noteId && !mode.isLoading;
   }, {}, noteId);
-  await pause(400);
+  await waitForAppFinished(page);
 }
 
 // Click near the start of a paragraph (page.click() would aim at the centre of
@@ -219,7 +217,7 @@ async function caretVisibleCase(page, longId, label) {
   await waitForEditing(page, longId);
   await caretToEnd(page, longId);
   await page.keyboard.type(' ');
-  await pause(400);
+  await waitForAppFinished(page);
   const tracked = 'Long paragraph 60:';
   const before = await paragraphY(page, tracked);
   const {samples, overlays} = await exitWithEscape(page, tracked);
@@ -278,7 +276,7 @@ async function editAndExit(page, noteId, clickSelector) {
     window.getSelection().addRange(range);
   }, noteId);
   await page.keyboard.type(' ');
-  await pause(400);
+  await waitForAppFinished(page);
   await page.evaluate(() => {
     window.__reservedHeights = [];
     new MutationObserver(records => {
@@ -348,7 +346,7 @@ async function unmatchedFormatCase(page, ids) {
     const rect = document.querySelector(`[data-note-id="${noteId}"]`).getBoundingClientRect();
     window.scrollBy(0, rect.top - 150);
   }, noteId);
-  await pause(300);
+  await waitForAppFinished(page);
   await editAndExitSetup(page, noteId);
   // Put the reading line on the Mermaid source.
   const {headerBottom, viewportHeight} = await layout(page, noteId);
@@ -358,7 +356,7 @@ async function unmatchedFormatCase(page, ids) {
     return line.getBoundingClientRect().top;
   }, noteId);
   await page.evaluate(delta => window.scrollBy(0, delta), lineY - readingLineY + 4);
-  await pause(300);
+  await waitForAppFinished(page);
   const before = (await layout(page, noteId)).noteTop;
   const {overlays} = await exitWithEscape(page, 'Paragraph 1 after');
   const after = (await layout(page, noteId)).noteTop;
@@ -492,7 +490,7 @@ async function enterEditCases(page, ids, longId) {
   await page.waitForSelector(`[data-note-id="${markdownId}"] [data-mermaid-state="rendered"]`);
   const target = await lineY(page, markdownId, 'Markdown paragraph 12 after');
   await page.evaluate(delta => window.scrollBy(0, delta), target - 350);
-  await pause(300);
+  await waitForAppFinished(page);
   await enterEditCase(page, markdownId, 'Markdown paragraph 12 after', 'markdown below a diagram');
 
   // List items: the source adds "- " markers around the clicked text.
@@ -501,7 +499,7 @@ async function enterEditCases(page, ids, longId) {
     await page.waitForSelector(`[data-note-id="${markdownId}"] [data-mermaid-state="rendered"]`);
     const itemY = await lineY(page, markdownId, item);
     await page.evaluate(delta => window.scrollBy(0, delta), itemY - 350);
-    await pause(300);
+    await waitForAppFinished(page);
     await enterEditCase(page, markdownId, item, `markdown list item "${item}"`);
   }
 
@@ -522,7 +520,7 @@ async function enterEditCases(page, ids, longId) {
       const rect = element.getBoundingClientRect();
       return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
     }, {noteId: markdownId, label});
-    await pause(300);
+    await waitForAppFinished(page);
     await page.mouse.click(point.x, point.y);
     await waitForEditing(page, markdownId);
     await waitForPageSettled(page);
@@ -550,7 +548,7 @@ async function enterEditCases(page, ids, longId) {
   await page.evaluate(noteId => {
     window.scrollBy(0, document.querySelector(`[data-note-id="${noteId}"]`).getBoundingClientRect().top - 120);
   }, markdownId);
-  await pause(300);
+  await waitForAppFinished(page);
   const diagram = await page.evaluate(noteId => {
     const rect = document.querySelector(`[data-note-id="${noteId}"] [data-mermaid-state="rendered"]`).getBoundingClientRect();
     return {x: rect.left + 20, y: rect.top + 20, top: rect.top};
@@ -624,7 +622,7 @@ async function formattedClickCase(page, ids, spec) {
   await page.waitForFunction(async ({noteId, spec}) => document.querySelectorAll(`[data-note-id="${noteId}"] ${spec.target}`).length > 0, {}, {noteId, spec});
   let box = await targetBox();
   await page.evaluate(delta => window.scrollBy(0, delta), box.top - 350);
-  await pause(300);
+  await waitForAppFinished(page);
   box = await targetBox();
   const point = {x: box.left + Math.min(12, box.width / 2), y: box.top + box.height / 2};
   await page.mouse.click(point.x, point.y);
@@ -725,7 +723,7 @@ async function assertLandedOnLine(page, label, source, direction, lineTop) {
 async function scrollNoteTopTo(page, prefix, viewportY) {
   const top = (await noteRectOf(page, prefix)).top;
   await page.evaluate(delta => window.scrollBy(0, delta), top - viewportY);
-  await pause(400);
+  await waitForAppFinished(page);
 }
 
 // Principles 1 and 2 (docs/ui/interaction-principles.md): a dropped note lands
@@ -839,7 +837,7 @@ async function dragSidewaysCase(page) {
 async function newNoteAtTopCase(page, ids) {
   await reload(page);
   await page.evaluate(() => window.scrollTo(0, 1500));
-  await pause(400);
+  await waitForAppFinished(page);
   await page.mouse.move(400, 400);
   await page.keyboard.press('Enter');
   await page.waitForFunction(async () => {
@@ -870,7 +868,7 @@ export async function checkExitEditScroll(page) {
       failures.push(`${name}: ${error.message}`);
       if (await page.evaluate(async () => (await import('/static/js/modules/mode-manager/mode-context.js')).ModeContextInstance.isEditing)) {
         await page.keyboard.press('Escape');
-        await pause(500);
+        await waitForAppFinished(page);
       }
     }
   };
@@ -894,7 +892,7 @@ export async function checkExitEditScroll(page) {
       // Type at the end of the clicked line, keeping the paragraph's prefix intact.
       await caretToParagraphEnd(page, 'Long paragraph 1:');
       await page.keyboard.type(' x');
-      await pause(400);
+      await waitForAppFinished(page);
       const before = await paragraphY(page, 'Long paragraph 1:');
       const {samples, overlays} = await exitWithEscape(page, 'Long paragraph 1:');
       assertStayed('collapsed note with an edit', before, await paragraphY(page, 'Long paragraph 1:'), samples);
@@ -950,7 +948,7 @@ export async function checkExitEditScroll(page) {
     await clickParagraph(page, 'Long paragraph 1:');
     await waitForEditing(page, longId);
     await page.evaluate(() => window.scrollBy(0, 1500));
-    await pause(300);
+    await waitForAppFinished(page);
     const {overlays} = await exitWithEscape(page, 'Long paragraph 1:');
     const collapsedLayout = await layout(page, longId);
     assert.equal(overlays, 0, 'collapsed note without an edit: nothing may highlight the note after the view moves');
@@ -985,7 +983,7 @@ export async function checkExitEditScroll(page) {
     await waitForPageSettled(page);
     assertStayed('clicking another note while editing', clickedBefore, await paragraphY(page, 'Below 1 paragraph 1:'), null);
     await page.keyboard.press('Escape');
-    await pause(500);
+    await waitForAppFinished(page);
     });
     await check('late content', () => lateContentCase(page));
     await check('compact mermaid', () => compactMermaidCase(page, ids));

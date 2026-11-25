@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Reference pages (docs/ready-to-build/reference-cards.md, §1, §2 and §10). Following a reference,
@@ -14,9 +14,6 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // input. One check per agreed case, positions compared exactly. Notes are put in place with the
 // mouse wheel, as a person scrolls.
 
-const SETTLE_MS = 300;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const SEARCH = 'refview';
 const FILLERS_ABOVE = 10;
 const FILLERS_BELOW = 14;
@@ -46,11 +43,9 @@ const INPUT_CHIPS_INSET_PX = 4;
 // The input's own right padding, before the chips' width is added (main.css).
 const INPUT_RIGHT_PADDING_PX = 12;
 const HALF = 0.5;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function createNotes(page) {
@@ -410,7 +405,7 @@ async function clickContextRow(page, tabId) {
   await page.mouse.move(zone.x + zone.width * HALF, zone.y + zone.height * HALF);
   const item = `#search-contexts-list .tab-context-item[data-tab-id="${tabId}"] .tab-context-query`;
   await page.waitForSelector(item, {visible: true});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   // Clicked where the row is, as a person does: the list draws its rows again whenever the
   // contexts are read, and a click on the row found a moment earlier met a row no longer in the
   // page ("Node is detached from document", Firefox, CI, 2026-11-15). The new row is in its place.

@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 
 // Right-clicking an entry in the tag bar's suggestion list (docs/ui/tag-bar.md,
 // docs/ui/interaction-principles.md): the tag menu opens for that entry, saying
@@ -13,16 +11,14 @@ const REQUESTS_QUIET_MS = 300;
 // pointer moving away). Edit Tag Relationships opens the relationships for
 // that entry's tag.
 
-const SETTLE_MS = 400;
 const TYPED = 'zorb';
 const TARGET_TAG = 'zorbmatic';
 // The edited note has no evidence for zorbmatic: it matches the typed letters and is on one note.
 const TARGET_REASONS = ['Why suggested', `Matches what you typed: "${TYPED}"`, "Listed by use: you've tagged 1 note with it"];
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // Top to bottom: the edited note, two notes giving the tags their use, then
@@ -99,7 +95,7 @@ async function startTyping(page, noteId) {
   await page.waitForFunction(tag => document.querySelector(
     `.note.editing .note-tag-suggestions:not([hidden]) .note-tag-suggestion[data-tag="${tag}"]`,
   ) !== null, {}, TARGET_TAG);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const before = await tagBarState(page);
   assert.equal(before.editingNoteId, noteId);
   assert.equal(before.value, TYPED);
@@ -115,7 +111,7 @@ async function startTyping(page, noteId) {
 async function rightClickEntry(page) {
   const point = await entryCenter(page, TARGET_TAG);
   await page.mouse.click(point.x, point.y, {button: 'right'});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   return point;
 }
 
@@ -138,7 +134,7 @@ async function openTagMenu(page, noteId) {
 async function escapeClosesMenuCase(page, noteId) {
   const {before} = await openTagMenu(page, noteId);
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const after = await tagBarState(page);
   assert.equal(after.menu, null, 'Escape closes the menu');
   assertTagBarUnchanged('Escape', before, after);
@@ -150,7 +146,7 @@ async function pointerAwayClosesMenuCase(page, noteId) {
   for (let step = 1; step <= 10; step += 1) {
     await page.mouse.move(point.x - step * 20, point.y - step * 20);
   }
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const after = await tagBarState(page);
   assert.equal(after.menu, null, 'moving the pointer away closes the menu');
   assertTagBarUnchanged('pointer away', before, after);
@@ -199,10 +195,10 @@ async function clearSearch(page) {
   await page.click('#search-input');
   await page.evaluate(() => document.getElementById('search-input').select());
   await page.keyboard.press('Backspace');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function openSearchTagMenu(page) {
@@ -212,7 +208,7 @@ async function openSearchTagMenu(page) {
   await page.waitForFunction(tag => document.querySelector(
     `#search-suggestions:not([hidden]) .search-suggestion[data-tag="${tag}"]`,
   ) !== null, {}, TARGET_TAG);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const before = await searchState(page);
   assert.equal(before.value, TYPED);
@@ -222,7 +218,7 @@ async function openSearchTagMenu(page) {
   const box = await entry.boundingBox();
   const point = {x: box.x + box.width / 2, y: box.y + box.height / 2};
   await page.mouse.click(point.x, point.y, {button: 'right'});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const after = await searchState(page);
   assert.deepEqual(after.menu, ['Edit Tag Relationships…'], 'right-click on a search suggestion opens the tag menu');
   assert.equal(await page.$eval('.context-menu.is-visible', menu => menu.firstElementChild.classList.contains('context-menu-item')), true,
@@ -235,7 +231,7 @@ async function openSearchTagMenu(page) {
 async function searchEscapeClosesMenuCase(page) {
   const {before} = await openSearchTagMenu(page);
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const after = await searchState(page);
   assert.equal(after.menu, null, 'Escape closes the menu');
   assertTagBarUnchanged('search Escape', before, after);
@@ -247,7 +243,7 @@ async function searchPointerAwayClosesMenuCase(page) {
   for (let step = 1; step <= 4; step += 1) {
     await page.mouse.move(point.x - step * 15, point.y - step * 12);
   }
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const after = await searchState(page);
   assert.equal(after.menu, null, 'moving the pointer away closes the menu');
   assertTagBarUnchanged('search pointer away', before, after);
@@ -271,12 +267,12 @@ async function searchPointerOntoMenuCase(page) {
   // From the right-click point straight onto the item, as a hand would.
   await page.mouse.move(point.x, point.y);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps: 6});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const after = await searchState(page);
   assert.deepEqual(after.menu, ['Edit Tag Relationships…'], 'the menu stays open under the pointer');
   assertTagBarUnchanged('search pointer onto menu', before, after);
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 // Right-clicking is looking: it earns the tag no search-activity credit.
@@ -284,7 +280,7 @@ async function searchRightClickEarnsNoCreditCase(page) {
   assert.deepEqual(await searchActivityTags(page), [], 'activity starts empty');
   await openSearchTagMenu(page);
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   assert.deepEqual(await searchActivityTags(page), [], 'a right-click is not a pick');
 }
@@ -316,7 +312,7 @@ async function rightClickInputText(page, selector) {
   });
   await page.mouse.click(point.x, point.y, {button: 'right'});
   await page.waitForSelector('.context-menu.is-visible', {timeout: 5_000});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function enteredTagBarTagCase(page, noteId) {
@@ -331,7 +327,7 @@ async function enteredTagBarTagCase(page, noteId) {
   await page.$eval('.note.editing .note-tag-bar-input', input => input.select());
   await page.keyboard.press('Backspace');
   await page.keyboard.type(ENTERED_TAG);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const before = await tagBarState(page);
   await rightClickInputText(page, '.note.editing .note-tag-bar-input');
@@ -343,7 +339,7 @@ async function enteredTagBarTagCase(page, noteId) {
   assert.equal(after.value, before.value, 'the tag bar text is unchanged');
   assert.equal(after.isTagBarFocused, true, 'the tag bar keeps focus');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const closed = await tagBarState(page);
   assert.equal(closed.menu, null, 'Escape closes the menu');
   assert.equal(closed.editingNoteId, before.editingNoteId, 'Escape closes only the menu');
@@ -354,7 +350,7 @@ async function enteredSearchTagCase(page) {
   await clearSearch(page);
   await page.click('#search-input');
   await page.keyboard.type(ENTERED_TAG);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const before = await searchState(page);
   await rightClickInputText(page, '#search-input');
@@ -364,7 +360,7 @@ async function enteredSearchTagCase(page) {
   assert.equal(after.value, before.value, 'the search is unchanged');
   assert.equal(after.isSearchFocused, true, 'the search box keeps focus');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const closed = await searchState(page);
   assert.equal(closed.menu, null, 'Escape closes the menu');
   assert.equal(closed.value, before.value);
@@ -377,7 +373,7 @@ async function leaveEditing(page) {
   await page.$eval('.note.editing .note-tag-bar-input', input => { input.focus(); input.select(); });
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   if ((await tagBarState(page)).editingNoteId !== null) await page.keyboard.press('Escape');
   await idle(page);
   assert.equal((await tagBarState(page)).editingNoteId, null, 'could not leave edit mode');
@@ -396,7 +392,7 @@ export async function checkTagSuggestionMenu(page) {
       if (!(error instanceof assert.AssertionError)) throw error;
       failures.push(`${name}: ${error.message}`);
       await page.keyboard.press('Escape');
-      await pause(300);
+      await waitForAppFinished(page);
       await leaveEditing(page);
     }
   };

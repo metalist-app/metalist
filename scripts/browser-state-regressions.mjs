@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import {waitForAppQuiet} from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 100;
 
 export async function checkAdditionalStateTransitions(page) {
   await page.evaluate(async () => {
@@ -22,10 +20,10 @@ export async function checkAdditionalStateTransitions(page) {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     await CommandPalette.openOntologyEditor();
   });
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await page.click('#ontology-search-input');
   await page.keyboard.type('state-audit');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   for (let count = 0; count < 2; count += 1) {
     await page.click('[data-action="add-tag"]');
     await page.waitForSelector('#ontology-dialog-overlay.is-visible');
@@ -37,16 +35,16 @@ export async function checkAdditionalStateTransitions(page) {
       await page.click('[data-action="dialog-submit"]');
     }
     await page.waitForSelector('#ontology-dialog-overlay.is-visible', {hidden:true});
-    await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+    await waitForAppFinished(page);
   }
   await page.click('[data-action="add-right"]');
   await page.waitForSelector('#ontology-dialog-overlay.is-visible');
   await page.click('#ontology-dialog-input');
   await page.keyboard.type('state-audit-two');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await page.click('[data-action="dialog-submit"]');
   await page.waitForSelector('#ontology-dialog-overlay.is-visible', {hidden:true});
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await page.click('#ontology-search-input');
   await page.keyboard.type('state-audit');
   await page.waitForSelector('.ontology-search-result');
@@ -54,9 +52,9 @@ export async function checkAdditionalStateTransitions(page) {
     await page.keyboard.press(key);
   }
   await page.keyboard.press('Enter');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await page.click('#ontology-middle-list .ontology-tag');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await page.keyboard.press('Escape');
   console.log('PASS ontology typing, dialog cancellation/reopening, relationship creation, repeated focus, and arrow boundaries');
 
@@ -216,8 +214,15 @@ export async function checkAdditionalStateTransitions(page) {
       const itemFont = getComputedStyle(card.querySelector('.ai-chat-confirmation-items code')).fontFamily;
       // The chat panel may be hidden in this run, so check the computed rules, not the layout.
       const yesStyle = getComputedStyle(card.querySelector('button[data-answer="yes"]'));
+      // What this browser calls flex-end in a computed style: Chrome 158 answers "flow-end"
+      // where 157 answered "flex-end" (2026-11-24), the buttons packed to the end as before.
+      const packedToEnd = document.createElement('div');
+      packedToEnd.style.justifyContent = 'flex-end';
+      card.append(packedToEnd);
+      const flexEnd = getComputedStyle(packedToEnd).justifyContent;
+      packedToEnd.remove();
       const buttonSizing = {flexGrow: yesStyle.flexGrow, width: yesStyle.width, fontSize: yesStyle.fontSize,
-        justify: getComputedStyle(card.querySelector('.form-actions')).justifyContent};
+        justify: getComputedStyle(card.querySelector('.form-actions')).justifyContent, flexEnd};
       const buttons = [...card.querySelectorAll('button')].map((button) => button.textContent);
       card.querySelector('button[data-answer="yes"]').click();
       await submitted;
@@ -237,7 +242,8 @@ export async function checkAdditionalStateTransitions(page) {
   assert.match(confirmation.itemFont, /monospace|Menlo|Monaco|SFMono/);
   // Compact buttons: sized by their label, not stretched across the card.
   assert.equal(confirmation.buttonSizing.flexGrow, '0', JSON.stringify(confirmation.buttonSizing));
-  assert.equal(confirmation.buttonSizing.justify, 'flex-end');
+  assert.match(confirmation.buttonSizing.flexEnd, /^fl(ex|ow)-end$/, 'the browser names flex-end as expected');
+  assert.equal(confirmation.buttonSizing.justify, confirmation.buttonSizing.flexEnd);
   assert.equal(confirmation.buttonSizing.fontSize, '13px');
   assert.deepEqual(confirmation.buttons, ['Cancel', 'Apply']);
   assert.deepEqual(confirmation.answers, [{question_id:'question-1', value:'yes'}]);

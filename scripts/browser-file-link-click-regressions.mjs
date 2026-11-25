@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A file embedded in a note (`.MD pkms_multi_provider_ai_integration.md`) is a card: only its
 // Open and Download buttons act on the file (files-shown-not-copied.md §3, 2026-11-03: before,
@@ -8,9 +8,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // there edits it and a press-and-drag moves it. The link's button used to fill the note's
 // width, so a click an inch right of the name downloaded the file (2026-10-21).
 
-const SETTLE_MS = 400;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // The least room beside the card that a click there can land in.
 const MIN_BESIDE_GAP_PX = 8;
 // A floating window is narrower: its click goes halfway into the gap after the name, which must be this wide.
@@ -32,11 +29,11 @@ const LONG_NAME_END = 'end.md';
 // Escape first hides the reference card the caret shows inside `![[…]]` (editing goes on),
 // then leaves editing (docs/ui/references.md, "The preview card"; 2026-10-29).
 const ESCAPES_TO_LEAVE = 2;
+const TYPED_BEFORE_OPEN = ' typedbeforeopen';
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 // Top to bottom: the note holding the file, then a neighbor.
@@ -228,6 +225,57 @@ async function editingCase(page, ids) {
   await leaveEditing(page);
 }
 
+// While another note is edited, the card's buttons still act: the edit is saved and left first,
+// as before any dialog (the maintainer, 2026-11-23: "I click Open in this mode and nothing
+// happens").
+async function editingAnotherNoteCase(page, ids) {
+  const neighborText = () => page.$eval(`.note[data-note-id="${ids.neighborId}"] > .note-content`, content => content.innerText);
+  const editNeighbor = async () => {
+    await page.click(`.note[data-note-id="${ids.neighborId}"] > .note-content`);
+    await idle(page);
+    assert.equal(await editState(page), ids.neighborId, 'the neighbor is being edited');
+  };
+  await editNeighbor();
+  await page.keyboard.type(TYPED_BEFORE_OPEN);
+  const open = centerOf((await linkGeometry(page, ids.hostId)).open);
+  assert.equal(await downloadsDuring(page, () => page.mouse.click(open.x, open.y)), 0, 'Open while another note is edited: downloads nothing');
+  await page.waitForSelector('.file-viewer-overlay', {timeout: 10000});
+  await idle(page);
+  assert.deepEqual([await editState(page), (await neighborText()).includes(TYPED_BEFORE_OPEN)], [null, true],
+    'Open while another note is edited: the edit is saved and left, and the viewer shows');
+  await closeViewer(page);
+  await editNeighbor();
+  const download = centerOf((await linkGeometry(page, ids.hostId)).download);
+  assert.equal(await downloadsDuring(page, () => page.mouse.click(download.x, download.y)), 1, 'Download while another note is edited: downloads the file');
+  await idle(page);
+  assert.equal(await editState(page), null, 'Download while another note is edited: the edit is left');
+}
+
+// The same with the card in a child of the note being edited, as the maintainer met it: the
+// child is drawn inside its parent.
+async function editingItsParentCase(page, family) {
+  const [parentId, childId] = await page.evaluate(ids => [...document.querySelectorAll('#notes-container > .note')]
+    .map(note => note.dataset.noteId).filter(id => ids.includes(id)), [family.hostId, family.neighborId]);
+  await attachFile(page, childId, SHORT_NAME);
+  await page.evaluate(async ({parentId, childId}) => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    await NotesAPI.indentNote(childId, parentId);
+  }, {parentId, childId});
+  await page.reload();
+  await page.waitForSelector('[data-app-ready="true"]');
+  await idle(page);
+  assert.equal(await page.$(`.note[data-note-id="${parentId}"] .note[data-note-id="${childId}"]`) !== null, true, 'the card\'s note is a child');
+  await page.click(`.note[data-note-id="${parentId}"] > .note-content`);
+  await idle(page);
+  assert.equal(await editState(page), parentId, 'the parent is being edited');
+  const open = centerOf((await linkGeometry(page, childId)).open);
+  await page.mouse.click(open.x, open.y);
+  await page.waitForSelector('.file-viewer-overlay', {timeout: 10000});
+  await idle(page);
+  assert.equal(await editState(page), null, 'Open on a child while its parent is edited: the edit is left and the viewer shows');
+  await closeViewer(page);
+}
+
 // Where the file card's parts are in the floating window's read-only drawing.
 function floatingGeometry(page) {
   return page.$eval('.floating-note-window', (host, half) => {
@@ -325,6 +373,7 @@ async function runCases(page, cases) {
 export async function checkFileLinkClicks(page) {
   const short = await createNotes(page);
   const long = await createNotes(page);
+  const family = await createNotes(page);
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
   await idle(page);
@@ -335,6 +384,7 @@ export async function checkFileLinkClicks(page) {
       ['expanded note', () => nameAndBadgeCases(page, short, 'expanded note')],
       ['wrapped name', () => wrappedNameCase(page, long)],
       ['editing', () => editingCase(page, short)],
+      ['editing another note', () => editingAnotherNoteCase(page, short)],
       ['floating window', () => floatingWindowCase(page, short)],
       ['drag', () => dragBesideNameCase(page, short)],
     ]);
@@ -343,12 +393,16 @@ export async function checkFileLinkClicks(page) {
         await collapse(page, short.hostId);
         await nameAndBadgeCases(page, short, 'collapsed note');
       }],
+      ['editing its parent', () => editingItsParentCase(page, family)],
     ]));
     if (failures.length > 0) throw new assert.AssertionError({message: failures.join('\n')});
   }, async () => {
-    await page.evaluate(async ids => {
+    await page.evaluate(async (ids, familyIds) => {
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
       for (const id of ids) await NotesAPI.deleteNote(id);
-    }, [short.hostId, short.neighborId, long.hostId, long.neighborId]);
+      // The family's child, if it became one, goes before its parent.
+      const family = [...document.querySelectorAll('.note')].map(note => note.dataset.noteId).filter(id => familyIds.includes(id));
+      for (const id of family.reverse()) await NotesAPI.deleteNote(id);
+    }, [short.hostId, short.neighborId, long.hostId, long.neighborId], [family.hostId, family.neighborId]);
   });
 }

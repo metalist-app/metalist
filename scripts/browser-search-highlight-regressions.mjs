@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A search's quoted phrases are marked where they occur in the notes list
 // (docs/ui/search-semantics.md; interaction principle 5: the user cannot know where the
@@ -27,13 +27,12 @@ const BARS_TAG = 'zzgreybarsmatch';
 const BAR_PICTURE_WIDTH = 40;
 const BAR_PICTURE_HEIGHT = 24;
 const HIGHLIGHT_NAME = 'metalist-search';
-const REQUESTS_QUIET_MS = 300;
 const PAINT_FRAMES = 2;
 const IS_COLLAPSED = true;
 const IS_EXPANDED = false;
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   // Marks are painted on the frame after the list changes.
   await page.evaluate(frames => new Promise(resolve => {
     let left = frames;

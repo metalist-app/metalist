@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Table columns at least as wide as their longest word (docs/ui/content-formatting.md,
 // Tables; agreed 2026-10-27): a user's three-column `@markdown` table broke its short
@@ -14,7 +14,6 @@ const WIDE_WINDOW = {width: 1280, height: 800};
 // since 2026-11-18, phone-mode.js), whose note is narrower than the phone's was at 480 px: at
 // this width the three-column table still fits and the five-word one does not.
 const NARROW_WINDOW = {width: 640, height: 800};
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const LONG_TEXT = 'The motor is stopped and the controller waits for a start signal from the operator panel';
 const MARKDOWN_ROWS = [
@@ -39,7 +38,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The command palette keeps its order while it is open (docs/ui/command-palette.md; agreed
 // 2026-10-27, "keep the user's point of attention still"). It ranks its rows by how often
@@ -13,7 +13,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 //   5. closed and opened again: the new uses count (Stats Style moves above Theme)
 // Theme and Stats Style are each cycled through all their values, so both end as they began.
 
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 // Both settings carry this keyword (command_palette_tags.json).
 const QUERY = 'appearance';
@@ -35,7 +34,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

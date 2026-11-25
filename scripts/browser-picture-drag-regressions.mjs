@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A picture is part of its note: a single click on it edits the note, and a
 // press-and-drag that starts on it moves, indents or outdents the note exactly
@@ -9,9 +9,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // pictures in a note being viewed, and left alone while the note is edited.
 // Copy Image and Save Image in the picture's menu take a picture out instead.
 
-const SETTLE_MS = 400;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const DRAG_STEPS = 12;
 const DRAG_STEP_MS = 16;
 // Past the neighbor note's bottom edge, so the drop lands below it.
@@ -23,8 +20,7 @@ const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAQklEQVR4nO3O
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 // Top to bottom: a parent the picture's note can be indented under, the note with the picture, a neighbor.

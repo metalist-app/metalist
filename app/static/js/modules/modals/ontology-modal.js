@@ -2485,19 +2485,21 @@ export class OntologyModal extends BaseModal {
         }
 
         const payload = await this.runBlockingCommand('ontologyModal.renameTag', async () => {
-            return fetchJson(`${ONTOLOGY_BASE}/rename-tag`, {
+            const renamed = await fetchJson(`${ONTOLOGY_BASE}/rename-tag`, {
                 method: 'POST',
                 headers: buildAuthHeaders(),
                 body: JSON.stringify({ old: focusTag, new: trimmed }),
             });
+            // The tag was renamed in search contexts' searches too (rename_tag.py): the tabs take
+            // them, in this command (after it, they changed beside whatever ran next).
+            if (renamed.renamedSearchCount > 0) {
+                const { adoptRenamedSearches } = await import('../mode-manager/events/keyboard-events.js');
+                await adoptRenamedSearches();
+            }
+            return renamed;
         });
         if (payload === null) {
             return;
-        }
-        // The tag was renamed in search contexts' searches too (rename_tag.py): the tabs take them.
-        if (payload.renamedSearchCount > 0) {
-            const { adoptRenamedSearches } = await import('../mode-manager/events/keyboard-events.js');
-            await adoptRenamedSearches();
         }
         await this.setFocusTag(trimmed);
     }

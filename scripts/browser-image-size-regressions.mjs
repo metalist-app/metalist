@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A picture shows at its own size, never larger (the maintainer, 2026-11-02: small images
 // stretched to the card's width "are weird looking now"); a large one still fills the card.
 
-const REQUESTS_QUIET_MS = 300;
 const SMALL_PX = 64;
 const LARGE = {width: 1600, height: 1000};
 // The card's widest picture (main.css, .note-file-image-embed).
@@ -45,7 +44,7 @@ export async function checkImageSizes(page) {
   await runThenCleanUp('image sizes', async () => {
     await page.reload();
     await page.waitForSelector('[data-app-ready="true"]');
-    await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+    await waitForAppFinished(page);
     await page.waitForFunction(ids => ids.every(id => document.querySelector(`.note[data-note-id="${id}"] .note-file-image-embed`)?.dataset.previewState === 'loaded'),
       {timeout: LOAD_TIMEOUT_MS}, ids);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

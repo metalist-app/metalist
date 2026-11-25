@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Edit Tag Relationships' tag search acts only on a result list built for the
@@ -10,16 +10,11 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // wait for the new list. Each case holds the tag search response, so the old
 // list is on screen for certain.
 
-const SETTLE_MS = 400;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const TAGS = ['quxalpha', 'quxbeta', 'zebrafoo'];
 const INPUT = '#ontology-search-input';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function createNotes(page) {

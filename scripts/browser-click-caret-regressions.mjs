@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { COMMAND_KEY } from './browser-command-key.mjs';
 
 // The caret after a click (docs/ui/interaction-principles.md, "Click into a
@@ -10,9 +10,6 @@ import { COMMAND_KEY } from './browser-command-key.mjs';
 // a collapsed note, and on a second click in the same note. Where nothing was
 // clicked in the text (a pasted note, a robot press) the caret stays hidden.
 
-const SETTLE_MS = 400;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // Clicks this far inside the note's corner land on its padding, not its text.
 const PADDING_INSET_PX = 4;
 // Clicks this far into a line land between its first letters.
@@ -20,10 +17,9 @@ const LINE_INSET_PX = 30;
 const LINES = ['First line of the note', 'Second line', 'Third line'];
 // Enough paragraphs that a collapsed note hides most of them.
 const COLLAPSED_NOTE_PARAGRAPHS = 12;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {
@@ -81,7 +77,7 @@ function withTypedX(lines, point) {
 
 async function clickAt(page, point) {
   await page.mouse.click(point.x, point.y);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -122,7 +118,7 @@ async function assertCaretShown(page, noteId, label) {
 // Typing goes where the caret showed.
 async function assertTypingLands(page, noteId, expectedLines, label) {
   await page.keyboard.type('X');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.deepEqual(await noteLines(page, noteId), expectedLines, `${label}: typing lands at the caret`);
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Escape');
@@ -151,7 +147,7 @@ async function markdownCase(page) {
   await assertCaretShown(page, noteId, label);
   // The source shows as text lines: typing goes into the clicked item's line.
   await page.keyboard.type('X');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const typedLine = await page.evaluate(id => document.querySelector(`.note[data-note-id="${id}"] > .note-content`).innerText
     .split('\n').find(line => line.includes('X')), noteId);
   assert.equal(typedLine.replace('X', ''), '- Another list item', `${label}: typing lands in the clicked item's source line, got "${typedLine}"`);
@@ -173,7 +169,7 @@ async function markdownShortItemCase(page) {
   await clickAt(page, point);
   await assertCaretShown(page, noteId, label);
   await page.keyboard.type('X');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const typed = await page.evaluate(id => document.querySelector(`.note[data-note-id="${id}"] > .note-content`).innerText
     .split('\n').filter(line => line.includes('X')), noteId);
   const expected = `- ${point.line.slice(0, point.offset)}X${point.line.slice(point.offset)}`;
@@ -240,7 +236,7 @@ async function borderCase(page, {markdown, side, beside, expected}) {
   await clickAt(page, await borderPoint(page, noteId, side, beside));
   await assertCaretShown(page, noteId, label);
   await page.keyboard.type('X');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const typed = await page.evaluate(id => document.querySelector(`.note[data-note-id="${id}"] > .note-content`).innerText
     .split('\n').filter(line => line.includes('X')), noteId);
   assert.deepEqual(typed, [expected], `${label}: typing lands at the nearest spot`);
@@ -277,7 +273,7 @@ async function pastedNoteCase(page) {
     await page.keyboard.down(COMMAND_KEY);
     await page.keyboard.press(key, options);
     await page.keyboard.up(COMMAND_KEY);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
   }
   const pasted = await page.evaluate(async () => {
@@ -323,7 +319,7 @@ async function robotCase(page) {
   const robot = await page.$(`.note[data-note-id="${noteId}"] .note-proposal-indicator`);
   assert.notEqual(robot, null, `${label}: the note shows its robot`);
   await robot.click();
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   const state = await page.evaluate(async () => {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
@@ -402,7 +398,7 @@ async function referenceClickCase(page, {label, lines, referenced, mode, click, 
   await clickAt(page, await click(fixture.host));
   await assertCaretShown(page, fixture.host, label);
   await page.keyboard.type('X');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   assert.deepEqual(await sourceLines(page, fixture.host), expected(fixture.source),
     `${label}: typing lands exactly where the click was`);
   await page.keyboard.press('Backspace');

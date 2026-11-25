@@ -7,19 +7,19 @@
 // every load of the page. Times are Date.now(), so the suite's clock compares.
 export async function installRequestMonitor(page) {
   await page.evaluateOnNewDocument(() => {
-    // lastActivityAt: when a request last started or ended, or a quiet wait last
+    // lastActivityAt: when a request last started or ended, or a wait last
     // saw MetaList busy.
-    // open: the paths of the requests in flight; lastSaidBusyAt: when a quiet wait last said in
+    // open: the paths of the requests in flight; lastSaidBusyAt: when a wait last said in
     // the console what kept MetaList busy (isAppIdle).
     // waiting: the work the page has put off and not yet done, by its timer's or frame's id: a
     // timer of at most SOON_MS and every animation frame asked for. While any waits, MetaList is
-    // not idle: that is a fact, where a quiet wait alone guesses that 300 ms is long enough for
-    // late work to have started (docs/future-plans/one-writer-refactoring.md, idea 5). Longer
+    // not idle: that is a fact, where a fixed 300 ms was a guess that late work had started by
+    // then (docs/future-plans/one-writer-refactoring.md, idea 5). Longer
     // timers are not work about to happen (a message that leaves after some seconds, a watchdog);
     // work that repeats (setInterval: the status check, the infinite scroll's look) is not counted,
     // and what it starts is, as a request or a turn.
     const SOON_MS = 750;
-    const requests = {inFlight: 0, lastActivityAt: Date.now(), open: [], lastSaidBusyAt: 0, waiting: new Map()};
+    const requests = {inFlight: 0, lastActivityAt: Date.now(), open: [], lastSaidBusyAt: 0, waiting: new Map(), outsideTurnsAskedFor: null};
     Object.defineProperty(window, '__metalistRequests', {value: requests});
     const pageSetTimeout = window.setTimeout;
     const pageClearTimeout = window.clearTimeout;
@@ -92,7 +92,60 @@ export async function installRequestMonitor(page) {
       const url = new URL(resource instanceof Request ? resource.url : String(resource), location.href);
       return backgroundChecks.includes(url.pathname);
     };
+    // A change to the tabs sent while no command and no background work has the turn: said in
+    // the console, where the suite's runner collects it (browser-smoke.mjs,
+    // tabChangesOutsideTurns). Whatever changes the tabs runs in a turn
+    // (docs/ui/command-gate.md); one that does not can cross a command that takes the server's
+    // whole answer. The gate is the page's own module, fetched when the page first asks for its
+    // tabs, which is before it can change them. Judged as the request is sent: a change kept
+    // back behind an unanswered one (tab-state-service.js) is judged then, not when asked for.
+    // A suite's own request, sent from no module of MetaList's, is not the page's change.
+    // Every address tab-state-service.js sends a change to (config.js): the tabs', and the two
+    // of the folders tab.
+    const TAB_STATE = /\/tab-state(\/|$)|\/virtual-folders\/(folder-context|tree-shown)$/;
+    const FRAMES_SAID = 8;
+    const FRAMES_LOOKED_AT = 60;
+    const SUITES_OWN = /pptr:|__puppeteer_evaluation_script__/;
+    const PLUMBING = /input-recorder\.js|at (requestTabState|send|callTabStateApiAt) /;
+    let gate = null;
+    const noteTabChange = (resource, options) => {
+      const path = pathOf(resource);
+      if (!TAB_STATE.test(path)) return;
+      if (gate === null) {
+        gate = {module: null};
+        void import('/static/js/modules/mode-manager/services/command-gate-service.js')
+          .then((loaded) => { gate.module = loaded.CommandGate; });
+      }
+      const methods = [options].filter(given => given !== undefined && given.method !== undefined).map(given => given.method);
+      const method = ['GET', ...methods].pop();
+      if (method === 'GET') return;
+      // The whole way here, through what awaited it: a suite that calls one of MetaList's
+      // functions itself (chooseFolder, say) is seen by its own frame, and is not a control of
+      // the page's. Releasing a typed search's lock changes no tab and takes no answer.
+      if (path.includes('/search-lock/')) return;
+      const framesKept = Error.stackTraceLimit;
+      Error.stackTraceLimit = FRAMES_LOOKED_AT;
+      const frames = new Error().stack.split('\n');
+      Error.stackTraceLimit = framesKept;
+      // Frames nearer than MetaList's own sender are fetch itself and what stands in for it (the
+      // problem report's recorder, a suite holding an answer back): only what called the sender
+      // says who asked.
+      const sender = frames.findIndex(line => line.includes('/static/') && !line.includes('input-recorder.js'));
+      if (sender < 0) return;
+      const callers = frames.slice(sender);
+      if (callers.some(line => SUITES_OWN.test(line))) return;
+      const from = callers.filter(line => line.includes('/static/') && !PLUMBING.test(line))
+        .map(line => line.trim().replace(/https?:\/\/[^/]+\/static\/(v\/[0-9a-f]+\/)?js\/modules\//, ''));
+      if (from.length === 0) return;
+      if (gate.module !== null && gate.module.isTurnTaken()) return;
+      const turn = gate.module === null ? 'turn unknown' : 'no turn';
+      const said = `${method} ${path} (${turn}) ${from.slice(0, FRAMES_SAID).join(' < ')}`;
+      // The check of this record itself asks for one on purpose (view-commands, its last case).
+      if (requests.outsideTurnsAskedFor !== null) requests.outsideTurnsAskedFor.push(said);
+      else console.debug(`TAB-CHANGE-OUTSIDE-TURN ${said}`);
+    };
     window.fetch = (...args) => {
+      noteTabChange(args[0], args[1]);
       if (isBackgroundCheck(args[0])) return pageFetch.apply(window, args);
       const path = pathOf(args[0]);
       changed(1);
@@ -107,15 +160,16 @@ export async function installRequestMonitor(page) {
 
 // Runs in the page. MetaList is idle: nothing is loading, no command or background work has the
 // turn, no search is waiting for its typing delay, no dictation paste is being cleaned up and no
-// change made elsewhere is about to be shown. With `quiet` (a wait that began at
-// quiet.startedAt), it has also finished everything it put off: no request is in flight, no timer
-// or animation frame of MetaList's own is waiting (installRequestMonitor counts them), and nothing
-// else is loading (images, a floating window's stylesheets, fonts). That is a fact, where
-// quiet.quietMs was a guess at how long late work takes to start (saving the tab state 300 ms
-// after a search, recording a view, loading suggestions): the time is no longer read
+// change made elsewhere is about to be shown. With `wait` (a wait that began at
+// wait.startedAt), it has also finished everything it put off: no request is in flight, no timer
+// or animation frame of MetaList's own is waiting (installRequestMonitor counts them), nothing
+// else is loading (images, a floating window's stylesheets, fonts) and nothing is still moving.
+// That is a fact, so no time is waited on top of it: the suites once passed a guess at how long
+// late work takes to start (saving the tab state 300 ms after a search, recording a view,
+// loading suggestions), and it went with their fixed pauses
 // (docs/future-plans/one-writer-refactoring.md, idea 5).
 // MetaList loads no image lazily, so every image completes (a broken one too).
-async function isAppIdle(quiet) {
+async function isAppIdle(wait) {
   const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
   const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
   const {isDebouncedSearchPending} = await import('/static/js/modules/mode-manager/services/search-debounce-service.js');
@@ -132,7 +186,7 @@ async function isAppIdle(quiet) {
   if (isDictationCleanupInProgress()) busyWith.push('a dictation paste is being cleaned up');
   const {isChangeAboutToBeShown} = await import('/static/js/modules/mode-manager/services/live-changes-service.js');
   if (isChangeAboutToBeShown()) busyWith.push('a change made elsewhere is about to be shown');
-  if (quiet === null) return busyWith.length === 0;
+  if (wait === null) return busyWith.length === 0;
   const requests = window.__metalistRequests;
   if (requests === undefined) throw new Error('installRequestMonitor must run before the page loads');
   // A floating note window is the one shadow root, with its own stylesheets and images.
@@ -155,13 +209,27 @@ async function isAppIdle(quiet) {
       if (link.sheet === null) busyWith.push(`a stylesheet is loading: ${link.href}`);
     }
   }
+  // Nothing is still moving: a transition or animation that runs to an end (a chip sliding into
+  // place, a panel opening) has reached it. One that never ends (a spinner) is not waited for.
+  // Found when the settle pauses went (2026-11-22): a chip was measured mid-slide.
+  const moving = document.getAnimations().filter(animation => animation.playState === 'running'
+    && animation.effect !== null && Number.isFinite(animation.effect.getComputedTiming().endTime));
+  if (moving.length > 0) {
+    // A CSS transition names its property, a CSS animation its keyframes; one made by script has neither.
+    const what = moving.map((animation) => {
+      if (animation instanceof CSSTransition) return `transition of ${animation.transitionProperty}`;
+      if (animation instanceof CSSAnimation) return `animation ${animation.animationName}`;
+      return 'an animation made by script';
+    });
+    busyWith.push(`still moving: ${[...new Set(what)].join(', ')}`);
+  }
   if (busyWith.length > 0) {
     const now = Date.now();
     requests.lastActivityAt = now;
     // A wait that never ends says why in the browser's log, which a failed run keeps: the wait's
     // own failure names only its time (Firefox, CI, 2026-11-15: edit-previews was never quiet
     // for 30 s and nothing said what kept it busy).
-    if (now - quiet.startedAt >= SAY_BUSY_AFTER_MS && now - requests.lastSaidBusyAt >= SAY_BUSY_AFTER_MS) {
+    if (now - wait.startedAt >= SAY_BUSY_AFTER_MS && now - requests.lastSaidBusyAt >= SAY_BUSY_AFTER_MS) {
       requests.lastSaidBusyAt = now;
       // A picture that never finishes: whether its address can still be read says if the address
       // was let go under it (edit-previews, Firefox, CI, 2026-11-16: a file picture stayed 0x0).
@@ -178,13 +246,10 @@ async function isAppIdle(quiet) {
           probe.send();
         }
       }
-      console.log(`[WAIT]: not quiet ${Math.round((now - quiet.startedAt) / MS_PER_SECOND)} s into a wait: ${busyWith.join('; ')}`);
+      console.log(`[WAIT]: not quiet ${Math.round((now - wait.startedAt) / MS_PER_SECOND)} s into a wait: ${busyWith.join('; ')}`);
     }
     return false;
   }
-  // Idle is a fact now (nothing running, in flight or put off), so no time is waited on top of
-  // it: quiet.quietMs was a guess at how long late work takes to start, and is no longer read.
-  // The suites still pass it; it goes when their fixed pauses do.
   return true;
 }
 
@@ -199,20 +264,20 @@ export async function waitForAppIdle(page) {
 // page that loads anew between two of them is simply asked again.
 const ASK_EVERY_MS = 50;
 const FRAMES_DRAWN = 2;
-async function untilIdle(page, quiet, timeoutMs) {
+async function untilIdle(page, wait, timeoutMs) {
   const startedAt = Date.now();
   // Idle, and still idle once the browser has drawn: a window resized or a style changed just
   // before is laid out in the next frames, and what that starts (an observer's work) is seen.
   // A page opened without installRequestMonitor counts no timers and has no frames to wait for.
   const idleAndDrawn = async () => {
-    if (!(await page.evaluate(isAppIdle, quiet))) return false;
+    if (!(await page.evaluate(isAppIdle, wait))) return false;
     const isDrawn = await page.evaluate(async frames => {
       if (window.__metalistRequests === undefined) return false;
       await window.__metalistRequests.drawn(frames);
       return true;
     }, FRAMES_DRAWN);
     if (!isDrawn) return true;
-    return page.evaluate(isAppIdle, quiet);
+    return page.evaluate(isAppIdle, wait);
   };
   while (!(await idleAndDrawn())) {
     if (Date.now() - startedAt > timeoutMs) {
@@ -228,15 +293,16 @@ async function untilIdle(page, quiet, timeoutMs) {
   }
 }
 
-// MetaList is idle and has been quiet for quietMs (see isAppIdle): what a step
-// waits for before it reloads, reads the server, or checks that nothing else changes.
-export async function waitForAppQuiet(page, quietMs) {
-  await untilIdle(page, {quietMs, startedAt: Date.now()}, page.getDefaultTimeout());
+// MetaList has finished what it was asked (isAppIdle with everything it put off done): what a
+// step waits for after a key, a click or anything else that starts work, in place of a fixed
+// pause, and before it reloads, reads the server, or checks that nothing else changes.
+export async function waitForAppFinished(page) {
+  await untilIdle(page, {startedAt: Date.now()}, page.getDefaultTimeout());
 }
 
-// waitForAppQuiet, failing after timeoutMs instead of the page's default timeout.
-export async function waitForAppQuietWithin(page, quietMs, timeoutMs) {
-  await untilIdle(page, {quietMs, startedAt: Date.now()}, timeoutMs);
+// waitForAppFinished, failing after timeoutMs instead of the page's default timeout.
+export async function waitForAppFinishedWithin(page, timeoutMs) {
+  await untilIdle(page, {startedAt: Date.now()}, timeoutMs);
 }
 
 // The page has stopped moving: MetaList is idle, its requests are quiet, and for
@@ -250,12 +316,9 @@ export async function waitForAppQuietWithin(page, quietMs, timeoutMs) {
 const STILL_FOR_MS = 500;
 // A page still moving after this long fails the check instead of hanging it.
 const SETTLE_DEADLINE_MS = 10000;
-// Shorter than STILL_FOR_MS on purpose: an open floating note window asks for its
-// note every 500 ms, so requests are never quiet for that long while one is open.
-const SETTLE_REQUESTS_QUIET_MS = 300;
 
 export async function waitForPageSettled(page) {
-  await waitForAppQuiet(page, SETTLE_REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await page.evaluate(async ({stillForMs, deadlineMs}) => {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');

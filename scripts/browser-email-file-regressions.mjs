@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Email files (.eml) as cards (docs/ui/references.md, "Email files"; the maintainer,
 // 2026-11-03: emails open in the viewer, nothing of them drawn in the note): an email's card has
@@ -10,7 +10,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // word of the email's body.
 
 const WINDOW = {width: 1100, height: 900};
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const CARD_WAIT_MS = 4000;
 const LONG_PARAGRAPHS = 30;
@@ -23,7 +22,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

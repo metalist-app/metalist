@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { assertSentInCommands, watchRequests } from './browser-in-command.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // The folders tab only shows or hides the tree (docs/ready-to-build/folders-tab-and-multiple-folders.md
@@ -11,8 +12,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 // rest of the search; every folder the search names is marked (§2, §5). Positions exact.
 // Server-only: older saved states with folder contexts (tests/unit/test_folders_tab.py).
 
-const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 300;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
 // Every note of the suite carries it, so its search shows only them.
@@ -22,6 +21,7 @@ const TODO = 'fctxtodo';
 const FOLDER_A = 'Fctxa/';
 const FOLDER_B = 'Fctxb/';
 const RENAMED_B = 'Fctxrenamed/';
+const MOVED_B = `${RENAMED_B}Fctxb/`;
 const NOTE_COUNT = 24;
 // Every third note in A, the next in B; every other note is a to-do.
 const FOLDER_EVERY = 3;
@@ -30,10 +30,9 @@ const TODO_EVERY = 2;
 // Far enough down the column that a jump to the top would show.
 const SCROLLED_Y = 600;
 const EMPTY_LABEL = '(empty)';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function createNotes(page) {
@@ -66,7 +65,6 @@ async function searchFor(page, query) {
   else await page.keyboard.type(query);
   await page.keyboard.press('Escape');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function clickFolder(page, folder) {
@@ -75,7 +73,6 @@ async function clickFolder(page, folder) {
   await page.waitForSelector(row, {visible: true});
   await page.click(row);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // ⌘-click (the tree takes Ctrl-click too, off the Mac).
@@ -129,7 +126,7 @@ function shown(state, ids) {
 
 async function scrollTo(page, y) {
   await page.evaluate(top => window.scrollTo(0, top), y);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 // Every frame while an action runs: whether the tree shows, the search box, and where the column is.
@@ -165,10 +162,9 @@ async function showTabList(page) {
 async function clickInList(page, selector) {
   await showTabList(page);
   await page.waitForSelector(selector, {visible: true});
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.click(selector);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function clickTab(page, tabId) {
@@ -190,7 +186,6 @@ async function reload(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 
@@ -203,7 +198,6 @@ async function deleteFromList(page, tabId) {
 async function clickFoldersTab(page) {
   await page.click('#virtual-folders-button');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // §1: the folders tab shows the tree and changes nothing else; again, it hides it.
@@ -297,7 +291,6 @@ async function checkAReferenceViewKeepsTheTree(page, ids, todoTab) {
     await CommandGate.run('test.reference', () => openReferenceInNewTab(noteId));
   }, inB(ids)[1]);
   await idle(page);
-  await pause(SETTLE_MS);
   const frames = await watchedFrames(page);
   let after = await state(page);
   const referenceTab = after.activeTabId;
@@ -329,11 +322,30 @@ async function checkReloadAndRename(page, todoTab) {
   await page.waitForSelector('#folder-name-input', {visible: true});
   await clickAndSelectAll(page, '#folder-name-input');
   await page.keyboard.type(RENAMED_B.slice(0, -1));
+  await watchRequests(page, /\/virtual-folders\/rename$|^GET .*\/tab-state$/);
   await page.keyboard.press('Enter');
   await idle(page);
-  await pause(SETTLE_MS);
+  await assertSentInCommands(page, [/\/virtual-folders\/rename$/, /^GET .*\/tab-state$/], 'Rename Folder');
   after = await state(page);
   assert.deepEqual([after.searchInput, after.labels[todoTab], after.chosen], [RENAMED_B, RENAMED_B, [RENAMED_B]], 'the search follows the folder');
+}
+
+// A folder dragged onto another moves into it, in a command (the dialogs' audit of 2026-11-23:
+// it shares Rename Folder's code, which acted outside one).
+async function checkAFolderDraggedOntoAnother(page) {
+  await watchRequests(page, /\/virtual-folders\/move$|^GET .*\/tab-state$/);
+  await page.evaluate(({dragged, onto}) => {
+    const row = folder => document.querySelector(`#virtual-folders [data-virtual-folder="${folder}"]`);
+    const at = {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()};
+    row(dragged).dispatchEvent(new DragEvent('dragstart', at));
+    row(onto).dispatchEvent(new DragEvent('dragover', at));
+    row(onto).dispatchEvent(new DragEvent('drop', at));
+  }, {dragged: FOLDER_B, onto: RENAMED_B});
+  await page.waitForSelector(`#virtual-folders [data-virtual-folder="${MOVED_B}"]`);
+  await idle(page);
+  await assertSentInCommands(page, [/\/virtual-folders\/move$/], 'a folder dragged onto another');
+  const rows = await page.$$eval('#virtual-folders [data-virtual-folder]', all => all.map(row => row.dataset.virtualFolder));
+  assert.deepEqual([rows.includes(MOVED_B), rows.includes(FOLDER_B)], [true, false], 'the folder is inside the one it was dropped on');
 }
 
 export async function checkFolderContext(page) {
@@ -350,6 +362,7 @@ export async function checkFolderContext(page) {
     await checkCmdClickingFolders(page, ids);
     await checkAReferenceViewKeepsTheTree(page, ids, todoTab);
     await checkReloadAndRename(page, todoTab);
+    await checkAFolderDraggedOntoAnother(page);
     console.log('PASS folders tab: it only shows or hides the tree; folders clicked and ⌘-clicked are the search');
   }, async () => {
     // Leave one search context and the tree hidden, as the suite found the vault; contexts go with

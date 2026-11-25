@@ -1,20 +1,18 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import {installRequestMonitor, waitForAppQuiet} from './browser-app-idle.mjs';
+import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
 
 // One editor per root note (multi-view editing step 4; docs/design/multi-view-editing.md,
 // "Step 4's cases"). Two browser tabs on one vault: "here" (the suite's page, in front) and "there"
 // (a second tab of the same browser, so a root it edits is "in another tab").
 
-const REQUESTS_QUIET_MS = 300;
 // A lock shows within the 2-second status check, plus its refresh.
 const SHOWS_WITHIN_MS = 6000;
 // A click in a root edited there waits for the other tab to save and leave, at most the handover time.
 const TAKES_OVER_WITHIN_MS = 10000;
 // Long enough for a moved note to have moved, had it not been kept in place.
 const WAITS_AT_LEAST_MS = 4000;
-const SETTLE_MS = 800;
 // The other tab is in the background, where animation frames (waitForFunction's default) never come.
 const BACKGROUND_POLL_MS = 100;
 // A typed search's lock (edit_locks.py SEARCH_LOCK_SECONDS, 5 s) plus a status check and its refresh.
@@ -32,7 +30,7 @@ function paragraphs(label, count) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // "Root 1" … "Root 12" top to bottom, three lines each; "Root 3" has a child.
@@ -65,7 +63,7 @@ function noteTop(page, id) {
 
 async function scrollNoteTopTo(page, id, viewportY) {
   await page.evaluate((id, y) => window.scrollBy(0, document.querySelector(`[data-note-id="${id}"]`).getBoundingClientRect().top - y), id, viewportY);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 function assertAt(label, what, actual, expected) {
@@ -214,7 +212,6 @@ async function neighbourMovedAboveEditedCase(here, there, ids) {
     return roots.indexOf(moved) === roots.indexOf(edited) - 1;
   }, {timeout: SHOWS_WITHIN_MS}, {moved: ids['Root 10'], edited: ids['Root 9']});
   await idle(here);
-  await pause(SETTLE_MS);
   assertAt('neighbour moved', 'the edited "Root 9"', await noteTop(here, ids['Root 9']), editedTop);
   assert.ok(await isEditing(here, ids['Root 9']), 'neighbour moved: "Root 9" should still be edited');
   await here.keyboard.press('Escape');
@@ -241,7 +238,6 @@ async function movedWhileEditedCase(here, there, ids) {
   assertAt('moved while edited', 'the edited "Root 6"', await noteTop(here, ids['Root 6']), editedTop);
   await here.keyboard.press('Escape');
   await idle(here);
-  await pause(SETTLE_MS);
   const firstRoot = await here.evaluate(() => document.querySelector('#notes-container > .note').dataset.noteId);
   assert.equal(firstRoot, ids['Root 6'], 'moved while edited: "Root 6" should be at the top once editing ends');
   assertAt('moved while edited', '"Root 5" at the window\'s top', await noteTop(here, ids['Root 5']), windowTop);

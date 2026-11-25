@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The backlinks icon (docs/ui/references.md; the link icon mirrored since 2026-11-14, a number in a
 // circle before): at the top right of a referenced note's first line, centred on it, the same size
@@ -9,7 +9,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // opens Backlinks, also while another note is being edited: that note is saved and left first.
 
 const WINDOW = {width: 1100, height: 800};
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 // Sub-pixel layout rounds each edge to a device pixel at most.
 const PIXEL_ROUNDING = 0.5;
@@ -31,7 +30,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

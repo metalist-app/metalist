@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Super tags (docs/design/tag-properties.md): tags with values, as a user meets them.
@@ -11,8 +11,6 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // values first, then the bare tag (docs/design/tag-properties.md, Suggestions).
 // Each case reports its own failure.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 const NOTES = [
   ['Short run', 'jogging:miles=3'],
   ['Long run', 'jogging:miles=12'],
@@ -24,7 +22,7 @@ const NOTES = [
 const RULES = ['jogging => exercise', 'cycling => exercise', 'jogging:miles>10 => long-run'];
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function createFixture(page) {

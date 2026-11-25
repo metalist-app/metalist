@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { makeRunFolder, removeRunFolder, sweepStaleRunFolders } from './run-folders.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // The backup reminder (docs/ui/controls.md, "Backup reminder"), one check per agreed
 // case. The card floats in the bottom-right notice stack: it takes no space, never
@@ -14,9 +14,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // the test changing any backup file's timestamp: existing backups are immutable
 // (AGENTS.md). With no fixture the real server answers, as after a real backup.
 
-const SETTLE_MS = 400;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // The notice stack's distance from the window's right and bottom edges (main.css).
 const STACK_EDGE_PX = 18;
 // Firefox lays out in sixtieths of a pixel, so two edges it places at the same spot
@@ -29,10 +26,9 @@ const FIXTURE_KEY = 'backup-reminder-test-times';
 // The backup folder case 5 backs up to (run-folders.mjs): removed when the suite passes,
 // kept and named when it fails. Earlier runs' folders a day old go first.
 const BACKUP_FOLDER_PREFIX = 'metalist-backup-reminder-';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {
@@ -244,7 +240,7 @@ async function checkReminderCases(page, noteId, backupFolder) {
 
   // 6. Cancelling Backup Settings keeps the card.
   await page.click('#backup-settings-cancel-btn');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   assertAtStackCorner(await cardAt(page), 'cancelled Backup Settings');
 
@@ -263,7 +259,7 @@ async function checkReminderCases(page, noteId, backupFolder) {
   assert.equal((await modeState(page)).modals > 0, true, 'the menu is open');
   assert.equal(await cardAt(page), null, 'due while the menu is open: the card waits');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   assertAtStackCorner(await cardAt(page), 'the menu closed');
 
@@ -311,7 +307,7 @@ async function checkReminderCases(page, noteId, backupFolder) {
   await idle(page);
   assert.equal(await cardAt(page), null, 'a successful backup removes the card');
   await page.keyboard.press('Escape');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   await reloadApp(page);
   assert.equal(await cardAt(page), null, 'the clock restarted from the new backup');

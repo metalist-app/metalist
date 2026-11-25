@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A @gallery note (docs/future-plans/gallery.md; the maintainer, 2026-11-18 and 19), with a
 // heading for its first line and Markdown files in the notes under it:
@@ -11,8 +11,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 //   its label says what a click does.
 
 const WINDOW = {width: 1100, height: 800};
-const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 400;
 // Sub-pixel layout rounds each edge to a device pixel at most.
 const PIXEL_ROUNDING = 0.5;
 // A folded gallery's pictures are small (64px columns, main.css); an open one's are 150px or more.
@@ -20,11 +18,9 @@ const FOLDED_TILE_LIMIT = 120;
 // The folded row's own top margin (6px, main.css) and no more.
 const FOLDED_ROW_GAP_LIMIT = 8;
 const FILE_NAMES = ['Addendum.md', 'Handoff.md', 'Advantages.md'];
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function makeGallery(page, ownText) {

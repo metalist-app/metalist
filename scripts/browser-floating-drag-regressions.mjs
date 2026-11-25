@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Dragging notes inside a floating window (agreed with the maintainer 2026-11-22, cases 1 to 6;
 // docs/ui/state-handling.md, "Dragging in a floating window"). The window is on "Trip plan",
@@ -16,17 +16,13 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // 6. (Not included: dragging between the list and a window.)
 
 const WINDOW = {width: 1100, height: 800};
-const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 400;
 const ITEMS = 25;
 // How far a sideways drag goes, in pixels: past the 20 the drag needs to count.
 const SIDEWAYS_PX = 70;
 const DRAG_STEPS = 8;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function makeNotes(page) {

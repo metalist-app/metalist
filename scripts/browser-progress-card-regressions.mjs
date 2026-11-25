@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Progress and lasting problems (docs/ui/modals.md, "Errors and status"; agreed
 // case by case 2026-10-25, step 5c):
@@ -8,7 +8,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // - a lost connection still lost after 30 s opens a dialog over its card, which closes by
 //   itself once the connection is back.
 
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const OPEN_DIALOG_MS = 400;
 const POLL_MS = 100;
@@ -28,7 +27,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

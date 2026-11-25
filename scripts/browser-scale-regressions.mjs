@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {join, resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {waitForAppIdle, waitForAppQuiet} from './browser-app-idle.mjs';
+import { waitForAppIdle, waitForAppFinished } from './browser-app-idle.mjs';
 
 // The `scale` suite (docs/future-plans/scale-testing.md, part 3): MetaList on a large vault, in a real
 // browser, against the server's own AI. 0.26.0 froze on a real vault three ways that 4,488 unit
@@ -38,7 +38,6 @@ const TAG_SEARCH = 'Journal/';
 // The generator's last line: "Wrote 100,000 notes (37,203 at the top) to ... in 3.1 s".
 const ROOT_COUNT_LINE = /^Wrote [\d,]+ notes \(([\d,]+) at the top\)/m;
 const MS_PER_SECOND = 1000;
-const REQUESTS_QUIET_MS = 300;
 const POLL_MS = 50;
 
 // Budgets (ms). Normal times from the first local run are in the comments.
@@ -251,7 +250,7 @@ async function checkImport(page) {
   await waitForSearchShown(page, searchQuery, IMPORT_BUDGET_MS);
   assert.equal(await modeContextValue(page, 'searchRootCountTotal'), SCALE_IMPORT_FILE_COUNT,
     'each imported file is a root note of the new search context');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // --- The AI with an empty search box ------------------------------------------------------------
@@ -278,7 +277,7 @@ async function ask(page) {
 async function checkQuestionWithEmptySearch(page) {
   // The whole vault in view: the AI's scope is every note.
   await searchShown(page, '', TAG_SEARCH_BUDGET_MS);
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await showChat(page);
   const askedAt = performance.now();
   await ask(page);
@@ -306,7 +305,7 @@ async function checkQuestionWithEmptySearch(page) {
 
 async function checkStopDuringSearch(page) {
   await searchShown(page, '', TAG_SEARCH_BUDGET_MS);
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await ask(page);
   await delay(STOP_AFTER_SEND_MS);
   assert.equal(await sendText(page), 'Stop', 'the agent is still at work when Stop is pressed');
@@ -325,7 +324,7 @@ async function checkStopDuringSearch(page) {
 
 async function checkList(page) {
   await searchShown(page, '', TAG_SEARCH_BUDGET_MS);
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   // Scrolling to the bottom of the loaded roots: the band of loaded roots moves down each time.
   for (let scrolled = 0; scrolled < SCROLL_PAGES; scrolled += 1) {
     const before = await rootsOnPage(page);
@@ -350,13 +349,13 @@ async function checkList(page) {
   const arrow = `.note[data-note-id="${treeId}"] > .note-collapse-toggle`;
   await page.evaluate(selector => document.querySelector(selector).scrollIntoView({block: 'center'}), arrow);
   // The band of roots may follow the scroll: a click while the list loads is ignored.
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   // Folded or not, as the note says (found 2026-11-15: the test picked a long note with no
   // children, foldable for its text, and waited for children to show).
   const isFolded = () => page.$eval(`.note[data-note-id="${treeId}"]`, note => note.classList.contains('collapsed'));
   const wasFolded = await isFolded();
   for (const [label, expected] of [['collapsing a tree', !wasFolded], ['expanding it again', wasFolded]]) {
-    await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+    await waitForAppFinished(page);
     await page.click(arrow);
     const clickedAt = performance.now();
     await timed(label, COLLAPSE_BUDGET_MS, async () => {
@@ -375,7 +374,7 @@ async function checkList(page) {
 
 export async function checkScale(page, {rootCount}) {
   assert(Number.isInteger(rootCount) && rootCount > 0, 'checkScale needs the vault\'s root count');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   assert.equal(await modeContextValue(page, 'rootCountTotal'), rootCount, 'the generated vault is in view');
   await checkImport(page);
   await checkQuestionWithEmptySearch(page);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
+import { assertSentInCommands, watchRequests } from './browser-in-command.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // Deleting notes in bulk takes their files with them (the maintainer, 2026-11-18; before, the
@@ -11,8 +12,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 // a person does it: right-click the folder, Delete Folder…, Delete Folder and Notes; or
 // search, the command palette's Delete Notes (Current View)…, confirm.
 
-const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 300;
 const PALETTE_OPEN_MS = 400;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
@@ -30,14 +29,13 @@ const CARD = '#trim-reminder-notice';
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reload(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // Notes carrying the tags, each holding a file of random bytes (stored as large as it is).
@@ -91,7 +89,6 @@ async function isTreeShown(page) {
 async function clickFoldersTab(page) {
   await page.click('#virtual-folders-button');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function searchFor(page, query) {
@@ -100,7 +97,6 @@ async function searchFor(page, query) {
   else await page.keyboard.type(query);
   await page.keyboard.press('Escape');
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 async function openDeleteFolder(page, folder) {
@@ -159,9 +155,10 @@ async function checkDeleteFolder(page) {
     text: `Also delete its 2 notes and their 2 files (${await sizeText(page, TOTAL_MIB)})`,
     button: 'Delete Folder and Notes',
   });
+  await watchRequests(page, /\/virtual-folders\/delete$/);
   await page.click('#delete-folder-submit-btn');
   await idle(page);
-  await pause(SETTLE_MS);
+  await assertSentInCommands(page, [/\/virtual-folders\/delete$/], 'Delete Folder and Notes');
   assert.deepEqual(await notesThere(page, ids), [], 'Delete Folder and Notes: the notes are gone');
   // Case 9: only the file unused from before is left for Trim; the deleted notes' files went.
   assert.equal(await unusedBytes(page), OLD_UNUSED_MIB * MIB, 'Delete Folder and Notes: the notes\' files went with them');
@@ -175,7 +172,6 @@ async function checkDeleteFolder(page) {
   assert.equal((await folderDialog(page)).button, 'Delete Folder');
   await page.click('#delete-folder-submit-btn');
   await idle(page);
-  await pause(SETTLE_MS);
   assert.deepEqual(await notesThere(page, kept), kept, 'Delete Folder: its notes stay');
   assert.equal(await unusedBytes(page), OLD_UNUSED_MIB * MIB, 'Delete Folder: its notes\' files stay in use');
   // Deleted as a view's notes, so its file goes with it (a single delete would keep the file for undo).
@@ -197,7 +193,7 @@ async function checkDeleteInView(page) {
   await page.keyboard.up('Meta');
   await pause(PALETTE_OPEN_MS);
   await page.keyboard.type(DELETE_IN_VIEW);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await page.keyboard.press('Enter');
   await page.waitForSelector('#confirmation-submit-btn', {visible: true});
   const said = await page.$eval('#confirmation-modal .alphabetize-root-notes-warning p', text => text.textContent);
@@ -206,7 +202,6 @@ async function checkDeleteInView(page) {
   await page.waitForFunction(() => [...document.querySelectorAll('.floating-message-text')]
     .some(text => text.textContent === 'Deleted 2 notes and 2 files.'));
   await idle(page);
-  await pause(SETTLE_MS);
   assert.deepEqual(await notesThere(page, ids), [], `${DELETE_IN_VIEW}: the notes are gone`);
   assert.equal(await unusedBytes(page), 0, `${DELETE_IN_VIEW}: the notes' files went with them`);
   assert.equal(await cardText(page), null, 'no trim card');

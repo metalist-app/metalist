@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Folding a note whose first line holds a file moves nothing (interaction principle 1:
 // docs/ui/interaction-principles.md; the maintainer chose 2026-11-01 to keep a file's grey box
@@ -16,7 +16,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // Tall enough for every case: folding a note never shortens the page under the window, which
 // would make the browser scroll it up.
 const WINDOW = {width: 1100, height: 1600};
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const FIXTURE_TAG = 'foldedfilefixture';
 const LOADED_WAIT_MS = 6000;
@@ -29,7 +28,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

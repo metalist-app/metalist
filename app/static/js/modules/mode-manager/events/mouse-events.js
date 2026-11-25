@@ -35,6 +35,32 @@ import { NotesAPI } from '../../api-client.js';
 import { isContextMenuInteractionTarget } from '../../context-menu/context-menu-target-service.js';
 import { downloadEmailAttachment, downloadFileReference } from '../services/file-reference-service.js';
 import { openFileViewer, opensInViewer } from '../services/file-viewer-service.js';
+import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../services/file-click-policy-service.js';
+import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../services/reference-click-policy-service.js';
+import { TASK_BOX_PRESS, decideTaskBoxPress } from '../services/task-box-press-policy-service.js';
+import {
+    NOTE_SHELL_PRESS, decideNoteClick, decideNoteShellPress, opensNote,
+} from '../services/note-shell-press-policy-service.js';
+import {
+    MOVE_DRAG_RELEASE, SELECTION_DRAG_PRESS, decideMoveDragRelease, decideSelectionDragPress,
+    ignoresClickAfterSelectionDrag, startsMoveDrag,
+} from '../services/note-drag-policy-service.js';
+import {
+    CONTROL_CLICK, TAG_PROPOSAL_CLICK, VIEW_CHIP_CLICK, VIEW_CHIP_PART,
+    decideEmbedArrowPress, decideGallerySwitchClick, decideShellRunClick, decideTagProposalClick, decideViewChipClick,
+} from '../services/control-click-policy-service.js';
+import {
+    FOLD_ARROW, FOLD_ARROW_PRESS, decideChildrenDotsClick, decideFoldArrowAction, decideFoldArrowPress,
+} from '../services/fold-arrow-policy-service.js';
+import {
+    FILTER_CHIP_CLICK, ROBOT_EDIT, decideAddNoteClick, decideFilterChipClick, decideOutsidePress, decideRobotEdit,
+    decideSearchFieldPress, decideTrashClick, refusesClickWhileDisconnected,
+} from '../services/page-press-policy-service.js';
+import { FOLD_TITLE_CLICK, decideFoldTitleClick } from '../services/fold-title-click-policy-service.js';
+import { VALUE_CLICK, decideCopyableClick, decideEmailClick } from '../services/value-click-policy-service.js';
+import {
+    SEARCH_LINK_GOES, VIEW_LINK, VIEW_LINK_CLICK, decideSearchLinkTarget, decideViewLinkClick,
+} from '../services/view-link-click-policy-service.js';
 import { zoomGallery } from '../services/image-context-menu-action-service.js';
 import {
     galleryElementOf, galleryNoteIdOf, goToGalleryItem, isGalleryNoteListed, toggleGalleryOutline,
@@ -383,14 +409,12 @@ function handleSearchFieldMouseDown(event, searchField) {
     }
     hideSearchContextsOverlay();
 
-    let shouldEnterSearch = false;
-    if (ModeContext.isEditing) {
-        shouldEnterSearch = true;
-    }
-    if (!ModeContext.isSearching) {
-        shouldEnterSearch = true;
-    }
-    if (!shouldEnterSearch) {
+    // Decided in page-press-policy-service.js, where every case is tested.
+    const { entersSearch } = decideSearchFieldPress({
+        isEditing: ModeContext.isEditing,
+        isSearching: ModeContext.isSearching,
+    });
+    if (!entersSearch) {
         return false;
     }
 
@@ -408,29 +432,37 @@ function handleNoteShellMouseDown(event, noteElement) {
         return false;
     }
 
-    if (!ModeContext.isConnected) {
+    const noteId = noteElement.dataset.noteId;
+    // What the press does is decided in note-shell-press-policy-service.js, where every case is
+    // tested.
+    const isEditedInPlace = typeof noteId === 'string' && noteId !== '' && isEditedHere(noteId, noteElement);
+    const { action, leavesSearch } = decideNoteShellPress({
+        isConnected: ModeContext.isConnected,
+        isLoading: ModeContext.isLoading,
+        isLocked: noteElement.classList.contains('locked'),
+        isHiddenBySearch: noteElement.classList.contains('search-redacted'),
+        isSearching: ModeContext.isSearching,
+        isEditedHere: isEditedInPlace,
+        hasCurrentNote: Boolean(ModeContext.currentNoteId),
+        isCaretHiddenInNote: ModeContext.isCaretHidden && Boolean(noteId) && ModeContext.currentNoteId === noteId,
+    });
+    if (action === NOTE_SHELL_PRESS.PASS) {
         return false;
     }
-    if (ModeContext.isLoading) {
-        return false;
-    }
-
-    if (noteElement.classList.contains('locked')) {
+    if (action === NOTE_SHELL_PRESS.REFUSE_LOCKED) {
         Logger.logNoop('Mousedown on locked note shell ignored', {
-            noteId: noteElement.dataset.noteId,
+            noteId,
             reason: 'note_locked',
         });
         event.preventDefault();
         event.stopPropagation();
         return true;
     }
-
-    const noteId = noteElement.dataset.noteId;
     if (!noteId) {
         throw new Error('Note shell mousedown target missing data-note-id attribute');
     }
 
-    if (noteElement.classList.contains('search-redacted')) {
+    if (action === NOTE_SHELL_PRESS.REVEAL_HIDDEN) {
         const revealResult = revealRedactedNoteWithScrollPreservation(noteId);
         Logger.logAction('reveal search-redacted note', {
             noteId,
@@ -444,10 +476,6 @@ function handleNoteShellMouseDown(event, noteElement) {
         return true;
     }
 
-    if (ModeContext.isSearching) {
-        actionExitSearchMode();
-    }
-
     // Captured now, before anything changes: the clicked spot stays under
     // the pointer once the note shows its editable source, with the caret
     // showing there (docs/ui/interaction-principles.md, "Click into a note").
@@ -455,30 +483,14 @@ function handleNoteShellMouseDown(event, noteElement) {
         initialCaretVisibility: 'visible',
         clickAnchor: captureClickAnchor(noteElement, event.clientX, event.clientY),
     };
-    if (!isEditedHere(noteId, noteElement)) {
-        if (ModeContext.currentNoteId) {
-            // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-            // only the command that runs opens it (a click right after a mouse-down finds it busy).
-            let opening = TypeAhead.NONE;
-            void CommandGate.run('mouse.switch_note', async () => {
-                opening = TypeAhead.begin(noteId);
-                await actionSwitchNotes(noteId, enterEditOptions);
-            }).then(() => TypeAhead.finish(opening));
-        } else {
-            // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-            // only the command that runs opens it (a click right after a mouse-down finds it busy).
-            let opening = TypeAhead.NONE;
-            void CommandGate.run('mouse.select_note', async () => {
-                opening = TypeAhead.begin(noteId);
-                await actionSelectNote(noteId, enterEditOptions);
-            }).then(() => TypeAhead.finish(opening));
-        }
+    if (leavesSearch) {
+        actionExitSearchMode();
+    }
 
-        Logger.logDebug('Mouse down in note shell - selecting note', {
-            noteId,
-            isEditing: true,
-        }, Logger.LogCategory.EVENT);
-    } else if (ModeContext.isCaretHidden && ModeContext.currentNoteId === noteId) {
+    if (opensNote(action)) {
+        openNoteFromShellPress(action, noteId, enterEditOptions);
+    }
+    if (action === NOTE_SHELL_PRESS.SHOW_CARET) {
         DOMUtils.revealCaret(noteElement);
         ModeContext.markCaretVisible();
     }
@@ -489,16 +501,44 @@ function handleNoteShellMouseDown(event, noteElement) {
     return true;
 }
 
-function handleOutsideMouseDown(event) {
-    if (event.target.closest('.note-content') || resolveNonContentNoteSelectionTarget(event.target)) {
-        return false;
-    }
-    if (isMouseDownOutsideEditExclusion(event.target)) {
-        return false;
+// The note opened for editing by a press on its shell: from another note being edited
+// (SWITCH_NOTE), which is saved first, or from none (SELECT_NOTE).
+function openNoteFromShellPress(action, noteId, enterEditOptions) {
+    // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
+    // only the command that runs opens it (a click right after a mouse-down finds it busy).
+    let opening = TypeAhead.NONE;
+    if (action === NOTE_SHELL_PRESS.SWITCH_NOTE) {
+        void CommandGate.run('mouse.switch_note', async () => {
+            opening = TypeAhead.begin(noteId);
+            await actionSwitchNotes(noteId, enterEditOptions);
+        }).then(() => TypeAhead.finish(opening));
+    } else {
+        void CommandGate.run('mouse.select_note', async () => {
+            opening = TypeAhead.begin(noteId);
+            await actionSelectNote(noteId, enterEditOptions);
+        }).then(() => TypeAhead.finish(opening));
     }
 
-    let handled = false;
-    if (ModeContext.isEditing) {
+    Logger.logDebug('Mouse down in note shell - selecting note', {
+        noteId,
+        isEditing: true,
+    }, Logger.LogCategory.EVENT);
+}
+
+function handleOutsideMouseDown(event) {
+    // Decided in page-press-policy-service.js, where every case is tested.
+    const isOnNoteParts = [
+        event.target.closest('.note-content') !== null,
+        Boolean(resolveNonContentNoteSelectionTarget(event.target)),
+    ];
+    const { leavesEditing, leavesSearch, isTaken } = decideOutsidePress({
+        isOnNote: isOnNoteParts.includes(true),
+        isOnOwnControl: isMouseDownOutsideEditExclusion(event.target),
+        isEditing: ModeContext.isEditing,
+        isSearching: ModeContext.isSearching,
+    });
+
+    if (leavesEditing) {
         void CommandGate.run('mouse.deselect', async () => {
             await actionDeselectNote();
         });
@@ -507,18 +547,16 @@ function handleOutsideMouseDown(event) {
             currentNoteId: null,
             pressed: describePressPath(event),
         }, Logger.LogCategory.EVENT);
-        handled = true;
     }
 
-    if (ModeContext.isSearching) {
+    if (leavesSearch) {
         actionExitSearchMode();
-        handled = true;
     }
 
-    if (handled) {
+    if (isTaken) {
         rememberMouseDownHandledClick(event.target, 'outside_note');
     }
-    return handled;
+    return isTaken;
 }
 
 // Pressing a note's robot count (🤖 N), unlike pressing the note: on a
@@ -558,13 +596,16 @@ function handleRobotPress(event, robot) {
                 });
             }
         }
-        if (ModeContext.isEditingNote(editNoteId)) {
-            return;
-        }
+        // Decided in page-press-policy-service.js, where every case is tested.
+        const edit = decideRobotEdit({
+            isEditingThatNote: ModeContext.isEditingNote(editNoteId),
+            hasCurrentNote: Boolean(ModeContext.currentNoteId),
+        });
         const enterEditOptions = { initialCaretVisibility: 'hidden' };
-        if (ModeContext.currentNoteId) {
+        if (edit === ROBOT_EDIT.SWITCH_NOTE) {
             await actionSwitchNotes(editNoteId, enterEditOptions);
-        } else {
+        }
+        if (edit === ROBOT_EDIT.SELECT_NOTE) {
             await actionSelectNote(editNoteId, enterEditOptions);
         }
     });
@@ -671,35 +712,37 @@ function handleSelectionDragMouseDown(event) {
     if (typeof event.button !== 'number') {
         throw new Error(`Invalid MouseEvent: missing button (type: ${event.type})`);
     }
-    if (event.button !== 0) {
-        return;
-    }
-    if (!event.target) {
+    if (event.button === 0 && !event.target) {
         throw new Error('Selection drag mousedown missing target element');
     }
 
-    if (!ModeContext.isEditing || !ModeContext.currentNoteId) {
-        if (moduleState.selectionDragContext !== null) moduleState.selectionDragContext = null;
+    let noteContent = null;
+    let noteId = null;
+    if (event.button === 0 && ModeContext.isEditing && ModeContext.currentNoteId) {
+        noteContent = event.target.closest('.note-content');
+    }
+    if (noteContent) {
+        const noteElement = noteContent.closest('.note');
+        if (!noteElement) {
+            throw new Error('Found .note-content without parent .note element in selection drag handler');
+        }
+        noteId = noteElement.dataset.noteId;
+        if (!noteId) {
+            throw new Error('Note element missing data-note-id attribute in selection drag handler');
+        }
+    }
+    // Decided in note-drag-policy-service.js, where every case is tested.
+    const press = decideSelectionDragPress({
+        isMainButton: event.button === 0,
+        isEditing: ModeContext.isEditing,
+        hasCurrentNote: Boolean(ModeContext.currentNoteId),
+        isOnNoteText: Boolean(noteContent),
+        isOnEditedNote: noteId !== null && noteId === ModeContext.currentNoteId,
+    });
+    if (press === SELECTION_DRAG_PRESS.NOTHING) {
         return;
     }
-
-    const noteContent = event.target.closest('.note-content');
-    if (!noteContent) {
-        if (moduleState.selectionDragContext !== null) moduleState.selectionDragContext = null;
-        return;
-    }
-
-    const noteElement = noteContent.closest('.note');
-    if (!noteElement) {
-        throw new Error('Found .note-content without parent .note element in selection drag handler');
-    }
-
-    const noteId = noteElement.dataset.noteId;
-    if (!noteId) {
-        throw new Error('Note element missing data-note-id attribute in selection drag handler');
-    }
-
-    if (noteId !== ModeContext.currentNoteId) {
+    if (press === SELECTION_DRAG_PRESS.FORGET) {
         if (moduleState.selectionDragContext !== null) moduleState.selectionDragContext = null;
         return;
     }
@@ -816,53 +859,48 @@ function isRightUnderWindowsOwnNote(noteElement, floatingWindow) {
     return parent !== null && isWindowsOwnNoteElement(parent, floatingWindow);
 }
 
+// A press on one of a note's own controls acts on that control and moves nothing.
+function isOnOwnControlForMoveDrag(target) {
+    if (isViewModeNoteDisclosureToggle(target)) {
+        return true;
+    }
+    if (isViewModeNoteLink(target)) {
+        return true;
+    }
+    if (isShellInteractiveTarget(target)) {
+        return true;
+    }
+    return target instanceof Element && target.closest(
+        `${SHELL_SELECTOR}, ${STATUS_TOGGLE_SELECTOR}, ${MARKDOWN_TASK_TOGGLE_SELECTOR}, .meta-footnote-link, .note-backlinks-link, .note-source-arrow, ${VALUE_BUTTONS_SELECTOR}`,
+    ) !== null;
+}
+
 function beginMoveDrag(event, target, floatingWindow) {
     if (typeof event.button !== 'number') {
         throw new Error(`Invalid MouseEvent: missing button (type: ${event.type})`);
     }
-    if (event.button !== 0) {
-        return;
-    }
-    if (isViewModeNoteDisclosureToggle(target)) {
-        return;
-    }
-    if (isViewModeNoteLink(target)) {
-        return;
-    }
-    if (target instanceof Element && target.closest(SHELL_SELECTOR)) {
-        return;
-    }
-    if (isShellInteractiveTarget(target)) {
-        return;
-    }
-    if (target instanceof Element && target.closest(`${STATUS_TOGGLE_SELECTOR}, ${MARKDOWN_TASK_TOGGLE_SELECTOR}, .meta-footnote-link, .note-backlinks-link, .note-source-arrow, ${VALUE_BUTTONS_SELECTOR}`)) {
-        return;
-    }
-
-    if (ModeContext.isLoading) {
-        return;
-    }
-
-    if (ModeContext.isEditing) {
-        return;
-    }
-
     const noteContent = target.closest('.note-content');
-    if (!noteContent) {
+    let noteElement = null;
+    if (noteContent) {
+        noteElement = noteContent.closest('.note');
+    }
+    // Decided in note-drag-policy-service.js, where every case is tested.
+    const starts = startsMoveDrag({
+        isMainButton: event.button === 0,
+        isOnOwnControl: isOnOwnControlForMoveDrag(target),
+        isLoading: ModeContext.isLoading,
+        isEditing: ModeContext.isEditing,
+        isOnNoteText: Boolean(noteContent),
+        isNoteLockedOrHidden: noteElement !== null
+            && [noteElement.classList.contains('locked'), noteElement.classList.contains('search-redacted')].includes(true),
+        // The window's own note stays where it is: any move would take it out of its window (case 3).
+        isWindowsOwnNote: noteElement !== null && isWindowsOwnNoteElement(noteElement, floatingWindow),
+    });
+    if (!starts) {
         return;
     }
-
-    const noteElement = noteContent.closest('.note');
     if (!noteElement) {
         throw new Error('Found .note-content without parent .note element in move drag handler');
-    }
-
-    if (noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted')) {
-        return;
-    }
-    // The window's own note stays where it is: any move would take it out of its window (case 3).
-    if (isWindowsOwnNoteElement(noteElement, floatingWindow)) {
-        return;
     }
 
     const noteId = noteElement.dataset.noteId;
@@ -1152,7 +1190,12 @@ function resolveMoveDragDrop(noteId, dx, dy, clientY, pointerTarget) {
 // A drag in a floating window is released: the move is made, or nothing is (too short a drag, a
 // move that is not possible, no connection). Either way the drag lets go of the window.
 function releaseWindowDrag(context, { dx, dy, distanceSq, clientY, target }) {
-    if (distanceSq < MOVE_DRAG_COMMIT_THRESHOLD_SQ || ModeContext.isEditing || !ModeContext.isConnected) {
+    const release = decideMoveDragRelease({
+        isLongEnough: distanceSq >= MOVE_DRAG_COMMIT_THRESHOLD_SQ,
+        isEditing: ModeContext.isEditing,
+        isConnected: ModeContext.isConnected,
+    });
+    if (release !== MOVE_DRAG_RELEASE.DROP) {
         stopWindowDrag();
         return;
     }
@@ -1379,15 +1422,17 @@ function finishMoveDrag(event, target) {
         return;
     }
 
-    if (distanceSq < MOVE_DRAG_COMMIT_THRESHOLD_SQ) {
+    // Decided in note-drag-policy-service.js, where every case is tested.
+    const release = decideMoveDragRelease({
+        isLongEnough: distanceSq >= MOVE_DRAG_COMMIT_THRESHOLD_SQ,
+        isEditing: ModeContext.isEditing,
+        isConnected: ModeContext.isConnected,
+    });
+    if (release === MOVE_DRAG_RELEASE.NOTHING) {
         return;
     }
 
-    if (ModeContext.isEditing) {
-        return;
-    }
-
-    if (!ModeContext.isConnected) {
+    if (release === MOVE_DRAG_RELEASE.REFUSE_DISCONNECTED) {
         Logger.logNoop('Move drag ignored while disconnected from server', {
             noteId: context.noteId,
             direction: resolveDragDirection(dx, dy),
@@ -1434,6 +1479,20 @@ function finishMoveDrag(event, target) {
     });
 }
 
+// Whether text is selected with both its ends inside `element`.
+function hasSelectionInside(element) {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        return false;
+    }
+    const anchorNode = selection.anchorNode;
+    const focusNode = selection.focusNode;
+    if (!anchorNode || !focusNode) {
+        throw new Error('Selection missing anchorNode/focusNode after selection drag');
+    }
+    return element.contains(anchorNode) && element.contains(focusNode);
+}
+
 function handleSelectionDragMouseUp(event) {
     if (!event) {
         throw new Error('handleSelectionDragMouseUp called without an event object');
@@ -1452,27 +1511,14 @@ function handleSelectionDragMouseUp(event) {
     if (!context) return;
     moduleState.selectionDragContext = null;
 
-    if (!ModeContext.isEditingNote(context.noteId)) {
-        return;
-    }
-
-    const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        return;
-    }
-
-    const anchorNode = selection.anchorNode;
-    const focusNode = selection.focusNode;
-    if (!anchorNode || !focusNode) {
-        throw new Error('Selection missing anchorNode/focusNode after selection drag');
-    }
-
-    if (!context.noteContent.contains(anchorNode) || !context.noteContent.contains(focusNode)) {
-        return;
-    }
-
-    const releasedOutsideContent = !event.target.closest('.note-content');
-    if (!releasedOutsideContent) {
+    const isStillEditingNote = ModeContext.isEditingNote(context.noteId);
+    // Decided in note-drag-policy-service.js, where every case is tested.
+    const ignoresClick = ignoresClickAfterSelectionDrag({
+        isStillEditingNote,
+        hasSelectionInText: isStillEditingNote && hasSelectionInside(context.noteContent),
+        isReleasedInText: event.target.closest('.note-content') !== null,
+    });
+    if (!ignoresClick) {
         return;
     }
 
@@ -1509,7 +1555,12 @@ function handleCollapseToggleMouseDown(event) {
         throw new Error('Collapse toggle mousedown missing parent note element');
     }
 
-    if (ModeContext.isLoading) {
+    // Decided in fold-arrow-policy-service.js, where every case is tested.
+    const press = decideFoldArrowPress({
+        isLoading: ModeContext.isLoading,
+        isConnected: ModeContext.isConnected,
+    });
+    if (press === FOLD_ARROW_PRESS.IGNORE_LOADING) {
         Logger.logNoop('Collapse toggle mousedown ignored while system is loading', {
             eventType: event.type,
             isLoading: true
@@ -1517,7 +1568,7 @@ function handleCollapseToggleMouseDown(event) {
         return;
     }
 
-    if (!ModeContext.isConnected) {
+    if (press === FOLD_ARROW_PRESS.REFUSE_DISCONNECTED) {
         Logger.logNoop('Collapse toggle mousedown ignored while disconnected from server', {
             eventType: event.type,
             targetElement: collapseToggle.tagName,
@@ -1558,6 +1609,39 @@ function describePressPath(event) {
             return label;
         })
         .join(' < ');
+}
+
+// The filter chips beside the search box: [the chip, its ×, the command's name, what clears it].
+function filterChips() {
+    return [
+        ['#root-sort-indicator', '#root-sort-indicator-clear', 'rootSortIndicator.clear', () => CommandPalette.setSortMode('normal')],
+        ['#date-range-indicator', '#date-range-indicator-clear', 'dateRangeIndicator.clear', () => CommandPalette.setDateRangePreset('none')],
+        ['#file-filter-indicator', '#file-filter-indicator-clear', 'fileFilterIndicator.clear', () => CommandPalette.setFileFilter('none')],
+        ['#untagged-view-indicator', '#untagged-view-indicator-clear', 'untaggedViewIndicator.clear', () => CommandPalette.setIsUntaggedView(false)],
+    ];
+}
+
+// A click on a filter chip is taken; on its ×, the filter is cleared. A command: a second click
+// while it runs is dropped.
+function handleFilterChipClick(event) {
+    for (const [chipSelector, clearSelector, commandName, clear] of filterChips()) {
+        const chipClick = decideFilterChipClick({
+            isOnChip: event.target.closest(chipSelector) !== null,
+            isOnClear: event.target.closest(clearSelector) !== null,
+        });
+        if (chipClick === FILTER_CHIP_CLICK.PASS) {
+            continue;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (chipClick === FILTER_CHIP_CLICK.CLEAR) {
+            void CommandGate.run(commandName, async () => {
+                await clear();
+            });
+        }
+        return true;
+    }
+    return false;
 }
 
 function handleClick(event) {
@@ -1652,11 +1736,22 @@ function handleClick(event) {
         }
         event.preventDefault();
         event.stopPropagation();
+        // Decided in control-click-policy-service.js, where every case is tested.
+        const proposalClick = decideTagProposalClick({
+            isAccept: action === 'accept', isConnected: ModeContext.isConnected,
+        });
+        if (proposalClick === TAG_PROPOSAL_CLICK.REFUSE_DISCONNECTED) {
+            Logger.logNoop('Tag proposal click ignored while disconnected from server', {
+                eventType: event.type,
+                isConnected: false,
+            });
+            return;
+        }
         void CommandGate.run(`tagProposal.${action}`, async () => {
             // Saves typed text and tags first (it skips when nothing changed), so
             // the refresh shows the accepted tag beside what was typed.
             await actionSaveNote(noteId);
-            if (action === 'accept') {
+            if (proposalClick === TAG_PROPOSAL_CLICK.ACCEPT) {
                 await NotesAPI.acceptTagProposal(noteId, proposal);
             } else {
                 await NotesAPI.rejectTagProposal(noteId, proposal);
@@ -1667,7 +1762,7 @@ function handleClick(event) {
                 context: `tagProposal.${action}`,
                 keepEditingFocus: true,
             });
-            if (action === 'accept') {
+            if (proposalClick === TAG_PROPOSAL_CLICK.ACCEPT) {
                 placeTagBarCaretAfterLastTag(DOMUtils.getNoteById(noteId));
             }
         });
@@ -1769,54 +1864,7 @@ function handleClick(event) {
         return;
     }
 
-    const rootSortIndicator = event.target.closest('#root-sort-indicator');
-    if (rootSortIndicator) {
-        event.preventDefault();
-        event.stopPropagation();
-        const clearButton = event.target.closest('#root-sort-indicator-clear');
-        if (clearButton) {
-            // A command, as the date and file chips' ×: a second click while it runs is dropped.
-            void CommandGate.run('rootSortIndicator.clear', async () => {
-                await CommandPalette.setSortMode('normal');
-            });
-        }
-        return;
-    }
-
-    const dateRangeIndicator = event.target.closest('#date-range-indicator');
-    if (dateRangeIndicator) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.target.closest('#date-range-indicator-clear')) {
-            void CommandGate.run('dateRangeIndicator.clear', async () => {
-                await CommandPalette.setDateRangePreset('none');
-            });
-        }
-        return;
-    }
-
-    const fileFilterIndicator = event.target.closest('#file-filter-indicator');
-    if (fileFilterIndicator) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.target.closest('#file-filter-indicator-clear')) {
-            void CommandGate.run('fileFilterIndicator.clear', async () => {
-                await CommandPalette.setFileFilter('none');
-            });
-        }
-        return;
-    }
-
-    const untaggedViewIndicator = event.target.closest('#untagged-view-indicator');
-    if (untaggedViewIndicator) {
-        event.preventDefault();
-        event.stopPropagation();
-        const clearButton = event.target.closest('#untagged-view-indicator-clear');
-        if (clearButton) {
-            void CommandGate.run('untaggedViewIndicator.clear', async () => {
-                await CommandPalette.setIsUntaggedView(false);
-            });
-        }
+    if (handleFilterChipClick(event)) {
         return;
     }
 
@@ -1899,26 +1947,23 @@ function handleClick(event) {
         return;
     }
     
-    // Check if we're disconnected from server
-    if (!ModeContext.isConnected) {
-        const noteContent = event.target.closest('.note-content');
-        const searchField = event.target.closest('#search-input');
-        const createButton = event.target.closest('.add-note');
-        const collapseToggle = event.target.closest('.note-collapse-toggle');
-        const collapsedChildrenIndicator = event.target.closest(COLLAPSED_CHILDREN_INDICATOR_SELECTOR);
-        
-        // Only allow certain actions when disconnected
-        if (noteContent || createButton || collapseToggle || collapsedChildrenIndicator) {
-            Logger.logNoop('Click event ignored while disconnected from server', {
-                eventType: event.type,
-                targetElement: event.target.tagName,
-                isConnected: false
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-        // Allow clicking on search field even when disconnected
+    // Decided in page-press-policy-service.js, where every case is tested. The search box still works.
+    const isRefused = refusesClickWhileDisconnected({
+        isConnected: ModeContext.isConnected,
+        isOnNoteText: event.target.closest('.note-content') !== null,
+        isOnAddNote: event.target.closest('.add-note') !== null,
+        isOnFoldArrow: event.target.closest('.note-collapse-toggle') !== null,
+        isOnChildrenDots: event.target.closest(COLLAPSED_CHILDREN_INDICATOR_SELECTOR) !== null,
+    });
+    if (isRefused) {
+        Logger.logNoop('Click event ignored while disconnected from server', {
+            eventType: event.type,
+            targetElement: event.target.tagName,
+            isConnected: false
+        });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
     }
 
     const coordinates = {
@@ -1945,14 +1990,17 @@ function handleClick(event) {
     const deleteButton = event.target.closest('#trash-can');
 
     if (deleteButton) {
-                
-        if (ModeContext.isSearching) {
+        const noteId = ModeContext.currentNoteId;
+        // Decided in page-press-policy-service.js, where every case is tested.
+        const { deletesNote, leavesSearch } = decideTrashClick({
+            hasCurrentNote: Boolean(noteId),
+            isSearching: ModeContext.isSearching,
+        });
+        if (leavesSearch) {
             actionExitSearchMode();
         }
 
-        const noteId = ModeContext.currentNoteId;
-                
-        if (noteId) {
+        if (deletesNote) {
             Logger.logDebug('Delete button clicked for current note', { 
                 noteId,
                 coordinates 
@@ -1970,276 +2018,143 @@ function handleClick(event) {
         if (!noteElement) {
             throw new Error('Found .note-content without parent .note element');
         }
-        
-        // Check if note is locked - don't allow interaction
-        if (noteElement.classList.contains('locked')) {
-            Logger.logNoop('Click on locked note ignored', {
-                noteId: noteElement.dataset.noteId,
-                reason: 'note_locked'
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-
-        const noteId = noteElement.dataset.noteId;
-        if (!noteId) {
-            throw new Error('Note element missing data-note-id attribute');
-        }
-
-        if (noteElement.classList.contains('search-redacted')) {
-            const revealResult = revealRedactedNoteWithScrollPreservation(noteId);
-            Logger.logAction('reveal search-redacted note', {
-                noteId,
-                result: revealResult.reason,
-                revealedCount: revealResult.revealedCount,
-                scopeNoteId: revealResult.scopeNoteId,
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-                
-        const rect = noteContent.getBoundingClientRect();
-        if (!rect || typeof rect.left !== 'number' || typeof rect.right !== 'number' || 
-                typeof rect.top !== 'number' || typeof rect.bottom !== 'number') {
-            throw new Error(`Invalid bounding rect for note content: ${JSON.stringify(rect)}`);
-        }
-                
-        const isWithinBounds = (
-            coordinates.x >= rect.left &&
-            coordinates.x <= rect.right &&
-            coordinates.y >= rect.top &&
-            coordinates.y <= rect.bottom
-        );
-                
-        if (isWithinBounds) {
-            if (ModeContext.isSearching) {
-                console.log('DEBUG: About to call exitSearchMode', {
-                    isSearching: ModeContext.isSearching,
-                    where: 'click in note'
-                });
-                actionExitSearchMode();
-            } else {
-                console.log('DEBUG: Search mode already inactive', {
-                    isSearching: ModeContext.isSearching,
-                    where: 'click in note'
-                });
-            }
-
-            // Captured now, before anything changes: the clicked spot stays under
-            // the pointer once the note shows its editable source, with the caret showing there.
-            const enterEditOptions = {
-                initialCaretVisibility: 'visible',
-                clickAnchor: captureClickAnchor(noteElement, event.clientX, event.clientY),
-            };
-            if (!isEditedHere(noteId, noteElement)) {
-                // Don't calculate or save cursor position when entering edit mode
-                // The click position on rendered content (e.g., LaTeX) doesn't map meaningfully
-                // to cursor position in source text
-
-                if (ModeContext.currentNoteId) {
-                    // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-                    // only the command that runs opens it (a click right after a mouse-down finds it busy).
-                    let opening = TypeAhead.NONE;
-                    void CommandGate.run('mouse.switch_note', async () => {
-                        opening = TypeAhead.begin(noteId);
-                        await actionSwitchNotes(noteId, enterEditOptions);
-                    }).then(() => TypeAhead.finish(opening));
-                } else {
-                    // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-                    // only the command that runs opens it (a click right after a mouse-down finds it busy).
-                    let opening = TypeAhead.NONE;
-                    void CommandGate.run('mouse.select_note', async () => {
-                        opening = TypeAhead.begin(noteId);
-                        await actionSelectNote(noteId, enterEditOptions);
-                    }).then(() => TypeAhead.finish(opening));
-                }
-
-                Logger.logDebug('Click in note content - selecting note', {
-                    noteId,
-                    coordinates,
-                    isEditing: true
-                }, Logger.LogCategory.EVENT);
-            } else {
-                // A click in a note selected without a caret (a pasted note) shows it.
-                if (ModeContext.isCaretHidden && ModeContext.currentNoteId === noteId) {
-                    DOMUtils.revealCaret(noteElement);
-                    ModeContext.markCaretVisible();
-                }
-
-                Logger.logNoop('Click in already selected note - no action needed', {
-                    noteId,
-                    coordinates,
-                    isEditing: true
-                });
-            }
-        } else {
-			            
-			if (ModeContext.isEditing) {
-				void CommandGate.run('mouse.deselect', async () => {
-					await actionDeselectNote();
-				});
-			}
-                        
-            Logger.logDebug('Click near note but outside content bounds', {
-                noteId,
-                coordinates,
-                elementBounds: {
-                    left: rect.left,
-                    right: rect.right,
-                    top: rect.top,
-                    bottom: rect.bottom
-                },
-                isEditing: false
-            }, Logger.LogCategory.EVENT);
-        }
-	} else if (noteShellSelectionTarget) {
-        const noteElement = noteShellSelectionTarget;
-
-        if (noteElement.classList.contains('locked')) {
-            Logger.logNoop('Click on locked note ignored', {
-                noteId: noteElement.dataset.noteId,
-                reason: 'note_locked'
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-
-        const noteId = noteElement.dataset.noteId;
-        if (!noteId) {
-            throw new Error('Note shell selection target missing data-note-id attribute');
-        }
-
-        if (noteElement.classList.contains('search-redacted')) {
-            const revealResult = revealRedactedNoteWithScrollPreservation(noteId);
-            Logger.logAction('reveal search-redacted note', {
-                noteId,
-                result: revealResult.reason,
-                revealedCount: revealResult.revealedCount,
-                scopeNoteId: revealResult.scopeNoteId,
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-
-        if (ModeContext.isSearching) {
-            console.log('DEBUG: About to call exitSearchMode', {
-                isSearching: ModeContext.isSearching,
-                where: 'click in note shell'
-            });
-            actionExitSearchMode();
-        } else {
-            console.log('DEBUG: Search mode already inactive', {
-                isSearching: ModeContext.isSearching,
-                where: 'click in note shell'
-            });
-        }
-
-        // Captured now, before anything changes: the clicked spot stays under
-        // the pointer once the note shows its editable source, with the caret showing there.
-        const enterEditOptions = {
-            initialCaretVisibility: 'visible',
-            clickAnchor: captureClickAnchor(noteElement, event.clientX, event.clientY),
-        };
-        if (!isEditedHere(noteId, noteElement)) {
-            if (ModeContext.currentNoteId) {
-                // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-                // only the command that runs opens it (a click right after a mouse-down finds it busy).
-                let opening = TypeAhead.NONE;
-                void CommandGate.run('mouse.switch_note', async () => {
-                    opening = TypeAhead.begin(noteId);
-                    await actionSwitchNotes(noteId, enterEditOptions);
-                }).then(() => TypeAhead.finish(opening));
-            } else {
-                // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-                // only the command that runs opens it (a click right after a mouse-down finds it busy).
-                let opening = TypeAhead.NONE;
-                void CommandGate.run('mouse.select_note', async () => {
-                    opening = TypeAhead.begin(noteId);
-                    await actionSelectNote(noteId, enterEditOptions);
-                }).then(() => TypeAhead.finish(opening));
-            }
-
-            Logger.logDebug('Click in note shell - selecting note', {
-                noteId,
-                coordinates,
-                isEditing: true
-            }, Logger.LogCategory.EVENT);
-        } else {
-            // A click on a note selected without a caret (a pasted note) shows it.
-            if (ModeContext.isCaretHidden && ModeContext.currentNoteId === noteId) {
-                DOMUtils.revealCaret(noteElement);
-                ModeContext.markCaretVisible();
-            }
-
-            Logger.logNoop('Click in already selected note shell - no action needed', {
-                noteId,
-                coordinates,
-                isEditing: true
-            });
-        }
+        handleNoteClick(event, noteElement, { isOnNote: isPointInside(noteContent, coordinates) });
+    } else if (noteShellSelectionTarget) {
+        handleNoteClick(event, noteShellSelectionTarget, { isOnNote: true });
 	} else if (searchField) {
 		void CommandGate.run('mouse.enter_search_mode', async () => {
 			await actionEnterSearchMode();
 		});
 	                
 		Logger.logDebug('Click in search field', { coordinates }, Logger.LogCategory.EVENT);
-	} else if (createButton) {
-        
-        if (ModeContext.isLoading) {
-            Logger.logNoop('Create button clicked while system is loading - ignoring', {
-                coordinates,
-                isLoading: true
-            });
-            return; 
+    } else if (createButton) {
+        // Decided in page-press-policy-service.js, where every case is tested. A click while
+        // disconnected was refused above, and one while a view loads never reaches here.
+        const { createsNote, leavesSearch } = decideAddNoteClick({
+            isConnected: ModeContext.isConnected,
+            isSearching: ModeContext.isSearching,
+        });
+        if (!createsNote) {
+            return;
         }
-                
-        if (ModeContext.isSearching) {
-            console.log('DEBUG: About to call exitSearchMode', { 
-                isSearching: ModeContext.isSearching, 
-                where: 'create note button' 
-            });
+        if (leavesSearch) {
             actionExitSearchMode();
-        } else {
-            console.log('DEBUG: Search mode already inactive', { 
-                isSearching: ModeContext.isSearching, 
-                where: 'create note button' 
-            });
         }
-                
+
         Logger.logDebug('Create note button clicked', { coordinates }, Logger.LogCategory.EVENT);
 		void CommandGate.run('mouse.create_note', async () => {
 			await createNote();
 		});
-	} else {
-
-		if (ModeContext.isEditing) {
-			void CommandGate.run('mouse.deselect', async () => {
-				await actionDeselectNote();
-			});
-			            
-			Logger.logDebug('Click outside any note - exiting edit mode', {
-				coordinates,
+    } else {
+        // Decided in page-press-policy-service.js, where every case is tested.
+        const { leavesEditing, leavesSearch } = decideOutsidePress({
+            isOnNote: false,
+            isOnOwnControl: false,
+            isEditing: ModeContext.isEditing,
+            isSearching: ModeContext.isSearching,
+        });
+        if (leavesEditing) {
+            void CommandGate.run('mouse.deselect', async () => {
+                await actionDeselectNote();
+            });
+            Logger.logDebug('Click outside any note - exiting edit mode', {
+                coordinates,
                 isEditing: false,
                 currentNoteId: null
             }, Logger.LogCategory.EVENT);
         }
-
-        if (ModeContext.isSearching) {
-            console.log('DEBUG: About to call exitSearchMode', { 
-                isSearching: ModeContext.isSearching, 
-                where: 'click outside handler' 
-            });
+        if (leavesSearch) {
             actionExitSearchMode();
-        } else {
-            console.log('DEBUG: Search mode already inactive', { 
-                isSearching: ModeContext.isSearching, 
-                where: 'click outside handler' 
-            });
         }
+    }
+}
+
+function isPointInside(element, coordinates) {
+    const rect = element.getBoundingClientRect();
+    const sides = [rect.left, rect.right, rect.top, rect.bottom];
+    if (!sides.every((side) => typeof side === 'number')) {
+        throw new Error(`Invalid bounding rect for note content: ${JSON.stringify(rect)}`);
+    }
+    return coordinates.x >= rect.left && coordinates.x <= rect.right
+        && coordinates.y >= rect.top && coordinates.y <= rect.bottom;
+}
+
+// A click on a note: in its text, or on its shell when no press took it first. What it does is
+// decided in note-shell-press-policy-service.js (decideNoteClick), where every case is tested.
+function handleNoteClick(event, noteElement, { isOnNote }) {
+    const noteId = noteElement.dataset.noteId;
+    const isEditedInPlace = typeof noteId === 'string' && noteId !== '' && isEditedHere(noteId, noteElement);
+    const { action, leavesSearch } = decideNoteClick({
+        isConnected: ModeContext.isConnected,
+        isLocked: noteElement.classList.contains('locked'),
+        isHiddenBySearch: noteElement.classList.contains('search-redacted'),
+        isOnNote,
+        isSearching: ModeContext.isSearching,
+        isEditing: ModeContext.isEditing,
+        isEditedHere: isEditedInPlace,
+        hasCurrentNote: Boolean(ModeContext.currentNoteId),
+        isCaretHiddenInNote: ModeContext.isCaretHidden && Boolean(noteId) && ModeContext.currentNoteId === noteId,
+    });
+    if (action === NOTE_SHELL_PRESS.REFUSE_DISCONNECTED) {
+        Logger.logNoop('Click event ignored while disconnected from server', {
+            eventType: event.type,
+            targetElement: event.target.tagName,
+            isConnected: false
+        });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+    }
+    if (action === NOTE_SHELL_PRESS.REFUSE_LOCKED) {
+        Logger.logNoop('Click on locked note ignored', {
+            noteId,
+            reason: 'note_locked'
+        });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+    }
+    if (!noteId) {
+        throw new Error('Note element missing data-note-id attribute');
+    }
+    if (action === NOTE_SHELL_PRESS.REVEAL_HIDDEN) {
+        const revealResult = revealRedactedNoteWithScrollPreservation(noteId);
+        Logger.logAction('reveal search-redacted note', {
+            noteId,
+            result: revealResult.reason,
+            revealedCount: revealResult.revealedCount,
+            scopeNoteId: revealResult.scopeNoteId,
+        });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+    }
+    if (action === NOTE_SHELL_PRESS.LEAVE_EDITING) {
+        void CommandGate.run('mouse.deselect', async () => {
+            await actionDeselectNote();
+        });
+        return;
+    }
+    if (action === NOTE_SHELL_PRESS.MISSED) {
+        return;
+    }
+
+    if (leavesSearch) {
+        actionExitSearchMode();
+    }
+    // The clicked spot stays under the pointer once the note shows its editable source, with
+    // the caret showing there.
+    const enterEditOptions = {
+        initialCaretVisibility: 'visible',
+        clickAnchor: captureClickAnchor(noteElement, event.clientX, event.clientY),
+    };
+    if (opensNote(action)) {
+        openNoteFromShellPress(action, noteId, enterEditOptions);
+    }
+    // A click in a note selected without a caret (a pasted note) shows it.
+    if (action === NOTE_SHELL_PRESS.SHOW_CARET) {
+        DOMUtils.revealCaret(noteElement);
+        ModeContext.markCaretVisible();
     }
 }
 
@@ -2255,13 +2170,17 @@ function handleAiChatOpenAllReferencesClick(event) {
     event.preventDefault();
     event.stopPropagation();
 
-    const isCopiedAiResponse = link.closest(
-        '.ai-chat-message-content[data-markdown-rendered="true"]',
-    ) !== null;
-    if (ModeContext.isEditing && !isCopiedAiResponse) {
+    // What the click does is decided in reference-click-policy-service.js, where every case is tested.
+    const { action, leavesEditing } = decideReferenceClick({
+        link: REFERENCE_LINK.AI_ALL_REFERENCES,
+        isEditing: ModeContext.isEditing,
+        isInCopiedAiAnswer: isInCopiedAiAnswer(link),
+        isConnected: ModeContext.isConnected,
+    });
+    if (action === REFERENCE_CLICK.IGNORE) {
         return true;
     }
-    if (!ModeContext.isConnected) {
+    if (action === REFERENCE_CLICK.IGNORE_DISCONNECTED) {
         Logger.logNoop('AI reference collection click ignored while disconnected', {
             isConnected: false,
         });
@@ -2274,12 +2193,26 @@ function handleAiChatOpenAllReferencesClick(event) {
     }
 
     void CommandGate.run('mouse.open_reference_collection_in_new_tab', async () => {
-        if (ModeContext.isEditing) {
-            await actionDeselectNote();
-        }
+        await leaveEditing(leavesEditing);
         await openReferenceQueryInNewTab(referenceQuery, 'references');
     });
     return true;
+}
+
+// An AI answer copied into a note: its links act while that note is edited.
+function isInCopiedAiAnswer(link) {
+    return link.closest('.ai-chat-message-content[data-markdown-rendered="true"]') !== null;
+}
+
+// What a click on a link that opens another view does (the Referenced by badge, a search link,
+// an embedded search) is decided in view-link-click-policy-service.js, where every case is
+// tested. Returns the decision, having noted a click ignored while disconnected.
+function decideViewLink(link, what) {
+    const decided = decideViewLinkClick({ link, isEditing: ModeContext.isEditing, isConnected: ModeContext.isConnected });
+    if (decided.action === VIEW_LINK_CLICK.IGNORE_DISCONNECTED) {
+        Logger.logNoop(`${what} click ignored while disconnected`, { isConnected: false });
+    }
+    return decided;
 }
 
 function handleBacklinksLinkClick(event) {
@@ -2289,7 +2222,8 @@ function handleBacklinksLinkClick(event) {
     }
     event.preventDefault();
     event.stopPropagation();
-    if (!ModeContext.isConnected) {
+    const { action, leavesEditing } = decideViewLink(VIEW_LINK.BACKLINKS, 'Referenced by badge');
+    if (action !== VIEW_LINK_CLICK.OPEN_BACKLINKS) {
         return true;
     }
     const sourceNoteId = link.dataset.sourceNoteId;
@@ -2299,9 +2233,7 @@ function handleBacklinksLinkClick(event) {
     // The Referenced by badge (docs/ui/references.md): a note being edited is saved and
     // left first, as for any view the badge opens over it.
     void CommandGate.run('mouse.open_backlinks', async () => {
-        if (ModeContext.isEditing) {
-            await actionDeselectNote();
-        }
+        await leaveEditing(leavesEditing);
         await openBacklinksInNewTab(sourceNoteId);
     });
     return true;
@@ -2316,8 +2248,8 @@ function handleSearchLinkClick(event) {
     }
     event.preventDefault();
     event.stopPropagation();
-    if (!ModeContext.isConnected) {
-        Logger.logNoop('Search link click ignored while disconnected', { isConnected: false });
+    const { action, leavesEditing } = decideViewLink(VIEW_LINK.SEARCH, 'Search link');
+    if (action !== VIEW_LINK_CLICK.OPEN_SEARCH) {
         return true;
     }
     const search = link.dataset.searchQuery;
@@ -2325,19 +2257,28 @@ function handleSearchLinkClick(event) {
         throw new Error('A search link must carry its search');
     }
     void CommandGate.run('mouse.open_search_link', async () => {
-        if (ModeContext.isEditing) {
-            await actionDeselectNote();
-        }
+        await leaveEditing(leavesEditing);
         const answer = await NotesAPI.searchContextForSearch(search);
-        if (answer.found !== true) {
+        const goes = decideSearchLinkTarget({ found: answer.found, tabId: answer.tabId, activeTabId: ModeContext.activeTabId });
+        if (goes === SEARCH_LINK_GOES.NEW_CONTEXT) {
             await openSearchInNewSearchContext(search, 'search-link');
-            return;
         }
-        if (answer.tabId !== ModeContext.activeTabId) {
+        if (goes === SEARCH_LINK_GOES.OTHER_CONTEXT) {
             await switchToTabContext(answer.tabId, {});
         }
     });
     return true;
+}
+
+// Which part of an embedded search was clicked.
+function searchEmbedPartOf(target) {
+    if (target.closest('.note-search-embed-toggle') !== null) {
+        return VIEW_LINK.EMBED_FOLD;
+    }
+    if (target.closest('.note-search-embed-result[data-result-note-id]') !== null) {
+        return VIEW_LINK.EMBED_RESULT;
+    }
+    return VIEW_LINK.EMBED_ELSEWHERE;
 }
 
 // An embedded search (search_links.py, search-links.md §11): its arrow folds it; a result goes to its
@@ -2349,21 +2290,20 @@ function handleSearchEmbedClick(event) {
     }
     event.preventDefault();
     event.stopPropagation();
-    const toggle = event.target.closest('.note-search-embed-toggle');
-    if (toggle !== null) {
+    const { action, leavesEditing } = decideViewLink(searchEmbedPartOf(event.target), 'Embedded search result');
+    if (action === VIEW_LINK_CLICK.FOLD_EMBED) {
+        const toggle = event.target.closest('.note-search-embed-toggle');
         void CommandGate.run('mouse.fold_search_embed', async () => {
             await toggleSearchEmbedFold(toggle);
         });
         return true;
     }
-    const result = event.target.closest('.note-search-embed-result[data-result-note-id]');
-    if (result === null || !ModeContext.isConnected) {
+    if (action !== VIEW_LINK_CLICK.OPEN_NOTE) {
         return true;
     }
+    const result = event.target.closest('.note-search-embed-result[data-result-note-id]');
     void CommandGate.run('mouse.open_search_embed_result', async () => {
-        if (ModeContext.isEditing) {
-            await actionDeselectNote();
-        }
+        await leaveEditing(leavesEditing);
         await openReferenceInNewTab(result.dataset.resultNoteId);
     });
     return true;
@@ -2381,29 +2321,35 @@ function handleReferenceLinkClick(event) {
     event.preventDefault();
     event.stopPropagation();
 
-    const isCopiedAiResponse = link.closest(
-        '.ai-chat-message-content[data-markdown-rendered="true"]',
-    ) !== null;
-    if (ModeContext.isEditing && !isCopiedAiResponse) {
+    // An AI answer's reference carries the search that found its evidence, and opens that.
+    const referenceQueryElement = link.closest('[data-ref-query]');
+    let kind = REFERENCE_LINK.NOTE;
+    if (referenceQueryElement !== null) {
+        kind = REFERENCE_LINK.AI_REFERENCE;
+    }
+    const { action, leavesEditing } = decideReferenceClick({
+        link: kind,
+        isEditing: ModeContext.isEditing,
+        isInCopiedAiAnswer: isInCopiedAiAnswer(link),
+        isConnected: ModeContext.isConnected,
+    });
+    if (action === REFERENCE_CLICK.IGNORE) {
         return true;
     }
-    if (!ModeContext.isConnected) {
+    if (action === REFERENCE_CLICK.IGNORE_DISCONNECTED) {
         Logger.logNoop('Reference link click ignored while disconnected', {
             isConnected: false,
         });
         return true;
     }
 
-    const referenceQueryElement = link.closest('[data-ref-query]');
-    if (referenceQueryElement) {
+    if (action === REFERENCE_CLICK.OPEN_QUERY) {
         const referenceQuery = referenceQueryElement.dataset.refQuery;
         if (typeof referenceQuery !== 'string' || referenceQuery.length === 0) {
             throw new Error('AI reference link missing exact evidence query');
         }
         void CommandGate.run('mouse.open_ai_reference_in_new_tab', async () => {
-            if (ModeContext.isEditing) {
-                await actionDeselectNote();
-            }
+            await leaveEditing(leavesEditing);
             await openReferenceQueryInNewTab(referenceQuery, 'reference');
         });
         return true;
@@ -2421,6 +2367,7 @@ function handleReferenceLinkClick(event) {
     // A link to a place in the note ([[note#words]]) carries its words; a link to the whole note, none.
     const section = container.getAttribute('data-ref-section');
     void CommandGate.run('mouse.open_reference_in_new_tab', async () => {
+        await leaveEditing(leavesEditing);
         await openReferenceInNewTab(referenceNoteId);
         if (section !== null) {
             await showLinkedText(section);
@@ -2520,7 +2467,8 @@ function handleGallerySwitchClick(event) {
     }
     event.preventDefault();
     event.stopPropagation();
-    if (ModeContext.isEditing) {
+    // Decided in control-click-policy-service.js, where every case is tested.
+    if (decideGallerySwitchClick({ isEditing: ModeContext.isEditing }) === CONTROL_CLICK.NOTHING) {
         return true;
     }
     const gallery = galleryElementOf(toggle);
@@ -2547,19 +2495,28 @@ function handleFileReferenceClick(event) {
     event.preventDefault();
     event.stopPropagation();
 
-    if (ModeContext.isEditing) {
+    // What the click does is decided in file-click-policy-service.js, where every case is tested.
+    const kind = fileButtonOf([...button.classList]);
+    const isCardOutsideEditedNote = ModeContext.isEditing && kind === FILE_BUTTON.CARD_ACTION && isOutsideEditedNote(button);
+    const { action, leavesEditing } = decideFileClick({
+        button: kind,
+        isEditing: ModeContext.isEditing,
+        isCardOutsideEditedNote,
+        isConnected: ModeContext.isConnected,
+        opensInViewer: opensInViewer(button),
+    });
+    if (action === FILE_CLICK.IGNORE) {
         return true;
     }
-    if (!ModeContext.isConnected) {
+    if (action === FILE_CLICK.IGNORE_DISCONNECTED) {
         Logger.logNoop('File reference click ignored while disconnected', {
             isConnected: false,
         });
         return true;
     }
-
     // A gallery's tile shows its picture full screen among the gallery's others, once it has
     // loaded (note_gallery.py); a picture written in a note's text has no file id.
-    if (button.classList.contains('meta-gallery-tile')) {
+    if (action === FILE_CLICK.SHOW_GALLERY) {
         showGalleryFullScreen(button);
         return true;
     }
@@ -2568,25 +2525,41 @@ function handleFileReferenceClick(event) {
     if (typeof fileId !== 'string' || fileId.length === 0) {
         throw new Error('File reference click missing file id');
     }
-
-    if (button.classList.contains('note-file-media-play')) {
+    if (action === FILE_CLICK.PLAY) {
         void CommandGate.run('mouse.play_media_file', async () => {
             await playMediaFile(button);
         });
         return true;
     }
-    // Open, or a link to a file the viewer shows, opens it; Download, or a link to any other,
-    // downloads it (files-shown-not-copied.md §3).
-    if (opensInViewer(button)) {
+    if (action === FILE_CLICK.OPEN) {
         void CommandGate.run('mouse.open_file_viewer', async () => {
+            await leaveEditing(leavesEditing);
             await openFileViewer(fileId);
         });
         return true;
     }
     void CommandGate.run('mouse.download_file_reference', async () => {
+        await leaveEditing(leavesEditing);
         await downloadFileReference(fileId);
     });
     return true;
+}
+
+// The edit saved and left, when the click asks for it and a note is still edited as its
+// command's turn comes.
+async function leaveEditing(leavesEditing) {
+    if (leavesEditing && ModeContext.isEditing) {
+        await actionDeselectNote();
+    }
+}
+
+// Whether `button` is in no part of the note being edited.
+function isOutsideEditedNote(button) {
+    const note = button.closest('.note');
+    if (note === null) {
+        throw new Error('A file card button must be in a note');
+    }
+    return note.dataset.noteId !== ModeContext.currentNoteId;
 }
 
 function handleReferenceSourceIndicatorClick(event) {
@@ -2602,53 +2575,70 @@ function handleReferenceSourceIndicatorClick(event) {
     event.preventDefault();
     event.stopPropagation();
 
-    const clearButton = event.target.closest('#reference-source-indicator-clear');
-    const backButton = event.target.closest('#reference-view-chip-back');
-    const forwardButton = event.target.closest('#reference-view-chip-forward');
-    if (!clearButton && !backButton && !forwardButton) {
-        return true;
-    }
-    // An arrow with nowhere to go is hidden and does nothing.
-    const clickedArrow = [clearButton, backButton, forwardButton].find((button) => button !== null);
-    if (clickedArrow.classList.contains('is-unavailable')) {
-        return true;
-    }
-
-    if (!ModeContext.isConnected) {
+    // Decided in control-click-policy-service.js, where every case is tested.
+    const { part, button } = viewChipPartOf(event.target);
+    const action = decideViewChipClick({
+        part,
+        // An arrow with nowhere to go is hidden and does nothing.
+        isUnavailable: button !== null && button.classList.contains('is-unavailable'),
+        isConnected: ModeContext.isConnected,
+    });
+    if (action === VIEW_CHIP_CLICK.REFUSE) {
         Logger.logNoop('Reference source indicator close ignored while disconnected', {
             isConnected: false,
         });
-        return true;
     }
-
-    if (backButton) {
+    if (action === VIEW_CHIP_CLICK.BACK) {
         void CommandGate.run('mouse.reference_view_back', async () => {
             await navigateBackFromReferenceContext();
         });
-        return true;
     }
-    if (forwardButton) {
+    if (action === VIEW_CHIP_CLICK.FORWARD) {
         void CommandGate.run('mouse.reference_view_forward', async () => {
             await navigateForwardReference();
         });
-        return true;
     }
-    void CommandGate.run('mouse.reference_source_close', async () => {
-        await navigateToReferenceOrigin();
-    });
+    if (action === VIEW_CHIP_CLICK.CLOSE) {
+        void CommandGate.run('mouse.reference_source_close', async () => {
+            await navigateToReferenceOrigin();
+        });
+    }
     return true;
+}
+
+// Which part of the chip naming a reference view was clicked, and its button (null for the
+// chip itself).
+function viewChipPartOf(target) {
+    const buttonSelectors = [
+        [VIEW_CHIP_PART.CLOSE, '#reference-source-indicator-clear'],
+        [VIEW_CHIP_PART.BACK, '#reference-view-chip-back'],
+        [VIEW_CHIP_PART.FORWARD, '#reference-view-chip-forward'],
+    ];
+    for (const [part, selector] of buttonSelectors) {
+        const button = target.closest(selector);
+        if (button !== null) {
+            return { part, button };
+        }
+    }
+    return { part: VIEW_CHIP_PART.CHIP, button: null };
+}
+
+function isLockedOrHiddenBySearch(noteElement) {
+    return ['locked', 'search-redacted'].some((name) => noteElement.classList.contains(name));
 }
 
 // An embedded note's arrow: collapses or expands that note everywhere.
 function handleEmbedCollapseToggle(event, toggle) {
-    if (!ModeContext.isConnected) {
-        return false;
-    }
     const hostElement = toggle.closest('.note');
     if (!hostElement) {
         throw new Error('Embed collapse arrow missing its host note element');
     }
-    if (hostElement.classList.contains('locked') || hostElement.classList.contains('search-redacted')) {
+    // Decided in control-click-policy-service.js, where every case is tested.
+    const action = decideEmbedArrowPress({
+        isConnected: ModeContext.isConnected,
+        isHostLockedOrHidden: isLockedOrHiddenBySearch(hostElement),
+    });
+    if (action === CONTROL_CLICK.PASS) {
         return false;
     }
     const noteId = toggle.dataset.embedCollapseNoteId;
@@ -2677,33 +2667,23 @@ function handleTodoToggleClick(event) {
         return false;
     }
 
-    if (!ModeContext.isConnected) {
-        return false;
-    }
-
     const noteElement = toggleElement.closest('.note');
     if (!noteElement) {
         throw new Error('Todo toggle missing parent note element');
     }
-    if (noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted')) {
+    const press = decideTaskBoxPressOn(toggleElement, noteElement);
+    if (press === TASK_BOX_PRESS.PASS) {
         return false;
     }
-
-    // An embed shows its source but never changes it: its checkboxes show the
-    // status and a press on one does nothing (no toggle, no edit mode, and a
-    // note being edited keeps its focus).
-    if (toggleElement.closest('.note-embed-node, .note-search-embed') !== null) {
-        event.preventDefault();
-        event.stopPropagation();
+    event.preventDefault();
+    event.stopPropagation();
+    if (press === TASK_BOX_PRESS.NOTHING) {
         return true;
     }
     const noteId = noteElement.dataset.noteId;
     if (!noteId) {
         throw new Error('Todo toggle note missing its note id');
     }
-
-    event.preventDefault();
-    event.stopPropagation();
 
     void CommandGate.run('mouse.toggle_todo', async () => {
         await toggleTodoDone(noteId);
@@ -2712,23 +2692,31 @@ function handleTodoToggleClick(event) {
     return true;
 }
 
+// What a press on a task's box in `noteElement` does, decided in
+// task-box-press-policy-service.js, where every case is tested.
+function decideTaskBoxPressOn(box, noteElement) {
+    return decideTaskBoxPress({
+        isConnected: ModeContext.isConnected,
+        isNoteLockedOrHidden: noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted'),
+        isInEmbed: box.closest('.note-embed-node, .note-search-embed') !== null,
+    });
+}
+
 // As the @todo box (handleTodoToggleClick): a press ticks or empties the task; in an
 // embed it shows its source's state and does nothing; a locked or search-hidden note
 // changes nothing.
 function handleMarkdownTaskToggleClick(event, toggleElement) {
-    if (!ModeContext.isConnected) {
-        return false;
-    }
     const noteElement = toggleElement.closest('.note');
     if (!noteElement) {
         throw new Error('Markdown task box missing its note element');
     }
-    if (noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted')) {
+    const press = decideTaskBoxPressOn(toggleElement, noteElement);
+    if (press === TASK_BOX_PRESS.PASS) {
         return false;
     }
     event.preventDefault();
     event.stopPropagation();
-    if (toggleElement.closest('.note-embed-node, .note-search-embed') !== null) {
+    if (press === TASK_BOX_PRESS.NOTHING) {
         return true;
     }
     const noteId = noteElement.dataset.noteId;
@@ -2749,14 +2737,20 @@ function handleMarkdownTaskToggleClick(event, toggleElement) {
 // only, and a locked or search-hidden note changes nothing.
 function handleMarkdownCalloutTitleClick(event) {
     const summary = viewModeCalloutTitleAt(event.target);
-    if (summary === null || !ModeContext.isConnected) {
-        return;
-    }
-    if (summary.closest('.note-embed-node') !== null) {
+    if (summary === null) {
         return;
     }
     const noteElement = summary.closest('.note');
-    if (noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted')) {
+    // Decided in fold-title-click-policy-service.js, where every case is tested.
+    const click = decideFoldTitleClick({
+        isConnected: ModeContext.isConnected,
+        isInEmbed: summary.closest('.note-embed-node') !== null,
+        isNoteLockedOrHidden: noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted'),
+    });
+    if (click === FOLD_TITLE_CLICK.FOLD_HERE_ONLY) {
+        return;
+    }
+    if (click === FOLD_TITLE_CLICK.REFUSE) {
         event.preventDefault();
         return;
     }
@@ -2824,7 +2818,7 @@ function handleEmailClick(event) {
         return false;
     }
 
-    if (ModeContext.isEditing) {
+    if (decideEmailClick({ isEditing: ModeContext.isEditing }) === VALUE_CLICK.PASS) {
         return false;
     }
 
@@ -2845,28 +2839,23 @@ function handleCopyableClick(event) {
         return false;
     }
 
-    if (ModeContext.isEditing) {
-        return false;
-    }
-
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed) {
-        return false;
-    }
-
-    if (event.target.closest('a')) {
-        return false;
-    }
-
     let copyValue = '';
     if (typeof copyableElement.dataset.copyValue === 'string') {
         copyValue = copyableElement.dataset.copyValue;
     } else if (copyableElement.textContent !== null) {
         copyValue = copyableElement.textContent;
     }
-
     copyValue = normalizeCopyableText(copyValue);
-    if (copyValue === '') {
+
+    const selection = window.getSelection();
+    // Decided in value-click-policy-service.js, where every case is tested.
+    const click = decideCopyableClick({
+        isEditing: ModeContext.isEditing,
+        hasSelection: selection !== null && !selection.isCollapsed,
+        isOnLink: event.target.closest('a') !== null,
+        text: copyValue,
+    });
+    if (click === VALUE_CLICK.PASS) {
         return false;
     }
 
@@ -2955,24 +2944,22 @@ function handleShellRunClick(event) {
         return false;
     }
 
-    if (ModeContext.isEditing) {
-        return false;
-    }
-
-    if (!ModeContext.isConnected) {
-        return false;
-    }
-
-    if (shellElement.classList.contains(SHELL_RUNNING_CLASS)) {
-        return true;
-    }
-
     const noteElement = shellElement.closest('.note');
     if (!noteElement) {
         throw new Error('Shell click missing parent note element');
     }
-    if (noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted')) {
+    // Decided in control-click-policy-service.js, where every case is tested.
+    const action = decideShellRunClick({
+        isEditing: ModeContext.isEditing,
+        isConnected: ModeContext.isConnected,
+        isRunning: shellElement.classList.contains(SHELL_RUNNING_CLASS),
+        isNoteLockedOrHidden: isLockedOrHiddenBySearch(noteElement),
+    });
+    if (action === CONTROL_CLICK.PASS) {
         return false;
+    }
+    if (action === CONTROL_CLICK.NOTHING) {
+        return true;
     }
     const noteId = noteElement.dataset.noteId;
     if (!noteId) {
@@ -3153,26 +3140,32 @@ function handleCollapseToggleInteraction(event, collapseToggle, interactionSourc
     if (searchInput && typeof searchInput.blur === 'function') {
         searchInput.blur();
     }
-    if (ModeContext.isSearching) {
+    // Decided in fold-arrow-policy-service.js, where every case is tested.
+    const { action, leavesSearch } = decideFoldArrowAction({
+        isCollapsed: isCurrentlyCollapsed,
+        canCollapse,
+        isSearching: ModeContext.isSearching,
+    });
+    if (leavesSearch) {
         actionExitSearchMode();
     }
 
     event.preventDefault();
     event.stopPropagation();
 
-	if (isCurrentlyCollapsed) {
-		void CommandGate.run('mouse.expand_note', async () => {
-			await expandNote(noteId);
-		});
-		return;
-	}
+    if (action === FOLD_ARROW.EXPAND) {
+        void CommandGate.run('mouse.expand_note', async () => {
+            await expandNote(noteId);
+        });
+        return;
+    }
 
-	if (canCollapse) {
-		void CommandGate.run('mouse.collapse_note', async () => {
-			await collapseNote(noteId);
-		});
-		return;
-	}
+    if (action === FOLD_ARROW.COLLAPSE) {
+        void CommandGate.run('mouse.collapse_note', async () => {
+            await collapseNote(noteId);
+        });
+        return;
+    }
 
     Logger.logNoop('Collapse toggle ignored: note cannot collapse', {
         noteId
@@ -3204,12 +3197,16 @@ function handleCollapsedChildrenIndicatorClick(event, indicator) {
     if (searchInput && typeof searchInput.blur === 'function') {
         searchInput.blur();
     }
-    if (ModeContext.isSearching) {
+    // Decided in fold-arrow-policy-service.js, where every case is tested.
+    const { action, leavesSearch } = decideChildrenDotsClick({
+        isCollapsed: noteElement.dataset.isCollapsed === 'true',
+        isSearching: ModeContext.isSearching,
+    });
+    if (leavesSearch) {
         actionExitSearchMode();
     }
 
-    const isCurrentlyCollapsed = noteElement.dataset.isCollapsed === 'true';
-    if (!isCurrentlyCollapsed) {
+    if (action === FOLD_ARROW.NOTHING) {
         Logger.logNoop('Collapsed children indicator ignored: note is already expanded', {
             noteId,
         });

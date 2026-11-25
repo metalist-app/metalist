@@ -76,6 +76,8 @@ import {checkOntologySearch} from './browser-ontology-search-regressions.mjs';
 import {checkSuperTags} from './browser-super-tag-regressions.mjs';
 import {checkDiagramClicks} from './browser-diagram-click-regressions.mjs';
 import {checkFileLinkClicks} from './browser-file-link-click-regressions.mjs';
+import {checkSearchLinks} from './browser-search-link-regressions.mjs';
+import {checkTaskBoxes} from './browser-task-box-regressions.mjs';
 import {checkImageResizeCaret} from './browser-image-resize-caret-regressions.mjs';
 import {checkTagRelationships} from './browser-tag-relationship-regressions.mjs';
 import {checkFindInList} from './browser-find-in-list-regressions.mjs';
@@ -89,7 +91,7 @@ import {SCALE_IMPORT_FILE_COUNT, SCALE_NOTE_COUNT, checkScale, prepareScaleVault
 import {checkPaletteActivation} from './browser-palette-activation-regressions.mjs';
 import {checkSearchHighlight} from './browser-search-highlight-regressions.mjs';
 import {checkReferenceViews} from './browser-reference-view-regressions.mjs';
-import {installRequestMonitor, waitForAppQuiet} from './browser-app-idle.mjs';
+import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
 import {checkLoginLogo} from './browser-login-logo-regressions.mjs';
 import {checkLoginLoadingLine} from './browser-login-loading-line-regressions.mjs';
 import {checkLoginFade} from './browser-login-fade-regressions.mjs';
@@ -129,14 +131,10 @@ import {assertLoginLogoGeometry} from './browser-validation/login-logo-geometry.
 
 assertInstalledDriverIsPinned();
 
-// Requests count as quiet after this long without one starting or ending: after a
-// step, and longer before the document mouse-movement checks.
-const REQUESTS_QUIET_MS = 100;
 // How long the browser may take to start. Puppeteer's 30 s default ran out for Firefox on
 // GitHub's 4-core machines starting two browsers at once (CI, 2026-10-28); a slow start
 // is the machine, not MetaList.
 const BROWSER_LAUNCH_TIMEOUT_MS = 120_000;
-const BEFORE_MOUSE_CHECKS_QUIET_MS = 500;
 // How long the server may take to answer its first request, in 100 ms tries: 30 s, and
 // 2 minutes for the scale suite's server, which loads a vault of 100,000 notes as it starts.
 const READINESS_TRIES = 300;
@@ -183,6 +181,15 @@ if (process.env.BROWSER_TEST_SUITE === SHARED_AI_CHAT_SUITE) {
 }
 let logs = '';  // shockharness: ignore[STATE001] reason="single-threaded Node: the server output callbacks and the run share one event loop"
 const server = spawn(resolve(python), ['serve_namespace.py','--namespace','default','--port',String(port)], {env, stdio:['ignore','pipe','pipe']});
+// The tab changes the page sent outside any turn (browser-app-idle.mjs says each in the
+// console), each once, without the time it was said at.
+const OUTSIDE_TURN_MARK = 'TAB-CHANGE-OUTSIDE-TURN ';
+function tabChangesOutsideTurns(diagnostics) {
+  const said = diagnostics.filter(line => line.includes(OUTSIDE_TURN_MARK))
+    .map(line => line.slice(line.indexOf(OUTSIDE_TURN_MARK) + OUTSIDE_TURN_MARK.length));
+  return [...new Set(said)];
+}
+
 // Ctrl-C or a kill skips the `finally` below: the server still stops.
 stopChildrenOnExitSignals([server]);
 server.stdout.on('data', chunk => { logs += chunk; });
@@ -373,6 +380,10 @@ try {
     console.log(`PASS diagram click regressions in ${await browser.version()}`);
   } else if (process.env.BROWSER_TEST_SUITE === 'file-link-clicks') {
     await checkFileLinkClicks(page);
+  } else if (process.env.BROWSER_TEST_SUITE === 'search-links') {
+    await checkSearchLinks(page);
+  } else if (process.env.BROWSER_TEST_SUITE === 'task-boxes') {
+    await checkTaskBoxes(page);
     assert.deepEqual(errors, []);
     console.log(`PASS file link click regressions in ${await browser.version()}`);
   } else if (process.env.BROWSER_TEST_SUITE === 'super-tags') {
@@ -690,7 +701,7 @@ try {
     await checkDeleteWarning(page);
     await checkSortedTabs(page);
   }
-  await waitForAppQuiet(page, BEFORE_MOUSE_CHECKS_QUIET_MS);
+  await waitForAppFinished(page);
   // Exercise initial document mouse movement, including stationary axes and
   // duplicate browser observations that must not become duplicate state writes.
   await page.mouse.move(30, 300);
@@ -760,7 +771,7 @@ try {
     if (release !== 'held') await page.mouse.move(5, 500);
     if (release === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     await page.mouse.up();
-    await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+    await waitForAppFinished(page);
     assert.equal(await page.$eval(`[data-note-id="${noteId}"]`, note => note.classList.contains('collapsed')), !before);
     assert.deepEqual(errors, []);
   }
@@ -876,7 +887,7 @@ try {
       const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
       await CommandPalette[method](...args);
     }, {method, args});
-    await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+    await waitForAppFinished(page);
     if (method === 'openVersionInfo') {
       await page.waitForSelector('#version-info-modal .version-info-table');
       const version = await page.evaluate(async () => {
@@ -972,7 +983,7 @@ try {
       if (state.activeTabId !== originalTabId) throw new Error('Original tab was not restored');
     });
   });
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   assert.deepEqual(errors, []);
   console.log('PASS tab creation and switching with shared query and scroll values');
 
@@ -1106,6 +1117,12 @@ try {
   console.log('Browser smoke passed');
   }
   await assertNoLoopStalls(loopStallLog);
+  // Chrome only: its stack says through what a request was asked for, so a suite that calls one
+  // of MetaList's functions itself is told from a control of the page's. Firefox's stack stops at
+  // the first await, and would name the suites' own calls. The page's code is the same in both.
+  if (process.env.BROWSER_TEST_BROWSER === 'chrome') {
+    assert.deepEqual(tabChangesOutsideTurns(browserDiagnostics), [], 'the page changed its tabs only in a command or a background turn (docs/ui/command-gate.md)');
+  }
 } catch (error) { // shockharness: ignore[EXC001] reason="the server and browser logs of the failed run are written, then the error is rethrown unchanged"
   await writeFile(join(directory,'server.log'), logs);
   await writeFile(join(directory,'browser.log'), browserDiagnostics.join('\n'));

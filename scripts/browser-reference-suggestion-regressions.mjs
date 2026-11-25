@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Typing `[[` in a note opens a list of notes to reference (docs/ui/references.md,
@@ -22,9 +22,6 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // moving off, typing or a click hides it; a deleted note shows none; with the list
 // open only the list's card shows.
 
-const REQUESTS_QUIET_MS = 300;
-// Longer than the list's wait for typing to settle (reference-suggestions-service.js).
-const SETTLE_MS = 400;
 // The list's gap below the `[[` (paste-format-offer-service.js), and the preview's beside the list.
 const LIST_GAP_PX = 6;
 const PREVIEW_GAP_PX = 6;
@@ -43,7 +40,7 @@ const CARD_WAIT_MS = 1000;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {
@@ -120,7 +117,7 @@ async function leaveEditing(page) {
 
 async function typeAndSettle(page, text) {
   await page.keyboard.type(text);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
 }
 
@@ -366,7 +363,7 @@ async function suggestionCases(page, ids) {
     assert.notEqual(await shownList(page), null);
     // Back before what was typed (Home moves no caret in Firefox on a Mac).
     for (const _ of typed) await page.keyboard.press('ArrowLeft');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     assert.equal(await shownList(page), null);
   });
 
@@ -421,7 +418,7 @@ async function suggestionCases(page, ids) {
 
   await attempt('Link to… types [[ where the right-click was and opens the list', async () => {
     await chooseFromNoteMenu(page, ids.holder, 'Link to…');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     assert.equal(await noteText(page, ids.holder), 'Holder[[');
     assert.notEqual(await shownList(page), null);
@@ -433,7 +430,7 @@ async function suggestionCases(page, ids) {
 
   await attempt('Embed… types ![[ and the chosen note goes in as an embed', async () => {
     await chooseFromNoteMenu(page, ids.holder, 'Embed…');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     assert.equal(await noteText(page, ids.holder), 'Holder![[');
     await typeAndSettle(page, 'garden plan');
@@ -511,7 +508,7 @@ async function suggestionCases(page, ids) {
       window.scrollBy({top: box.bottom - window.innerHeight + 4, behavior: 'instant'});
     }, contentSelector(ids.holder));
     // The scroll's own events end before the pointer comes.
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     const link = await referenceBox(page, ids.holder, 0);
     await restOn(link);
     const card = await shownPreview(page, ids.ears);
@@ -581,7 +578,7 @@ async function suggestionCases(page, ids) {
     await page.evaluate(() => document.body.classList.add('pref-animated-transitions'));
     await clickAndSelectAll(page, '#search-input');
     await page.keyboard.type('"Holder"');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     assert.equal(await page.$(`#notes-container .note[data-note-id="${ids.ears}"]`), null, 'the search hides the linked note');
     const link = await page.evaluate(id => {
@@ -591,7 +588,7 @@ async function suggestionCases(page, ids) {
     await restOn(link);
     await shownPreview(page, ids.ears);
     await page.click(`.note[data-note-id="${ids.holder}"] .note-reference-link-mode[data-ref-note-id="${ids.ears}"] .note-reference-link-title`);
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     assert.equal(await page.$('#fatal-error-overlay'), null, 'no error');
     assert.notEqual(await page.$(`#notes-container .note[data-note-id="${ids.ears}"]`), null, 'the Source note view shows the linked note');
@@ -600,7 +597,7 @@ async function suggestionCases(page, ids) {
     await idle(page);
     await clickAndSelectAll(page, '#search-input');
     await page.keyboard.press('Backspace');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
     await reloadApp(page);
   });

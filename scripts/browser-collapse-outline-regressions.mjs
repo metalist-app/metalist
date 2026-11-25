@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Toggling a note's collapse arrow only collapses or expands it
 // (docs/ui/interaction-principles.md: only the user's action changes the
@@ -7,15 +7,12 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // exactly the color they had before the press, on every frame of the
 // animation and after it, and the arrow stays visible under the pointer.
 
-const SETTLE_MS = 400;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // Longer than the collapse animation (140ms) plus its fallback (200ms).
 const SAMPLE_MS = 700;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {
@@ -58,7 +55,7 @@ async function pointAtArrow(page, noteId) {
   const box = await (await page.$(`.note[data-note-id="${noteId}"] > .note-collapse-toggle`)).boundingBox();
   const point = {x: box.x + box.width / 2, y: box.y + box.height / 2};
   await page.mouse.move(point.x, point.y);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   return point;
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Where a note's fold arrow (▾/▸) sits (agreed 2026-10-26, docs/ui/references.md and
 // docs/ui/controls.md): on the baseline of the note's first line of text, as a bullet
@@ -27,7 +27,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // one placed before the first letter of the first line, one placed in the arrow.
 // They must agree to the pixel.
 
-const REQUESTS_QUIET_MS = 300;
 const SETTLE_MS = 400;
 // A difference under one pixel is the same pixel row.
 const SAME_PIXEL = 1;
@@ -48,7 +47,7 @@ const NARROW_WIDTH_PX = 660;
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAQklEQVR4nO3OQQ0AIAwAsQlDBLKRhQuOR5MK6Jy9vjL5QEhISKgeCAkJCdUDISEhoXogJCQkVA+EhISE6oGQkNBjF21V9KbVaAsfAAAAAElFTkSuQmCC';
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function reloadApp(page) {

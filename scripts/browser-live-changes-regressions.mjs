@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import {installRequestMonitor, waitForAppQuiet} from './browser-app-idle.mjs';
+import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Changes made in another view show here without a reload, and what the user is looking at stays
@@ -9,15 +9,15 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // docs/ui/interaction-principles.md, principles 1, 2 and 5). Two browser tabs on one vault: "here"
 // (the suite's page, in front) and "there" (a second tab, its own view), which makes the changes.
 
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
 // A change shows within the 2-second status check, plus its refresh.
 const SHOWS_WITHIN_MS = 6000;
 // Long enough for a change made in the page to have been sent to the server.
 const ACT_SENT_MS = 400;
 // Long enough for a waiting change to have shown, had it not waited.
 const WAITS_AT_LEAST_MS = 5000;
-const SETTLE_MS = 800;
+const SCROLLING_UNDER_WAY_MS = 800;
+// Long enough for what was asked to have shown an error, had it raised one.
+const ASKED_WHILE_HELD_MS = 800;
 // Positions are compared to the pixel; 1px covers sub-pixel rounding only.
 const EXACT_PX = 1;
 const ROOT_COUNT = 16;
@@ -34,7 +34,7 @@ function paragraphs(label, count) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // "Root 1" … "Root 16" top to bottom, three lines each; the first three tagged.
@@ -78,7 +78,7 @@ async function scrollNoteTopTo(page, label, viewportY) {
   const top = await noteTop(page, label);
   assert.notEqual(top, null, `"${label}" should be loaded`);
   await page.evaluate(delta => window.scrollBy(0, delta), top - viewportY);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 function assertAt(label, what, actual, expected) {
@@ -103,7 +103,6 @@ async function waitForText(page, id, expected) {
     return content !== null && content.textContent.includes(expected);
   }, {timeout: SHOWS_WITHIN_MS}, id, expected);
   await idle(page);
-  await pause(SETTLE_MS);
 }
 
 // Case 2: a note above the window grows there; the note at the window's top stays put.
@@ -137,7 +136,6 @@ async function windowTopDeletedCase(here, there, ids) {
   }, ids['Root 8']);
   await here.waitForFunction(id => document.querySelector(`[data-note-id="${id}"]`) === null, {timeout: SHOWS_WITHIN_MS}, ids['Root 8']);
   await idle(here);
-  await pause(SETTLE_MS);
   assertAt('window top deleted', '"Root 9"', await noteTop(here, 'Root 9'), Math.max(before, await inset(here)));
 }
 
@@ -258,8 +256,9 @@ async function waitsForScrollingCase(here, there, ids) {
   await here.evaluate(({step, every}) => {
     window.__liveScrolling = window.setInterval(() => window.scrollBy(0, step), every);
   }, {step: SCROLL_STEP_PX, every: SCROLL_STEP_MS});
-  // The page is scrolling before the change is made.
-  await pause(SETTLE_MS);
+  // The page is scrolling before the change is made: a pause on purpose, for the scrolling to
+  // be under way (a wait for MetaList to have finished says nothing of that).
+  await pause(SCROLLING_UNDER_WAY_MS);
   const scrolledFrom = await here.evaluate(() => window.scrollY);
   await saveThere(there, ids['Root 13'], paragraphs('Root 13', 1) + '<p>Changed while scrolling</p>', '');
   await pause(WAITS_AT_LEAST_MS);
@@ -297,11 +296,10 @@ function shownRootIds(page) {
 // note that stops matching it leaves.
 async function searchChangedCase(here, there, ids) {
   await here.evaluate(() => window.scrollTo(0, 300));
-  await pause(SETTLE_MS);
+  await waitForAppFinished(here);
   await typeSearchThere(there, TAG);
   await here.waitForFunction(tag => document.getElementById('search-input').value === tag, {timeout: SHOWS_WITHIN_MS}, TAG);
   await idle(here);
-  await pause(SETTLE_MS);
   assert.equal(await here.evaluate(() => window.scrollY), 0, 'search changed there: the list should show from the top');
   const labelOf = Object.fromEntries(Object.entries(ids).map(([label, id]) => [id, label]));
   assert.deepEqual((await shownRootIds(here)).map(id => labelOf[id]), ['Root 1', 'Root 2', 'Root 3'], 'search changed there: the tagged notes should show');
@@ -341,7 +339,6 @@ async function holdContextsReading(page) {
 async function releaseContextsReading(page) {
   await page.evaluate(() => window.__heldReading.release());
   await idle(page);
-  await pause(SETTLE_MS);
   await idle(page);
   await page.evaluate(() => window.__restoreFetch());
 }
@@ -421,7 +418,6 @@ async function holdContextsAnswer(page) {
 async function releaseContextsAnswer(page) {
   await page.evaluate(() => window.__heldAnswer.release());
   await idle(page);
-  await pause(SETTLE_MS);
   await idle(page);
   await page.evaluate(() => window.__restoreFetch());
 }
@@ -495,7 +491,7 @@ async function changedWhileAReadingIsAnsweredCase(here, there, other) {
   await actWhileAReadingIsAnswered(here, there, 'livechangesovertakenthree', async () => {
     opened = await here.evaluate(async () => {
       const keyboardEvents = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
-      return keyboardEvents.openSearchInNewSearchContext('livechangesopenedhere', 'live-changes-suite');
+      return await keyboardEvents.openSearchInNewSearchContext('livechangesopenedhere', 'live-changes-suite');
     });
   });
   state = await contextsState(here, other);
@@ -567,7 +563,6 @@ async function contextsCase(here, there) {
   await releaseContextsReading(here);
   await here.waitForFunction(added => document.getElementById('search-input').value === 'livechangesnothing', {timeout: SHOWS_WITHIN_MS}, added);
   await idle(here);
-  await pause(SETTLE_MS);
   assert.deepEqual(await shownRootIds(here), [], 'context deleted there: the context left should run its own search here');
   assert.equal((await contextIds(here)).active, added);
 }
@@ -594,7 +589,7 @@ async function askedOfADeletedContextCase(here, there) {
     const kept = (await contextIds(here)).order;
     const gone = await here.evaluate(async () => {
       const keyboardEvents = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
-      return keyboardEvents.openSearchInNewSearchContext('livechangesaskedofgone', 'live-changes-suite');
+      return await keyboardEvents.openSearchInNewSearchContext('livechangesaskedofgone', 'live-changes-suite');
     });
     await idle(here);
     await holdContextsReading(here);
@@ -607,7 +602,8 @@ async function askedOfADeletedContextCase(here, there) {
 
     // What is asked waits its turn behind the reading (turns.js), so it ends once that is let go.
     const asking = ask(gone);
-    await pause(SETTLE_MS);
+    // A pause on purpose: the reading is held, so MetaList is not finished until it is let go.
+    await pause(ASKED_WHILE_HELD_MS);
     const messages = await here.evaluate(() => [...document.querySelectorAll('.floating-message-error')].map(card => card.textContent));
     assert.deepEqual(messages, [], `${name} of a context deleted there: no error should show`);
 
@@ -618,7 +614,6 @@ async function askedOfADeletedContextCase(here, there) {
       return !ModeContextInstance.tabOrder.includes(gone);
     }, {timeout: SHOWS_WITHIN_MS}, gone);
     await idle(here);
-    await pause(SETTLE_MS);
     assert.deepEqual((await contextIds(here)).order, kept, `${name} of a context deleted there: the list should be as before it was made`);
     // The context shown instead was not the one asked: it keeps its own order and view.
     const shownInstead = await here.evaluate(async () => {

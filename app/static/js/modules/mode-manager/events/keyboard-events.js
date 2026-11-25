@@ -145,10 +145,15 @@ import {
 } from '../services/embedded-image-service.js';
 import { promptForImageFileInsertMode } from '../services/image-file-insert-choice-modal-service.js';
 import { attachPickedFileToCurrentNote } from '../services/file-reference-service.js';
-import { shouldCreateTopNoteForFileDrop } from '../services/file-drop-policy-service.js';
+import { FILE_DROP, decideFileDrop, shouldCreateTopNoteForFileDrop } from '../services/file-drop-policy-service.js';
 import { COMPRESSIBLE_IMAGE_RE } from '../../wizard/compressible-images.js';
 import { scrollNoteIntoView } from '../services/scroll-restoration-service.js';
 import { shouldDeleteSelectedNoteFromKeyboard } from '../services/note-delete-shortcut-policy-service.js';
+import { PASTE, decidePaste } from '../services/paste-policy-service.js';
+import {
+    CARET_BACK, ENTER, ESCAPE, SHORTCUT, TAG_BAR_FOCUS, decideCaretBack, decideEnter, decideEscape, decideShortcut,
+    decideTagBarFocus, isKeyLeftToTextBox, needsServer,
+} from '../services/key-shortcut-policy-service.js';
 import {
     hideSearchContextsOverlay,
     initializeSearchContextsHover,
@@ -468,28 +473,9 @@ function handleKeyDown(event) {
     // Never interpret typing/navigation within inputs as global shortcuts.
     // In particular, Backspace/Delete must not delete notes while editing the search box.
     // Exception: Enter in the search input is treated like a global "create note" action.
-	    if (event.key !== 'Escape') {
-	        const target = event.target;
-	        if (target instanceof HTMLElement) {
-	            const tagName = target.tagName;
-	            let isTextInput = false;
-	            if (tagName === 'INPUT') {
-	                isTextInput = true;
-	            } else if (tagName === 'TEXTAREA') {
-	                isTextInput = true;
-	            }
-	            const isSearchInput = tagName === 'INPUT' && target.id === 'search-input';
-	            const isTagBarInput = tagName === 'INPUT' && target.classList.contains('note-tag-bar-input');
-	            const isCommandPaletteShortcut = event.key === '/' && (event.metaKey || event.ctrlKey);
-                const isTagBarShortcut = isTagBarInput && ModeContext.isEditing && isTagBarNoteShortcut(event);
-
-	            if (isTextInput && !(isSearchInput && event.key === 'Enter') && !isCommandPaletteShortcut) {
-	                if (!isTagBarShortcut) {
-	                    return;
-	                }
-	            }
-	        }
-	    }
+    if (isKeyLeftToTextBox(textBoxKeyFacts(event))) {
+        return;
+    }
 
     if (ModeContext.isLoading) {
         // A character typed while a clicked note opens is kept for it (type-ahead-service.js).
@@ -582,7 +568,6 @@ function handleKeyDown(event) {
         return;
     }
 
-	    const isMoveKey = MOVE_KEYS.has(event.key);
     const isSelectedDeleteShortcut = shouldDeleteSelectedNoteFromKeyboard({
         key: event.key,
         metaKey: Boolean(event.metaKey),
@@ -590,157 +575,85 @@ function handleKeyDown(event) {
         isEditing: ModeContext.isEditing,
         currentNoteId: ModeContext.currentNoteId,
     });
+    // Which shortcut the key names, and whether it waits for the server, are decided in
+    // key-shortcut-policy-service.js, where every case is tested.
+    const pressed = {
+        key: shortcutKeyOf(event),
+        metaOrCtrl,
+        isEditing: ModeContext.isEditing,
+        deletesSelectedNote: isSelectedDeleteShortcut,
+    };
 
-    // Check if we're disconnected from server for operations that need it
-	    if (!ModeContext.isConnected) {
-        let needsServer = false;
-        if (event.key === 'Enter' && (metaOrCtrl || !ModeContext.isEditing)) {
-            needsServer = true;
-        } else if (isSelectedDeleteShortcut) {
-            needsServer = true;
-	        } else if (isMoveKey && metaOrCtrl) {
-	            needsServer = true;
-        } else if (shortcutKeyOf(event) === 'v' && metaOrCtrl) {
-            needsServer = true;
-        } else if (shortcutKeyOf(event) === 'u' && metaOrCtrl) {
-            needsServer = true;
-        } else if (shortcutKeyOf(event) === 's' && metaOrCtrl) {
-            needsServer = true;
-        } else if (shortcutKeyOf(event) === 'c' && metaOrCtrl) {
-            needsServer = true;
-        } else if ((shortcutKeyOf(event) === 'z' || shortcutKeyOf(event) === 'y') && metaOrCtrl) {
-            needsServer = true;
-        }
-        
-        if (needsServer) {
-            Logger.logNoop('Keyboard shortcut ignored while disconnected from server', {
-                key: event.key,
-                meta: event.metaKey || event.ctrlKey,  // shockharness: ignore[DEF003] reason="a boolean OR of two conditions, not a fallback"
-                isConnected: false
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-        // Allow ESC and search while disconnected.
+    // Escape and the search still work while disconnected.
+    if (!ModeContext.isConnected && needsServer(pressed)) {
+        Logger.logNoop('Keyboard shortcut ignored while disconnected from server', {
+            key: event.key,
+            meta: metaOrCtrl,
+            isConnected: false
+        });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
     }
 
-    switch (shortcutKeyOf(event)) {
-        case 'Tab':
-            if (ModeContext.isEditing) {
-                handleToggleTagBarFocusShortcut(event);
-            } else {
-                handleViewModeSearchFocusShortcut(event);
-            }
-            break;
-        case 'Escape':
-            handleEscapeKey();
-            break;
-        case 'Enter':
-            if ((event.metaKey || event.ctrlKey) && event.altKey && !event.shiftKey) {
-                handleCreateNoteAfterParentShortcut(event);
-            } else if ((event.metaKey || event.ctrlKey) && event.shiftKey) {
-                handleCreateChildNoteShortcut(event);
-            } else if (event.metaKey || event.ctrlKey) {
-                handleCreateNoteShortcut(event);
-            } else {
-                handleEnterKey(event);
-            }
-            break;
-        case 'Backspace':
-        case 'Delete':
-            if (isSelectedDeleteShortcut) {
-                handleDeleteNoteShortcut(event);
-            }
-            break;
-        case '/':
-            if (event.metaKey || event.ctrlKey) {
-                event.preventDefault();
-                event.stopPropagation();
-                void CommandPalette.toggle();
-            }
-            break;
-	        case 'ArrowUp':
-	            if (event.metaKey || event.ctrlKey) {
-                    if (event.shiftKey) {
-                        handleMoveNoteToTopShortcut(event);
-                    } else {
-	                    handleMoveNoteUpShortcut(event);
-                    }
-	            }
-	            break;
-	        case 'ArrowDown':
-	            if (event.metaKey || event.ctrlKey) {
-                    if (event.shiftKey) {
-                        handleMoveNoteToBottomShortcut(event);
-                    } else {
-	                    handleMoveNoteDownShortcut(event);
-                    }
-	            }
-	            break;
-	        case 'ArrowLeft':
-	            if (event.metaKey || event.ctrlKey) {
-	                handleOutdentNoteShortcut(event);
-	            }
-	            break;
-	        case 'ArrowRight':
-	            if (event.metaKey || event.ctrlKey) {
-	                handleIndentNoteShortcut(event);
-	            }
-	            break;
-        // ⌘V / ⇧⌘V: the browser pastes, and handlePasteEvent decides from what
-        // was pasted. Only MetaList's note marker in the pasted HTML pastes the
-        // copied note; another app's ⌘V (a dictation app typing words) is text.
-        case 'z':
-            if (event.metaKey || event.ctrlKey) {
-                if (event.shiftKey) {
-                    handleRedoShortcut(event);
-                } else {
-                    handleUndoShortcut(event);
-                }
-            }
-            break;
-        case 'c':
-            if (event.metaKey || event.ctrlKey) {
-                // Not awaited: it decides and prevents the default before its first await,
-                // and the copy itself runs under the CommandGate.
-                void handleCopyNoteShortcut(event);
-            }
-            break;
-        case 'r':
-            if (event.metaKey || event.ctrlKey) {
-                handleRetiredReferenceShortcut(event);
-            }
-            break;
-        case 's':
-            if (event.metaKey || event.ctrlKey) {
-                void handleSplitNoteShortcut(event);
-            }
-            break;
-        case 'u':
-            if (event.metaKey || event.ctrlKey) {
-                void handleUnformatNoteShortcut(event);
-            }
-            break;
-        case 'x':
-            if (event.metaKey || event.ctrlKey) {
-                void handleCutNoteShortcut(event);
-            }
-            break;
-        case 'y':
-            if (event.metaKey || event.ctrlKey) {
-                handleRedoShortcut(event);
-            }
-            break;
-        case '?':
-            if (!event.metaKey && !event.ctrlKey) {
-                handleHelpModalShortcut(event);
-            }
-            break;
-        default:
-            break;
-                
+    const shortcut = decideShortcut({ ...pressed, shiftKey: Boolean(event.shiftKey), altKey: Boolean(event.altKey) });
+    if (shortcut === SHORTCUT.COMMAND_PALETTE) {
+        event.preventDefault();
+        event.stopPropagation();
+        void CommandPalette.toggle();
+        return;
     }
+    if (shortcut !== SHORTCUT.NONE) {
+        shortcutHandlers()[shortcut](event);
+    }
+}
+
+// What carries out each shortcut. ⌘V / ⇧⌘V is not among them: the browser pastes, and
+// handlePasteEvent decides from what was pasted. Only MetaList's note marker in the pasted HTML
+// pastes the copied note; another app's ⌘V (a dictation app typing words) is text.
+function shortcutHandlers() {
+    return {
+        [SHORTCUT.TAG_BAR_FOCUS]: handleToggleTagBarFocusShortcut,
+        [SHORTCUT.SEARCH_FOCUS]: handleViewModeSearchFocusShortcut,
+        [SHORTCUT.ESCAPE]: () => handleEscapeKey(),
+        [SHORTCUT.NEW_NOTE_AFTER_PARENT]: handleCreateNoteAfterParentShortcut,
+        [SHORTCUT.NEW_CHILD_NOTE]: handleCreateChildNoteShortcut,
+        [SHORTCUT.NEW_NOTE]: handleCreateNoteShortcut,
+        [SHORTCUT.ENTER]: handleEnterKey,
+        [SHORTCUT.DELETE_NOTE]: handleDeleteNoteShortcut,
+        [SHORTCUT.MOVE_TO_TOP]: handleMoveNoteToTopShortcut,
+        [SHORTCUT.MOVE_UP]: handleMoveNoteUpShortcut,
+        [SHORTCUT.MOVE_TO_BOTTOM]: handleMoveNoteToBottomShortcut,
+        [SHORTCUT.MOVE_DOWN]: handleMoveNoteDownShortcut,
+        [SHORTCUT.OUTDENT]: handleOutdentNoteShortcut,
+        [SHORTCUT.INDENT]: handleIndentNoteShortcut,
+        [SHORTCUT.UNDO]: handleUndoShortcut,
+        [SHORTCUT.REDO]: handleRedoShortcut,
+        // Not awaited: each decides and prevents the default before its first await, and its
+        // work runs under the CommandGate.
+        [SHORTCUT.COPY_NOTE]: (event) => { void handleCopyNoteShortcut(event); },
+        [SHORTCUT.CUT_NOTE]: (event) => { void handleCutNoteShortcut(event); },
+        [SHORTCUT.SPLIT_NOTE]: (event) => { void handleSplitNoteShortcut(event); },
+        [SHORTCUT.UNFORMAT_NOTE]: (event) => { void handleUnformatNoteShortcut(event); },
+        [SHORTCUT.RETIRED_REFERENCE]: handleRetiredReferenceShortcut,
+        [SHORTCUT.HELP]: handleHelpModalShortcut,
+    };
+}
+
+// What isKeyLeftToTextBox (key-shortcut-policy-service.js) asks about a key and where it is typed.
+function textBoxKeyFacts(event) {
+    const target = event.target;
+    const tagName = target instanceof HTMLElement ? target.tagName : '';
+    const isInput = tagName === 'INPUT';
+    const isSearchInput = isInput && target.id === 'search-input';
+    const isTagBarInput = isInput && target.classList.contains('note-tag-bar-input');
+    return {
+        isEscape: event.key === 'Escape',
+        isInTextBox: ['INPUT', 'TEXTAREA'].includes(tagName),
+        isSearchBoxEnter: isSearchInput && event.key === 'Enter',
+        isCommandPaletteKey: event.key === '/' && [event.metaKey, event.ctrlKey].includes(true),
+        isTagBarShortcut: isTagBarInput && ModeContext.isEditing && isTagBarNoteShortcut(event),
+    };
 }
 
 function handleViewModeSearchFocusShortcut(event) {
@@ -792,7 +705,14 @@ function handleToggleTagBarFocusShortcut(event) {
         throw new Error('handleToggleTagBarFocusShortcut called without an event object');
     }
 
-    if (!ModeContext.isEditing || !ModeContext.currentNoteId) {
+    const activeElement = document.activeElement;
+    const move = decideTagBarFocus({
+        isEditing: ModeContext.isEditing,
+        hasCurrentNote: Boolean(ModeContext.currentNoteId),
+        isInTagBar: Boolean(activeElement && activeElement.classList
+            && activeElement.classList.contains('note-tag-bar-input')),
+    });
+    if (move === TAG_BAR_FOCUS.NOTHING) {
         return;
     }
 
@@ -802,12 +722,7 @@ function handleToggleTagBarFocusShortcut(event) {
     const currentNoteId = ModeContext.currentNoteId;
     const noteElement = DOMUtils.getNoteById(currentNoteId);
 
-    const activeElement = document.activeElement;
-    const activeIsTagInput = activeElement && activeElement.classList
-        ? activeElement.classList.contains('note-tag-bar-input')
-        : false;
-
-	    if (activeIsTagInput) {
+	    if (move === TAG_BAR_FOCUS.TO_TEXT) {
 	        const tagInput = noteElement.querySelector('.note-tag-bar-input');
 	        if (!tagInput) {
 	            throw new Error('Expected tag input to exist when toggling focus back to content');
@@ -831,25 +746,25 @@ function handleToggleTagBarFocusShortcut(event) {
         }
         contentElement.focus();
 
-        if (savedSelection !== null && savedSelection.noteId === currentNoteId) {
-            const range = savedSelection.range;
-            const startOk = range.startContainer && contentElement.contains(range.startContainer);
-            const endOk = range.endContainer && contentElement.contains(range.endContainer);
-            if (startOk && endOk) {
-                const selection = window.getSelection();
-                if (!selection) {
-                    throw new Error('No selection available when restoring editor range');
-                }
-                selection.removeAllRanges();
-                selection.addRange(range);
-                return;
+        const hasSavedForThisNote = savedSelection !== null && savedSelection.noteId === currentNoteId;
+        const caretBack = decideCaretBack({
+            hasSavedForThisNote,
+            isRangeStillInText: hasSavedForThisNote && isRangeInside(savedSelection.range, contentElement),
+            hasOffset: hasSavedForThisNote && Number.isInteger(savedSelection.cursorOffset),
+        });
+        if (caretBack === CARET_BACK.SAVED_RANGE) {
+            const selection = window.getSelection();
+            if (!selection) {
+                throw new Error('No selection available when restoring editor range');
             }
-            if (Number.isInteger(savedSelection.cursorOffset)) {
-                DOMUtils.focusNote(noteElement, savedSelection.cursorOffset);
-                return;
-            }
+            selection.removeAllRanges();
+            selection.addRange(savedSelection.range);
+            return;
         }
-
+        if (caretBack === CARET_BACK.SAVED_OFFSET) {
+            DOMUtils.focusNote(noteElement, savedSelection.cursorOffset);
+            return;
+        }
         DOMUtils.focusNoteEdge(noteElement, 'end');
         return;
     }
@@ -887,6 +802,11 @@ function handleToggleTagBarFocusShortcut(event) {
     tagInput.setSelectionRange(end, end);
 }
 
+function isRangeInside(range, element) {
+    return Boolean(range.startContainer && element.contains(range.startContainer)
+        && range.endContainer && element.contains(range.endContainer));
+}
+
 function revealCaretForCurrentNote() {
     // A click shows the caret; a note selected without one (a pasted note, a robot press) shows it on the first key.
     if (!ModeContext.isEditing || !ModeContext.isCaretHidden) {
@@ -909,48 +829,53 @@ function handleEscapeKey() {
     }
 
     const didHideSearchContexts = hideSearchContextsOverlay();
+    // Decided in key-shortcut-policy-service.js, where every case is tested.
+    const searchInput = document.getElementById('search-input');
+    const { action, leavesSearch } = decideEscape({
+        closedTabList: didHideSearchContexts,
+        isEditing: ModeContext.isEditing,
+        isOnReferencePage: isViewingReferenceSource(),
+        isSearchBoxFocused: searchInput !== null && document.activeElement === searchInput,
+        isSearching: ModeContext.isSearching,
+    });
 
-    if (!didHideSearchContexts && !ModeContext.isEditing && isViewingReferenceSource()) {
+    if (action === ESCAPE.REFERENCE_BACK) {
         void CommandGate.run('keyboard.escape.reference', async () => {
             await navigateBackFromReferenceContext();
         });
         return;
     }
-
-    if (blurFocusedSearchInput()) {
-        if (ModeContext.isSearching) {
+    if (action === ESCAPE.LEAVE_SEARCH_BOX) {
+        blurFocusedSearchInput();
+        if (leavesSearch) {
             actionExitSearchMode();
         }
         Logger.logDebug('Search input blurred via Escape key', {}, Logger.LogCategory.EVENT);
         return;
     }
-
-    if (didHideSearchContexts) {
+    if (action === ESCAPE.TAB_LIST_ONLY) {
         Logger.logDebug('Search contexts hidden via Escape key', {}, Logger.LogCategory.EVENT);
         return;
     }
-        
-    if (ModeContext.isSearching) {
+    if (action === ESCAPE.CANCEL_SEARCH) {
         ModeContext.setSearching(false);
         ModeContext.validate();
         Logger.logDebug('Search cancelled via Escape key', {}, Logger.LogCategory.EVENT);
+        return;
     }
-	else if (ModeContext.isEditing) {
-	    void CommandGate.run('keyboard.escape.deselect', async () => {
-	        await actionDeselectNote();
-	    });
-	            
-		Logger.logDebug('Editing cancelled via Escape key', {
-			previousNoteId: ModeContext.currentNoteId 
-		}, Logger.LogCategory.EVENT);
-	}
-    else {
-                
-        Logger.logNoop('Escape key pressed but had no effect', {
-            isSearching: ModeContext.isSearching,
-            isEditing: ModeContext.isEditing
+    if (action === ESCAPE.LEAVE_EDITING) {
+        void CommandGate.run('keyboard.escape.deselect', async () => {
+            await actionDeselectNote();
         });
+        Logger.logDebug('Editing cancelled via Escape key', {
+            previousNoteId: ModeContext.currentNoteId
+        }, Logger.LogCategory.EVENT);
+        return;
     }
+    Logger.logNoop('Escape key pressed but had no effect', {
+        isSearching: ModeContext.isSearching,
+        isEditing: ModeContext.isEditing
+    });
 }
 
 function handleEnterKey(event) {
@@ -967,29 +892,36 @@ function handleEnterKey(event) {
         noteId: ModeContext.currentNoteId
     });
 
-    if (ModeContext.isEditing) {
+    // Decided in key-shortcut-policy-service.js, where every case is tested. The pointer can
+    // drift over the open list while the user types in the search box: with the cursor there,
+    // Enter does what it always does there (the maintainer, 2026-11-09).
+    const { action, leavesSearch } = decideEnter({
+        isEditing: ModeContext.isEditing,
+        isSearchBoxFocused: document.activeElement === document.getElementById('search-input'),
+        isTabListCreateActive: isSearchContextsKeyboardCreateActive(),
+        isSearching: ModeContext.isSearching,
+    });
+    if (action === ENTER.TYPES) {
         return;
     }
 
     event.preventDefault();
     event.stopPropagation();
 
-    // The pointer can drift over the open list while the user types in the search box: with the
-    // cursor there, Enter does what it always does there (the maintainer, 2026-11-09).
-    if (document.activeElement !== document.getElementById('search-input') && isSearchContextsKeyboardCreateActive()) {
+    if (action === ENTER.NEW_BLANK_TAB) {
         void CommandGate.run('keyboard.enter.blank_search_context', async () => {
             await createBlankSearchContextFromHover();
         });
         return;
     }
 
-	if (ModeContext.isSearching) {
-		actionExitSearchMode();
-	}
+    if (leavesSearch) {
+        actionExitSearchMode();
+    }
 
-	void CommandGate.run('keyboard.enter.create', async () => {
-		await createNote();
-	});
+    void CommandGate.run('keyboard.enter.create', async () => {
+        await createNote();
+    });
 }
 
 function handleCreateNoteShortcut(event) {
@@ -2694,73 +2626,73 @@ function handleDropEvent(event) {
 
     // A folder is handed over as a file the browser can't read (uploading it failed with
     // "NetworkError when attempting to fetch resource", 2026-11-02): looked at before anything
-    // is uploaded. With anything else it is refused; alone it is to go through the import
-    // walkthrough (docs/ready-to-build/desktop-drops-into-folders.md).
-    // On a virtual folder (or the tree's top), what is dropped goes into it.
+    // is uploaded.
     const folderUnderDrop = virtualFolderAt(event.target);
     const dropped = describeDroppedItems(event.dataTransfer);
-    if (dropped.folderCount > 0) {
-        if (dropped.itemCount !== LONE_FILE) {
-            ErrorHandler.showInfoBanner(FOLDER_ON_ITS_OWN_TEXT, DROPPED_FOLDER_BANNER_SECONDS * MS_PER_SECOND);
-            return;
-        }
-        void openDroppedFolder(loneDroppedFolderEntry(event.dataTransfer), importFolderOf(folderUnderDrop));
-        return;
-    }
-    // Files, while a note is being edited, go into that note, also when let go on the folder tree
-    // (a dropped folder cannot go inside a note, so it went its own way above).
-    let intoFolder = folderUnderDrop;
-    if (resolveEditingDropTarget(event) !== null) intoFolder = null;
-
     const droppedFiles = getFilesFromTransfer(event.dataTransfer);
-    if (droppedFiles.length === 0) {
-        return;
-    }
-    // Images dropped on a folder in the tree come in as an import does: its screen asks whether
-    // to compress them, and the whole drop goes with them (the maintainer, 2026-11-08).
-    if (intoFolder !== null && droppedFiles.some((file) => COMPRESSIBLE_IMAGE_RE.test(file.name))) {
-        void CommandPalette.openImportWizardWithDroppedFiles(droppedFiles, importFolderOf(intoFolder)).catch((error) => {
-            rethrowUnexpectedError(error);
-            const message = error instanceof Error ? error.message : String(error);
-            ErrorHandler.showErrorBanner(
-                `File drop failed: ${message}`,
-                'error',
-                FAILURE_WITH_DETAIL_BANNER_SECONDS * MS_PER_SECOND,
-                { closable: true },
-            );
-        });
-        return;
-    }
-    // Dropped text files ask first: a note or a file (docs/ready-to-build/files-shown-not-copied.md §5).
-    if (droppedFiles.some(isDroppedTextFile)) {
-        void dropWithTextFiles(event, droppedFiles, intoFolder).catch((error) => {
-            rethrowUnexpectedError(error);
-            const message = error instanceof Error ? error.message : String(error);
-            ErrorHandler.showErrorBanner(
-                `File drop failed: ${message}`,
-                'error',
-                FAILURE_WITH_DETAIL_BANNER_SECONDS * MS_PER_SECOND,
-                { closable: true },
-            );
-        });
-        return;
-    }
-    // A browser's bookmarks export asks first: import it (the default) or keep it as a file
-    // (docs/ready-to-build/bookmark-import.md §5). Only a lone web page is read to tell.
-    if (droppedFiles.length === LONE_FILE && hasWebPageName(droppedFiles[0])) {
-        void dropPossibleBookmarksFile(event, droppedFiles, intoFolder).catch((error) => {
-            rethrowUnexpectedError(error);
-            const message = error instanceof Error ? error.message : String(error);
-            ErrorHandler.showErrorBanner(
-                `File drop failed: ${message}`,
-                'error',
-                FAILURE_WITH_DETAIL_BANNER_SECONDS * MS_PER_SECOND,
-                { closable: true },
-            );
-        });
-        return;
-    }
-    dropFilesThere(event, droppedFiles, intoFolder);
+    const { action, goesIntoTreeFolder } = decideFileDrop({
+        hasFolders: dropped.folderCount > 0,
+        isLoneItem: dropped.itemCount === LONE_FILE,
+        isOnTreeFolder: folderUnderDrop !== null,
+        hasEditingTarget: resolveEditingDropTarget(event) !== null,
+        hasFiles: droppedFiles.length > 0,
+        hasCompressibleImage: droppedFiles.some((file) => COMPRESSIBLE_IMAGE_RE.test(file.name)),
+        hasTextFile: droppedFiles.some(isDroppedTextFile),
+        isLoneWebPage: droppedFiles.length === LONE_FILE && hasWebPageName(droppedFiles[0]),
+    });
+    let intoFolder = null;
+    if (goesIntoTreeFolder) intoFolder = folderUnderDrop;
+    fileDropSteps()[action]({ event, droppedFiles, intoFolder });
+}
+
+// What carries out each kind of drop.
+function fileDropSteps() {
+    return {
+        [FILE_DROP.FOLDER_WITH_OTHERS_REFUSED]: () => {
+            ErrorHandler.showInfoBanner(FOLDER_ON_ITS_OWN_TEXT, DROPPED_FOLDER_BANNER_SECONDS * MS_PER_SECOND);
+        },
+        [FILE_DROP.FOLDER_IMPORT]: ({ event, intoFolder }) => {
+            void openDroppedFolder(loneDroppedFolderEntry(event.dataTransfer), importFolderOf(intoFolder));
+        },
+        [FILE_DROP.NOTHING]: () => {},
+        // Images dropped on a folder in the tree come in as an import does: its screen asks whether
+        // to compress them, and the whole drop goes with them (the maintainer, 2026-11-08).
+        [FILE_DROP.IMAGE_IMPORT]: ({ droppedFiles, intoFolder }) => {
+            void CommandPalette.openImportWizardWithDroppedFiles(droppedFiles, importFolderOf(intoFolder))
+                .catch((error) => {
+                rethrowUnexpectedError(error);
+                showFileDropFailure(error);
+            });
+        },
+        // Dropped text files ask first: a note or a file (docs/ready-to-build/files-shown-not-copied.md §5).
+        [FILE_DROP.TEXT_FILES_ASK]: ({ event, droppedFiles, intoFolder }) => {
+            void dropWithTextFiles(event, droppedFiles, intoFolder).catch((error) => {
+                rethrowUnexpectedError(error);
+                showFileDropFailure(error);
+            });
+        },
+        // A browser's bookmarks export asks first: import it (the default) or keep it as a file
+        // (docs/ready-to-build/bookmark-import.md §5). Only a lone web page is read to tell.
+        [FILE_DROP.BOOKMARKS_CHECK]: ({ event, droppedFiles, intoFolder }) => {
+            void dropPossibleBookmarksFile(event, droppedFiles, intoFolder).catch((error) => {
+                rethrowUnexpectedError(error);
+                showFileDropFailure(error);
+            });
+        },
+        [FILE_DROP.FILES]: ({ event, droppedFiles, intoFolder }) => {
+            dropFilesThere(event, droppedFiles, intoFolder);
+        },
+    };
+}
+
+function showFileDropFailure(error) {
+    const message = error instanceof Error ? error.message : String(error);
+    ErrorHandler.showErrorBanner(
+        `File drop failed: ${message}`,
+        'error',
+        FAILURE_WITH_DETAIL_BANNER_SECONDS * MS_PER_SECOND,
+        { closable: true },
+    );
 }
 
 function isDroppedTextFile(file) {
@@ -3216,282 +3148,293 @@ function handlePasteEvent(event) {
         return;
     }
 
+    const paste = readPaste(event);
+    const { steps, offersFormat } = decidePaste(paste.facts);
+    Logger.logDebug('Paste event detected', {
+        htmlLength: paste.html.length,
+        plainTextLength: paste.plainText.length,
+        imageFileCount: paste.imageFiles.length,
+        steps,
+        ...paste.facts,
+    }, Logger.LogCategory.EVENT);
+
+    const carryOut = pasteSteps();
+    for (const step of steps) {
+        if (carryOut[step]({ ...paste, offersFormat })) {
+            return;
+        }
+    }
+}
+
+// What was pasted and where the caret is: the facts decidePaste needs, and the clipboard's
+// content for the step that carries the paste out.
+function readPaste(event) {
     const isPlainPaste = consumePlainPasteRequest();
     const activeElement = document.activeElement;
     const hasEditableTarget = Boolean(activeElement && activeElement.isContentEditable);
-    const hasActiveNote = (
-        ModeContext.isEditing
-        && typeof ModeContext.currentNoteId === 'string'
-        && ModeContext.currentNoteId.length > 0
-    );
-    const shouldHandleInlinePaste = hasActiveNote && hasEditableTarget;
+    const hasCurrentNote = typeof ModeContext.currentNoteId === 'string' && ModeContext.currentNoteId.length > 0;
+    const isInline = ModeContext.isEditing && hasCurrentNote && hasEditableTarget;
     const imageFiles = getImageFilesFromTransfer(event.clipboardData);
-    const clipboardContainsFileReference = clipboardHasFileUriReference(event.clipboardData);
-
-    // Get HTML from clipboard if available
+    const hasFileReference = clipboardHasFileUriReference(event.clipboardData);
     const html = event.clipboardData.getData('text/html');
     // Pasted URLs lose their tracking parameters (url-tracking-cleaner.js);
     // pasted HTML loses them in the sanitizer, link by link.
     const rawPlainText = event.clipboardData.getData('text/plain');
     const plainText = cleanTrackingInText(rawPlainText);
-    const hasTrackedNoteClipboardHtml = syncClipboardTrackingFromPasteEvent(html, rawPlainText);
-    const hasClipboardPayload = (
-        imageFiles.length > 0
-        || hasTrackedNoteClipboardHtml
-        || html.length > 0
-        || plainText.length > 0
-    );
-    const hasNativePasteTarget = pasteEventHasNativeTextTarget(event);
-    const isModalOpen = Boolean(ModeContext.modalStack && ModeContext.modalStack.length > 0);
-    const shouldCreateTopNote = shouldCreateTopNoteForPaste({
+    const isCopiedNote = syncClipboardTrackingFromPasteEvent(html, rawPlainText);
+    const hasClipboardPayload = [imageFiles.length > 0, isCopiedNote, html.length > 0, plainText.length > 0].includes(true);
+    const createsTopNote = shouldCreateTopNoteForPaste({
         isEditing: ModeContext.isEditing,
         currentNoteId: ModeContext.currentNoteId,
-        hasNativePasteTarget,
+        hasNativePasteTarget: pasteEventHasNativeTextTarget(event),
         hasClipboardPayload,
-        isModalOpen,
+        isModalOpen: Boolean(ModeContext.modalStack && ModeContext.modalStack.length > 0),
     });
-    const autoTaggedPasswordPaste = shouldHandleInlinePaste
-        ? maybeApplyPasswordTagForClipboardPaste(plainText)
-        : false;
-    
-    Logger.logDebug('Paste event detected', {
-        hasHtml: !!html,
-        htmlLength: html ? html.length : 0,
-        plainTextLength: plainText ? plainText.length : 0,
-        imageFileCount: imageFiles.length,
-        hasFileUriReference: clipboardContainsFileReference,
-        isEditing: ModeContext.isEditing,
-        shouldCreateTopNote,
-        autoTaggedPasswordPaste,
-    }, Logger.LogCategory.EVENT);
+    const autoTaggedPassword = isInline && maybeApplyPasswordTagForClipboardPaste(plainText);
+    return {
+        event,
+        html,
+        plainText,
+        imageFiles,
+        facts: {
+            isEditing: ModeContext.isEditing,
+            hasCurrentNote,
+            hasEditableTarget,
+            createsTopNote,
+            hasImageFiles: imageFiles.length > 0,
+            hasFileReference,
+            hasHtml: html.length > 0,
+            htmlHasImage: html.includes('<img'),
+            isCopiedNote,
+            lostTracking: plainText !== rawPlainText,
+            isPlainPaste,
+            autoTaggedPassword,
+        },
+    };
+}
 
-    if ((shouldHandleInlinePaste || shouldCreateTopNote) && imageFiles.length > 0) {
-        event.preventDefault();
-        const selectionRange = shouldCreateTopNote ? null : getSelectionRangeSnapshot();
-        void handleClipboardImageFiles(imageFiles, {
-            createTopNote: shouldCreateTopNote,
-            selectionRange,
-            forcePrompt: clipboardContainsFileReference,
-        })
-            .then((result) => {
-                const inserted = result.inserted;
-                Logger.logDebug('Clipboard image paste handled', {
-                    imageCount: imageFiles.length,
-                    inserted,
-                    imageHandlingMode: result.imageHandlingMode,
-                    createdTopNote: shouldCreateTopNote,
-                    wasBlocked: result.wasBlocked,
-                    selectedImageBytes: imageFiles[0] ? imageFiles[0].size : null,
-                }, Logger.LogCategory.EVENT);
-
-                if (result.wasBlocked) {
-                    ErrorHandler.showErrorBanner(
-                        'Pasted image file did not start because another command is still running.',
-                        'error',
-                        COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
-                        { closable: true },
-                    );
-                    return;
-                }
-
-                if (inserted && result.imageHandlingMode === 'embed' && !shouldCreateTopNote) {
-                    markCurrentNoteDirtyFromPaste('Content marked as dirty due to pasted embedded image');
-                }
-            })
-            .catch((error) => {
-            rethrowUnexpectedError(error);
-                const message = error instanceof Error ? error.message : String(error);
-                Logger.logDebug('Clipboard image paste failed', {
-                    error: message,
-                }, Logger.LogCategory.EVENT);
-                ErrorHandler.showErrorBanner(
-                    'Failed to handle pasted image file.',
-                    'error',
-                    FAILURE_BANNER_SECONDS * MS_PER_SECOND,
-                    { closable: true },
-                );
+// What carries out each step of a paste. Each answers whether it took the paste.
+function pasteSteps() {
+    return {
+        [PASTE.IMAGE_FILES]: pasteImageFiles,
+        [PASTE.FILE_REFERENCE_REFUSED]: refuseFileReferencePaste,
+        // Dictated text whose tag phrase ("start tags") starts tags: the text before
+        // it goes into the note, the words after it into the tag bar.
+        [PASTE.DICTATED]: ({ event, plainText }) => handleDictatedNotePaste(
+            event, DOMUtils.getNoteById(ModeContext.currentNoteId), plainText,
+        ),
+        [PASTE.FORMAT_DETECTED]: ({ event, plainText }) => handleFormatDetectingPaste(event, plainText),
+        [PASTE.FORMAT_GUESSED]: ({ event, plainText }) => handleFormatGuessingPaste(event, plainText),
+        [PASTE.CLEANED_TEXT]: pasteCleanedText,
+        // ⇧⌘V (its keystroke asked for a plain paste) pastes the note as a child.
+        [PASTE.COPIED_NOTE_CHILD]: ({ event }) => {
+            event.preventDefault();
+            void CommandGate.run('paste_event.child', async () => {
+                await actionPasteNoteChild();
             });
-        return;
-    }
-
-    if (
-        (shouldHandleInlinePaste || shouldCreateTopNote)
-        && imageFiles.length === 0
-        && typeof html === 'string'
-        && html.includes('<img')
-        && clipboardContainsFileReference
-    ) {
-        event.preventDefault();
-        ErrorHandler.showErrorBanner(
-            'Clipboard contains a file reference/icon preview, not image bytes. Open the image and copy the pixels, then paste again.',
-            'error',
-            FILE_REFERENCE_PASTE_BANNER_SECONDS * MS_PER_SECOND,
-            { closable: true },
-        );
-        return;
-    }
-
-    // Dictated text whose tag phrase ("start tags") starts tags: the text before
-    // it goes into the note, the words after it into the tag bar.
-    if (shouldHandleInlinePaste && imageFiles.length === 0 && !hasTrackedNoteClipboardHtml
-        && handleDictatedNotePaste(event, DOMUtils.getNoteById(ModeContext.currentNoteId), plainText)) {
-        return;
-    }
-
-    if (shouldHandleInlinePaste && imageFiles.length === 0 && !hasTrackedNoteClipboardHtml
-        && !autoTaggedPasswordPaste && !isPlainPaste && handleFormatDetectingPaste(event, plainText)) {
-        return;
-    }
-
-    if (shouldHandleInlinePaste && imageFiles.length === 0 && !hasTrackedNoteClipboardHtml
-        && !autoTaggedPasswordPaste && !isPlainPaste && handleFormatGuessingPaste(event, plainText)) {
-        return;
-    }
-
-    // A pasted URL that lost its tracking parameters, with no HTML to go through
-    // the sanitizer: MetaList inserts the cleaned text itself, since the browser
-    // would paste the clipboard as it is.
-    if (shouldHandleInlinePaste && imageFiles.length === 0 && !hasTrackedNoteClipboardHtml
-        && html.length === 0 && plainText !== rawPlainText) {
-        event.preventDefault();
-        startSeparateUndoStep();
-        insertPlainTextAtCurrentSelection(plainText);
-        markCurrentNoteDirtyFromPaste('Content marked as dirty due to a paste with tracking parameters removed');
-        return;
-    }
-
-    // Check if this is our note HTML (contains note-content class)
-    if (hasTrackedNoteClipboardHtml) {
-        Logger.logDebug('Detected note HTML in clipboard - using server clipboard', {}, Logger.LogCategory.EVENT);
-        
-        // This is our note HTML - prevent default and use server clipboard
-        if (hasActiveNote) {
+            return true;
+        },
+        [PASTE.COPIED_NOTE_SIBLING]: ({ event }) => {
             event.preventDefault();
-            
-			// ⇧⌘V (its keystroke asked for a plain paste) pastes the note as a child.
-			if (isPlainPaste) {
-				void CommandGate.run('paste_event.child', async () => {
-					await actionPasteNoteChild();
-				});
-			} else {
-				void CommandGate.run('paste_event.sibling', async () => {
-					await actionPasteNoteSibling();
-				});
-			}
-		} else if (shouldCreateTopNote) {
-            event.preventDefault();
-            void pasteCopiedNoteIntoNewTopNote()
-                .then((result) => {
-                    if (result !== null) {
-                        return;
-                    }
-                    ErrorHandler.showErrorBanner(
-                        'Copied note paste did not start because another command is still running.',
-                        'error',
-                        COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
-                        { closable: true },
-                    );
-                })
-                .catch((error) => {
-            rethrowUnexpectedError(error);
-                    const message = error instanceof Error ? error.message : String(error);
-                    Logger.logDebug('Copied note paste into new top note failed', {
-                        error: message,
-                    }, Logger.LogCategory.EVENT);
-                    ErrorHandler.showErrorBanner(
-                        'Failed to paste copied note into a new top note.',
-                        'error',
-                        FAILURE_BANNER_SECONDS * MS_PER_SECOND,
-                        { closable: true },
-                    );
-                });
-		}
-    } else {
-        const shouldSanitizeExternalHtml = ModeContext.isEditing && hasEditableTarget && typeof html === 'string' && html.length > 0;
-
-        if (shouldSanitizeExternalHtml) {
-            const pasteEventSnapshot = buildClipboardPasteEventSnapshot(
-                html, plainText, event.clipboardData.getData('vscode-editor-data'),
-            );
-            const selectionRange = getSelectionRangeSnapshot();
-            let formattedOffer = null;
-            if (shouldHandleInlinePaste && !isPlainPaste && !autoTaggedPasswordPaste) {
-                formattedOffer = planFormattedInlinePasteOffer(html, plainText);
-            }
-            event.preventDefault();
-            void sanitizeAndInsertExternalPaste(pasteEventSnapshot, selectionRange)
-                .then((inserted) => {
-                    Logger.logDebug('External HTML paste sanitized and inserted', {
-                        inserted,
-                        htmlLength: html.length,
-                    }, Logger.LogCategory.EVENT);
-
-                    if (inserted && !ModeContext.isDirty) {
-                        markCurrentNoteDirtyFromPaste('Content marked as dirty due to sanitized external paste');
-                    }
-                    if (inserted && formattedOffer !== null && ModeContext.isEditingNote(formattedOffer.record.noteId)) {
-                        offerGuessedFormat(formattedOffer);
-                    }
-                })
-                .catch((error) => {
-            rethrowUnexpectedError(error);
-                    const message = error instanceof Error ? error.message : String(error);
-                    Logger.logDebug('External HTML paste sanitization failed', {
-                        error: message,
-                        htmlLength: html.length,
-                    }, Logger.LogCategory.EVENT);
-                    ErrorHandler.showErrorBanner(
-                        'Failed to sanitize pasted HTML.',
-                        'error',
-                        FAILURE_BANNER_SECONDS * MS_PER_SECOND,
-                        { closable: true },
-                    );
-                });
-        } else if (shouldCreateTopNote) {
-            const pasteEventSnapshot = buildClipboardPasteEventSnapshot(
-                html, plainText, event.clipboardData.getData('vscode-editor-data'),
-            );
-            event.preventDefault();
-            void pasteExternalContentIntoNewTopNote(pasteEventSnapshot, plainText, isPlainPaste)
-                .then((result) => {
-                    if (result === null) {
-                        ErrorHandler.showErrorBanner(
-                            'Paste did not start because another command is still running.',
-                            'error',
-                            COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
-                            { closable: true },
-                        );
-                        return;
-                    }
-                    Logger.logDebug('External content pasted into new top note', {
-                        inserted: result.inserted,
-                        autoTaggedPasswordPaste: result.autoTaggedPasswordPaste,
-                    }, Logger.LogCategory.EVENT);
-                })
-                .catch((error) => {
-            rethrowUnexpectedError(error);
-                    const message = error instanceof Error ? error.message : String(error);
-                    Logger.logDebug('External paste into new top note failed', {
-                        error: message,
-                    }, Logger.LogCategory.EVENT);
-                    ErrorHandler.showErrorBanner(
-                        'Failed to paste into a new top note.',
-                        'error',
-                        FAILURE_BANNER_SECONDS * MS_PER_SECOND,
-                        { closable: true },
-                    );
-                });
-        } else {
+            void CommandGate.run('paste_event.sibling', async () => {
+                await actionPasteNoteSibling();
+            });
+            return true;
+        },
+        [PASTE.COPIED_NOTE_NEW_TOP]: pasteCopiedNoteAsNewTopNote,
+        [PASTE.SANITIZED_HTML]: pasteSanitizedHtml,
+        [PASTE.EXTERNAL_NEW_TOP]: pasteExternalContentAsNewTopNote,
+        [PASTE.BROWSER_DEFAULT]: ({ html, facts }) => {
             Logger.logDebug('External content detected - using browser default paste', {
-                hasHtml: !!html,
-                autoTaggedPasswordPaste,
+                hasHtml: html.length > 0,
+                autoTaggedPasswordPaste: facts.autoTaggedPassword,
             }, Logger.LogCategory.EVENT);
-
             if (ModeContext.isEditing && !ModeContext.isDirty) {
                 markCurrentNoteDirtyFromPaste('Content marked as dirty due to paste');
             }
-        }
+            return true;
+        },
+    };
+}
+
+function pasteImageFiles({ event, imageFiles, facts }) {
+    const shouldCreateTopNote = facts.createsTopNote;
+    event.preventDefault();
+    const selectionRange = shouldCreateTopNote ? null : getSelectionRangeSnapshot();
+    void handleClipboardImageFiles(imageFiles, {
+        createTopNote: shouldCreateTopNote,
+        selectionRange,
+        forcePrompt: facts.hasFileReference,
+    })
+        .then((result) => {
+            const inserted = result.inserted;
+            Logger.logDebug('Clipboard image paste handled', {
+                imageCount: imageFiles.length,
+                inserted,
+                imageHandlingMode: result.imageHandlingMode,
+                createdTopNote: shouldCreateTopNote,
+                wasBlocked: result.wasBlocked,
+                selectedImageBytes: imageFiles[0] ? imageFiles[0].size : null,
+            }, Logger.LogCategory.EVENT);
+
+            if (result.wasBlocked) {
+                ErrorHandler.showErrorBanner(
+                    'Pasted image file did not start because another command is still running.',
+                    'error',
+                    COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
+                    { closable: true },
+                );
+                return;
+            }
+
+            if (inserted && result.imageHandlingMode === 'embed' && !shouldCreateTopNote) {
+                markCurrentNoteDirtyFromPaste('Content marked as dirty due to pasted embedded image');
+            }
+        })
+        .catch((error) => {
+            rethrowUnexpectedError(error);
+            const message = error instanceof Error ? error.message : String(error);
+            Logger.logDebug('Clipboard image paste failed', {
+                error: message,
+            }, Logger.LogCategory.EVENT);
+            ErrorHandler.showErrorBanner(
+                'Failed to handle pasted image file.',
+                'error',
+                FAILURE_BANNER_SECONDS * MS_PER_SECOND,
+                { closable: true },
+            );
+        });
+    return true;
+}
+
+function refuseFileReferencePaste({ event }) {
+    event.preventDefault();
+    ErrorHandler.showErrorBanner(
+        'Clipboard contains a file reference/icon preview, not image bytes. Open the image and copy the pixels, then paste again.',
+        'error',
+        FILE_REFERENCE_PASTE_BANNER_SECONDS * MS_PER_SECOND,
+        { closable: true },
+    );
+    return true;
+}
+
+// A pasted URL that lost its tracking parameters, with no HTML to go through
+// the sanitizer: MetaList inserts the cleaned text itself, since the browser
+// would paste the clipboard as it is.
+function pasteCleanedText({ event, plainText }) {
+    event.preventDefault();
+    startSeparateUndoStep();
+    insertPlainTextAtCurrentSelection(plainText);
+    markCurrentNoteDirtyFromPaste('Content marked as dirty due to a paste with tracking parameters removed');
+    return true;
+}
+
+function pasteCopiedNoteAsNewTopNote({ event }) {
+    event.preventDefault();
+    void pasteCopiedNoteIntoNewTopNote()
+        .then((result) => {
+            if (result !== null) {
+                return;
+            }
+            ErrorHandler.showErrorBanner(
+                'Copied note paste did not start because another command is still running.',
+                'error',
+                COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
+                { closable: true },
+            );
+        })
+        .catch((error) => {
+            rethrowUnexpectedError(error);
+            const message = error instanceof Error ? error.message : String(error);
+            Logger.logDebug('Copied note paste into new top note failed', {
+                error: message,
+            }, Logger.LogCategory.EVENT);
+            ErrorHandler.showErrorBanner(
+                'Failed to paste copied note into a new top note.',
+                'error',
+                FAILURE_BANNER_SECONDS * MS_PER_SECOND,
+                { closable: true },
+            );
+        });
+    return true;
+}
+
+function pasteSanitizedHtml({ event, html, plainText, offersFormat }) {
+    const pasteEventSnapshot = buildClipboardPasteEventSnapshot(
+        html, plainText, event.clipboardData.getData('vscode-editor-data'),
+    );
+    const selectionRange = getSelectionRangeSnapshot();
+    let formattedOffer = null;
+    if (offersFormat) {
+        formattedOffer = planFormattedInlinePasteOffer(html, plainText);
     }
+    event.preventDefault();
+    void sanitizeAndInsertExternalPaste(pasteEventSnapshot, selectionRange)
+        .then((inserted) => {
+            Logger.logDebug('External HTML paste sanitized and inserted', {
+                inserted,
+                htmlLength: html.length,
+            }, Logger.LogCategory.EVENT);
+
+            if (inserted && !ModeContext.isDirty) {
+                markCurrentNoteDirtyFromPaste('Content marked as dirty due to sanitized external paste');
+            }
+            if (inserted && formattedOffer !== null && ModeContext.isEditingNote(formattedOffer.record.noteId)) {
+                offerGuessedFormat(formattedOffer);
+            }
+        })
+        .catch((error) => {
+            rethrowUnexpectedError(error);
+            const message = error instanceof Error ? error.message : String(error);
+            Logger.logDebug('External HTML paste sanitization failed', {
+                error: message,
+                htmlLength: html.length,
+            }, Logger.LogCategory.EVENT);
+            ErrorHandler.showErrorBanner(
+                'Failed to sanitize pasted HTML.',
+                'error',
+                FAILURE_BANNER_SECONDS * MS_PER_SECOND,
+                { closable: true },
+            );
+        });
+    return true;
+}
+
+function pasteExternalContentAsNewTopNote({ event, html, plainText, facts }) {
+    const pasteEventSnapshot = buildClipboardPasteEventSnapshot(
+        html, plainText, event.clipboardData.getData('vscode-editor-data'),
+    );
+    event.preventDefault();
+    void pasteExternalContentIntoNewTopNote(pasteEventSnapshot, plainText, facts.isPlainPaste)
+        .then((result) => {
+            if (result === null) {
+                ErrorHandler.showErrorBanner(
+                    'Paste did not start because another command is still running.',
+                    'error',
+                    COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
+                    { closable: true },
+                );
+                return;
+            }
+            Logger.logDebug('External content pasted into new top note', {
+                inserted: result.inserted,
+                autoTaggedPasswordPaste: result.autoTaggedPasswordPaste,
+            }, Logger.LogCategory.EVENT);
+        })
+        .catch((error) => {
+            rethrowUnexpectedError(error);
+            const message = error instanceof Error ? error.message : String(error);
+            Logger.logDebug('External paste into new top note failed', {
+                error: message,
+            }, Logger.LogCategory.EVENT);
+            ErrorHandler.showErrorBanner(
+                'Failed to paste into a new top note.',
+                'error',
+                FAILURE_BANNER_SECONDS * MS_PER_SECOND,
+                { closable: true },
+            );
+        });
+    return true;
 }
 
 function getTabContextItem(target) {

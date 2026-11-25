@@ -47,6 +47,8 @@ Before, only commands took turns among themselves. Background work looked whethe
 4. The × clicked twice quickly: the second click is dropped, and the server is asked once. The two × are commands at their click, as the date and file chips' × were.
 5. Everything else is as before: a click during a command is ignored.
 
+A click during a command stays ignored (decided with the maintainer 2026-11-23). A click is aimed at a place on screen: one that waited would land after the running command has redrawn the list, possibly on another note. An ignored click costs one more click. A palette entry is chosen by name and means the same a moment later, which is why it waits. A place where clicks are dropped often is answered by making that command faster, not by queueing clicks.
+
 `asCommand` takes "a command is running" to mean "this was called by it". That holds because nothing else starts one meanwhile: input is dropped during a command, background work waits its turn, and the palette waits for the gate.
 
 Commands already, before this: the fold arrow, deleting a note, the right-click menus' view entries, the phone sheet, a tab click. Still outside the gate: suites that call internal functions directly, which is where most entries of `refreshesOutsideTurns()` come from.
@@ -54,10 +56,29 @@ Commands already, before this: the fold arrow, deleting a note, the right-click 
 **The command palette's entries, audited 2026-11-22** (all 81 in `endpoint-registry.js`, each followed to what it runs). None changes the notes or the tabs outside a command:
 
 - 20 view entries (sort orders, Reverse, All notes and Untagged, date field and ranges, file and link filters): commands through `asCommand`, above.
-- About 35 that open a dialog: `_prepareForModalOpen` leaves edit mode in a command (`<name>.exitEditing`), then the dialog opens. What a dialog's own buttons do was not part of this audit.
+- About 35 that open a dialog: `_prepareForModalOpen` leaves edit mode in a command (`<name>.exitEditing`), then the dialog opens. What a dialog's own controls do is audited below.
 - Those that change the list take the gate themselves: Expand and Collapse All (four), Reset view filters, Prioritize tag (two), Alphabetize (two), Reset updated dates, Tag and Delete notes in view, Trim unused files, Attach file, Insert format, Add diagram, Remove all tag suggestions, Create backup, Export, Print, and the two problem-report entries.
 - 9 preference switches and Reset all preferences: they save a preference and restyle the page; no list request and no tab change.
 - Link to and Embed type an opener into the note being edited; Summarize sends the AI chat an event; Find opens the find bar; the Folders entry goes through `runWhenFree`.
+
+**The dialogs' own controls, audited 2026-11-23** (the 35 files of `modules/modals/`, the wizards, the AI proposals dialog, the three drop-choice dialogs, the password audit panel; each control followed to what it runs). Most dialogs only hand their opener a choice, and the opener acts in a command. Four places changed notes or tabs outside one. Each asked correctly outside a command (a command cannot wait for the user) and then acted there too; each now acts in a command that waits for one still running (`runWhenFree`), checked in the suites by `scripts/browser-in-command.mjs`, which notes whether a turn was taken as each request was sent:
+
+- **Rename Folder, and Merge after a rename or a folder drag** (`virtual-folders-service.js`, `renameFolder`, `moveFolder`): the server write, then `adoptRenamedSearches` (keyboard-events.js), which takes the tabs from the server and redraws the search box and the list of search contexts. Only its last step, the refresh, takes a turn. A folder dragged with no name clash runs the same path with no dialog.
+- **Delete Folder** (`deleteFolder`): the server write that untags or deletes the folder's notes. The refresh after it takes its own turn.
+- **Rename a tag in Tag Relationships** (`ontology-modal.js`, `_renameFocusedTag`): the rename is a command, but `adoptRenamedSearches` runs after that command has ended.
+- **Password Audit, Replace…, Save** (`password-audit-panel.js`): `NotesAPI.replacePassword` rewrites a note with no command. The panel is not modal, so Save can be pressed while a note is edited.
+
+One more thing it found: the import wizard's Import ran in `CommandGate.run`, which drops a command asked for while another runs. The wizard would then have closed having imported nothing, with no message. It took a command started by a timer at that moment; Import now waits (`runWhenFree`). No suite covers that wait. A folder dragged onto another is checked in the folder context suite.
+
+Left as they are: restoring a backup and deleting a vault write from their dialogs and then load the page anew; the Excalidraw editor saves a file's content while its overlay covers the list; an image pasted inline after the embed-or-attach question is typed into the note being edited, as any paste is.
+
+**Tab changes outside a turn fail the suites** (built 2026-11-23). In every browser suite the harness looks at each change the page sends to its tabs (the `tab-state` addresses and the folders tab's two) as it is sent, and the run fails when one goes with no command and no background turn taken (`scripts/browser-app-idle.mjs`, `noteTabChange`; `scripts/browser-smoke.mjs`, `tabChangesOutsideTurns`). Run over all 99 suites, it found no control of the page's that does.
+
+- Left out: releasing a typed search's lock when the search box loses focus (it changes no tab and takes no answer), and a suite that calls one of MetaList's functions itself, told by the suite's own frame in the stack.
+- Chrome only. Firefox's stack stops at the first `await`, so it cannot tell a suite's own call from a control. The page's code is the same in both.
+- A suite that calls such a function must `await` it inside its `page.evaluate`: returned without `await`, the suite's frame is not on the stack and the call is reported.
+- Judged when the request is sent. A change kept back behind an unanswered one is judged then, not when it was asked for.
+- The check is itself checked (`view-commands`, its last case): a change sent from a timer is reported, the same change in a command or sent by the suite is not.
 
 Since 0.35.0 the palette waits for the gate before it runs an entry (`whenFree`), so an entry's own `CommandGate.run` is no longer dropped when something else happened to be running.
 

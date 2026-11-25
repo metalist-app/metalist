@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Field messages (docs/ui/modals.md, "Errors and status"; agreed
@@ -12,7 +12,6 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // - Search suggestion windows: a bad day count under its slot's field, not saved.
 // - Reminders: a past date or time, in amber, under the date field.
 
-const REQUESTS_QUIET_MS = 300;
 const FRAMES_TO_SETTLE = 3;
 const OPEN_DIALOG_MS = 400;
 // The space between a field and its message (main.css, .field-message).
@@ -28,7 +27,7 @@ async function settle(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
   await settle(page);
 }
 

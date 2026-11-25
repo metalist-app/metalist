@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Editing a note in a floating window (agreed with the maintainer 2026-11-21, cases 1 to 7;
 // docs/ui/state-handling.md, "Floating note windows"). The window holds "Trip plan" with
@@ -24,8 +24,6 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 //     everywhere, also while a note in the window is edited.
 
 const WINDOW = {width: 1100, height: 800};
-const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 400;
 const LONG_LINES = 40;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -41,8 +39,7 @@ async function goToLineEnd(page) {
 }
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
 }
 
 async function makeNotes(page) {
@@ -305,7 +302,7 @@ async function theCaretStaysInTheWindow(page, ids) {
     return {caretTop: caret.top, caretBottom: caret.bottom, barTop: bar.top, areaTop: area.getBoundingClientRect().top,
       areaScrolled: area.scrollTop, pageTop: window.scrollY};
   }, ids.packing);
-  assert.equal(where.pageTop, pageTop, 'the page behind the window stays still');
+  assert.equal(where.pageTop, pageTop, `the page behind the window stays still: ${JSON.stringify({before: pageTop, ...where})}`);
   assert.ok(where.areaScrolled > 0, 'the window scrolled');
   assert.ok(where.caretTop >= where.areaTop && where.caretBottom <= where.barTop,
     `the caret is in the window, above the tag bar: ${JSON.stringify(where)}`);
@@ -398,14 +395,14 @@ async function windowNoteMenu(page, noteId) {
   const point = await pointInWindowNote(page, noteId, 1);
   await page.mouse.click(point.x, point.y, {button: 'right'});
   await page.waitForSelector('.context-menu.is-visible');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const items = await page.$$eval('.context-menu.is-visible:not(.context-menu-submenu) .context-menu-item-label',
     found => found.map(label => label.textContent));
   const entries = await page.$$('.context-menu.is-visible:not(.context-menu-submenu) .context-menu-item');
   for (const entry of entries) {
     if (await entry.$eval('.context-menu-item-label', label => label.textContent) === 'Add') {
       await entry.click();
-      await pause(SETTLE_MS);
+      await waitForAppFinished(page);
       break;
     }
   }
@@ -565,7 +562,7 @@ async function deletingTheEditedNoteLeavesTheWindowReading(page, ids) {
   await idle(page);
   await page.mouse.click(point.x, point.y, {button: 'right'});
   await page.waitForSelector('.context-menu.is-visible');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   for (const entry of await page.$$('.context-menu.is-visible:not(.context-menu-submenu) .context-menu-item')) {
     if (await entry.$eval('.context-menu-item-label', label => label.textContent) === 'Delete Note') {
       await entry.click();
@@ -587,7 +584,7 @@ async function aRightClickOpensTheNoteMenu(page, ids) {
   const point = await pointInWindowNote(page, ids.train, 2);
   await page.mouse.click(point.x, point.y, {button: 'right'});
   await page.waitForSelector('.context-menu.is-visible');
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   const items = await page.$$eval('.context-menu.is-visible:not(.context-menu-submenu) .context-menu-item-label',
     found => found.map(label => label.textContent));
   assert.ok(items.includes('Delete Note') && items.includes('Copy Note'), `the note menu opens: ${JSON.stringify(items)}`);

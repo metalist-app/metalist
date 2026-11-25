@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
+import { FakeElement, element } from './fake_elements.mjs';
+import { readAppSource, runSlice, sliceOf } from './source_slices.mjs';
 import { buildContextMenuItems, formatMenuShortcut } from '../../app/static/js/modules/context-menu/context-menu-registry.js';
 import { isContextMenuIconSupported } from '../../app/static/js/modules/context-menu/context-menu-service.js';
 
-const CONTEXT_MENU_EVENTS_URL = new URL(
-    '../../app/static/js/modules/mode-manager/events/context-menu-events.js',
-    import.meta.url,
-);
+const contextMenuEvents = readAppSource('static/js/modules/mode-manager/events/context-menu-events.js');
 
 function buildNoteHandlers(calls) {
     return {
@@ -270,19 +268,55 @@ test('buildContextMenuItems keeps Updated when it equals Created', () => {
     ]);
 });
 
-test('note context menu reads the rendered note timestamp dataset', async () => {
-    const source = await readFile(CONTEXT_MENU_EVENTS_URL, 'utf8');
-    const noteMenuStart = source.indexOf('function showNoteContextMenu(');
-    const noteMenuEnd = source.indexOf('function showLinkContextMenu(', noteMenuStart);
+// The context a right-click on note n1 hands the menu builder, with `dates` on the note's element.
+function noteMenuContext(dates) {
+    const contexts = [];
+    const note = element('div.note', null, { 'data-note-id': 'n1', 'data-has-children': 'false', ...dates });
+    const { showNoteContextMenu } = runSlice(
+        sliceOf(contextMenuEvents, 'function showNoteContextMenu(', '\nfunction showLinkContextMenu('),
+        {
+            HTMLElement: FakeElement,
+            Range: class Range {},
+            ADD_STYLE_OPTIONS: [],
+            ModeContext: { clipboardMode: null, isEditing: false, searchQuery: '', isEditingNote: () => false },
+            DOMUtils: { getNoteContent: () => ({ textContent: 'Text' }) },
+            findNoteElement: () => note,
+            referenceInsertRange: () => null,
+            describeOutlinePosition: () => ({}),
+            isEditedWindowsOwnNote: () => false,
+            isMacPlatform: () => true,
+            fileCardFileIdAt: () => null,
+            filePlayerFileIdAt: () => null,
+            insertKindsAt: () => [],
+            findUnfillableSearchTerm: () => null,
+            isEditingNote: () => false,
+            buildContextMenuItems: (context) => {
+                contexts.push(context);
+                return [];
+            },
+        },
+        ['showNoteContextMenu'],
+        {},
+    );
+    showNoteContextMenu({ target: note, clientX: 0, clientY: 0 }, 'n1', null, null, null);
+    return contexts;
+}
 
-    assert.ok(noteMenuStart >= 0);
-    assert.ok(noteMenuEnd > noteMenuStart);
-    const noteMenuSource = source.slice(noteMenuStart, noteMenuEnd);
-    assert.match(noteMenuSource, /noteElement\.dataset\.noteCreatedDisplay/);
-    assert.match(noteMenuSource, /noteElement\.dataset\.noteUpdatedDisplay/);
-    assert.match(
-        noteMenuSource,
-        /noteTimestamps:\s*\{\s*created:\s*createdTimestamp,\s*updated:\s*updatedTimestamp,/,
+test('the note menu is given the dates written on the note', () => {
+    const [context] = noteMenuContext({
+        'data-note-created-display': '2026-02-27 14:03', 'data-note-updated-display': '2026-02-28 09:15',
+    });
+    assert.deepEqual(context.noteTimestamps, { created: '2026-02-27 14:03', updated: '2026-02-28 09:15' });
+});
+
+test('a note missing a date fails loudly before any menu is built', () => {
+    assert.throws(
+        () => noteMenuContext({ 'data-note-updated-display': '2026-02-28 09:15' }),
+        /missing created timestamp: n1/,
+    );
+    assert.throws(
+        () => noteMenuContext({ 'data-note-created-display': '2026-02-27 14:03' }),
+        /missing updated timestamp: n1/,
     );
 });
 
@@ -681,22 +715,42 @@ test('the background menu fails loudly on missing state', () => {
     assert.throws(() => buildContextMenuItems(buildViewContext({ theme: 'sepia' }), buildViewHandlers([])), /theme/);
 });
 
-test('view context menu no longer exposes the note timestamp visibility preference', async () => {
-    const source = await readFile(CONTEXT_MENU_EVENTS_URL, 'utf8');
-    const viewMenuStart = source.indexOf('function showViewContextMenu(event)');
-    const viewMenuEnd = source.indexOf('function handleContextMenu(event)', viewMenuStart);
+// What a right-click on the background hands the menu builder: the state and the handlers.
+async function viewMenuRequest() {
+    const requests = [];
+    const arrow = () => {
+        const button = new FakeElement({ tag: 'button', id: '', classes: [], attributes: {}, parent: null });
+        button.disabled = false;
+        return button;
+    };
+    const { showViewContextMenu } = runSlice(
+        sliceOf(contextMenuEvents, 'async function showViewContextMenu(event) {', '\nfunction handleContextMenu(event) {'),
+        {
+            HTMLButtonElement: FakeElement,
+            document: { getElementById: arrow, documentElement: {} },
+            ModeContext: { isEditing: false, clipboardMode: null, isUntaggedView: false, activeTabSortMode: 'manual', searchQuery: '' },
+            dateRangeMenuContext: async () => ({}),
+            isMacPlatform: () => true,
+            currentThemeChoice: () => 'light',
+            findUnfillableSearchTerm: () => null,
+            buildViewAndOrderHandlers: () => ({}),
+            buildContextMenuItems: (context, handlers) => {
+                requests.push({ context, handlers });
+                return [];
+            },
+        },
+        ['showViewContextMenu'],
+        {},
+    );
+    await showViewContextMenu({ clientX: 0, clientY: 0 });
+    return requests;
+}
 
-    assert.ok(viewMenuStart >= 0);
-    assert.ok(viewMenuEnd > viewMenuStart);
-    const viewMenuSource = source.slice(viewMenuStart, viewMenuEnd);
-    assert.doesNotMatch(
-        viewMenuSource,
-        /areNoteTimestampsVisible|pref-show-note-timestamps/,
-    );
-    assert.doesNotMatch(
-        viewMenuSource,
-        /onToggleNoteTimestamps|pref\.show_note_timestamps/,
-    );
+test('the background menu is given no setting for showing note dates', async () => {
+    const [{ context, handlers }] = await viewMenuRequest();
+    assert.equal(context.kind, 'view');
+    assert.deepEqual(Object.keys(context).filter((name) => /timestamp/i.test(name)), []);
+    assert.deepEqual(Object.keys(handlers).filter((name) => /timestamp/i.test(name)), []);
 });
 
 test('background sorting offers File Size only while a Files filter is on', () => {

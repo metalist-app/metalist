@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Sorted tabs: which new root notes may be added, the order staying frozen
 // while a note is edited, and the surrounding notes staying on screen when the
@@ -9,10 +9,9 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // the viewport), so a note that sorts to the far end is outside the band.
 
 const ROOT_COUNT = 200;
-const SETTLE_MS = 1500;
 const TOLERANCE_PX = 2;
-// Requests count as quiet after this long without one starting or ending.
-const REQUESTS_QUIET_MS = 300;
+// Long enough for a change that does not wait to have asked the server.
+const WOULD_HAVE_ASKED_MS = 400;
 const BLOCKED_MESSAGE = 'sort order';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -42,7 +41,7 @@ async function deleteNotes(page, ids) {
 async function reload(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function goToTop(page) {
@@ -50,19 +49,18 @@ async function goToTop(page) {
   if (isAtTop) return;
   await page.click('#scroll-to-top-button');
   await page.waitForFunction(() => document.getElementById('scroll-to-top-button').disabled);
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function runPaletteCommand(page, query) {
   await page.keyboard.down('Meta');
   await page.keyboard.press('/');
   await page.keyboard.up('Meta');
-  await pause(400);
+  await waitForAppFinished(page);
   await page.keyboard.type(query);
-  await pause(300);
+  await waitForAppFinished(page);
   await page.keyboard.press('Enter');
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
-  await pause(300);
+  await waitForAppFinished(page);
 }
 
 function modeState(page) {
@@ -74,7 +72,7 @@ function modeState(page) {
 }
 
 async function waitIdle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function waitForEditing(page, noteId) {
@@ -82,7 +80,7 @@ async function waitForEditing(page, noteId) {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     return mode.isEditing && mode.currentNoteId === noteId && !mode.isLoading;
   }, {}, noteId);
-  await pause(400);
+  await waitForAppFinished(page);
 }
 
 function rootOrder(page) {
@@ -302,11 +300,13 @@ async function sortWhileViewReachesServerLateCase(page, ids) {
 // picks a sort order and reaches the server after it. It belongs to the old order, which it
 // must not put back: the tab reverted, also after a reload, while the menu still ticked the
 // new order (then the save was a copy of the tabs carrying the old order; the scroll goes by
-// name since 2026-11-17). The page holds the save before it is sent until the sort order is saved.
+// name since 2026-11-17). Since 2026-11-23 the page's changes to the tabs go one at a time
+// (tab-state-service.js, callTabStateApiAt): the page holds the save, and the sort order is not
+// asked for until that save is answered, so it can no longer reach the server after it.
 async function staleSnapshotAfterSortCase(page, ids) {
   await setSortModeAndWait(page, 'normal');
   assert.equal((await rootOrder(page))[0], ids[ids.length - 1], 'normal order: the newest root is first');
-  await page.evaluate(async () => {
+  await page.evaluate(async (wouldHaveAskedMs) => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     const {persistTabStateSnapshot} = await import('/static/js/modules/mode-manager/services/tab-state-service.js');
@@ -314,12 +314,14 @@ async function staleSnapshotAfterSortCase(page, ids) {
     let releaseSnapshot = null;
     const snapshotHeld = new Promise(resolve => { releaseSnapshot = resolve; });
     let snapshotSeen = false;
+    let isSortAsked = false;
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.url;
       if (url.endsWith('/notes/tab-state/scroll') && init.method === 'POST' && !snapshotSeen) {
         snapshotSeen = true;
         await snapshotHeld;
       }
+      if (url.endsWith('/tab-state/sort-mode')) isSortAsked = true;
       return pageFetch(input, init);
     };
     try {
@@ -327,13 +329,15 @@ async function staleSnapshotAfterSortCase(page, ids) {
       mode.updateActiveTabScroll(1);
       const staleSave = persistTabStateSnapshot();
       while (!snapshotSeen) await new Promise(resolve => setTimeout(resolve, 10));
-      await CommandPalette.setSortMode('alphabetical');
+      const sorting = CommandPalette.setSortMode('alphabetical');
+      await new Promise(resolve => setTimeout(resolve, wouldHaveAskedMs));
+      if (isSortAsked) throw new Error('the sort order was asked for beside a scroll save not yet answered');
       releaseSnapshot();
-      await staleSave;
+      await Promise.all([staleSave, sorting]);
     } finally {
       window.fetch = pageFetch;
     }
-  });
+  }, WOULD_HAVE_ASKED_MS);
   await reload(page);
   const state = await page.evaluate(async () => {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
@@ -390,7 +394,6 @@ async function frozenWhileEditingCase(page, sortCommand, label) {
   const afterTop = await noteTop(page, after);
   await page.keyboard.press('Escape');
   await waitIdle(page);
-  await pause(SETTLE_MS);
   const exitedOrder = await rootOrder(page);
   assert.equal(exitedOrder[0], target, `${label}: after leaving edit mode the note moves to its sorted place (the top)`);
   const afterTopNow = await noteTop(page, after);
@@ -411,7 +414,7 @@ export async function checkSortedTabs(page) {
       failures.push(`${name}: ${error.message}`);
       if ((await modeState(page)).isEditing) {
         await page.keyboard.press('Escape');
-        await pause(500);
+        await waitForAppFinished(page);
       }
     }
   };

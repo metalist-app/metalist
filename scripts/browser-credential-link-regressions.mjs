@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A link to an @password or @username note works like that note's own row (docs/ui/references.md;
 // agreed 2026-10-26): a click on its value (a password as dots) copies it, with no stop at the
@@ -10,14 +10,11 @@ import { waitForAppQuiet } from './browser-app-idle.mjs';
 // copy buttons were tried and dropped, clicking the value is what the maintainer wants).
 const MASK = '\u2022'.repeat(8);
 
-const REQUESTS_QUIET_MS = 300;
-const SETTLE_MS = 400;
 const PASSWORD = 'hunter2-correct-horse';
 const USERNAME = 'tom@example.org';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 async function seedNotes(page) {
@@ -51,7 +48,7 @@ async function copiedBy(page, selector) {
     navigator.clipboard.writeText = async text => { window.__copied.push(text); };
   });
   await page.click(selector);
-  await pause(SETTLE_MS);
+  await waitForAppFinished(page);
   await idle(page);
   return page.evaluate(async () => {
     const {isViewingReferenceSource} = await import('/static/js/modules/mode-manager/services/reference-source-navigation-service.js');
@@ -74,7 +71,7 @@ async function linkCases(page, ids) {
   const passwordValue = `${passwordLink} .meta-credential-password .meta-credential-value`;
   const goBack = async () => {
     await page.click('#reference-source-indicator-clear');
-    await pause(SETTLE_MS);
+    await waitForAppFinished(page);
     await idle(page);
   };
   await attempt('the password in a link and in its own note is dots, never blurred', async () => {

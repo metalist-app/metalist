@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppQuiet } from './browser-app-idle.mjs';
+import { waitForAppFinished } from './browser-app-idle.mjs';
 import { setFirstPasswordAndOpenLogin } from './browser-set-password.mjs';
 
 // Problem reports (docs/ready-to-build/error-reports.md, section 8): Report a Problem… with a
@@ -11,7 +11,6 @@ import { setFirstPasswordAndOpenLogin } from './browser-set-password.mjs';
 // the page, not saved (as browser-export-print-regressions.mjs does), so Chrome and Firefox
 // run the same checks.
 
-const REQUESTS_QUIET_MS = 300;
 const PALETTE = '/static/js/modules/command-palette/command-palette-controller.js';
 const DESCRIPTION = 'it froze when I added a tag';
 const MAX_DESCRIPTION = 300;
@@ -47,7 +46,7 @@ const REPORT_ROW = '.command-palette-row[data-endpoint-id="action.report_problem
 const EXPORT_ROW = '.command-palette-row[data-endpoint-id="action.export_problem_reports"]';
 
 async function idle(page) {
-  await waitForAppQuiet(page, REQUESTS_QUIET_MS);
+  await waitForAppFinished(page);
 }
 
 // The files the page hands the browser to save, kept in the page instead.
