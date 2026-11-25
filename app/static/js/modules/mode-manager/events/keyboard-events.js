@@ -145,7 +145,7 @@ import {
 } from '../services/embedded-image-service.js';
 import { promptForImageFileInsertMode } from '../services/image-file-insert-choice-modal-service.js';
 import { attachPickedFileToCurrentNote } from '../services/file-reference-service.js';
-import { shouldCreateTopNoteForFileDrop } from '../services/file-drop-policy-service.js';
+import { FILE_DROP, decideFileDrop, shouldCreateTopNoteForFileDrop } from '../services/file-drop-policy-service.js';
 import { COMPRESSIBLE_IMAGE_RE } from '../../wizard/compressible-images.js';
 import { scrollNoteIntoView } from '../services/scroll-restoration-service.js';
 import { shouldDeleteSelectedNoteFromKeyboard } from '../services/note-delete-shortcut-policy-service.js';
@@ -2618,73 +2618,73 @@ function handleDropEvent(event) {
 
     // A folder is handed over as a file the browser can't read (uploading it failed with
     // "NetworkError when attempting to fetch resource", 2026-11-02): looked at before anything
-    // is uploaded. With anything else it is refused; alone it is to go through the import
-    // walkthrough (docs/ready-to-build/desktop-drops-into-folders.md).
-    // On a virtual folder (or the tree's top), what is dropped goes into it.
+    // is uploaded.
     const folderUnderDrop = virtualFolderAt(event.target);
     const dropped = describeDroppedItems(event.dataTransfer);
-    if (dropped.folderCount > 0) {
-        if (dropped.itemCount !== LONE_FILE) {
-            ErrorHandler.showInfoBanner(FOLDER_ON_ITS_OWN_TEXT, DROPPED_FOLDER_BANNER_SECONDS * MS_PER_SECOND);
-            return;
-        }
-        void openDroppedFolder(loneDroppedFolderEntry(event.dataTransfer), importFolderOf(folderUnderDrop));
-        return;
-    }
-    // Files, while a note is being edited, go into that note, also when let go on the folder tree
-    // (a dropped folder cannot go inside a note, so it went its own way above).
-    let intoFolder = folderUnderDrop;
-    if (resolveEditingDropTarget(event) !== null) intoFolder = null;
-
     const droppedFiles = getFilesFromTransfer(event.dataTransfer);
-    if (droppedFiles.length === 0) {
-        return;
-    }
-    // Images dropped on a folder in the tree come in as an import does: its screen asks whether
-    // to compress them, and the whole drop goes with them (the maintainer, 2026-11-08).
-    if (intoFolder !== null && droppedFiles.some((file) => COMPRESSIBLE_IMAGE_RE.test(file.name))) {
-        void CommandPalette.openImportWizardWithDroppedFiles(droppedFiles, importFolderOf(intoFolder)).catch((error) => {
-            rethrowUnexpectedError(error);
-            const message = error instanceof Error ? error.message : String(error);
-            ErrorHandler.showErrorBanner(
-                `File drop failed: ${message}`,
-                'error',
-                FAILURE_WITH_DETAIL_BANNER_SECONDS * MS_PER_SECOND,
-                { closable: true },
-            );
-        });
-        return;
-    }
-    // Dropped text files ask first: a note or a file (docs/ready-to-build/files-shown-not-copied.md §5).
-    if (droppedFiles.some(isDroppedTextFile)) {
-        void dropWithTextFiles(event, droppedFiles, intoFolder).catch((error) => {
-            rethrowUnexpectedError(error);
-            const message = error instanceof Error ? error.message : String(error);
-            ErrorHandler.showErrorBanner(
-                `File drop failed: ${message}`,
-                'error',
-                FAILURE_WITH_DETAIL_BANNER_SECONDS * MS_PER_SECOND,
-                { closable: true },
-            );
-        });
-        return;
-    }
-    // A browser's bookmarks export asks first: import it (the default) or keep it as a file
-    // (docs/ready-to-build/bookmark-import.md §5). Only a lone web page is read to tell.
-    if (droppedFiles.length === LONE_FILE && hasWebPageName(droppedFiles[0])) {
-        void dropPossibleBookmarksFile(event, droppedFiles, intoFolder).catch((error) => {
-            rethrowUnexpectedError(error);
-            const message = error instanceof Error ? error.message : String(error);
-            ErrorHandler.showErrorBanner(
-                `File drop failed: ${message}`,
-                'error',
-                FAILURE_WITH_DETAIL_BANNER_SECONDS * MS_PER_SECOND,
-                { closable: true },
-            );
-        });
-        return;
-    }
-    dropFilesThere(event, droppedFiles, intoFolder);
+    const { action, goesIntoTreeFolder } = decideFileDrop({
+        hasFolders: dropped.folderCount > 0,
+        isLoneItem: dropped.itemCount === LONE_FILE,
+        isOnTreeFolder: folderUnderDrop !== null,
+        hasEditingTarget: resolveEditingDropTarget(event) !== null,
+        hasFiles: droppedFiles.length > 0,
+        hasCompressibleImage: droppedFiles.some((file) => COMPRESSIBLE_IMAGE_RE.test(file.name)),
+        hasTextFile: droppedFiles.some(isDroppedTextFile),
+        isLoneWebPage: droppedFiles.length === LONE_FILE && hasWebPageName(droppedFiles[0]),
+    });
+    let intoFolder = null;
+    if (goesIntoTreeFolder) intoFolder = folderUnderDrop;
+    fileDropSteps()[action]({ event, droppedFiles, intoFolder });
+}
+
+// What carries out each kind of drop.
+function fileDropSteps() {
+    return {
+        [FILE_DROP.FOLDER_WITH_OTHERS_REFUSED]: () => {
+            ErrorHandler.showInfoBanner(FOLDER_ON_ITS_OWN_TEXT, DROPPED_FOLDER_BANNER_SECONDS * MS_PER_SECOND);
+        },
+        [FILE_DROP.FOLDER_IMPORT]: ({ event, intoFolder }) => {
+            void openDroppedFolder(loneDroppedFolderEntry(event.dataTransfer), importFolderOf(intoFolder));
+        },
+        [FILE_DROP.NOTHING]: () => {},
+        // Images dropped on a folder in the tree come in as an import does: its screen asks whether
+        // to compress them, and the whole drop goes with them (the maintainer, 2026-11-08).
+        [FILE_DROP.IMAGE_IMPORT]: ({ droppedFiles, intoFolder }) => {
+            void CommandPalette.openImportWizardWithDroppedFiles(droppedFiles, importFolderOf(intoFolder))
+                .catch((error) => {
+                rethrowUnexpectedError(error);
+                showFileDropFailure(error);
+            });
+        },
+        // Dropped text files ask first: a note or a file (docs/ready-to-build/files-shown-not-copied.md §5).
+        [FILE_DROP.TEXT_FILES_ASK]: ({ event, droppedFiles, intoFolder }) => {
+            void dropWithTextFiles(event, droppedFiles, intoFolder).catch((error) => {
+                rethrowUnexpectedError(error);
+                showFileDropFailure(error);
+            });
+        },
+        // A browser's bookmarks export asks first: import it (the default) or keep it as a file
+        // (docs/ready-to-build/bookmark-import.md §5). Only a lone web page is read to tell.
+        [FILE_DROP.BOOKMARKS_CHECK]: ({ event, droppedFiles, intoFolder }) => {
+            void dropPossibleBookmarksFile(event, droppedFiles, intoFolder).catch((error) => {
+                rethrowUnexpectedError(error);
+                showFileDropFailure(error);
+            });
+        },
+        [FILE_DROP.FILES]: ({ event, droppedFiles, intoFolder }) => {
+            dropFilesThere(event, droppedFiles, intoFolder);
+        },
+    };
+}
+
+function showFileDropFailure(error) {
+    const message = error instanceof Error ? error.message : String(error);
+    ErrorHandler.showErrorBanner(
+        `File drop failed: ${message}`,
+        'error',
+        FAILURE_WITH_DETAIL_BANNER_SECONDS * MS_PER_SECOND,
+        { closable: true },
+    );
 }
 
 function isDroppedTextFile(file) {
