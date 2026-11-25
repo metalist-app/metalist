@@ -67,6 +67,7 @@ import {
     resolvePriorityContextMenuTarget,
     resolveReferenceContextFromElement,
 } from '../services/context-menu-target-service.js';
+import { MENU, MENU_TARGET, decideContextMenu } from '../services/context-menu-policy-service.js';
 import { OntologyModal } from '../../modals/ontology-modal.js';
 import { findTagAtIndexInTagBar } from '../services/tag-syntax-service.js';
 import { findSearchTagAtIndex, findUnfillableSearchTerm } from '../services/search-syntax-service.js';
@@ -1536,60 +1537,126 @@ function handleContextMenu(event) {
     if (!event) {
         throw new Error('handleContextMenu called without event');
     }
-    if (ModeContext.isLoading) {
-        return;
-    }
+    const where = readContextMenuTarget(event);
+    // Decided in context-menu-policy-service.js, where every case is tested.
+    contextMenus()[decideContextMenu(where.facts)](event, where);
+}
 
+const NO_CONTEXT_MENU_FACTS = Object.freeze({
+    isInOwnMenuArea: false,
+    isInFolderTree: false,
+    isOnRobot: false,
+    target: MENU_TARGET.NONE,
+    isPastTextUnselected: false,
+    isOnTag: false,
+    isOnNote: false,
+    hasSelectedText: false,
+    isOnLink: false,
+    isOnList: false,
+});
+
+// What is under a right-click: the facts decideContextMenu needs, and what the menu acts on.
+function readContextMenuTarget(event) {
     const element = resolveEventElement(event.target);
+    const isLoading = ModeContext.isLoading;
     if (!element) {
-        return;
+        return { facts: { ...NO_CONTEXT_MENU_FACTS, isLoading, hasElement: false } };
     }
-    if (element.closest('.note-fullscreen-overlay')) {
-        return;
-    }
-    // Let the chat controller own the entire response bubble, including padding
-    // that overlaps the coordinate-based side rail and links inside the response.
-    if (element.closest('.ai-chat-message-assistant[data-message-id]')) {
-        return;
-    }
-    if (element.closest('#ai-chat-panel')) return;
+    // The chat controller owns the entire response bubble, including padding that overlaps
+    // the coordinate-based side rail and links inside the response.
+    const isInOwnMenuArea = element.closest('.note-fullscreen-overlay, #ai-chat-panel, .ai-chat-message-assistant[data-message-id]') !== null;
     // The virtual folders tree has a menu of its own (an experiment).
-    if (element.closest('#virtual-folders')) {
-        showVirtualFoldersMenu(event);
-        return;
+    const isInFolderTree = element.closest('#virtual-folders') !== null;
+    if (isLoading || isInOwnMenuArea || isInFolderTree) {
+        return { facts: { ...NO_CONTEXT_MENU_FACTS, isLoading, hasElement: true, isInOwnMenuArea, isInFolderTree } };
     }
-
     const priorityTarget = resolvePriorityContextMenuTarget(element, {
         isInLeftRail: isInLeftTabRail(event),
         isInRightRail: isInRightRail(event),
     });
-
     const robot = element.closest('.note-proposal-indicator');
-    if (robot !== null) {
-        showTagProposalsContextMenu(event, robot);
-        return;
+    let target = MENU_TARGET.NONE;
+    if (priorityTarget) target = priorityTarget.kind;
+    const textBox = readContextMenuTextBox(event, robot, priorityTarget);
+    // A robot, a suggestion, a text box or a rail has its own menu: the note under it is not looked at.
+    const looksAtNote = robot === null && !priorityTarget;
+    let noteElement = null;
+    let selectedTextRange = null;
+    let linkContext = null;
+    if (looksAtNote) {
+        noteElement = resolveContextNoteElement(element);
+        linkContext = resolveLinkContextFromElement(element);
     }
-
-    if (priorityTarget?.kind === 'tag-suggestion') {
-        showTagContextMenu(event, priorityTarget.tag, priorityTarget.source, {
-            heading: WHY_SUGGESTED, lines: priorityTarget.reasons,
-        });
-        return;
+    if (noteElement) selectedTextRange = resolveSelectedTextRangeForNote(noteElement);
+    const notesContainer = document.getElementById('notes-container');
+    if (notesContainer === null) {
+        throw new Error('notes-container element missing');
     }
+    return {
+        element,
+        robot,
+        priorityTarget,
+        tagInfo: textBox.tagInfo,
+        noteElement,
+        selectedTextRange,
+        linkContext,
+        facts: {
+            isLoading,
+            hasElement: true,
+            isInOwnMenuArea,
+            isInFolderTree,
+            isOnRobot: robot !== null,
+            target,
+            isPastTextUnselected: textBox.isPastTextUnselected,
+            isOnTag: textBox.isOnTag,
+            isOnNote: Boolean(noteElement),
+            hasSelectedText: Boolean(selectedTextRange),
+            isOnLink: Boolean(linkContext),
+            // On the list between notes, or on nothing but the page: the empty space below a short list.
+            isOnList: [notesContainer.contains(element), element.contains(notesContainer)].includes(true),
+        },
+    };
+}
 
-    if (priorityTarget?.kind === 'tag-bar-input') {
-        const input = priorityTarget.element;
+const TAG_FINDER_BY_TEXT_BOX = Object.freeze({
+    [MENU_TARGET.TAG_BAR_INPUT]: { find: findTagAtIndexInTagBar, nameField: 'text' },
+    [MENU_TARGET.SEARCH_INPUT]: { find: findSearchTagAtIndex, nameField: 'tag' },
+});
+
+// In a tag bar or the search box: whether the click is past what is typed with nothing selected,
+// and the tag selected or under the pointer.
+function readContextMenuTextBox(event, robot, priorityTarget) {
+    const nothing = { isPastTextUnselected: false, isOnTag: false, tagInfo: null };
+    if (robot !== null || !priorityTarget || !Object.hasOwn(TAG_FINDER_BY_TEXT_BOX, priorityTarget.kind)) {
+        return nothing;
+    }
+    const input = priorityTarget.element;
+    if (input.selectionStart === input.selectionEnd && isInputPointPastText(input, event.clientX)) {
+        return { ...nothing, isPastTextUnselected: true };
+    }
+    const { find, nameField } = TAG_FINDER_BY_TEXT_BOX[priorityTarget.kind];
+    const tagInfo = resolveTagFromInput(event, input, find);
+    return {
+        isPastTextUnselected: false,
+        isOnTag: Boolean(tagInfo && typeof tagInfo[nameField] === 'string'),
+        tagInfo,
+    };
+}
+
+// What opens each menu.
+function contextMenus() {
+    return {
+        [MENU.NONE]: () => {},
+        [MENU.FOLDER_TREE]: (event) => showVirtualFoldersMenu(event),
+        [MENU.TAG_PROPOSALS]: (event, { robot }) => showTagProposalsContextMenu(event, robot),
+        [MENU.SUGGESTED_TAG]: (event, { priorityTarget }) => {
+            showTagContextMenu(event, priorityTarget.tag, priorityTarget.source, {
+                heading: WHY_SUGGESTED, lines: priorityTarget.reasons,
+            });
+        },
         // Past the tags (or an empty bar), with nothing selected: the tag bar's own menu.
-        if (input.selectionStart === input.selectionEnd && isInputPointPastText(input, event.clientX)) {
-            showTagBarContextMenu(event, input);
-            return;
-        }
-        const tagInfo = resolveTagFromInput(
-            event,
-            priorityTarget.element,
-            findTagAtIndexInTagBar,
-        );
-        if (tagInfo && typeof tagInfo.text === 'string') {
+        [MENU.TAG_BAR]: (event, { priorityTarget }) => showTagBarContextMenu(event, priorityTarget.element),
+        [MENU.TAG_IN_TAG_BAR]: (event, { priorityTarget, tagInfo }) => {
             const input = priorityTarget.element;
             const noteElement = input.closest('.note');
             if (!noteElement || typeof noteElement.dataset.noteId !== 'string') {
@@ -1598,84 +1665,40 @@ function handleContextMenu(event) {
             showEnteredTagContextMenu(event, tagInfo.text, 'tag-bar', () => NotesAPI.fetchTagDetails(
                 noteElement.dataset.noteId, tagInfo.text, input.value, DOMUtils.getNoteContentHTML(noteElement),
             ));
-        }
-        return;
-    }
-
-    if (priorityTarget?.kind === 'search-input') {
-        const input = priorityTarget.element;
+        },
         // Past what is typed (or an empty box), with nothing selected: View and Sort by.
-        if (input.selectionStart === input.selectionEnd && isInputPointPastText(input, event.clientX)) {
-            void showSearchBarContextMenu(event);
-            return;
-        }
-        const tagInfo = resolveTagFromInput(
-            event,
-            priorityTarget.element,
-            findSearchTagAtIndex,
-        );
-        if (tagInfo && typeof tagInfo.tag === 'string') {
+        [MENU.SEARCH_BAR]: (event) => { void showSearchBarContextMenu(event); },
+        [MENU.TAG_IN_SEARCH]: (event, { priorityTarget, tagInfo }) => {
             const query = priorityTarget.element.value;
             showEnteredTagContextMenu(event, tagInfo.tag, 'search', () => NotesAPI.fetchSearchTagDetails(
                 query, tagInfo, getSearchSuggestionWindowDays(),
             ));
-        }
-        return;
-    }
-
-    if (priorityTarget?.kind === 'view-rail') {
-        showViewRailContextMenu(event);
-        return;
-    }
-
-    if (priorityTarget?.kind === 'tabs-rail') {
-        showTabsRailContextMenu(event);
-        return;
-    }
-
-    const noteElement = resolveContextNoteElement(element);
-    const referenceContext = resolveReferenceContextFromElement(element);
-    if (noteElement) {
-        const selectedTextRange = resolveSelectedTextRangeForNote(noteElement);
-        if (selectedTextRange) {
-            const imageContext = resolveImageContextFromElement(element);
+        },
+        [MENU.VIEW_RAIL]: (event) => showViewRailContextMenu(event),
+        [MENU.TABS_RAIL]: (event) => showTabsRailContextMenu(event),
+        [MENU.NOTE_SELECTION]: (event, { element, noteElement, selectedTextRange }) => {
             showNoteContextMenu(
                 event,
                 noteElement.dataset.noteId,
-                imageContext,
+                resolveImageContextFromElement(element),
                 selectedTextRange,
-                referenceContext,
+                resolveReferenceContextFromElement(element),
             );
-            return;
-        }
-    }
-
-    const linkContext = resolveLinkContextFromElement(element);
-    if (linkContext) {
-        showLinkContextMenu(event, linkContext, referenceContext);
-        return;
-    }
-
-    if (noteElement) {
-        const imageContext = resolveImageContextFromElement(element);
-        showNoteContextMenu(
-            event,
-            noteElement.dataset.noteId,
-            imageContext,
-            null,
-            referenceContext,
-        );
-        return;
-    }
-
-    // On the list between notes, or on nothing but the page: the empty space below a short list.
-    const notesContainer = document.getElementById('notes-container');
-    if (notesContainer === null) {
-        throw new Error('notes-container element missing');
-    }
-    if (notesContainer.contains(element) || element.contains(notesContainer)) {
-        void showViewContextMenu(event);
-    }
+        },
+        [MENU.LINK]: (event, { element, linkContext }) => {
+            showLinkContextMenu(event, linkContext, resolveReferenceContextFromElement(element));
+        },
+        [MENU.NOTE]: (event, { element, noteElement }) => {
+            showNoteContextMenu(
+                event,
+                noteElement.dataset.noteId,
+                resolveImageContextFromElement(element),
+                null,
+                resolveReferenceContextFromElement(element),
+            );
+        },
+        [MENU.VIEW]: (event) => { void showViewContextMenu(event); },
+    };
 }
 
 // ⌘+ and ⌘− (Ctrl off a Mac) over a picture or diagram in the list make it bigger

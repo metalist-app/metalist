@@ -24,7 +24,7 @@ test('note full screen service provides explicit X and Escape exits', async () =
 
 test('note context menus ignore the rendered full screen subtree', async () => {
     const source = await readFile(CONTEXT_EVENTS_URL, 'utf8');
-    assert.match(source, /element\.closest\('\.note-fullscreen-overlay'\)/);
+    assert.match(source, /element\.closest\('\.note-fullscreen-overlay, /);
 });
 
 test('note full screen close control is anchored in the upper right', async () => {
