@@ -80,3 +80,37 @@ export function decideAddNoteClick({ isConnected, isSearching }) {
     }
     return { createsNote: true, leavesSearch: isSearching };
 }
+
+export const FILTER_CHIP_CLICK = Object.freeze({
+    // Not on the chip: the click goes on to what it is on.
+    PASS: 'pass',
+    // On the chip itself: the click is taken and nothing happens.
+    TAKE: 'take',
+    // On the chip's ×: the filter is cleared.
+    CLEAR: 'clear',
+});
+
+/** A click on a filter chip beside the search box (sort, date range, files, untagged). */
+export function decideFilterChipClick({ isOnChip, isOnClear }) {
+    requireBooleans('Filter chip click', { isOnChip, isOnClear });
+    if (!isOnChip) {
+        return FILTER_CHIP_CLICK.PASS;
+    }
+    if (isOnClear) {
+        return FILTER_CHIP_CLICK.CLEAR;
+    }
+    return FILTER_CHIP_CLICK.TAKE;
+}
+
+/**
+ * Whether a click is taken and dropped because the server cannot be reached: one on a note's
+ * text, the + that adds a note, a fold arrow or a folded note's dots. The search box and the
+ * rest of the page still work.
+ */
+export function refusesClickWhileDisconnected({ isConnected, isOnNoteText, isOnAddNote, isOnFoldArrow, isOnChildrenDots }) {
+    requireBooleans('Disconnected click', { isConnected, isOnNoteText, isOnAddNote, isOnFoldArrow, isOnChildrenDots });
+    if (isConnected) {
+        return false;
+    }
+    return [isOnNoteText, isOnAddNote, isOnFoldArrow, isOnChildrenDots].includes(true);
+}

@@ -53,7 +53,8 @@ import {
     FOLD_ARROW, FOLD_ARROW_PRESS, decideChildrenDotsClick, decideFoldArrowAction, decideFoldArrowPress,
 } from '../services/fold-arrow-policy-service.js';
 import {
-    ROBOT_EDIT, decideAddNoteClick, decideOutsidePress, decideRobotEdit, decideSearchFieldPress, decideTrashClick,
+    FILTER_CHIP_CLICK, ROBOT_EDIT, decideAddNoteClick, decideFilterChipClick, decideOutsidePress, decideRobotEdit,
+    decideSearchFieldPress, decideTrashClick, refusesClickWhileDisconnected,
 } from '../services/page-press-policy-service.js';
 import { FOLD_TITLE_CLICK, decideFoldTitleClick } from '../services/fold-title-click-policy-service.js';
 import { VALUE_CLICK, decideCopyableClick, decideEmailClick } from '../services/value-click-policy-service.js';
@@ -1610,6 +1611,39 @@ function describePressPath(event) {
         .join(' < ');
 }
 
+// The filter chips beside the search box: [the chip, its ×, the command's name, what clears it].
+function filterChips() {
+    return [
+        ['#root-sort-indicator', '#root-sort-indicator-clear', 'rootSortIndicator.clear', () => CommandPalette.setSortMode('normal')],
+        ['#date-range-indicator', '#date-range-indicator-clear', 'dateRangeIndicator.clear', () => CommandPalette.setDateRangePreset('none')],
+        ['#file-filter-indicator', '#file-filter-indicator-clear', 'fileFilterIndicator.clear', () => CommandPalette.setFileFilter('none')],
+        ['#untagged-view-indicator', '#untagged-view-indicator-clear', 'untaggedViewIndicator.clear', () => CommandPalette.setIsUntaggedView(false)],
+    ];
+}
+
+// A click on a filter chip is taken; on its ×, the filter is cleared. A command: a second click
+// while it runs is dropped.
+function handleFilterChipClick(event) {
+    for (const [chipSelector, clearSelector, commandName, clear] of filterChips()) {
+        const chipClick = decideFilterChipClick({
+            isOnChip: event.target.closest(chipSelector) !== null,
+            isOnClear: event.target.closest(clearSelector) !== null,
+        });
+        if (chipClick === FILTER_CHIP_CLICK.PASS) {
+            continue;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (chipClick === FILTER_CHIP_CLICK.CLEAR) {
+            void CommandGate.run(commandName, async () => {
+                await clear();
+            });
+        }
+        return true;
+    }
+    return false;
+}
+
 function handleClick(event) {
     if (!event) {
         throw new Error('handleClick called without an event object');
@@ -1830,54 +1864,7 @@ function handleClick(event) {
         return;
     }
 
-    const rootSortIndicator = event.target.closest('#root-sort-indicator');
-    if (rootSortIndicator) {
-        event.preventDefault();
-        event.stopPropagation();
-        const clearButton = event.target.closest('#root-sort-indicator-clear');
-        if (clearButton) {
-            // A command, as the date and file chips' ×: a second click while it runs is dropped.
-            void CommandGate.run('rootSortIndicator.clear', async () => {
-                await CommandPalette.setSortMode('normal');
-            });
-        }
-        return;
-    }
-
-    const dateRangeIndicator = event.target.closest('#date-range-indicator');
-    if (dateRangeIndicator) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.target.closest('#date-range-indicator-clear')) {
-            void CommandGate.run('dateRangeIndicator.clear', async () => {
-                await CommandPalette.setDateRangePreset('none');
-            });
-        }
-        return;
-    }
-
-    const fileFilterIndicator = event.target.closest('#file-filter-indicator');
-    if (fileFilterIndicator) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.target.closest('#file-filter-indicator-clear')) {
-            void CommandGate.run('fileFilterIndicator.clear', async () => {
-                await CommandPalette.setFileFilter('none');
-            });
-        }
-        return;
-    }
-
-    const untaggedViewIndicator = event.target.closest('#untagged-view-indicator');
-    if (untaggedViewIndicator) {
-        event.preventDefault();
-        event.stopPropagation();
-        const clearButton = event.target.closest('#untagged-view-indicator-clear');
-        if (clearButton) {
-            void CommandGate.run('untaggedViewIndicator.clear', async () => {
-                await CommandPalette.setIsUntaggedView(false);
-            });
-        }
+    if (handleFilterChipClick(event)) {
         return;
     }
 
@@ -1960,26 +1947,23 @@ function handleClick(event) {
         return;
     }
     
-    // Check if we're disconnected from server
-    if (!ModeContext.isConnected) {
-        const noteContent = event.target.closest('.note-content');
-        const searchField = event.target.closest('#search-input');
-        const createButton = event.target.closest('.add-note');
-        const collapseToggle = event.target.closest('.note-collapse-toggle');
-        const collapsedChildrenIndicator = event.target.closest(COLLAPSED_CHILDREN_INDICATOR_SELECTOR);
-        
-        // Only allow certain actions when disconnected
-        if (noteContent || createButton || collapseToggle || collapsedChildrenIndicator) {
-            Logger.logNoop('Click event ignored while disconnected from server', {
-                eventType: event.type,
-                targetElement: event.target.tagName,
-                isConnected: false
-            });
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-        }
-        // Allow clicking on search field even when disconnected
+    // Decided in page-press-policy-service.js, where every case is tested. The search box still works.
+    const isRefused = refusesClickWhileDisconnected({
+        isConnected: ModeContext.isConnected,
+        isOnNoteText: event.target.closest('.note-content') !== null,
+        isOnAddNote: event.target.closest('.add-note') !== null,
+        isOnFoldArrow: event.target.closest('.note-collapse-toggle') !== null,
+        isOnChildrenDots: event.target.closest(COLLAPSED_CHILDREN_INDICATOR_SELECTOR) !== null,
+    });
+    if (isRefused) {
+        Logger.logNoop('Click event ignored while disconnected from server', {
+            eventType: event.type,
+            targetElement: event.target.tagName,
+            isConnected: false
+        });
+        event.preventDefault();
+        event.stopPropagation();
+        return;
     }
 
     const coordinates = {
