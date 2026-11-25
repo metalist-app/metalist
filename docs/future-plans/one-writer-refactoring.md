@@ -141,7 +141,7 @@ The event files mixed "what key was pressed" with "what should happen". The seco
 
 Two bugs came out of writing the tables, both a click going ahead while disconnected: on a note's bullet row, and on a proposed tag's ✓ or ✕. Both are refused now.
 
-Not done, and not done by this alone: retiring the tests that read source files as text (68 files on 2026-11-25, 30 of which run no app code; 6 of those 30 read the three event files, the rest read CSS, templates and dialogs). They break on a rename and cannot catch wrong behavior. A case table covers a decision; these tests check wiring (which selector is read, which function is called, in what order), so each needs a test that runs the handler before it can go.
+**The text-reading tests on the event files, 2026-11-25.** Six tests only matched patterns in the three event files' source and ran none of it. A case table covers a decision; those tests checked wiring (which selector is read, which function is called, in what order), so each was replaced by a test that runs the handler on stand-in elements: `view_indicator_edit_exit`, `reference_click_handlers`, `keyboard_handler_wiring` and `context_menu_handler_wiring` (`tests/unit/`), with `source_slices.mjs` cutting the function out of the file and `fake_elements.mjs` standing in for the page. Still reading event-file text among tests that otherwise run code: `context_menu_registry` (20 assertions), `tab_drag_service` (5), `tab_switch_view_response` (4), `note_paste_history` (1). Outside the event files, 27 test files read CSS, templates and dialogs as text and run nothing; those need a browser to test properly and are a separate job.
 
 ## More logic that could move to the server
 

@@ -6,10 +6,6 @@ const SERVICE_URL = new URL(
     '../../app/static/js/modules/mode-manager/services/note-fullscreen-service.js',
     import.meta.url,
 );
-const CONTEXT_EVENTS_URL = new URL(
-    '../../app/static/js/modules/mode-manager/events/context-menu-events.js',
-    import.meta.url,
-);
 const MAIN_CSS_URL = new URL('../../app/static/css/main.css', import.meta.url);
 
 test('note full screen service provides explicit X and Escape exits', async () => {
@@ -20,11 +16,6 @@ test('note full screen service provides explicit X and Escape exits', async () =
     assert.match(source, /closeButton\.addEventListener\('click'/);
     assert.match(source, /document\.addEventListener\('keydown', handleFullscreenKeydown/);
     assert.match(source, /tree\.innerHTML = serverRenderedHtml\(markup\)/);
-});
-
-test('note context menus ignore the rendered full screen subtree', async () => {
-    const source = await readFile(CONTEXT_EVENTS_URL, 'utf8');
-    assert.match(source, /element\.closest\('\.note-fullscreen-overlay, /);
 });
 
 test('note full screen close control is anchored in the upper right', async () => {
