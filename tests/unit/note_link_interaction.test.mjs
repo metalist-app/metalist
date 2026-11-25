@@ -9,6 +9,10 @@ import {
     viewModeCalloutTitleAt,
 } from '../../app/static/js/modules/mode-manager/services/note-click-target-service.js';
 import {
+    MOVE_DRAG_RELEASE, SELECTION_DRAG_PRESS, decideMoveDragRelease, decideSelectionDragPress,
+    ignoresClickAfterSelectionDrag, startsMoveDrag,
+} from '../../app/static/js/modules/mode-manager/services/note-drag-policy-service.js';
+import {
     FOLD_TITLE_CLICK, decideFoldTitleClick,
 } from '../../app/static/js/modules/mode-manager/services/fold-title-click-policy-service.js';
 import {
@@ -42,6 +46,8 @@ function harness(isEditing) {
         toggleMarkdownCallout: () => {}, toggleMarkdownFold: () => {},
         // What a fold title's click does: the real decision.
         FOLD_TITLE_CLICK, decideFoldTitleClick,
+        MOVE_DRAG_RELEASE, SELECTION_DRAG_PRESS, decideMoveDragRelease, decideSelectionDragPress,
+        ignoresClickAfterSelectionDrag, startsMoveDrag,
         // What a click on a copyable value or an email does: the real decisions. The clipboard
         // takes the text and never answers, so nothing after the write runs here.
         VALUE_CLICK, decideCopyableClick, decideEmailClick,

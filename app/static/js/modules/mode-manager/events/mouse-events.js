@@ -42,6 +42,10 @@ import {
     NOTE_SHELL_PRESS, decideNoteClick, decideNoteShellPress, opensNote,
 } from '../services/note-shell-press-policy-service.js';
 import {
+    MOVE_DRAG_RELEASE, SELECTION_DRAG_PRESS, decideMoveDragRelease, decideSelectionDragPress,
+    ignoresClickAfterSelectionDrag, startsMoveDrag,
+} from '../services/note-drag-policy-service.js';
+import {
     CONTROL_CLICK, TAG_PROPOSAL_CLICK, VIEW_CHIP_CLICK, VIEW_CHIP_PART,
     decideEmbedArrowPress, decideGallerySwitchClick, decideShellRunClick, decideTagProposalClick, decideViewChipClick,
 } from '../services/control-click-policy-service.js';
@@ -707,35 +711,37 @@ function handleSelectionDragMouseDown(event) {
     if (typeof event.button !== 'number') {
         throw new Error(`Invalid MouseEvent: missing button (type: ${event.type})`);
     }
-    if (event.button !== 0) {
-        return;
-    }
-    if (!event.target) {
+    if (event.button === 0 && !event.target) {
         throw new Error('Selection drag mousedown missing target element');
     }
 
-    if (!ModeContext.isEditing || !ModeContext.currentNoteId) {
-        if (moduleState.selectionDragContext !== null) moduleState.selectionDragContext = null;
+    let noteContent = null;
+    let noteId = null;
+    if (event.button === 0 && ModeContext.isEditing && ModeContext.currentNoteId) {
+        noteContent = event.target.closest('.note-content');
+    }
+    if (noteContent) {
+        const noteElement = noteContent.closest('.note');
+        if (!noteElement) {
+            throw new Error('Found .note-content without parent .note element in selection drag handler');
+        }
+        noteId = noteElement.dataset.noteId;
+        if (!noteId) {
+            throw new Error('Note element missing data-note-id attribute in selection drag handler');
+        }
+    }
+    // Decided in note-drag-policy-service.js, where every case is tested.
+    const press = decideSelectionDragPress({
+        isMainButton: event.button === 0,
+        isEditing: ModeContext.isEditing,
+        hasCurrentNote: Boolean(ModeContext.currentNoteId),
+        isOnNoteText: Boolean(noteContent),
+        isOnEditedNote: noteId !== null && noteId === ModeContext.currentNoteId,
+    });
+    if (press === SELECTION_DRAG_PRESS.NOTHING) {
         return;
     }
-
-    const noteContent = event.target.closest('.note-content');
-    if (!noteContent) {
-        if (moduleState.selectionDragContext !== null) moduleState.selectionDragContext = null;
-        return;
-    }
-
-    const noteElement = noteContent.closest('.note');
-    if (!noteElement) {
-        throw new Error('Found .note-content without parent .note element in selection drag handler');
-    }
-
-    const noteId = noteElement.dataset.noteId;
-    if (!noteId) {
-        throw new Error('Note element missing data-note-id attribute in selection drag handler');
-    }
-
-    if (noteId !== ModeContext.currentNoteId) {
+    if (press === SELECTION_DRAG_PRESS.FORGET) {
         if (moduleState.selectionDragContext !== null) moduleState.selectionDragContext = null;
         return;
     }
@@ -852,53 +858,48 @@ function isRightUnderWindowsOwnNote(noteElement, floatingWindow) {
     return parent !== null && isWindowsOwnNoteElement(parent, floatingWindow);
 }
 
+// A press on one of a note's own controls acts on that control and moves nothing.
+function isOnOwnControlForMoveDrag(target) {
+    if (isViewModeNoteDisclosureToggle(target)) {
+        return true;
+    }
+    if (isViewModeNoteLink(target)) {
+        return true;
+    }
+    if (isShellInteractiveTarget(target)) {
+        return true;
+    }
+    return target instanceof Element && target.closest(
+        `${SHELL_SELECTOR}, ${STATUS_TOGGLE_SELECTOR}, ${MARKDOWN_TASK_TOGGLE_SELECTOR}, .meta-footnote-link, .note-backlinks-link, .note-source-arrow, ${VALUE_BUTTONS_SELECTOR}`,
+    ) !== null;
+}
+
 function beginMoveDrag(event, target, floatingWindow) {
     if (typeof event.button !== 'number') {
         throw new Error(`Invalid MouseEvent: missing button (type: ${event.type})`);
     }
-    if (event.button !== 0) {
-        return;
-    }
-    if (isViewModeNoteDisclosureToggle(target)) {
-        return;
-    }
-    if (isViewModeNoteLink(target)) {
-        return;
-    }
-    if (target instanceof Element && target.closest(SHELL_SELECTOR)) {
-        return;
-    }
-    if (isShellInteractiveTarget(target)) {
-        return;
-    }
-    if (target instanceof Element && target.closest(`${STATUS_TOGGLE_SELECTOR}, ${MARKDOWN_TASK_TOGGLE_SELECTOR}, .meta-footnote-link, .note-backlinks-link, .note-source-arrow, ${VALUE_BUTTONS_SELECTOR}`)) {
-        return;
-    }
-
-    if (ModeContext.isLoading) {
-        return;
-    }
-
-    if (ModeContext.isEditing) {
-        return;
-    }
-
     const noteContent = target.closest('.note-content');
-    if (!noteContent) {
+    let noteElement = null;
+    if (noteContent) {
+        noteElement = noteContent.closest('.note');
+    }
+    // Decided in note-drag-policy-service.js, where every case is tested.
+    const starts = startsMoveDrag({
+        isMainButton: event.button === 0,
+        isOnOwnControl: isOnOwnControlForMoveDrag(target),
+        isLoading: ModeContext.isLoading,
+        isEditing: ModeContext.isEditing,
+        isOnNoteText: Boolean(noteContent),
+        isNoteLockedOrHidden: noteElement !== null
+            && [noteElement.classList.contains('locked'), noteElement.classList.contains('search-redacted')].includes(true),
+        // The window's own note stays where it is: any move would take it out of its window (case 3).
+        isWindowsOwnNote: noteElement !== null && isWindowsOwnNoteElement(noteElement, floatingWindow),
+    });
+    if (!starts) {
         return;
     }
-
-    const noteElement = noteContent.closest('.note');
     if (!noteElement) {
         throw new Error('Found .note-content without parent .note element in move drag handler');
-    }
-
-    if (noteElement.classList.contains('locked') || noteElement.classList.contains('search-redacted')) {
-        return;
-    }
-    // The window's own note stays where it is: any move would take it out of its window (case 3).
-    if (isWindowsOwnNoteElement(noteElement, floatingWindow)) {
-        return;
     }
 
     const noteId = noteElement.dataset.noteId;
@@ -1188,7 +1189,12 @@ function resolveMoveDragDrop(noteId, dx, dy, clientY, pointerTarget) {
 // A drag in a floating window is released: the move is made, or nothing is (too short a drag, a
 // move that is not possible, no connection). Either way the drag lets go of the window.
 function releaseWindowDrag(context, { dx, dy, distanceSq, clientY, target }) {
-    if (distanceSq < MOVE_DRAG_COMMIT_THRESHOLD_SQ || ModeContext.isEditing || !ModeContext.isConnected) {
+    const release = decideMoveDragRelease({
+        isLongEnough: distanceSq >= MOVE_DRAG_COMMIT_THRESHOLD_SQ,
+        isEditing: ModeContext.isEditing,
+        isConnected: ModeContext.isConnected,
+    });
+    if (release !== MOVE_DRAG_RELEASE.DROP) {
         stopWindowDrag();
         return;
     }
@@ -1415,15 +1421,17 @@ function finishMoveDrag(event, target) {
         return;
     }
 
-    if (distanceSq < MOVE_DRAG_COMMIT_THRESHOLD_SQ) {
+    // Decided in note-drag-policy-service.js, where every case is tested.
+    const release = decideMoveDragRelease({
+        isLongEnough: distanceSq >= MOVE_DRAG_COMMIT_THRESHOLD_SQ,
+        isEditing: ModeContext.isEditing,
+        isConnected: ModeContext.isConnected,
+    });
+    if (release === MOVE_DRAG_RELEASE.NOTHING) {
         return;
     }
 
-    if (ModeContext.isEditing) {
-        return;
-    }
-
-    if (!ModeContext.isConnected) {
+    if (release === MOVE_DRAG_RELEASE.REFUSE_DISCONNECTED) {
         Logger.logNoop('Move drag ignored while disconnected from server', {
             noteId: context.noteId,
             direction: resolveDragDirection(dx, dy),
@@ -1470,6 +1478,20 @@ function finishMoveDrag(event, target) {
     });
 }
 
+// Whether text is selected with both its ends inside `element`.
+function hasSelectionInside(element) {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+        return false;
+    }
+    const anchorNode = selection.anchorNode;
+    const focusNode = selection.focusNode;
+    if (!anchorNode || !focusNode) {
+        throw new Error('Selection missing anchorNode/focusNode after selection drag');
+    }
+    return element.contains(anchorNode) && element.contains(focusNode);
+}
+
 function handleSelectionDragMouseUp(event) {
     if (!event) {
         throw new Error('handleSelectionDragMouseUp called without an event object');
@@ -1488,27 +1510,14 @@ function handleSelectionDragMouseUp(event) {
     if (!context) return;
     moduleState.selectionDragContext = null;
 
-    if (!ModeContext.isEditingNote(context.noteId)) {
-        return;
-    }
-
-    const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        return;
-    }
-
-    const anchorNode = selection.anchorNode;
-    const focusNode = selection.focusNode;
-    if (!anchorNode || !focusNode) {
-        throw new Error('Selection missing anchorNode/focusNode after selection drag');
-    }
-
-    if (!context.noteContent.contains(anchorNode) || !context.noteContent.contains(focusNode)) {
-        return;
-    }
-
-    const releasedOutsideContent = !event.target.closest('.note-content');
-    if (!releasedOutsideContent) {
+    const isStillEditingNote = ModeContext.isEditingNote(context.noteId);
+    // Decided in note-drag-policy-service.js, where every case is tested.
+    const ignoresClick = ignoresClickAfterSelectionDrag({
+        isStillEditingNote,
+        hasSelectionInText: isStillEditingNote && hasSelectionInside(context.noteContent),
+        isReleasedInText: event.target.closest('.note-content') !== null,
+    });
+    if (!ignoresClick) {
         return;
     }
 

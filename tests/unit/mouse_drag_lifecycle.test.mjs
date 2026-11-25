@@ -8,6 +8,10 @@ import { selectTagOnDoubleClick } from '../../app/static/js/modules/mode-manager
 import { selectUuidOnDoubleClick } from '../../app/static/js/modules/mode-manager/services/uuid-double-click-service.js';
 import { unlessDiagramEditorOpen } from '../../app/static/js/modules/excalidraw/excalidraw-editor-state.js';
 import {
+    MOVE_DRAG_RELEASE, SELECTION_DRAG_PRESS, decideMoveDragRelease, decideSelectionDragPress,
+    ignoresClickAfterSelectionDrag, startsMoveDrag,
+} from '../../app/static/js/modules/mode-manager/services/note-drag-policy-service.js';
+import {
     FOLD_ARROW_PRESS, decideFoldArrowPress,
 } from '../../app/static/js/modules/mode-manager/services/fold-arrow-policy-service.js';
 
@@ -68,6 +72,8 @@ function harness() {
         ModeContext: { isEditing: false, isConnected: true, isLoading: false, activeTabSortMode: 'normal' },
         // What a press on a fold arrow does: the real decision.
         FOLD_ARROW_PRESS, decideFoldArrowPress,
+        MOVE_DRAG_RELEASE, SELECTION_DRAG_PRESS, decideMoveDragRelease, decideSelectionDragPress,
+        ignoresClickAfterSelectionDrag, startsMoveDrag,
         performance: { now: () => now },
         Node: Object,
         Element: Object,
