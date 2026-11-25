@@ -149,6 +149,7 @@ import { shouldCreateTopNoteForFileDrop } from '../services/file-drop-policy-ser
 import { COMPRESSIBLE_IMAGE_RE } from '../../wizard/compressible-images.js';
 import { scrollNoteIntoView } from '../services/scroll-restoration-service.js';
 import { shouldDeleteSelectedNoteFromKeyboard } from '../services/note-delete-shortcut-policy-service.js';
+import { PASTE, decidePaste } from '../services/paste-policy-service.js';
 import {
     ENTER, ESCAPE, SHORTCUT, decideEnter, decideEscape, decideShortcut, isKeyLeftToTextBox, needsServer,
 } from '../services/key-shortcut-policy-service.js';
@@ -3139,282 +3140,293 @@ function handlePasteEvent(event) {
         return;
     }
 
+    const paste = readPaste(event);
+    const { steps, offersFormat } = decidePaste(paste.facts);
+    Logger.logDebug('Paste event detected', {
+        htmlLength: paste.html.length,
+        plainTextLength: paste.plainText.length,
+        imageFileCount: paste.imageFiles.length,
+        steps,
+        ...paste.facts,
+    }, Logger.LogCategory.EVENT);
+
+    const carryOut = pasteSteps();
+    for (const step of steps) {
+        if (carryOut[step]({ ...paste, offersFormat })) {
+            return;
+        }
+    }
+}
+
+// What was pasted and where the caret is: the facts decidePaste needs, and the clipboard's
+// content for the step that carries the paste out.
+function readPaste(event) {
     const isPlainPaste = consumePlainPasteRequest();
     const activeElement = document.activeElement;
     const hasEditableTarget = Boolean(activeElement && activeElement.isContentEditable);
-    const hasActiveNote = (
-        ModeContext.isEditing
-        && typeof ModeContext.currentNoteId === 'string'
-        && ModeContext.currentNoteId.length > 0
-    );
-    const shouldHandleInlinePaste = hasActiveNote && hasEditableTarget;
+    const hasCurrentNote = typeof ModeContext.currentNoteId === 'string' && ModeContext.currentNoteId.length > 0;
+    const isInline = ModeContext.isEditing && hasCurrentNote && hasEditableTarget;
     const imageFiles = getImageFilesFromTransfer(event.clipboardData);
-    const clipboardContainsFileReference = clipboardHasFileUriReference(event.clipboardData);
-
-    // Get HTML from clipboard if available
+    const hasFileReference = clipboardHasFileUriReference(event.clipboardData);
     const html = event.clipboardData.getData('text/html');
     // Pasted URLs lose their tracking parameters (url-tracking-cleaner.js);
     // pasted HTML loses them in the sanitizer, link by link.
     const rawPlainText = event.clipboardData.getData('text/plain');
     const plainText = cleanTrackingInText(rawPlainText);
-    const hasTrackedNoteClipboardHtml = syncClipboardTrackingFromPasteEvent(html, rawPlainText);
-    const hasClipboardPayload = (
-        imageFiles.length > 0
-        || hasTrackedNoteClipboardHtml
-        || html.length > 0
-        || plainText.length > 0
-    );
-    const hasNativePasteTarget = pasteEventHasNativeTextTarget(event);
-    const isModalOpen = Boolean(ModeContext.modalStack && ModeContext.modalStack.length > 0);
-    const shouldCreateTopNote = shouldCreateTopNoteForPaste({
+    const isCopiedNote = syncClipboardTrackingFromPasteEvent(html, rawPlainText);
+    const hasClipboardPayload = [imageFiles.length > 0, isCopiedNote, html.length > 0, plainText.length > 0].includes(true);
+    const createsTopNote = shouldCreateTopNoteForPaste({
         isEditing: ModeContext.isEditing,
         currentNoteId: ModeContext.currentNoteId,
-        hasNativePasteTarget,
+        hasNativePasteTarget: pasteEventHasNativeTextTarget(event),
         hasClipboardPayload,
-        isModalOpen,
+        isModalOpen: Boolean(ModeContext.modalStack && ModeContext.modalStack.length > 0),
     });
-    const autoTaggedPasswordPaste = shouldHandleInlinePaste
-        ? maybeApplyPasswordTagForClipboardPaste(plainText)
-        : false;
-    
-    Logger.logDebug('Paste event detected', {
-        hasHtml: !!html,
-        htmlLength: html ? html.length : 0,
-        plainTextLength: plainText ? plainText.length : 0,
-        imageFileCount: imageFiles.length,
-        hasFileUriReference: clipboardContainsFileReference,
-        isEditing: ModeContext.isEditing,
-        shouldCreateTopNote,
-        autoTaggedPasswordPaste,
-    }, Logger.LogCategory.EVENT);
+    const autoTaggedPassword = isInline && maybeApplyPasswordTagForClipboardPaste(plainText);
+    return {
+        event,
+        html,
+        plainText,
+        imageFiles,
+        facts: {
+            isEditing: ModeContext.isEditing,
+            hasCurrentNote,
+            hasEditableTarget,
+            createsTopNote,
+            hasImageFiles: imageFiles.length > 0,
+            hasFileReference,
+            hasHtml: html.length > 0,
+            htmlHasImage: html.includes('<img'),
+            isCopiedNote,
+            lostTracking: plainText !== rawPlainText,
+            isPlainPaste,
+            autoTaggedPassword,
+        },
+    };
+}
 
-    if ((shouldHandleInlinePaste || shouldCreateTopNote) && imageFiles.length > 0) {
-        event.preventDefault();
-        const selectionRange = shouldCreateTopNote ? null : getSelectionRangeSnapshot();
-        void handleClipboardImageFiles(imageFiles, {
-            createTopNote: shouldCreateTopNote,
-            selectionRange,
-            forcePrompt: clipboardContainsFileReference,
-        })
-            .then((result) => {
-                const inserted = result.inserted;
-                Logger.logDebug('Clipboard image paste handled', {
-                    imageCount: imageFiles.length,
-                    inserted,
-                    imageHandlingMode: result.imageHandlingMode,
-                    createdTopNote: shouldCreateTopNote,
-                    wasBlocked: result.wasBlocked,
-                    selectedImageBytes: imageFiles[0] ? imageFiles[0].size : null,
-                }, Logger.LogCategory.EVENT);
-
-                if (result.wasBlocked) {
-                    ErrorHandler.showErrorBanner(
-                        'Pasted image file did not start because another command is still running.',
-                        'error',
-                        COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
-                        { closable: true },
-                    );
-                    return;
-                }
-
-                if (inserted && result.imageHandlingMode === 'embed' && !shouldCreateTopNote) {
-                    markCurrentNoteDirtyFromPaste('Content marked as dirty due to pasted embedded image');
-                }
-            })
-            .catch((error) => {
-            rethrowUnexpectedError(error);
-                const message = error instanceof Error ? error.message : String(error);
-                Logger.logDebug('Clipboard image paste failed', {
-                    error: message,
-                }, Logger.LogCategory.EVENT);
-                ErrorHandler.showErrorBanner(
-                    'Failed to handle pasted image file.',
-                    'error',
-                    FAILURE_BANNER_SECONDS * MS_PER_SECOND,
-                    { closable: true },
-                );
+// What carries out each step of a paste. Each answers whether it took the paste.
+function pasteSteps() {
+    return {
+        [PASTE.IMAGE_FILES]: pasteImageFiles,
+        [PASTE.FILE_REFERENCE_REFUSED]: refuseFileReferencePaste,
+        // Dictated text whose tag phrase ("start tags") starts tags: the text before
+        // it goes into the note, the words after it into the tag bar.
+        [PASTE.DICTATED]: ({ event, plainText }) => handleDictatedNotePaste(
+            event, DOMUtils.getNoteById(ModeContext.currentNoteId), plainText,
+        ),
+        [PASTE.FORMAT_DETECTED]: ({ event, plainText }) => handleFormatDetectingPaste(event, plainText),
+        [PASTE.FORMAT_GUESSED]: ({ event, plainText }) => handleFormatGuessingPaste(event, plainText),
+        [PASTE.CLEANED_TEXT]: pasteCleanedText,
+        // ⇧⌘V (its keystroke asked for a plain paste) pastes the note as a child.
+        [PASTE.COPIED_NOTE_CHILD]: ({ event }) => {
+            event.preventDefault();
+            void CommandGate.run('paste_event.child', async () => {
+                await actionPasteNoteChild();
             });
-        return;
-    }
-
-    if (
-        (shouldHandleInlinePaste || shouldCreateTopNote)
-        && imageFiles.length === 0
-        && typeof html === 'string'
-        && html.includes('<img')
-        && clipboardContainsFileReference
-    ) {
-        event.preventDefault();
-        ErrorHandler.showErrorBanner(
-            'Clipboard contains a file reference/icon preview, not image bytes. Open the image and copy the pixels, then paste again.',
-            'error',
-            FILE_REFERENCE_PASTE_BANNER_SECONDS * MS_PER_SECOND,
-            { closable: true },
-        );
-        return;
-    }
-
-    // Dictated text whose tag phrase ("start tags") starts tags: the text before
-    // it goes into the note, the words after it into the tag bar.
-    if (shouldHandleInlinePaste && imageFiles.length === 0 && !hasTrackedNoteClipboardHtml
-        && handleDictatedNotePaste(event, DOMUtils.getNoteById(ModeContext.currentNoteId), plainText)) {
-        return;
-    }
-
-    if (shouldHandleInlinePaste && imageFiles.length === 0 && !hasTrackedNoteClipboardHtml
-        && !autoTaggedPasswordPaste && !isPlainPaste && handleFormatDetectingPaste(event, plainText)) {
-        return;
-    }
-
-    if (shouldHandleInlinePaste && imageFiles.length === 0 && !hasTrackedNoteClipboardHtml
-        && !autoTaggedPasswordPaste && !isPlainPaste && handleFormatGuessingPaste(event, plainText)) {
-        return;
-    }
-
-    // A pasted URL that lost its tracking parameters, with no HTML to go through
-    // the sanitizer: MetaList inserts the cleaned text itself, since the browser
-    // would paste the clipboard as it is.
-    if (shouldHandleInlinePaste && imageFiles.length === 0 && !hasTrackedNoteClipboardHtml
-        && html.length === 0 && plainText !== rawPlainText) {
-        event.preventDefault();
-        startSeparateUndoStep();
-        insertPlainTextAtCurrentSelection(plainText);
-        markCurrentNoteDirtyFromPaste('Content marked as dirty due to a paste with tracking parameters removed');
-        return;
-    }
-
-    // Check if this is our note HTML (contains note-content class)
-    if (hasTrackedNoteClipboardHtml) {
-        Logger.logDebug('Detected note HTML in clipboard - using server clipboard', {}, Logger.LogCategory.EVENT);
-        
-        // This is our note HTML - prevent default and use server clipboard
-        if (hasActiveNote) {
+            return true;
+        },
+        [PASTE.COPIED_NOTE_SIBLING]: ({ event }) => {
             event.preventDefault();
-            
-			// ⇧⌘V (its keystroke asked for a plain paste) pastes the note as a child.
-			if (isPlainPaste) {
-				void CommandGate.run('paste_event.child', async () => {
-					await actionPasteNoteChild();
-				});
-			} else {
-				void CommandGate.run('paste_event.sibling', async () => {
-					await actionPasteNoteSibling();
-				});
-			}
-		} else if (shouldCreateTopNote) {
-            event.preventDefault();
-            void pasteCopiedNoteIntoNewTopNote()
-                .then((result) => {
-                    if (result !== null) {
-                        return;
-                    }
-                    ErrorHandler.showErrorBanner(
-                        'Copied note paste did not start because another command is still running.',
-                        'error',
-                        COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
-                        { closable: true },
-                    );
-                })
-                .catch((error) => {
-            rethrowUnexpectedError(error);
-                    const message = error instanceof Error ? error.message : String(error);
-                    Logger.logDebug('Copied note paste into new top note failed', {
-                        error: message,
-                    }, Logger.LogCategory.EVENT);
-                    ErrorHandler.showErrorBanner(
-                        'Failed to paste copied note into a new top note.',
-                        'error',
-                        FAILURE_BANNER_SECONDS * MS_PER_SECOND,
-                        { closable: true },
-                    );
-                });
-		}
-    } else {
-        const shouldSanitizeExternalHtml = ModeContext.isEditing && hasEditableTarget && typeof html === 'string' && html.length > 0;
-
-        if (shouldSanitizeExternalHtml) {
-            const pasteEventSnapshot = buildClipboardPasteEventSnapshot(
-                html, plainText, event.clipboardData.getData('vscode-editor-data'),
-            );
-            const selectionRange = getSelectionRangeSnapshot();
-            let formattedOffer = null;
-            if (shouldHandleInlinePaste && !isPlainPaste && !autoTaggedPasswordPaste) {
-                formattedOffer = planFormattedInlinePasteOffer(html, plainText);
-            }
-            event.preventDefault();
-            void sanitizeAndInsertExternalPaste(pasteEventSnapshot, selectionRange)
-                .then((inserted) => {
-                    Logger.logDebug('External HTML paste sanitized and inserted', {
-                        inserted,
-                        htmlLength: html.length,
-                    }, Logger.LogCategory.EVENT);
-
-                    if (inserted && !ModeContext.isDirty) {
-                        markCurrentNoteDirtyFromPaste('Content marked as dirty due to sanitized external paste');
-                    }
-                    if (inserted && formattedOffer !== null && ModeContext.isEditingNote(formattedOffer.record.noteId)) {
-                        offerGuessedFormat(formattedOffer);
-                    }
-                })
-                .catch((error) => {
-            rethrowUnexpectedError(error);
-                    const message = error instanceof Error ? error.message : String(error);
-                    Logger.logDebug('External HTML paste sanitization failed', {
-                        error: message,
-                        htmlLength: html.length,
-                    }, Logger.LogCategory.EVENT);
-                    ErrorHandler.showErrorBanner(
-                        'Failed to sanitize pasted HTML.',
-                        'error',
-                        FAILURE_BANNER_SECONDS * MS_PER_SECOND,
-                        { closable: true },
-                    );
-                });
-        } else if (shouldCreateTopNote) {
-            const pasteEventSnapshot = buildClipboardPasteEventSnapshot(
-                html, plainText, event.clipboardData.getData('vscode-editor-data'),
-            );
-            event.preventDefault();
-            void pasteExternalContentIntoNewTopNote(pasteEventSnapshot, plainText, isPlainPaste)
-                .then((result) => {
-                    if (result === null) {
-                        ErrorHandler.showErrorBanner(
-                            'Paste did not start because another command is still running.',
-                            'error',
-                            COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
-                            { closable: true },
-                        );
-                        return;
-                    }
-                    Logger.logDebug('External content pasted into new top note', {
-                        inserted: result.inserted,
-                        autoTaggedPasswordPaste: result.autoTaggedPasswordPaste,
-                    }, Logger.LogCategory.EVENT);
-                })
-                .catch((error) => {
-            rethrowUnexpectedError(error);
-                    const message = error instanceof Error ? error.message : String(error);
-                    Logger.logDebug('External paste into new top note failed', {
-                        error: message,
-                    }, Logger.LogCategory.EVENT);
-                    ErrorHandler.showErrorBanner(
-                        'Failed to paste into a new top note.',
-                        'error',
-                        FAILURE_BANNER_SECONDS * MS_PER_SECOND,
-                        { closable: true },
-                    );
-                });
-        } else {
+            void CommandGate.run('paste_event.sibling', async () => {
+                await actionPasteNoteSibling();
+            });
+            return true;
+        },
+        [PASTE.COPIED_NOTE_NEW_TOP]: pasteCopiedNoteAsNewTopNote,
+        [PASTE.SANITIZED_HTML]: pasteSanitizedHtml,
+        [PASTE.EXTERNAL_NEW_TOP]: pasteExternalContentAsNewTopNote,
+        [PASTE.BROWSER_DEFAULT]: ({ html, facts }) => {
             Logger.logDebug('External content detected - using browser default paste', {
-                hasHtml: !!html,
-                autoTaggedPasswordPaste,
+                hasHtml: html.length > 0,
+                autoTaggedPasswordPaste: facts.autoTaggedPassword,
             }, Logger.LogCategory.EVENT);
-
             if (ModeContext.isEditing && !ModeContext.isDirty) {
                 markCurrentNoteDirtyFromPaste('Content marked as dirty due to paste');
             }
-        }
+            return true;
+        },
+    };
+}
+
+function pasteImageFiles({ event, imageFiles, facts }) {
+    const shouldCreateTopNote = facts.createsTopNote;
+    event.preventDefault();
+    const selectionRange = shouldCreateTopNote ? null : getSelectionRangeSnapshot();
+    void handleClipboardImageFiles(imageFiles, {
+        createTopNote: shouldCreateTopNote,
+        selectionRange,
+        forcePrompt: facts.hasFileReference,
+    })
+        .then((result) => {
+            const inserted = result.inserted;
+            Logger.logDebug('Clipboard image paste handled', {
+                imageCount: imageFiles.length,
+                inserted,
+                imageHandlingMode: result.imageHandlingMode,
+                createdTopNote: shouldCreateTopNote,
+                wasBlocked: result.wasBlocked,
+                selectedImageBytes: imageFiles[0] ? imageFiles[0].size : null,
+            }, Logger.LogCategory.EVENT);
+
+            if (result.wasBlocked) {
+                ErrorHandler.showErrorBanner(
+                    'Pasted image file did not start because another command is still running.',
+                    'error',
+                    COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
+                    { closable: true },
+                );
+                return;
+            }
+
+            if (inserted && result.imageHandlingMode === 'embed' && !shouldCreateTopNote) {
+                markCurrentNoteDirtyFromPaste('Content marked as dirty due to pasted embedded image');
+            }
+        })
+        .catch((error) => {
+            rethrowUnexpectedError(error);
+            const message = error instanceof Error ? error.message : String(error);
+            Logger.logDebug('Clipboard image paste failed', {
+                error: message,
+            }, Logger.LogCategory.EVENT);
+            ErrorHandler.showErrorBanner(
+                'Failed to handle pasted image file.',
+                'error',
+                FAILURE_BANNER_SECONDS * MS_PER_SECOND,
+                { closable: true },
+            );
+        });
+    return true;
+}
+
+function refuseFileReferencePaste({ event }) {
+    event.preventDefault();
+    ErrorHandler.showErrorBanner(
+        'Clipboard contains a file reference/icon preview, not image bytes. Open the image and copy the pixels, then paste again.',
+        'error',
+        FILE_REFERENCE_PASTE_BANNER_SECONDS * MS_PER_SECOND,
+        { closable: true },
+    );
+    return true;
+}
+
+// A pasted URL that lost its tracking parameters, with no HTML to go through
+// the sanitizer: MetaList inserts the cleaned text itself, since the browser
+// would paste the clipboard as it is.
+function pasteCleanedText({ event, plainText }) {
+    event.preventDefault();
+    startSeparateUndoStep();
+    insertPlainTextAtCurrentSelection(plainText);
+    markCurrentNoteDirtyFromPaste('Content marked as dirty due to a paste with tracking parameters removed');
+    return true;
+}
+
+function pasteCopiedNoteAsNewTopNote({ event }) {
+    event.preventDefault();
+    void pasteCopiedNoteIntoNewTopNote()
+        .then((result) => {
+            if (result !== null) {
+                return;
+            }
+            ErrorHandler.showErrorBanner(
+                'Copied note paste did not start because another command is still running.',
+                'error',
+                COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
+                { closable: true },
+            );
+        })
+        .catch((error) => {
+            rethrowUnexpectedError(error);
+            const message = error instanceof Error ? error.message : String(error);
+            Logger.logDebug('Copied note paste into new top note failed', {
+                error: message,
+            }, Logger.LogCategory.EVENT);
+            ErrorHandler.showErrorBanner(
+                'Failed to paste copied note into a new top note.',
+                'error',
+                FAILURE_BANNER_SECONDS * MS_PER_SECOND,
+                { closable: true },
+            );
+        });
+    return true;
+}
+
+function pasteSanitizedHtml({ event, html, plainText, offersFormat }) {
+    const pasteEventSnapshot = buildClipboardPasteEventSnapshot(
+        html, plainText, event.clipboardData.getData('vscode-editor-data'),
+    );
+    const selectionRange = getSelectionRangeSnapshot();
+    let formattedOffer = null;
+    if (offersFormat) {
+        formattedOffer = planFormattedInlinePasteOffer(html, plainText);
     }
+    event.preventDefault();
+    void sanitizeAndInsertExternalPaste(pasteEventSnapshot, selectionRange)
+        .then((inserted) => {
+            Logger.logDebug('External HTML paste sanitized and inserted', {
+                inserted,
+                htmlLength: html.length,
+            }, Logger.LogCategory.EVENT);
+
+            if (inserted && !ModeContext.isDirty) {
+                markCurrentNoteDirtyFromPaste('Content marked as dirty due to sanitized external paste');
+            }
+            if (inserted && formattedOffer !== null && ModeContext.isEditingNote(formattedOffer.record.noteId)) {
+                offerGuessedFormat(formattedOffer);
+            }
+        })
+        .catch((error) => {
+            rethrowUnexpectedError(error);
+            const message = error instanceof Error ? error.message : String(error);
+            Logger.logDebug('External HTML paste sanitization failed', {
+                error: message,
+                htmlLength: html.length,
+            }, Logger.LogCategory.EVENT);
+            ErrorHandler.showErrorBanner(
+                'Failed to sanitize pasted HTML.',
+                'error',
+                FAILURE_BANNER_SECONDS * MS_PER_SECOND,
+                { closable: true },
+            );
+        });
+    return true;
+}
+
+function pasteExternalContentAsNewTopNote({ event, html, plainText, facts }) {
+    const pasteEventSnapshot = buildClipboardPasteEventSnapshot(
+        html, plainText, event.clipboardData.getData('vscode-editor-data'),
+    );
+    event.preventDefault();
+    void pasteExternalContentIntoNewTopNote(pasteEventSnapshot, plainText, facts.isPlainPaste)
+        .then((result) => {
+            if (result === null) {
+                ErrorHandler.showErrorBanner(
+                    'Paste did not start because another command is still running.',
+                    'error',
+                    COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
+                    { closable: true },
+                );
+                return;
+            }
+            Logger.logDebug('External content pasted into new top note', {
+                inserted: result.inserted,
+                autoTaggedPasswordPaste: result.autoTaggedPasswordPaste,
+            }, Logger.LogCategory.EVENT);
+        })
+        .catch((error) => {
+            rethrowUnexpectedError(error);
+            const message = error instanceof Error ? error.message : String(error);
+            Logger.logDebug('External paste into new top note failed', {
+                error: message,
+            }, Logger.LogCategory.EVENT);
+            ErrorHandler.showErrorBanner(
+                'Failed to paste into a new top note.',
+                'error',
+                FAILURE_BANNER_SECONDS * MS_PER_SECOND,
+                { closable: true },
+            );
+        });
+    return true;
 }
 
 function getTabContextItem(target) {
