@@ -130,6 +130,10 @@ export async function checkAiSelectedNote(page) {
     });
     assert.deepEqual(outsideButtons, []);
     await page.click('#ai-chat-close');
+    // The chat goes once its setting is saved. Until then its toggle still reads it as shown, and
+    // a click on the toggle asks to hide it again: the chat stayed closed, and the click on its
+    // input further down found nothing to click (GitHub, Chrome, 2026-11-25).
+    await page.waitForFunction(() => !document.body.classList.contains('pref-show-ai-chat'));
     await checkSelected(ids[1]);
     // Closing the chat moves its toggle button from beside the panel to the
     // rail within a frame; a click aimed while it moves lands on the notes.
@@ -147,6 +151,7 @@ export async function checkAiSelectedNote(page) {
         requestAnimationFrame(check);
     }), {}, TOGGLE_SETTLED_FRAMES);
     await page.click('#chat-toggle-button');
+    await page.waitForFunction(() => document.body.classList.contains('pref-show-ai-chat'));
     await checkSelected(ids[1]);
     // Explicitly leaving the note still clears selection for a later chat turn. Escape once the
     // note is edited: before that it closes the chat instead (Firefox, CI, 2026-11-15).
