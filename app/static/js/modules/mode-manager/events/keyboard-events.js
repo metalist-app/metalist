@@ -151,7 +151,8 @@ import { scrollNoteIntoView } from '../services/scroll-restoration-service.js';
 import { shouldDeleteSelectedNoteFromKeyboard } from '../services/note-delete-shortcut-policy-service.js';
 import { PASTE, decidePaste } from '../services/paste-policy-service.js';
 import {
-    ENTER, ESCAPE, SHORTCUT, decideEnter, decideEscape, decideShortcut, isKeyLeftToTextBox, needsServer,
+    CARET_BACK, ENTER, ESCAPE, SHORTCUT, TAG_BAR_FOCUS, decideCaretBack, decideEnter, decideEscape, decideShortcut,
+    decideTagBarFocus, isKeyLeftToTextBox, needsServer,
 } from '../services/key-shortcut-policy-service.js';
 import {
     hideSearchContextsOverlay,
@@ -704,7 +705,14 @@ function handleToggleTagBarFocusShortcut(event) {
         throw new Error('handleToggleTagBarFocusShortcut called without an event object');
     }
 
-    if (!ModeContext.isEditing || !ModeContext.currentNoteId) {
+    const activeElement = document.activeElement;
+    const move = decideTagBarFocus({
+        isEditing: ModeContext.isEditing,
+        hasCurrentNote: Boolean(ModeContext.currentNoteId),
+        isInTagBar: Boolean(activeElement && activeElement.classList
+            && activeElement.classList.contains('note-tag-bar-input')),
+    });
+    if (move === TAG_BAR_FOCUS.NOTHING) {
         return;
     }
 
@@ -714,12 +722,7 @@ function handleToggleTagBarFocusShortcut(event) {
     const currentNoteId = ModeContext.currentNoteId;
     const noteElement = DOMUtils.getNoteById(currentNoteId);
 
-    const activeElement = document.activeElement;
-    const activeIsTagInput = activeElement && activeElement.classList
-        ? activeElement.classList.contains('note-tag-bar-input')
-        : false;
-
-	    if (activeIsTagInput) {
+	    if (move === TAG_BAR_FOCUS.TO_TEXT) {
 	        const tagInput = noteElement.querySelector('.note-tag-bar-input');
 	        if (!tagInput) {
 	            throw new Error('Expected tag input to exist when toggling focus back to content');
@@ -743,25 +746,25 @@ function handleToggleTagBarFocusShortcut(event) {
         }
         contentElement.focus();
 
-        if (savedSelection !== null && savedSelection.noteId === currentNoteId) {
-            const range = savedSelection.range;
-            const startOk = range.startContainer && contentElement.contains(range.startContainer);
-            const endOk = range.endContainer && contentElement.contains(range.endContainer);
-            if (startOk && endOk) {
-                const selection = window.getSelection();
-                if (!selection) {
-                    throw new Error('No selection available when restoring editor range');
-                }
-                selection.removeAllRanges();
-                selection.addRange(range);
-                return;
+        const hasSavedForThisNote = savedSelection !== null && savedSelection.noteId === currentNoteId;
+        const caretBack = decideCaretBack({
+            hasSavedForThisNote,
+            isRangeStillInText: hasSavedForThisNote && isRangeInside(savedSelection.range, contentElement),
+            hasOffset: hasSavedForThisNote && Number.isInteger(savedSelection.cursorOffset),
+        });
+        if (caretBack === CARET_BACK.SAVED_RANGE) {
+            const selection = window.getSelection();
+            if (!selection) {
+                throw new Error('No selection available when restoring editor range');
             }
-            if (Number.isInteger(savedSelection.cursorOffset)) {
-                DOMUtils.focusNote(noteElement, savedSelection.cursorOffset);
-                return;
-            }
+            selection.removeAllRanges();
+            selection.addRange(savedSelection.range);
+            return;
         }
-
+        if (caretBack === CARET_BACK.SAVED_OFFSET) {
+            DOMUtils.focusNote(noteElement, savedSelection.cursorOffset);
+            return;
+        }
         DOMUtils.focusNoteEdge(noteElement, 'end');
         return;
     }
@@ -797,6 +800,11 @@ function handleToggleTagBarFocusShortcut(event) {
     tagInput.focus();
     const end = tagInput.value.length;
     tagInput.setSelectionRange(end, end);
+}
+
+function isRangeInside(range, element) {
+    return Boolean(range.startContainer && element.contains(range.startContainer)
+        && range.endContainer && element.contains(range.endContainer));
 }
 
 function revealCaretForCurrentNote() {

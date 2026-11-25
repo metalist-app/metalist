@@ -214,3 +214,45 @@ export function decideEnter({ isEditing, isSearchBoxFocused, isTabListCreateActi
     }
     return { action: ENTER.NEW_NOTE, leavesSearch: isSearching };
 }
+
+export const TAG_BAR_FOCUS = Object.freeze({
+    // Nothing is being edited: Tab is left alone.
+    NOTHING: 'nothing',
+    // From the tag bar back to the note's text.
+    TO_TEXT: 'toText',
+    // From the note's text to its tag bar.
+    TO_TAG_BAR: 'toTagBar',
+});
+
+/** Where Tab moves the caret while a note is edited. `isInTagBar`: the caret is in a tag bar. */
+export function decideTagBarFocus({ isEditing, hasCurrentNote, isInTagBar }) {
+    requireBooleans('Tag bar focus', { isEditing, hasCurrentNote, isInTagBar });
+    if (!isEditing || !hasCurrentNote) {
+        return TAG_BAR_FOCUS.NOTHING;
+    }
+    return oneOf(isInTagBar, TAG_BAR_FOCUS.TO_TEXT, TAG_BAR_FOCUS.TO_TAG_BAR);
+}
+
+export const CARET_BACK = Object.freeze({
+    // The selection the text had when Tab left it.
+    SAVED_RANGE: 'savedRange',
+    // The same place counted in characters: the saved selection's nodes were redrawn.
+    SAVED_OFFSET: 'savedOffset',
+    END: 'end',
+});
+
+/**
+ * Where the caret lands in the text when Tab comes back from the tag bar. `hasSavedForThisNote`:
+ * a selection was saved when Tab left this note's text. `isRangeStillInText`: both its ends are
+ * still in the text. `hasOffset`: its place was also counted in characters.
+ */
+export function decideCaretBack({ hasSavedForThisNote, isRangeStillInText, hasOffset }) {
+    requireBooleans('Caret back', { hasSavedForThisNote, isRangeStillInText, hasOffset });
+    if (!hasSavedForThisNote) {
+        return CARET_BACK.END;
+    }
+    if (isRangeStillInText) {
+        return CARET_BACK.SAVED_RANGE;
+    }
+    return oneOf(hasOffset, CARET_BACK.SAVED_OFFSET, CARET_BACK.END);
+}
