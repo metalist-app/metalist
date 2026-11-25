@@ -141,7 +141,7 @@ The event files mixed "what key was pressed" with "what should happen". The seco
 
 Two bugs came out of writing the tables, both a click going ahead while disconnected: on a note's bullet row, and on a proposed tag's ✓ or ✕. Both are refused now.
 
-Not done: retiring the tests that read source files as text (71 files on 2026-11-16, 34 of which ran nothing). They break on a rename and cannot catch wrong behavior; each can go once a case table covers what it checked.
+Not done, and not done by this alone: retiring the tests that read source files as text (68 files on 2026-11-25, 30 of which run no app code; 6 of those 30 read the three event files, the rest read CSS, templates and dialogs). They break on a rename and cannot catch wrong behavior. A case table covers a decision; these tests check wiring (which selector is read, which function is called, in what order), so each needs a test that runs the handler before it can go.
 
 ## More logic that could move to the server
 
