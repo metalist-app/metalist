@@ -94,18 +94,13 @@ function buildHarness() {
         captureViewportRoot: () => null, holdViewportRoot() {},
         measureVisibleRootRange: () => null,
     };
-    const uiFunctionNames = ['actionRefreshAndMaybeSelect'];
-    if (/function resolveVisibleRootRange\(/.test(uiSource)) uiFunctionNames.push('resolveVisibleRootRange');
-    if (/function waitForViewRequestIdle\(/.test(uiSource)) uiFunctionNames.push('waitForViewRequestIdle');
+    const uiFunctionNames = ['actionRefreshAndMaybeSelect', 'resolveVisibleRootRange', 'waitForViewRequestIdle'];
     const uiActions = new Function(
         ...Object.keys(uiDependencies),
         `${uiNamedConstants}\n${uiFunctionNames.map((name) => extractFunction(uiSource, name)).join('\n')}\nreturn { ${uiFunctionNames.join(', ')} };`,
     )(...Object.values(uiDependencies));
 
-    const switchFunctionNames = ['switchToTabContext'];
-    if (/function settleViewRequestsBeforeTabChange\(/.test(keyboardSource)) {
-        switchFunctionNames.push('settleViewRequestsBeforeTabChange');
-    }
+    const switchFunctionNames = ['switchToTabContext', 'settleViewRequestsBeforeTabChange'];
     const switchSource = switchFunctionNames.map((name) => extractFunction(keyboardSource, name)).join('\n')
         .replaceAll("await import('../actions/ui-actions.js')", 'await loadUiActions()');
     const switchDependencies = {
