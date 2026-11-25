@@ -257,7 +257,16 @@ async function checkNamespaceSwitchStaysInTab(context, page) {
     assert.equal(arrived.path, '/', 'The switch arrives on the namespace login screen');
     await assertLoginScreenUsesFullWidth(page, 'login screen after switching namespace');
 
-    await page.goBack({waitUntil: 'domcontentloaded', timeout: 30000});
+    // Back, as the Back button does it. Firefox gives its own remote Back step one second to show
+    // in its history and fails it after that ("History was not updated", GitHub, macOS,
+    // 2026-11-25), so the check goes Back in the page and waits for the page it came from, told
+    // apart by a mark left on the one it leaves.
+    await page.evaluate(() => {
+      window.leftByBack = true;
+      history.back();
+    });
+    await page.waitForFunction(() => window.leftByBack !== true
+      && document.querySelector('#login-panel[data-revealed="true"] #login-password') !== null, {timeout: 30000});
     await page.waitForSelector('#login-panel[data-revealed="true"] #login-password', {visible: true, timeout: 30000});
     const back = await loginState();
     assert.equal(back.selected, reloaded.selected, 'Back returns to the previous namespace');
