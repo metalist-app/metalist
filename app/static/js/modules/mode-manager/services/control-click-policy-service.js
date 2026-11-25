@@ -100,3 +100,25 @@ export function decideShellRunClick({ isEditing, isConnected, isRunning, isNoteL
     }
     return CONTROL_CLICK.ACT;
 }
+
+export const TAG_PROPOSAL_CLICK = Object.freeze({
+    // Disconnected: the click is taken and nothing happens.
+    REFUSE_DISCONNECTED: 'refuseDisconnected',
+    ACCEPT: 'accept',
+    REJECT: 'reject',
+});
+
+/**
+ * A click on a proposed tag's ✓ or ✕ in the note being edited. Both change the note on the
+ * server, so neither works while disconnected.
+ */
+export function decideTagProposalClick({ isAccept, isConnected }) {
+    requireBooleans('Tag proposal click', { isAccept, isConnected });
+    if (!isConnected) {
+        return TAG_PROPOSAL_CLICK.REFUSE_DISCONNECTED;
+    }
+    if (isAccept) {
+        return TAG_PROPOSAL_CLICK.ACCEPT;
+    }
+    return TAG_PROPOSAL_CLICK.REJECT;
+}

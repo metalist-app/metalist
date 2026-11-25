@@ -42,8 +42,8 @@ import {
     NOTE_SHELL_PRESS, decideNoteClick, decideNoteShellPress, opensNote,
 } from '../services/note-shell-press-policy-service.js';
 import {
-    CONTROL_CLICK, VIEW_CHIP_CLICK, VIEW_CHIP_PART,
-    decideEmbedArrowPress, decideGallerySwitchClick, decideShellRunClick, decideViewChipClick,
+    CONTROL_CLICK, TAG_PROPOSAL_CLICK, VIEW_CHIP_CLICK, VIEW_CHIP_PART,
+    decideEmbedArrowPress, decideGallerySwitchClick, decideShellRunClick, decideTagProposalClick, decideViewChipClick,
 } from '../services/control-click-policy-service.js';
 import {
     FOLD_ARROW, FOLD_ARROW_PRESS, decideChildrenDotsClick, decideFoldArrowAction, decideFoldArrowPress,
@@ -1693,11 +1693,22 @@ function handleClick(event) {
         }
         event.preventDefault();
         event.stopPropagation();
+        // Decided in control-click-policy-service.js, where every case is tested.
+        const proposalClick = decideTagProposalClick({
+            isAccept: action === 'accept', isConnected: ModeContext.isConnected,
+        });
+        if (proposalClick === TAG_PROPOSAL_CLICK.REFUSE_DISCONNECTED) {
+            Logger.logNoop('Tag proposal click ignored while disconnected from server', {
+                eventType: event.type,
+                isConnected: false,
+            });
+            return;
+        }
         void CommandGate.run(`tagProposal.${action}`, async () => {
             // Saves typed text and tags first (it skips when nothing changed), so
             // the refresh shows the accepted tag beside what was typed.
             await actionSaveNote(noteId);
-            if (action === 'accept') {
+            if (proposalClick === TAG_PROPOSAL_CLICK.ACCEPT) {
                 await NotesAPI.acceptTagProposal(noteId, proposal);
             } else {
                 await NotesAPI.rejectTagProposal(noteId, proposal);
@@ -1708,7 +1719,7 @@ function handleClick(event) {
                 context: `tagProposal.${action}`,
                 keepEditingFocus: true,
             });
-            if (action === 'accept') {
+            if (proposalClick === TAG_PROPOSAL_CLICK.ACCEPT) {
                 placeTagBarCaretAfterLastTag(DOMUtils.getNoteById(noteId));
             }
         });
