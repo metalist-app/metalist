@@ -299,6 +299,13 @@ Stored note bodies use a strict shared allowlist in
 - The server independently sanitizes every create, update, restore, and legacy
   model write with nh3 before encryption/database persistence. Browser output
   is never trusted as the authoritative check.
+- The two keep the same of every attribute value: the browser's verdict on each
+  allowed attribute with a list of values is recorded by
+  `tests/unit/note_attribute_rules_agree.test.mjs`, and
+  `tests/unit/test_note_attribute_rules_agree.py` checks the server's whole
+  cleaning against each. An address (`href`, `src`) is kept without outer spaces
+  and never empty, and `data:` only as an image's own picture, never a link's
+  target.
 - Rows stored some other way (before sanitizing existed, under an earlier
   sanitizer, by a restore or an import) are sanitized
   once, at the first unlock of a database without the record for the current

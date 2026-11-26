@@ -143,6 +143,8 @@ Unclosed comments behave like unclosed wrappers:
 - Once there is content (e.g. `/*comment`), the tag bar warns.
 - Unclosed comments are omitted from the saved tag string and are removed when leaving the tag bar.
 
+A comment belongs between scopes, not inside one. Typed inside a scope, its `/` is removed as it is typed. Pasted inside a closed scope, it moves to just after the scope, in the bar and in what is saved: `[a /*why*/ b]` becomes `[a b] /*why*/` (2026-11-26; before, the scope and its first tag were lost). `moveCommentsOutOfScopes` in `tag-syntax-service.js`; `tests/unit/tag_rules_agree.test.mjs`.
+
 ## Tag Suggestions
 - Suggestions appear only while the tag bar input is focused.
 - Enter and the arrow keys act only on a suggestion list built for the text in the tag bar. While the list for what you just typed is on its way, the one on screen is for older text: Enter then closes it and leaves what you typed alone, and the arrows wait for the new list.

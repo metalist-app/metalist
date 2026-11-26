@@ -170,6 +170,17 @@ Costs to weigh:
 
 Order, if this is taken up: the two with rules already on the server first (search and tag syntax), because they remove duplication; then paste cleaning and format guessing; then formatting removal. Reminders and the command list are independent and can go at any time.
 
+### What was done instead, for the rules written twice (2026-11-26)
+
+Looked at first for search syntax: most of the browser's module works on each keystroke (it rewrites the box, keeps the caret, closes an open quote), so only about 200 of its 909 lines could leave, at the price of a request per pause in typing and an answer arriving late into the search box. Nothing moved. The risk the move was meant to remove, the two copies drifting apart, is now a failing test:
+
+- The browser's verdict on a list of inputs is written into a file by a JavaScript test, which fails when the browser stops giving it; a Python test checks the server against every line. A change to either copy that the other does not follow fails one of the two. After an intended change, the JavaScript test's header says how to write the file again.
+- Search: `search_rules_agree.test.mjs`, `test_search_rules_agree.py` (the server accepts every search the browser would send). It found three the server refused: a quote holding only spaces, a quoted value holding only spaces, and a page load with `tag OR *`.
+- Tag text: `tag_rules_agree.test.mjs`, `test_tag_rules_agree.py` (the server splits saved tag text into the browser's pieces, scopes and tag names). No disagreement; a comment pasted inside a scope lost the scope (`docs/ui/tag-bar.md`, Comments).
+- Note attribute values: `note_attribute_rules_agree.test.mjs`, `test_note_attribute_rules_agree.py` (the server keeps of each value what the browser keeps). Five kinds differed (`docs/security/README.md`).
+
+The rest of the table is not two copies of rules that can disagree about one input: the model list and the command list are copied lists, and format guessing, formatting removal and reminders exist only in the browser.
+
 ## Considered, and not done
 
 - **One active view at a time** (the first version's opening proposal): another view opened meanwhile would show "MetaList is in use on your Mac" and be read-only until it took over, which would have removed edit locks and live merging. Dropped 2026-11-25 (the maintainer): it was a way out of the two-views bugs of early November, and idea 1 fixed their cause. Several views editing at once works, and this would only take it away.

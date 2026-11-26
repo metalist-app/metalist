@@ -94,6 +94,7 @@ _MATHML_VARIANTS = frozenset(
 _MATHML_NOTATIONS = frozenset(
     {"box", "downdiagonalstrike", "horizontalstrike", "updiagonalstrike"}
 )
+_ADDRESS_ATTRIBUTES = frozenset({"href", "src"})
 
 
 @lru_cache(maxsize=1)
@@ -339,11 +340,18 @@ def sanitize_note_attribute(tag_name: str, attribute_name: str, value: str) -> s
     policy = load_note_html_policy()
     if attribute_name == "style":
         return _sanitize_style(raw_style=value, tag_name=tag_name, policy=policy)
-    if attribute_name == "src" and value.lstrip().casefold().startswith("data:"):
-        if tag_name != "img":
+    if attribute_name in _ADDRESS_ATTRIBUTES:
+        # As the browser cleans it (note-html-sanitizer.js): no outer spaces, no empty
+        # address, and data: only as an image's own picture, never a link's target.
+        address = value.strip()
+        if address == "":
             return None
-        if not _is_safe_data_image(value, max_bytes=policy["max_data_image_bytes"]):
-            return None
+        if address.casefold().startswith("data:"):
+            if attribute_name != "src" or tag_name != "img":
+                return None
+            if not _is_safe_data_image(address, max_bytes=policy["max_data_image_bytes"]):
+                return None
+        return address
     return _sanitize_scalar_attribute(
         tag_name=tag_name,
         attribute_name=attribute_name,

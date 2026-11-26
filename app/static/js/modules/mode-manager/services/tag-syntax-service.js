@@ -529,6 +529,88 @@ function analyzeUnclosedWrapperTokenInfo(token) {
     };
 }
 
+const NOT_FOUND = -1;
+
+/**
+ * Where the scope opened at openIndex closes, reading past the comments inside it: its text
+ * without them, the comments, and the index after it. null when it never closes.
+ */
+function readScopeLeavingComments(text, openIndex) {
+    const opener = text[openIndex];
+    const closer = TAG_WRAPPER_PAIRS.get(opener);
+    let depth = 0;
+    while (openIndex + depth < text.length && text[openIndex + depth] === opener && depth < MAX_WRAPPER_DEPTH) {
+        depth += 1;
+    }
+    const closing = closer.repeat(depth);
+    let scope = opener.repeat(depth);
+    const comments = [];
+    let index = openIndex + depth;
+    while (index < text.length) {
+        if (text.startsWith(COMMENT_OPEN, index)) {
+            const closeIndex = text.indexOf(COMMENT_CLOSE, index + COMMENT_OPEN.length);
+            if (closeIndex === NOT_FOUND) {
+                return null;
+            }
+            comments.push(text.slice(index, closeIndex + COMMENT_CLOSE.length));
+            // The tags either side of it stay two tags, with or without spaces typed.
+            scope += ' ';
+            index = closeIndex + COMMENT_CLOSE.length;
+            continue;
+        }
+        scope += text[index];
+        index += 1;
+        if (scope.endsWith(closing)) {
+            return { scope, comments, nextIndex: index };
+        }
+    }
+    return null;
+}
+
+// The tag text with each comment typed inside a closed scope moved to just after the scope:
+// "[a COMMENT b]" is "[a b] COMMENT" (agreed 2026-11-26). Read as scanTagBarSegments reads
+// it, a comment there ends the scope early, and the scope and its first tags were lost on
+// saving. A scope never closed is left as typed.
+function moveCommentsOutOfScopes(text) {
+    let output = '';
+    let isTokenStart = true;
+    let index = 0;
+    while (index < text.length) {
+        if (text.startsWith(COMMENT_OPEN, index)) {
+            const closeIndex = text.indexOf(COMMENT_CLOSE, index + COMMENT_OPEN.length);
+            if (closeIndex === NOT_FOUND) {
+                return output + text.slice(index);
+            }
+            output += text.slice(index, closeIndex + COMMENT_CLOSE.length);
+            index = closeIndex + COMMENT_CLOSE.length;
+            isTokenStart = true;
+            continue;
+        }
+        if (isTokenStart && TAG_WRAPPER_OPENERS.has(text[index])) {
+            const closed = readScopeLeavingComments(text, index);
+            if (closed !== null && closed.comments.length > 0) {
+                output += `${closed.scope} ${closed.comments.join(' ')}`;
+                if (closed.nextIndex < text.length && !isWhitespace(text[closed.nextIndex])) {
+                    output += ' ';
+                }
+                index = closed.nextIndex;
+                isTokenStart = true;
+                continue;
+            }
+        }
+        if (!isTokenStart && opensValue(text, index)) {
+            const { end } = quotedValueEnd(text, index);
+            output += text.slice(index, end);
+            index = end;
+            continue;
+        }
+        isTokenStart = isWhitespace(text[index]);
+        output += text[index];
+        index += 1;
+    }
+    return output;
+}
+
 function enforceTagBarInputInternal(rawInput, options) {
     if (typeof rawInput !== 'string') {
         throw new Error('enforceTagBarInputInternal expects a string');
@@ -536,7 +618,7 @@ function enforceTagBarInputInternal(rawInput, options) {
 
     const allowTrailingCommentStart = Boolean(options && options.allowTrailingCommentStart);
     // One Unicode form, so tags that look the same are the same (tag-characters.js).
-    const text = normalizeText(rawInput);
+    const text = moveCommentsOutOfScopes(normalizeText(rawInput));
 
     let output = '';
     let currentToken = '';
@@ -921,10 +1003,15 @@ export function analyzeTagBarInput(rawInput) {
                 }
             }
         }
-        sanitizedSegments.push(sanitizedToken);
+        // A piece cut off by a comment inside a scope ([a /*c*/ b]) keeps its inner space:
+        // without it the saved text holds one space between pieces, and saves the same again.
+        const savedToken = sanitizedToken.trim();
+        if (savedToken !== '') {
+            sanitizedSegments.push(savedToken);
+        }
     }
 
-    const sanitizedText = sanitizedSegments.join(' ').trim();
+    const sanitizedText = sanitizedSegments.join(' ');
 
     if (unclosedCommentText) {
         normalizedSegments.push(unclosedCommentText);

@@ -371,12 +371,12 @@ export function sanitizePastedImageSourceUrl(rawValue) {
     return trimmed;
 }
 
-function isSafeLengthValue(value) {
-    if (typeof value !== 'string') {
-        throw new Error('isSafeLengthValue expects string input');
-    }
-    return /^-?\d+(?:\.\d+)?(?:px|em|rem|%)$/.test(value);
-}
+// The values a style may hold are the server's (app/security/note_html.py), which cleans every
+// note again before storing it: a value kept here and dropped there shows until the note is
+// saved, then is gone. tests/unit/note_attribute_rules_agree.test.mjs holds the two together.
+const BLOCK_LENGTH_PATTERN = /^(?:0|\d+(?:\.\d+)?(?:px|em|rem|%|vh|vw))$/i;
+const IMAGE_LENGTH_PATTERN = /^(?:auto|0|\d+(?:\.\d+)?(?:px|em|rem|%|vh|vw))$/i;
+const VERTICAL_ALIGN_PATTERN = /^(?:baseline|sub|super|text-top|text-bottom|middle|top|bottom|0|[-+]?\d+(?:\.\d+)?(?:px|em|rem|%))$/i;
 
 function isSafeStyleValue(propertyName, propertyValue) {
     if (typeof propertyName !== 'string') {
@@ -393,25 +393,19 @@ function isSafeStyleValue(propertyName, propertyValue) {
         return /^(?:normal|italic|oblique)$/i.test(propertyValue);
     }
     if (propertyName === 'white-space') {
-        return /^(?:normal|pre|pre-wrap|pre-line|nowrap|break-spaces)$/i.test(propertyValue);
+        return /^(?:normal|pre|pre-wrap|pre-line|break-spaces)$/i.test(propertyValue);
     }
     if (propertyName === 'text-decoration' || propertyName === 'text-decoration-line') {
         return /^(?:none|underline|line-through|overline)(?:\s+(?:underline|line-through|overline))*$/i.test(propertyValue);
     }
     if (propertyName === 'vertical-align') {
-        if (/^(?:baseline|middle|top|bottom|text-top|text-bottom|sub|super)$/i.test(propertyValue)) {
-            return true;
-        }
-        return isSafeLengthValue(propertyValue);
+        return VERTICAL_ALIGN_PATTERN.test(propertyValue);
     }
     if (propertyName === 'width' || propertyName === 'height' || propertyName === 'max-width' || propertyName === 'max-height') {
-        if (propertyValue === 'auto') {
-            return true;
-        }
-        return isSafeLengthValue(propertyValue);
+        return IMAGE_LENGTH_PATTERN.test(propertyValue);
     }
     if (propertyName === 'margin-left' || propertyName === 'padding-left' || propertyName === 'text-indent') {
-        return isSafeLengthValue(propertyValue);
+        return BLOCK_LENGTH_PATTERN.test(propertyValue);
     }
 
     return false;
