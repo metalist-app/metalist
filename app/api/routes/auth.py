@@ -831,7 +831,7 @@ def auth_status(
         # them again (multi-view editing step 3).
         "search_contexts_revision": tab_state_store.shared_revision(view_id=asking_view_id),
         # Notes and searches being edited in a view: the others show markers (multi-view step 4).
-        "edit_locks_revision": edit_locks.revision(),
+        "edit_locks_revision": edit_locks.revision(view_id=asking_view_id),
         "edit_lock": edit_lock,
         "client_preferences": client_preferences,
     }

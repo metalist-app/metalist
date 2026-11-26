@@ -142,7 +142,7 @@ Agreed, not built (2026-10-26): several views on one vault at once, each signed 
 
 ## Edit Locks (built 2026-11-14)
 - Every view response also carries `lockedRoots` (root id → where another view edits it: "in another tab", "on your phone", "on another computer"), `editLockRefused` (`{}`, or `{rootId, lockedWhere}` when the edit this request asked for belongs to another view: the response is built for viewing and the browser leaves edit mode and opens the root's marker) and `editedRootMovedElsewhere` (another view moved the edited root: it is kept in place, `keep_edited_root_in_place`, until editing ends).
-- The status check sends `X-Metalist-Editing` (the note being edited, or empty) and answers `edit_locks_revision` (a lock taken, released or lapsed: views refresh their markers) and `edit_lock` (`{rootId, takenWhere, maySave}` once, when another view took this view's root over).
+- The status check sends `X-Metalist-Editing` (the note being edited, or empty) and answers `edit_locks_revision` (another view's lock taken, released, lapsed or taken over: views refresh their markers; the asking view's own start and end of editing are left out since 2026-11-26, because they change no marker it shows and made it draw its whole list again a second after every edit, `EditLocks.revision(view_id=...)`) and `edit_lock` (`{rootId, takenWhere, maySave}` once, when another view took this view's root over).
 - Rules and cases: `docs/design/multi-view-editing.md`, "Step 4's cases"; server `app/services/edit_locks.py`, browser `edit-lock-service.js`.
 
 ## Reconciliation Efficiency
