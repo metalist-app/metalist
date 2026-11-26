@@ -142,15 +142,14 @@ def test_a_tag_with_no_evidence_is_listed_for_its_use(monkeypatch: pytest.Monkey
     assert reasons["cooking"] == ("Listed by use: you've tagged 12 notes with it",)
 
 
-def test_a_tag_whose_words_appear_too_sparsely_to_count(monkeypatch: pytest.MonkeyPatch) -> None:
-    # One of three words is too little to name the tag; the part that is there is still said.
+def test_one_word_of_a_long_tag_in_the_note_is_said_as_partly_naming_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    # One of three words is enough to offer the tag (2026-11-26), and is what the reason says.
     rows = [(f"e{index}", "exercises") for index in range(5)] + [("l1", "low-intensity-exercise"), ("l2", "low-intensity-exercise")]
     _use(monkeypatch, rows=rows, ontology=_EmptyOntology())
     reasons = _reasons(anchors=[], prefix="exer", content="Gentle exercise today")
     assert reasons["low-intensity-exercise"] == (
-        'Matches what you typed: "exer"',
-        'Part of its name is in this note\'s text: "exercise"',
-        "Listed by use: you've tagged 2 notes with it",
+        'Partly named in this note: "exercise"',
+        "You've tagged 2 notes with it",
     )
 
 

@@ -55,7 +55,6 @@ _EARLY_POSITION_BONUS = 100
 _NOTE_TEXT_MATCH_BASE_SCORE = 20000
 _MIN_DIRECT_LITERAL_TERM_LENGTH = 2
 # A term of at least this many segments, one of them a number, needs only one matched segment.
-_MIN_NUMBERED_TERM_SEGMENT_COUNT = 3
 # A suggestion reason quotes at most this many sets of shared tags (ContextOverlap).
 _MAX_SHARED_TAG_SETS = 2
 
@@ -576,41 +575,10 @@ def _collect_exact_synonym_content_hits(
 
 
 def _term_has_required_content_overlap(*, term: str, content_token_set: FrozenSet[str]) -> bool:
-    segments = tuple(dict.fromkeys(list_significant_content_match_segments(term)))
-    if not segments:
-        return False
-    raw_segments = split_tag_term_segments(term)
-    raw_segment_count = len(raw_segments)
-    non_numeric_segment_count = sum(1 for segment in raw_segments if not segment.isdecimal())
-    required_matched_segment_count = max(1, min(len(segments), non_numeric_segment_count - 1))
-    matched_segment_count = sum(1 for segment in segments if segment in content_token_set)
-    if matched_segment_count >= required_matched_segment_count:
-        return True
-    has_numeric_segment = any(segment.isdigit() for segment in raw_segments)
-    return raw_segment_count >= _MIN_NUMBERED_TERM_SEGMENT_COUNT and has_numeric_segment and matched_segment_count > 0
-
-
-def _collect_undercovered_content_overlap_terms(
-    *,
-    candidate_terms: Iterable[str],
-    context: NormalizedContentMatchContext,
-) -> FrozenSet[str]:
-    content_token_set = frozenset(context.token_positions)
-    if not content_token_set:
-        return frozenset()
-
-    undercovered_terms: set[str] = set()
-    for term in candidate_terms:
-        segments = tuple(dict.fromkeys(list_significant_content_match_segments(term)))
-        if not segments:
-            continue
-        matched_segment_count = sum(1 for segment in segments if segment in content_token_set)
-        if matched_segment_count <= 0:
-            continue
-        required_matched_segment_count = max(1, len(segments) - 1)
-        if matched_segment_count < required_matched_segment_count:
-            undercovered_terms.add(term)
-    return frozenset(undercovered_terms)
+    """Whether the note's text holds one of the tag's meaningful words: one is enough, whatever
+    the tag's length (the maintainer, 2026-11-26: a note reading "cosmic" is offered
+    cosmic-breakfast-burrito). Small words (of, the) and numbers are not meaningful words."""
+    return any(segment in content_token_set for segment in list_significant_content_match_segments(term))
 
 
 def _rank_terms_by_local_context(
@@ -841,7 +809,6 @@ class _ContentCandidates:
     literal_terms: FrozenSet[str]
     # Representative -> the synonyms the content names exactly, strongest first.
     exact_synonyms: Dict[str, List[TagContentMatch]]
-    undercovered_terms: FrozenSet[str]
 
 
 def _score_content_candidates(
@@ -865,10 +832,6 @@ def _score_content_candidates(
         ontology=ontology,
         suppressed_casefold=suppressed_casefold,
     )
-    undercovered_content_overlap_terms = _collect_undercovered_content_overlap_terms(
-        candidate_terms=candidate_terms,
-        context=context,
-    )
 
     if TAG_SUGGESTION_SUPPRESS_REDUNDANT_CONTENT_VARIANTS:
         active_content_segments = _collect_active_content_match_segments(
@@ -889,7 +852,7 @@ def _score_content_candidates(
 
     return _ContentCandidates(
         candidate_terms, content_match_scores, direct_standalone_literal_terms,
-        exact_synonym_content_hits, undercovered_content_overlap_terms,
+        exact_synonym_content_hits,
     )
 
 
@@ -918,7 +881,7 @@ def _expand_exact_synonyms(
 def _combine_candidate_rankings(
     *, content_terms: List[str], cooccurrence: List[str], local_terms: List[str],
     overlap_terms: List[str], candidate_terms: List[str], has_direct_anchor_context: bool,
-    undercovered_terms: FrozenSet[str], ontology_only_casefold: FrozenSet[str],
+    ontology_only_casefold: FrozenSet[str],
     include_unranked: bool,
 ) -> List[str]:
     seen_terms = set(content_terms)
@@ -940,7 +903,7 @@ def _combine_candidate_rankings(
     if include_unranked:
         unranked_terms = candidate_terms
     for term in unranked_terms:
-        if term in seen_terms or term in undercovered_terms:
+        if term in seen_terms:
             continue
         if term.casefold() in ontology_only_casefold:
             continue
@@ -1734,7 +1697,6 @@ def _suggest_tags(
         content_terms=content_first_with_exact_synonyms, cooccurrence=cooccurrence,
         local_terms=local_first, overlap_terms=overlap_first, candidate_terms=candidate_terms,
         has_direct_anchor_context=bool(anchor_set),
-        undercovered_terms=content_candidates.undercovered_terms,
         ontology_only_casefold=ontology_only_casefold, include_unranked=include_unranked,
     )
 
