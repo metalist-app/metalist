@@ -155,7 +155,8 @@ function maskQuotedValues(term) {
             continue;
         }
         const { normalizedInner, nextIndex } = readQuotedInner(term, index + 1, VALUE_QUOTE);
-        out += normalizedInner.length > 0 ? `${VALUE_QUOTE}${MASKED_VALUE}${VALUE_QUOTE}` : `${VALUE_QUOTE}${VALUE_QUOTE}`;
+        // Spaces alone are no value: the server refuses author=" " as it does author="".
+        out += normalizedInner.trim().length > 0 ? `${VALUE_QUOTE}${MASKED_VALUE}${VALUE_QUOTE}` : `${VALUE_QUOTE}${VALUE_QUOTE}`;
         index = nextIndex;
     }
     return out;
@@ -365,7 +366,8 @@ function closeOpenQuoteTerm(opening, inner, quoteChar, endsInUnfinishedEscape) {
     if (endsInUnfinishedEscape) {
         text = text.slice(0, -1);
     }
-    if (text === '') {
+    // Spaces alone are no text yet: the server refuses " " as it does "".
+    if (text.trim() === '') {
         return '';
     }
     return `${opening}${text}${quoteChar}`;
@@ -554,7 +556,7 @@ export function analyzeSearchQueryInput(typedInput) {
             normalizedTerms.push(closedToken);
             closedTerms.push(closedToken);
 
-            if (normalizedInner.length === 0) {
+            if (normalizedInner.trim().length === 0) {
                 isComplete = false;
                 if (!warningMessage) {
                     warningMessage = 'Enter text inside quotes';
@@ -690,9 +692,11 @@ export function analyzeSearchQueryInput(typedInput) {
         if (!warningMessage) {
             warningMessage = 'OR requires a term after it';
         }
-        while (sanitizedTerms[sanitizedTerms.length - 1] === OR_OPERATOR) {
-            sanitizedTerms.pop();
-        }
+    }
+    // What runs never ends in OR: after "tag OR *" the star is still being typed, and
+    // "tag OR" alone is a search the server refuses.
+    while (sanitizedTerms[sanitizedTerms.length - 1] === OR_OPERATOR) {
+        sanitizedTerms.pop();
     }
 
     // Terms carry no outer spaces, except an open last quote's own text (a trailing
