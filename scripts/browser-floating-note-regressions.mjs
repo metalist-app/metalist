@@ -162,7 +162,9 @@ export async function checkFloatingNotes(page) {
 
   // A live refresh landing after a click in a floating note leaves focus there: it once put focus
   // back in the edited note, and the typing below went there (2026-11-15). The refresh is the one
-  // the edit lock taken here brings, held until the click.
+  // a note changed behind this view's back brings (a tag on the child, saved straight to the
+  // server below), held until the click. Until 2026-11-26 it was the one this view's own edit
+  // lock brought, which no longer comes.
   await page.evaluate(async parent => {
     const {actionSelectNote} = await import('/static/js/modules/mode-manager/actions/selection-actions.js');
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
@@ -182,6 +184,10 @@ export async function checkFloatingNotes(page) {
     };
     window.__restoreFetch = () => { window.fetch = pageFetch; window.__heldView = null; };
   });
+  await page.evaluate(async child => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    await NotesAPI.saveNote(child, 'Floating child original', 'floating-live-refresh');
+  }, fixture.child);
   await page.waitForFunction(() => window.__heldView.asked, {timeout: LIVE_REFRESH_WITHIN_MS});
   const beforeEditor = await page.$eval(`[data-note-id="${fixture.parent}"] > .note-content`, node => node.innerHTML);
   const firstCredential = await windowPoint(page, first, '.meta-credential-value');
