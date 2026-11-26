@@ -921,10 +921,15 @@ export function analyzeTagBarInput(rawInput) {
                 }
             }
         }
-        sanitizedSegments.push(sanitizedToken);
+        // A piece cut off by a comment inside a scope ([a /*c*/ b]) keeps its inner space:
+        // without it the saved text holds one space between pieces, and saves the same again.
+        const savedToken = sanitizedToken.trim();
+        if (savedToken !== '') {
+            sanitizedSegments.push(savedToken);
+        }
     }
 
-    const sanitizedText = sanitizedSegments.join(' ').trim();
+    const sanitizedText = sanitizedSegments.join(' ');
 
     if (unclosedCommentText) {
         normalizedSegments.push(unclosedCommentText);
