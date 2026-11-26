@@ -291,6 +291,10 @@ Stats of a subtree); a search compares them in the super tag form, with a stats 
 - UUIDs in positive terms are treated as direct note targets (including when pasted as `[[UUID]]`).
 - This is additive with normal tag/text matching.
 
+## The Browser And The Server Agree
+
+The search box decides as each key is typed what it holds and what runs (`search-syntax-service.js`); the server parses what runs (`search_query.py`). `tests/unit/search_rules_agree.test.mjs` records the browser's verdict on a list of searches and `tests/unit/test_search_rules_agree.py` checks the server accepts every search the browser would send, so a rule changed on one side only fails a test. A quote or a quoted value holding only spaces is still being typed and runs nothing; what runs never ends in `OR`.
+
 ## Matching Rules
 
 Terms within a clause are AND-ed:
