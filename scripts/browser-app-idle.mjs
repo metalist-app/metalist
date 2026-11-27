@@ -6,6 +6,7 @@
 // fixture), and then never reaches idle again. Runs before any page script, on
 // every load of the page. Times are Date.now(), so the suite's clock compares.
 export async function installRequestMonitor(page) {
+  inputsWaitUntilFree(page);
   await page.evaluateOnNewDocument(() => {
     // lastActivityAt: when a request last started or ended, or a wait last
     // saw MetaList busy.
@@ -362,4 +363,76 @@ export async function waitForPageSettled(page) {
       requestAnimationFrame(check);
     });
   }, {stillForMs: STILL_FOR_MS, deadlineMs: SETTLE_DEADLINE_MS});
+}
+
+// A click MetaList gets while a command or background work has the turn is ignored
+// (docs/ui/command-gate.md). A suite that clicks then has clicked nothing, and fails a step later
+// with no sign of why: four of the five failures GitHub found on one branch were that (2026-11-26:
+// a list drawn again a second after an edit, a save still running, a dialog's closing refresh).
+// So every click of a suite waits until MetaList can take it, here, once, for every suite: the
+// page's click, the mouse's click and press (an element's own click goes through the mouse's).
+// Keys are not held back: typing is taken while a search runs, and waiting between letters would
+// run a search per letter.
+// A step that clicks on purpose while MetaList is busy says so with whileBusy.
+const FREE_WITHIN_MS = 10000;
+
+// Runs in the page. Free: nothing is loading, no command or background work has the turn, and no
+// change made elsewhere is about to be shown. A page that is not MetaList's workspace (the login
+// page, a downloaded file) takes every click.
+async function isFreeForInput() {
+  if (document.querySelector('[data-app-ready="true"]') === null) return true;
+  const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+  const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+  const {isChangeAboutToBeShown} = await import('/static/js/modules/mode-manager/services/live-changes-service.js');
+  return !mode.isLoading && !CommandGate.isBusy() && !CommandGate.isTurnTaken() && !isChangeAboutToBeShown();
+}
+
+const pagesClickingWhileBusy = new WeakSet();
+
+async function untilFreeForInput(page, what) {
+  if (pagesClickingWhileBusy.has(page)) return;
+  const startedAt = Date.now();
+  while (!(await page.evaluate(isFreeForInput))) {
+    if (Date.now() - startedAt > FREE_WITHIN_MS) {
+      throw new Error(`${what}: MetaList stayed busy for ${FREE_WITHIN_MS} ms, so the click would be ignored. `
+        + 'A step that clicks on purpose while MetaList is busy wraps the click in whileBusy(page, ...).');
+    }
+    await new Promise(resolve => setTimeout(resolve, ASK_EVERY_MS));
+  }
+}
+
+function inputsWaitUntilFree(page) {
+  // A click is the driver's own press and release, sent together: it waits once, before both,
+  // and its press is not held back again (held back, the release came first and failed).
+  let clicksUnderWay = 0;
+  const pageClick = page.click.bind(page);
+  const mouseClick = page.mouse.click.bind(page.mouse);
+  const mouseDown = page.mouse.down.bind(page.mouse);
+  const asOneClick = async (what, act) => {
+    await untilFreeForInput(page, what);
+    clicksUnderWay += 1;
+    try {
+      return await act();
+    } finally {
+      clicksUnderWay -= 1;
+    }
+  };
+  page.click = (...given) => asOneClick('page.click', () => pageClick(...given));
+  page.mouse.click = (...given) => asOneClick('mouse.click', () => mouseClick(...given));
+  // A press on its own starts a drag or a held press.
+  page.mouse.down = async (...given) => {
+    if (clicksUnderWay === 0) await untilFreeForInput(page, 'mouse.down');
+    return mouseDown(...given);
+  };
+}
+
+// For a step that clicks on purpose while MetaList is busy (a second click during a command, a
+// click while an answer is held back): its clicks are sent at once.
+export async function whileBusy(page, act) {
+  pagesClickingWhileBusy.add(page);
+  try {
+    return await act();
+  } finally {
+    pagesClickingWhileBusy.delete(page);
+  }
 }

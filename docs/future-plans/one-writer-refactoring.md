@@ -127,6 +127,8 @@ What it took to get there, each found by a suite that then never became idle or 
 
 About 127 pauses are deliberate timings (a drag's steps, a hover's delay, "long enough that it would have asked") and stay. GitHub ran every suite in both browsers on the branch on 2026-11-24 and passed.
 
+**Every click of a suite waits until MetaList can take it (2026-11-26).** A click MetaList gets while a command or background work has the turn is ignored, so a suite that clicks then has clicked nothing and fails a step later with no sign of why. One branch needed six checks on GitHub that day, and four of the five failures were that, each in a different suite (a list drawn again after an edit, a save still running, a dialog's closing refresh). The wait is now in one place, `installRequestMonitor` in `scripts/browser-app-idle.mjs`: the page's click and the mouse's click and press first wait until nothing is loading, no command or background work has the turn and no change made elsewhere is about to be shown. A step that clicks on purpose while MetaList is busy says so with `whileBusy(page, ...)`; seven steps in five suites do (a click while an answer is held back, a second click during a command). Keys are not held back: typing is taken while a search runs. What is left: work that starts in the few milliseconds between the look and the click.
+
 ### 6. Move decisions out of the big event files
 
 The event files mixed "what key was pressed" with "what should happen". The second part now lives in small modules a test can import, so the most changed code is under unit tests.

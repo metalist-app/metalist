@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished } from './browser-app-idle.mjs';
+import { waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
 
 // A change of what the view shows is a command, whatever asks for it (agreed with the maintainer
 // 2026-11-22, cases 1 to 5; docs/ui/command-gate.md, "Turns"). The list is sorted by Created.
@@ -86,7 +86,8 @@ async function theChipsWaitForBackgroundWork(page, asked) {
   await idle(page);
   let before = asked.length;
   await hold(page, 'background');
-  await page.click('#root-sort-indicator-clear');
+  // The click this case is about: sent while background work has the turn.
+  await whileBusy(page, () => page.click('#root-sort-indicator-clear'));
   await pause(WOULD_HAVE_ASKED_MS);
   assert.deepEqual({asked: asked.length - before, ...await view(page)}, {asked: 0, sort: 'created', untagged: false},
     'the sort chip\'s ×: nothing is asked while background work has the turn');
@@ -98,7 +99,7 @@ async function theChipsWaitForBackgroundWork(page, asked) {
   await idle(page);
   before = asked.length;
   await hold(page, 'background');
-  await page.click('#untagged-view-indicator-clear');
+  await whileBusy(page, () => page.click('#untagged-view-indicator-clear'));
   await pause(WOULD_HAVE_ASKED_MS);
   assert.deepEqual({asked: asked.length - before, untagged: (await view(page)).untagged}, {asked: 0, untagged: true},
     'the Untagged chip\'s ×: nothing is asked while background work has the turn');

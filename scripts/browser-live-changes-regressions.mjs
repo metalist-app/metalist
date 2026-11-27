@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
+import { installRequestMonitor, waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Changes made in another view show here without a reload, and what the user is looking at stays
@@ -368,7 +368,8 @@ async function clearedWhileFetchingCase(here, there, ids) {
   });
   const added = (await contextIds(there)).active;
   await here.waitForFunction(() => window.__heldReading.asked, {timeout: SHOWS_WITHIN_MS});
-  await clickAndSelectAll(here, '#search-input');
+  // The click this case is about: sent while the contexts are still being fetched.
+  await whileBusy(here, () => clickAndSelectAll(here, '#search-input'));
   await here.keyboard.press('Backspace');
   assert.equal(await searchBox(here), '', 'cleared while fetching: the box is cleared while the contexts are still being fetched');
   assert.equal(await here.evaluate(() => window.__heldReading.asked && window.__heldReading !== null), true);
@@ -385,7 +386,8 @@ async function typedWhileFetchingCase(here, there, ids, tagged) {
   // Typed there in its own context: the contexts change, the one shown here does not.
   await typeSearchThere(there, 'livechangesotherchanged');
   await here.waitForFunction(() => window.__heldReading.asked, {timeout: SHOWS_WITHIN_MS});
-  await clickAndSelectAll(here, '#search-input');
+  // As above: the click is sent while the contexts are still being fetched.
+  await whileBusy(here, () => clickAndSelectAll(here, '#search-input'));
   await here.keyboard.type(TAG);
   assert.equal(await searchBox(here), TAG, 'typed while fetching: the box holds the typed search while the contexts are still being fetched');
   await releaseContextsReading(here);
@@ -558,7 +560,8 @@ async function contextsCase(here, there) {
     await deleteTabOnServer(deleted);
   }, before.active);
   await here.waitForFunction(() => window.__heldReading.asked, {timeout: SHOWS_WITHIN_MS});
-  await here.click('#search-input');
+  // As above: the click is sent while the deletion is still being fetched.
+  await whileBusy(here, () => here.click('#search-input'));
   await here.keyboard.type('typedinagonecontext');
   await releaseContextsReading(here);
   await here.waitForFunction(added => document.getElementById('search-input').value === 'livechangesnothing', {timeout: SHOWS_WITHIN_MS}, added);
