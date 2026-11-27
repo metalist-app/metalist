@@ -29,7 +29,7 @@ function harness() {
         markTagBarSaved(element, value) { element.savedTags = value; },
         sanitizeNoteHtmlForStorage:html => html.replaceAll(' data-render-only="true"', ''),
     };
-    const actions = new Function(...Object.keys(dependencies), `${source}\nreturn {actionSaveNote, actionSaveNoteOnIdle};`)(...Object.values(dependencies));
+    const actions = new Function(...Object.keys(dependencies), `${source}\nreturn {actionSaveNote, actionSaveNoteOnIdle, editedNoteHoldsUnsavedWork};`)(...Object.values(dependencies));
     return {note, mode, saves, during, ...actions};
 }
 
@@ -71,6 +71,31 @@ for (const saveAction of ['actionSaveNote', 'actionSaveNoteOnIdle']) {
         assert.equal(h.mode.editSessionHasEdits, false);
     });
 }
+
+// What the close warning and the save on hiding the page ask (leaving-events.js): the editor
+// itself is compared, since text can arrive with no input recorded, and asking changes nothing.
+test('an edited note holds unsaved work when its text or its tag bar differs from what was saved', () => {
+    const untouched = harness();
+    assert.equal(untouched.editedNoteHoldsUnsavedWork('note-1'), false);
+
+    const typed = harness();
+    typed.mode.isDirty = true;
+    assert.equal(typed.editedNoteHoldsUnsavedWork('note-1'), true);
+
+    const dictated = harness();
+    dictated.note.innerHTML = '<p>Chaos</p>';
+    assert.equal(dictated.editedNoteHoldsUnsavedWork('note-1'), true);
+    assert.equal(dictated.mode.isDirty, false, 'asking records nothing');
+    assert.equal(dictated.mode.currentContent, '<p>Choas</p>');
+
+    const renderOnly = harness();
+    renderOnly.note.innerHTML = '<p data-render-only="true">Choas</p>';
+    assert.equal(renderOnly.editedNoteHoldsUnsavedWork('note-1'), false);
+
+    const tagged = harness();
+    tagged.note.tags = 'groceries';
+    assert.equal(tagged.editedNoteHoldsUnsavedWork('note-1'), true);
+});
 
 // Saving never expands a collapsed note; an edited one is kept expanded only on
 // leaving edit mode (selection-actions.js), so it never unfolds mid-edit.

@@ -84,6 +84,10 @@ Most of what MetaList does on screen after an action follows from these.
   diagrams.** Why: raw text is precise, lasts as plain text and hides no formatting; the
   previews help without hiding or moving the text.
 - **Code has no preview.** Why: coloured code already looks as typed.
+- **Hiding the page saves the note at once, and closing it with unsaved typing asks first.**
+  Why: nothing typed should be lost without a word. The question is the browser's own, so its
+  words cannot be changed; the note stays in edit mode when the page is only hidden, since
+  only your own action should change the screen (principle 2).
 - **Standard Markdown always renders as the standard says** (CommonMark with GitHub's
   extensions); where another app differs, the standard wins. Why: text written to the standard
   should look the same everywhere.

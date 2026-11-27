@@ -35,6 +35,16 @@ const VIEW_WIDE_CHANGE_URLS = new Set([
 const FILE_REVISION_HEADER = 'X-MetaList-File-Revision';
 const FILE_PREVIEW_VARIANTS = ['light', 'dark'];
 const MIN_SPLIT_NOTE_SEGMENTS = 2;
+// A browser cancels a request when its page closes unless the request is marked keepalive,
+// and refuses a keepalive request whose body is over 64 KiB (Fetch standard, "keepalive").
+const KEEPALIVE_BODY_LIMIT_BYTES = 65536;
+
+export function fitsKeepalive(requestBody) {
+    if (typeof requestBody !== 'string') {
+        throw new Error('fitsKeepalive requires the request body as text');
+    }
+    return new TextEncoder().encode(requestBody).length <= KEEPALIVE_BODY_LIMIT_BYTES;
+}
 
 function readFileRevision(response) {
     const revision = Number(response.headers.get(FILE_REVISION_HEADER));
@@ -157,9 +167,11 @@ export const NotesAPI = {
         try {
             const isUserChange = Boolean(options.isUserChange);
             const hasTakenOver = options.hasTakenOver === true;
+            const outlivesPage = options.outlivesPage === true;
             const fetchOptions = { ...options };
             delete fetchOptions.isUserChange;
             delete fetchOptions.hasTakenOver;
+            delete fetchOptions.outlivesPage;
 
             // Add sync context to request body for non-GET requests
             let requestBody = fetchOptions.body;
@@ -207,7 +219,8 @@ export const NotesAPI = {
             const response = await fetch(url, {
                 ...fetchOptions,
                 body: requestBody,
-                headers: headers
+                headers: headers,
+                keepalive: outlivesPage && fitsKeepalive(requestBody),
             });
 
             if (response.status === HTTP_STATUS.BAD_REQUEST && response.headers.get('content-type')?.includes('application/json')) {
@@ -324,6 +337,8 @@ export const NotesAPI = {
         return this._apiCall(CONFIG.API.NOTES.SAVE(noteId), {
             method: 'PUT',
             isUserChange: true,
+            // Still arrives when the page is closed while it is on its way (leaving-events.js).
+            outlivesPage: true,
             body: JSON.stringify({ content: sanitizedContent, tags })
         }); 
     },

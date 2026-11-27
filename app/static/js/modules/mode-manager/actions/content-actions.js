@@ -44,6 +44,29 @@ function editorHoldsUnsentText(noteElement, sentHTML) {
     return true;
 }
 
+// Whether the note being edited holds text or tags the server does not have (the close
+// warning and the save on hiding the page, leaving-events.js). The editor itself is compared,
+// as a save does, since text can arrive with no input recorded; asking records nothing.
+export function editedNoteHoldsUnsavedWork(noteId) {
+    if (ModeContext.currentNoteId !== noteId) {
+        throw new Error(`Cannot ask about note ${noteId} - not the current note being edited (${ModeContext.currentNoteId})`);
+    }
+    const noteElement = getNoteElementIfPresent(noteId);
+    if (noteElement === null) return false;
+    if (ModeContext.isDirty) return true;
+    const rawHTML = DOMUtils.getNoteContentHTML(noteElement);
+    if (rawHTML !== ModeContext.currentContent
+        && sanitizeNoteHtmlForStorage(rawHTML) !== sanitizeNoteHtmlForStorage(ModeContext.currentContent)) {
+        return true;
+    }
+    return getTagBarValue(noteElement) !== savedTagsOf(noteElement);
+}
+
+function savedTagsOf(noteElement) {
+    if (typeof noteElement.dataset.noteTags === 'string') return noteElement.dataset.noteTags;
+    return '';
+}
+
 export async function actionSaveNote(noteId) {
     Logger.logAction('saveNote', { noteId });
 
@@ -62,8 +85,7 @@ export async function actionSaveNote(noteId) {
     }
     const contentHTML = reconcileContentBeforeSave(noteElement);
     const tags = getTagBarValue(noteElement);
-    const previousTags = typeof noteElement.dataset.noteTags === 'string' ? noteElement.dataset.noteTags : '';
-    const tagsChanged = tags !== previousTags;
+    const tagsChanged = tags !== savedTagsOf(noteElement);
 
     if (!ModeContext.isDirty && !tagsChanged) {
         Logger.logDebug('Note not dirty, skipping save', { 

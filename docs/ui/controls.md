@@ -47,6 +47,12 @@ What happens on screen after each action (where things stay, when the page may s
 - In any non-normal sort order, root-note reordering is disabled for drag/drop, `⌘ + ↑`, `⌘ + ↓`, and `⇧ + ⌘ + ↑`. Child-note reordering still works.
 - While the single-note tag bar is focused, note-level edit shortcuts still target the current note: create sibling/child, delete, move up/down, move to top, indent/outdent, split, unformat, and note copy/cut/paste.
 
+### Saving
+- A note saves when you leave it (`Esc`, a click elsewhere, opening a menu or a dialog), and by itself 10 seconds after you stop typing.
+- It saves at once when the page is hidden: another tab, a minimized window, the browser in the background on a phone. You stay in edit mode, the caret where it was.
+- Closing or reloading the page with typing not yet saved makes the browser ask first ("Leave site?", in the browser's own words, which MetaList cannot change). **Stay** goes on editing, the typing saved meanwhile, so closing again does not ask. **Leave** still sends the save; only a very long note, whose save is over 64 KiB, can lose its last seconds of typing that way.
+- Tags typed in the tag bar and not saved yet count as the note's text does.
+
 ### General Shortcuts
 | Shortcut | Action |
 |----------|--------|
