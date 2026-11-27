@@ -110,8 +110,8 @@ _PASSWORD_ID_HEX_DIGITS = 16
 _REMEMBERED_PASSWORDS = 50_000
 _REMEMBERED_MEBIBYTES = 32
 _REMEMBERED_BYTES = _REMEMBERED_MEBIBYTES * MIB
-_remembered_scores = SensitiveMemo(maxsize=_REMEMBERED_PASSWORDS, max_bytes=_REMEMBERED_BYTES)
-_remembered_leaks = SensitiveMemo(maxsize=_REMEMBERED_PASSWORDS, max_bytes=_REMEMBERED_BYTES)
+_remembered_scores = SensitiveMemo(name="password_scores", maxsize=_REMEMBERED_PASSWORDS, max_bytes=_REMEMBERED_BYTES)
+_remembered_leaks = SensitiveMemo(name="password_leaks", maxsize=_REMEMBERED_PASSWORDS, max_bytes=_REMEMBERED_BYTES)
 
 
 @dataclass(frozen=True)

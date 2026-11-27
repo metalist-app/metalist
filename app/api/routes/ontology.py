@@ -13,7 +13,7 @@ from pydantic import ConfigDict, Field, with_config
 
 from app.api.request_auth import get_request_auth_token
 from app.api.transactions import one_step_read_route, transactional_route
-from app.security.sensitive_cache import SensitiveMemo
+from app.security.sensitive_cache import SensitiveMemo, Uncounted
 from app.services.resource_limits import SENSITIVE_MEMO_BYTES
 from app.services.search_index import search_index
 from app.services.tag_ontology import TagOntology
@@ -52,7 +52,7 @@ _MIN_SHARED_NOTES = 2
 # The focus tags whose related order is kept while their dialog is open (tag names
 # are private: the memo is cleared on lock).
 _RELATED_ORDER_MEMO_ENTRIES = 4
-_related_orders = SensitiveMemo(maxsize=_RELATED_ORDER_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
+_related_orders = SensitiveMemo(name="related_tag_order", maxsize=_RELATED_ORDER_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
 
 
 def _maybe_bearer_token(request: Request) -> str:
@@ -508,8 +508,10 @@ class _RelatedOrder:
     tags first, then tags sharing a word with it, then the rest by use."""
 
     index_revision: int
-    # Compared by identity: editing the rules compiles a new ontology.
-    ontology: TagOntology
+    # Compared by identity: editing the rules compiles a new ontology. Held without being
+    # measured as part of the entry (sensitive_cache.Uncounted): counted in, the rules put every
+    # entry over the memo's limit in a vault with many rules, and none was kept.
+    shared: Uncounted[TagOntology]
     linked: tuple[str, ...]
     named_alike: tuple[str, ...]
     by_use: tuple[str, ...]
@@ -533,7 +535,7 @@ def _related_order(*, focus: str, relation: str, tag_counts: dict[str, int]) -> 
     ontology = get_ontology()
     key = (focus.casefold(), relation)
     found, kept = _related_orders.lookup(key)
-    if found and kept.index_revision == search_index.revision and kept.ontology is ontology:
+    if found and kept.index_revision == search_index.revision and kept.shared.value is ontology:
         return kept
     index_revision = search_index.revision
     focus_notes, written_with_focus = search_index.count_written_tags_on_notes_with(focus)
@@ -562,7 +564,7 @@ def _related_order(*, focus: str, relation: str, tag_counts: dict[str, int]) -> 
     named_alike = tuple(tag for tag in by_use_order if focus_words & set(list_significant_content_match_segments(tag)))
     named_alike_set = set(named_alike)
     order = _RelatedOrder(
-        index_revision=index_revision, ontology=ontology, linked=linked, named_alike=named_alike,
+        index_revision=index_revision, shared=Uncounted(ontology), linked=linked, named_alike=named_alike,
         by_use=tuple(tag for tag in by_use_order if tag not in named_alike_set),
     )
     _related_orders.store(key, order)

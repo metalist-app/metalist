@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished } from './browser-app-idle.mjs';
+import { waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
 
 // The view has settled: no command running, requests quiet, and the scroll
 // position unchanged for a few frames. Any scroll closes an open context menu,
@@ -191,7 +191,8 @@ export async function checkFloatingNotes(page) {
   await page.waitForFunction(() => window.__heldView.asked, {timeout: LIVE_REFRESH_WITHIN_MS});
   const beforeEditor = await page.$eval(`[data-note-id="${fixture.parent}"] > .note-content`, node => node.innerHTML);
   const firstCredential = await windowPoint(page, first, '.meta-credential-value');
-  await page.mouse.click(firstCredential.x, firstCredential.y);
+  // The click this case is about: sent while the refresh is held back.
+  await whileBusy(page, () => page.mouse.click(firstCredential.x, firstCredential.y));
   await page.evaluate(() => window.__heldView.release());
   await waitForAppFinished(page);
   await page.evaluate(() => window.__restoreFetch());

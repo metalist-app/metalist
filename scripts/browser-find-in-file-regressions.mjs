@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished } from './browser-app-idle.mjs';
+import { waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // Find (Cmd+F) inside files (docs/ui/find.md, "Inside files"; the cases agreed 2026-11-01):
@@ -404,8 +404,11 @@ async function typingOnAfterAFarFileMatch(page) {
       CommandGate.isBusy = () => true;
     });
     // The suites' idle wait counts a running command as busy: these steps wait for what find shows.
-    await openFind(page);
-    await clickAndSelectAll(page, '#find-in-list-input');
+    // The command is said to be running on purpose: the clicks are sent all the same.
+    await whileBusy(page, async () => {
+      await openFind(page);
+      await clickAndSelectAll(page, '#find-in-list-input');
+    });
     await page.keyboard.press('Backspace');
     await page.keyboard.type(FAR_WORD);
     await page.waitForFunction(far => document.getElementById('find-in-list-count').textContent === '1 of 1'

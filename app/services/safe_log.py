@@ -218,6 +218,32 @@ def _render_thread_name(value: object) -> str | None:
     return value
 
 
+# Every memo of private data (app/security/sensitive_cache.py), named in the log when it refuses an entry.
+SENSITIVE_MEMO_NAMES = frozenset({
+    "alphabetical_key",
+    "client_preferences",
+    "collapsed_preview",
+    "email_card_name",
+    "email_words",
+    "file_text",
+    "linked_sites",
+    "password_leaks",
+    "password_scores",
+    "related_tag_order",
+    "root_tree_tokens",
+    "tag_meaningful_segment_places",
+    "tag_meaningful_segments",
+    "tag_plural_spellings",
+    "tag_segments",
+    "tag_segments_as_written",
+    "tag_singular_spelling",
+    "tag_typing_ranking",
+    "tag_vocabulary",
+    "test",
+    "view_render",
+})
+
+
 def _choice(name: str, values: frozenset[str]) -> FieldKind:
     def render(value: object) -> str | None:
         if value not in values:
@@ -350,6 +376,8 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     # Search and the view
     "search.index.rebuild": {"elapsed_ms": MILLISECONDS, "notes": COUNT, "unique_tag_terms": COUNT, "revision": COUNT},
     "search.index.upsert": {"elapsed_ms": MILLISECONDS, "revision": COUNT},
+    # An entry too large for its memo, so not kept (sensitive_cache.py): said once per memo.
+    "memo.entry_refused": {"memo": _choice("memo", SENSITIVE_MEMO_NAMES), "entry_bytes": COUNT, "limit_bytes": COUNT},
     # Where a slow list of tag suggestions spent its time, by step (tag_suggestions.py).
     "tag_suggestions.stages": {
         "total_ms": MILLISECONDS, "other_ms": MILLISECONDS, "typed": COUNT, "tags": COUNT,

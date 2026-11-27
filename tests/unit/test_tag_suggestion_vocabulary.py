@@ -13,6 +13,7 @@ import time
 import pytest
 
 import app.services.tag_suggestions as tag_suggestions_module
+from app.security.sensitive_cache import Uncounted
 from app.services.resource_limits import retained_bytes
 from app.services.search_index import SearchIndex, SearchRecord, extract_tags_for_search
 from app.services.tag_ontology import TagOntology, compile_rules, parse_rules_text
@@ -184,11 +185,11 @@ def test_the_shared_rules_are_not_counted_into_what_is_kept(monkeypatch: pytest.
     with_few_rules = retained_bytes(_vocabulary(ontology=_rules("kefir => dairy\n")))
     assert retained_bytes(rules) > _RULES_OUTWEIGH_THE_REST * with_few_rules, "the rules are the larger part"
     assert retained_bytes(vocabulary) < retained_bytes(rules), "and are not counted into the entry"
-    assert vocabulary.shared.rules is rules
+    assert vocabulary.shared.value is rules
 
 
-def test_a_kept_typing_ranking_does_not_count_the_shared_rules() -> None:
-    assert retained_bytes(tag_suggestions_module._SharedRules(_rules("kefir => dairy\n"))) < _ONE_SMALL_OBJECT_BYTES
+def test_what_is_held_uncounted_measures_as_one_small_object() -> None:
+    assert retained_bytes(Uncounted(_rules("kefir => dairy\n"))) < _ONE_SMALL_OBJECT_BYTES
 
 
 def _wait_for_the_keeper() -> None:
@@ -214,7 +215,7 @@ def test_the_tag_list_is_worked_out_before_a_tag_bar_asks(monkeypatch: pytest.Mo
     _wait_for_the_keeper()
 
     found, kept = tag_suggestions_module._vocabularies.lookup(tag_suggestions_module._VOCABULARY_KEY)
-    assert found and kept.shared.rules is rules
+    assert found and kept.shared.value is rules
     assert _vocabulary(ontology=rules) is kept, "the tag bar finds it ready"
 
 
@@ -241,7 +242,7 @@ def test_a_new_tag_or_changed_rules_are_worked_out_ahead_too(monkeypatch: pytest
     tag_suggestions_module.keep_tag_list_current()
     _wait_for_the_keeper()
     _found, with_new_rules = tag_suggestions_module._vocabularies.lookup(tag_suggestions_module._VOCABULARY_KEY)
-    assert with_new_rules.shared.rules is new_rules and "drinks" in with_new_rules.all_terms
+    assert with_new_rules.shared.value is new_rules and "drinks" in with_new_rules.all_terms
 
 
 def test_nothing_is_worked_out_while_nothing_changed_or_the_vault_is_locked(monkeypatch: pytest.MonkeyPatch) -> None:

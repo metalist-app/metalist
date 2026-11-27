@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 // (a 4 KB image had waited 10 to 15 seconds behind 15 MB of PDFs).
 
 const PDF_COUNT = 6;
+const FRAMES_TO_LAY_OUT = 2;
 const PAGES_PER_PDF = 1500;
 const CARD = '#floating-work .floating-message-work';
 const CARD_TIMEOUT_MS = 30000;
@@ -108,6 +109,10 @@ export async function checkBackgroundWork(page) {
   // Wide enough for the folders to show (they hide at 900px and below).
   const smokeWindow = page.viewport();
   await page.setViewport({...smokeWindow, width: FOLDERS_WINDOW_WIDTH});
+  // The window's new size is laid out in the frames that follow: read at once, the card was
+  // measured against a window not yet drawn at that size (GitHub, Firefox, 2026-11-27). Only
+  // the frames are waited for: the work shown is over within a second or two, and its card gone.
+  await page.evaluate(frames => window.__metalistRequests.drawn(frames), FRAMES_TO_LAY_OUT);
   const place = await placeCard();
   const {left, bottom, ...clearance} = place;
   assert.deepEqual(clearance, {overlapsSearch: false, overlapsMenu: false, overlapsFoldersTab: false, isLowerLeft: true},

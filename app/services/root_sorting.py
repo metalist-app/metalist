@@ -235,7 +235,7 @@ def _get_root_subtree_updated_timestamp(root_id: str):
     return value
 
 
-@sensitive_lru_cache(maxsize=_ALPHABETICAL_KEY_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
+@sensitive_lru_cache(name="alphabetical_key", maxsize=_ALPHABETICAL_KEY_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
 def _alphabetical_key(content: str):
     text = strip_html(content).strip()
     return text.casefold(), text, len(text)

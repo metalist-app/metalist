@@ -16,7 +16,7 @@ _CARD_NAME_MEMO_MIB = 1
 _NAME_SEPARATOR = " · "
 
 
-@sensitive_lru_cache(maxsize=_CARD_NAME_MEMO_ENTRIES, max_bytes=_CARD_NAME_MEMO_MIB * MIB)
+@sensitive_lru_cache(name="email_card_name", maxsize=_CARD_NAME_MEMO_ENTRIES, max_bytes=_CARD_NAME_MEMO_MIB * MIB)
 def email_card_name(file_id: str) -> str:
     """The email's subject and sender's name ("" for one with neither: its card shows the
     file's name)."""

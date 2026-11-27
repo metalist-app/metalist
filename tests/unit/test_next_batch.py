@@ -133,7 +133,7 @@ def test_database_connections_do_not_repeat_schema_bootstrap(monkeypatch):
 
 def test_sensitive_cache_does_not_keep_large_plaintext_keys():
     enable_sensitive_caches()
-    @sensitive_lru_cache(maxsize=10, max_bytes=1024)
+    @sensitive_lru_cache(name="test", maxsize=10, max_bytes=1024)
     def size(value):
         return len(value)
     assert size('x'*2048) == 2048

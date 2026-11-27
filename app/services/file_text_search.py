@@ -284,7 +284,7 @@ class FileTexts:
         # cache), they load again when next asked for (_ensure_loaded).
         self._is_loaded = False
         self._storage: Optional[FileTextStorage] = None
-        self._text_cache = SensitiveMemo(maxsize=_TEXT_CACHE_FILES, max_bytes=_TEXT_CACHE_MIB * MIB)
+        self._text_cache = SensitiveMemo(name="file_text", maxsize=_TEXT_CACHE_FILES, max_bytes=_TEXT_CACHE_MIB * MIB)
         self._worker: Optional[Thread] = None
         self._needs_another_pass = False
         # Called after file texts are added, so cached search results are recomputed.

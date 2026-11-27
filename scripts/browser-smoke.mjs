@@ -33,6 +33,7 @@ import {checkLiveChanges} from './browser-live-changes-regressions.mjs';
 import {checkEditLocks} from './browser-edit-locks-regressions.mjs';
 import {SHARED_AI_CHAT_SCRIPT, SHARED_AI_CHAT_SUITE, checkSharedAiChat} from './browser-shared-ai-chat-regressions.mjs';
 import {checkListEdges} from './browser-list-edge-regressions.mjs';
+import {checkClickWhileEditing} from './browser-click-while-editing-regressions.mjs';
 import {checkSortedTabs} from './browser-sorted-tab-regressions.mjs';
 import {checkDateRange, checkFileFilter, checkOpenQuoteSearch, checkSearchBarMenu, checkSearchInputRejected} from './browser-search-input-regressions.mjs';
 import {checkDictationPaste} from './browser-dictation-paste-regressions.mjs';
@@ -302,6 +303,10 @@ try {
     await checkMoveToBottom(page);
     assert.deepEqual(errors, []);
     console.log(`PASS move to bottom regressions in ${await browser.version()}`);
+  } else if (process.env.BROWSER_TEST_SUITE === 'click-while-editing') {
+    await checkClickWhileEditing(page);
+    assert.deepEqual(errors, []);
+    console.log(`PASS click while editing regressions in ${await browser.version()}`);
   } else if (process.env.BROWSER_TEST_SUITE === 'list-edges') {
     await checkListEdges(page);
     assert.deepEqual(errors, []);

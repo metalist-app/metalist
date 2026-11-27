@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished } from './browser-app-idle.mjs';
+import { waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
 
 // An action's refresh while another view request is in flight waits its turn, then runs
 // (docs/ui/state-handling.md, "Refreshes in flight"; 2026-10-26). It used to be dropped:
@@ -98,7 +98,8 @@ async function leaveEditing(page) {
 async function switchCase(page, ids) {
   await editNote(page, ids.first);
   await holdBackgroundView(page);
-  await page.click(`.note[data-note-id="${ids.second}"] > .note-content`);
+  // The click this case is about: sent while the background refresh is held.
+  await whileBusy(page, () => page.click(`.note[data-note-id="${ids.second}"] > .note-content`));
   await releaseHeldView(page);
   const state = await appState(page);
   assert.equal(state.fatal, false, 'switching notes during a background refresh does not crash');
