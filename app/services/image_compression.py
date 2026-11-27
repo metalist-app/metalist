@@ -1,4 +1,4 @@
-"""Shrinking an imported image (docs/ready-to-build/folder-import-and-file-previews.md, Images
+"""Shrinking an imported image (docs/design/folder-import-and-file-previews.md, Images
 compressed): at most the chosen size on its longest side, saved again at a high quality,
 turned upright, without its photo data (location, camera). Only reads the bytes it is given."""
 

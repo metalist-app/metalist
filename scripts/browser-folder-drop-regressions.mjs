@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 
-// Files and folders dropped from the desktop (docs/ready-to-build/desktop-drops-into-folders.md).
+// Files and folders dropped from the desktop (docs/design/desktop-drops-into-folders.md).
 // A test browser can't fake a dropped folder (its entry), so the folder's part starts where the
 // drop hands over: the walkthrough opened with the folder's files as the browser read them.
 

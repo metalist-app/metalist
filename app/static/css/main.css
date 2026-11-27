@@ -5223,7 +5223,7 @@ html[data-theme="dark"] .note-search-embed-line .meta-status-toggle:hover {
 }
 
 /* A search's phrase in the file's text: a line or two of it under the card, the phrase marked
-   by the search highlight (docs/ready-to-build/folder-import-and-file-previews.md, "Searchable
+   by the search highlight (docs/design/folder-import-and-file-previews.md, "Searchable
    file text"). Part of the card, so a click on it does what a click on the card does. */
 .note-file-text-snippet {
     display: block;
@@ -14154,7 +14154,7 @@ body.pref-animated-transitions .wizard-write-tag {
     }
 }
 
-/* Virtual folders, an experiment (docs/ready-to-build/virtual-folders.md;
+/* Virtual folders, an experiment (docs/design/virtual-folders.md;
    virtual-folders-service.js): a folder tree in the left margin, and the notes column moved
    right to make room while the toggle is on. Desktop only. */
 :root {

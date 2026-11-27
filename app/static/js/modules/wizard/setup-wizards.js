@@ -52,7 +52,7 @@ export class ImportWizard extends WizardModal {
     }
 
     // A dropped folder's files copied to the server's holding folder go with the walkthrough,
-    // cancelled or imported (docs/ready-to-build/desktop-drops-into-folders.md).
+    // cancelled or imported (docs/design/desktop-drops-into-folders.md).
     onClose() {
         super.onClose();
         const uploadId = this.choices.uploadId;

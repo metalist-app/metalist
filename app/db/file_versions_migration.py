@@ -1,5 +1,5 @@
 """Migration 13→14: the files database records which versions of the reader and of the bloom
-filter made a file's kept text (docs/ready-to-build/folder-import-and-file-previews.md, "Text
+filter made a file's kept text (docs/design/folder-import-and-file-previews.md, "Text
 versions"), so a newer reader or filter redoes it.
 
 `file_texts` gains `reader_version` and `filter_version` (1 for text kept before: the first

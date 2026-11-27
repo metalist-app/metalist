@@ -669,7 +669,7 @@ def _record(
     )
 
 
-# --- A folder of any files (docs/ready-to-build/folder-import-and-file-previews.md) --------
+# --- A folder of any files (docs/design/folder-import-and-file-previews.md) --------
 
 
 @dataclass(frozen=True)

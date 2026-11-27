@@ -1,4 +1,4 @@
-"""Virtual folders, an experiment (docs/ready-to-build/virtual-folders.md;
+"""Virtual folders, an experiment (docs/design/virtual-folders.md;
 app/services/virtual_folders.py): the folders in a view and the folders its search chooses
 (docs/design/folder-tags-in-search.md, folders-tab-and-multiple-folders.md)."""
 

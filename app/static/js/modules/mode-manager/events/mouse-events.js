@@ -1069,7 +1069,7 @@ function measureDragGhostRect(noteElement) {
 
 function renderMoveDragIndicators(context, pointerTarget) {
     // Over the virtual folders' tree the drag is a drop into the folder under the pointer: the
-    // folder highlights and the column shows no drop (docs/ready-to-build/virtual-folders.md §4).
+    // folder highlights and the column shows no drop (docs/design/virtual-folders.md §4).
     const folderDrop = noteDropAt(pointerTarget, DOMUtils.getNoteById(context.noteId));
     showNoteDropTarget(folderDrop === null ? null : folderDrop.row);
     if (folderDrop !== null) {

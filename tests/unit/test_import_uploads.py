@@ -1,5 +1,5 @@
 """A folder dropped on the page, uploaded file by file into a holding folder outside the vault
-(docs/ready-to-build/desktop-drops-into-folders.md §4): the checklist comes from the
+(docs/design/desktop-drops-into-folders.md §4): the checklist comes from the
 browser's list of its files before anything is sent, and only the ticked files are sent."""
 
 from __future__ import annotations

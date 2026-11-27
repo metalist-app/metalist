@@ -1,5 +1,5 @@
 """Migration 13→14: kept file text records its reader and filter versions
-(docs/ready-to-build/folder-import-and-file-previews.md, "Text versions")."""
+(docs/design/folder-import-and-file-previews.md, "Text versions")."""
 from __future__ import annotations
 
 from contextlib import closing

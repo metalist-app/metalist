@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS {FILE_PREVIEWS_TABLE} (
 );
 """
 
-# A file's text, for search only (docs/ready-to-build/folder-import-and-file-previews.md,
+# A file's text, for search only (docs/design/folder-import-and-file-previews.md,
 # "Searchable file text"): the text is a blob, because it grows with what is inside the file. The
 # bloom filter of its four-letter pieces stays here, encrypted, because login loads them all.
 # is_cut: the text stops at the cap. content_revision: the file revision it was read from. A file

@@ -809,7 +809,7 @@ async function scanFolder(wizard) {
     wizard.redrawScreen();
 }
 
-// --- A folder dropped on the page (docs/ready-to-build/desktop-drops-into-folders.md) --------
+// --- A folder dropped on the page (docs/design/desktop-drops-into-folders.md) --------
 // The browser lists its files for the checklist; the ticked ones are then copied, one by one,
 // into a holding folder on the server, outside the vault, which the rest of the walkthrough
 // reads as a folder chosen on this computer. Closing the walkthrough discards it.

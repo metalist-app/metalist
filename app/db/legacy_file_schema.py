@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS {FILE_PREVIEWS_TABLE} (
 """
 
 
-# A file's text, for search only (docs/ready-to-build/folder-import-and-file-previews.md,
+# A file's text, for search only (docs/design/folder-import-and-file-previews.md,
 # "Searchable file text"): the text (UTF-8, encrypted as the file is) and a bloom filter of its
 # four-letter pieces (encrypted too: it tells whether a file holds a word). is_cut: the text
 # stops at the cap. content_revision: the file revision it was read from. A file with no text

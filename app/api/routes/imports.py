@@ -1,6 +1,6 @@
 """Importing from other apps: the developer version (PLAN.md) of the Obsidian import and of
 the plain Markdown folder import (slice 1c), in every environment (the maintainer,
-2026-10-31), and a folder of any files (docs/ready-to-build/folder-import-and-file-previews.md)."""
+2026-10-31), and a folder of any files (docs/design/folder-import-and-file-previews.md)."""
 
 from __future__ import annotations
 
@@ -181,7 +181,7 @@ def scan_import_folder(request: Request, body: ScanImportFolderRequest) -> dict[
 @transactional_route
 def scan_import_listing(request: Request, body: ScanImportListingRequest) -> dict[str, object]:
     """The checklist for a folder dropped on the page, from the browser's list of its files,
-    before any of them is sent (docs/ready-to-build/desktop-drops-into-folders.md §4)."""
+    before any of them is sent (docs/design/desktop-drops-into-folders.md §4)."""
     require_request_auth_token(request)
     return _checklist(import_uploads.listed_files([[listed["path"], listed["size"]] for listed in body["files"]]))
 

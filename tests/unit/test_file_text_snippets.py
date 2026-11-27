@@ -1,5 +1,5 @@
 """The snippet under a PDF's card when a search's quoted phrase is in its text
-(docs/ready-to-build/folder-import-and-file-previews.md, "Searchable file text", the snippet's
+(docs/design/folder-import-and-file-previews.md, "Searchable file text", the snippet's
 cases agreed 2026-11-01)."""
 
 from __future__ import annotations

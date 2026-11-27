@@ -286,7 +286,7 @@ def _folder_tag(
     path: PurePosixPath, folder_prefix: str, *, renamed_tags: List[Tuple[str, str]], dropped_tags: List[str],
 ) -> str:
     """The folder path as one tag ending in `/`, which makes it a folder
-    (`Projects/Client A/` → `Projects/Client-A/`: docs/ready-to-build/virtual-folders.md §1;
+    (`Projects/Client A/` → `Projects/Client-A/`: docs/design/virtual-folders.md §1;
     nested tags stay `a/b`), under folder_prefix (import_folder_prefix); at the vault's top,
     folder_prefix itself ("" without one). Each folder's name is made a tag part as a tag is."""
     assert folder_prefix == "" or folder_prefix.endswith(_FOLDER_SEPARATOR), folder_prefix

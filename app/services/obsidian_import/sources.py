@@ -32,7 +32,7 @@ MARKDOWN = ImportSource(
     key="markdown", label="Markdown", folder_word="folder", follows_obsidian_line_breaks=False,
     folder_prompt="Choose a folder of Markdown files to import into MetaList",
 )
-# Any folder: every file a note (docs/ready-to-build/folder-import-and-file-previews.md).
+# Any folder: every file a note (docs/design/folder-import-and-file-previews.md).
 FILES = ImportSource(
     key="files", label="Any folder", folder_word="folder", follows_obsidian_line_breaks=False,
     folder_prompt="Choose a folder to import into MetaList",

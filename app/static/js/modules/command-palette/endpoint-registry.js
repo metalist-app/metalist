@@ -595,7 +595,7 @@ export function buildCommandPaletteEndpoints(deps) {
             execute: async () => openImportWizard(),
         },
         {
-            // Virtual folders, an experiment (docs/ready-to-build/virtual-folders.md).
+            // Virtual folders, an experiment (docs/design/virtual-folders.md).
             id: 'action.toggle_virtual_folders',
             kind: 'action',
             get label() {

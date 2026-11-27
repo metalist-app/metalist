@@ -4,14 +4,14 @@
 
 Written from a read-only look at the repo; filed from `docs/inbox/` on 2026-11-11, with the references checked (§8).
 
-Changes: the 2026-10-30 ruling that search never matches by prefix (`docs/ready-to-build/import-export-launch.md` §9 item 9), for folder tags only; `docs/ready-to-build/virtual-folders.md` §0 ("This stays") and §3 (the chip, exact folder only); and §4 of `docs/design/search-links.md`, which left folder contexts out of `[[` suggestions.
+Changes: the 2026-10-30 ruling that search never matches by prefix (`docs/ready-to-build/import-export-launch.md` §9 item 9), for folder tags only; `docs/design/virtual-folders.md` §0 ("This stays") and §3 (the chip, exact folder only); and §4 of `docs/design/search-links.md`, which left folder contexts out of `[[` suggestions.
 
 ---
 
 ## 0. Today (from the code)
 
 - **Search matches tags exactly, "never a shorter prefix"** (`docs/ui/search-semantics.md`, Tag Terms).
-- **Clicking a folder narrows the folder context to it and the folders below it,** its search emptied (`docs/ready-to-build/virtual-folders.md`). The tree already includes subfolders; the search box doesn't.
+- **Clicking a folder narrows the folder context to it and the folders below it,** its search emptied (`docs/design/virtual-folders.md`). The tree already includes subfolders; the search box doesn't.
 - **The folder is kept apart from the search,** per search context: `folderFilters` in `app/services/tab_state.py` (`set_folder_filter`, `move_folder_filters`, `drop_folder_filters_under`), shown as a chip (`Projects/ ×`).
 - **A search context is a folder context (tree shown) or a plain search;** several folder contexts may exist (`folderContexts`). A folder context is named by its folder, then what is typed (`Projects/ @todo`), `/` with none.
 - **Folder counts** (`(3/17)`) and dimming: `app/services/virtual_folders.py` (`folder_note_totals`). The search never adds or removes a folder from the tree.
@@ -63,7 +63,7 @@ Changes: the 2026-10-30 ruling that search never matches by prefix (`docs/ready-
 
 ## 7. Update the docs
 
-`docs/ui/search-semantics.md` (Tag Terms), `docs/ready-to-build/virtual-folders.md` (§0 and §3), and the folder chip in `docs/ui/controls.md` if it is described there.
+`docs/ui/search-semantics.md` (Tag Terms), `docs/design/virtual-folders.md` (§0 and §3), and the folder chip in `docs/ui/controls.md` if it is described there.
 
 ## 8. Checked against the code (2026-11-11, when filed)
 

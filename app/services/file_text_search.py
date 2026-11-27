@@ -1,4 +1,4 @@
-"""A file's text, searchable without a note (docs/ready-to-build/folder-import-and-file-previews.md,
+"""A file's text, searchable without a note (docs/design/folder-import-and-file-previews.md,
 "Searchable file text"): a quoted search finds a note by a word in a PDF it shows.
 
 Each file's text is extracted once and stored with the file, encrypted, beside a bloom filter of

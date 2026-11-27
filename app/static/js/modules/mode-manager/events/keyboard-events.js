@@ -2839,7 +2839,7 @@ async function dropPossibleBookmarksFile(event, droppedFiles, intoFolder) {
 
 // Files dropped on a virtual folder: the new note at the top a drop on the column makes, then
 // in exactly that folder ('' the top: in none), left open no longer
-// (docs/ready-to-build/desktop-drops-into-folders.md §1).
+// (docs/design/desktop-drops-into-folders.md §1).
 // Files dropped on a folder in the tree: a note each, filed in it. Images compression shrinks
 // went to the walkthrough first, so any here (a GIF) come in as files, with nothing to ask.
 function dropFilesIntoFolder(droppedFiles, intoFolder) {

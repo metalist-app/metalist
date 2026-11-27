@@ -14,7 +14,7 @@ import { CommandGate } from './command-gate-service.js';
 
 export { isVirtualFoldersShown } from './virtual-folders-state.js';
 
-// Virtual folders, an experiment (docs/ready-to-build/virtual-folders.md): a tag ending in
+// Virtual folders, an experiment (docs/design/virtual-folders.md): a tag ending in
 // `/` is a folder. With the Virtual Folders toggle on, a tree in the left margin lists every
 // folder in the vault, each with its subfolders, and no notes (the maintainer, 2026-11-01:
 // the column shows them). The tree belongs to the view: the folders tab shows or hides it and
@@ -464,7 +464,7 @@ async function onDrop(event) {
 }
 
 // --- Dragging a note from the column onto a folder ------------------------------------------
-// (docs/ready-to-build/virtual-folders.md §4). The column's own drag (mouse-events.js)
+// (docs/design/virtual-folders.md §4). The column's own drag (mouse-events.js)
 // asks here once the pointer is over the tree: there it is a drop into the folder under the
 // pointer, or the top for no folder.
 

@@ -3156,7 +3156,7 @@ class CommandPaletteController {
     // A dropped bookmarks export the person chose to import: Browser bookmarks chosen and its
     // File step filled in; Next, Next, Import (docs/ready-to-build/bookmark-import.md §5).
     // intoFolder: the virtual folder it was dropped on ('Projects/'), '' for none: the import's
-    // folder starts there (docs/ready-to-build/desktop-drops-into-folders.md).
+    // folder starts there (docs/design/desktop-drops-into-folders.md).
     async openImportWizardWithBookmarksFile(file, intoFolder) {
         const choices = await bookmarksFileChoices(file);
         await this._openImportWizardWith({ ...choices, prefixText: `${intoFolder}${choices.prefixText}`, ...droppedHere() }, null);

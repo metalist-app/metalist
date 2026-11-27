@@ -1,4 +1,4 @@
-"""Searchable file text (docs/ready-to-build/folder-import-and-file-previews.md, "Searchable file
+"""Searchable file text (docs/design/folder-import-and-file-previews.md, "Searchable file
 text"): a PDF's text kept with the file with a bloom filter of its four-letter pieces; a quoted
 search finds a note by a word in a PDF it shows. The acceptance checks agreed 2026-11-01."""
 

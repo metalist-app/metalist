@@ -1,4 +1,4 @@
-"""A folder dropped on the page (docs/ready-to-build/desktop-drops-into-folders.md §4): a
+"""A folder dropped on the page (docs/design/desktop-drops-into-folders.md §4): a
 browser gives a page a dropped folder's files, never its path, so the import can't read it
 where it is. The browser lists its files first (names, paths in the folder, sizes): the
 checklist is made from that list before anything is sent. Then the ticked files are uploaded

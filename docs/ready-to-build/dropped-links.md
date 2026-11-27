@@ -1,6 +1,6 @@
 # Dropping a link from a browser
 
-**Status:** Agreed with the maintainer 2026-11-02. Ready to build. Builds on the folder tree (`docs/ready-to-build/virtual-folders.md`) and dropping files and folders from the desktop (`docs/ready-to-build/desktop-drops-into-folders.md`).
+**Status:** Agreed with the maintainer 2026-11-02. Ready to build. Builds on the folder tree (`docs/design/virtual-folders.md`) and dropping files and folders from the desktop (`docs/design/desktop-drops-into-folders.md`).
 
 Written from a read-only look at the repo; filed from `docs/inbox/` on 2026-11-03, with the references checked (§8).
 

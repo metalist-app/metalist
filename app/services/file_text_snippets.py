@@ -1,5 +1,5 @@
 """The snippet under a file's card when a quoted phrase of the search is in the file's text
-(docs/ready-to-build/folder-import-and-file-previews.md, "Searchable file text"; the snippet's
+(docs/design/folder-import-and-file-previews.md, "Searchable file text"; the snippet's
 cases agreed 2026-11-01).
 
 It is part of the note's drawn HTML, inside the card (clicking it does what clicking the card

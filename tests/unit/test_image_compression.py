@@ -1,4 +1,4 @@
-"""Compressing imported images (docs/ready-to-build/folder-import-and-file-previews.md,
+"""Compressing imported images (docs/design/folder-import-and-file-previews.md,
 Images compressed): the acceptance checks agreed before the code, (4) to (8)."""
 
 from __future__ import annotations

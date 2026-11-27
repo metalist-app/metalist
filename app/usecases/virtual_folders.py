@@ -1,5 +1,5 @@
 """Renaming, moving and deleting virtual folders, an experiment
-(docs/ready-to-build/virtual-folders.md §4–§5; app/services/virtual_folders.py). A folder is
+(docs/design/virtual-folders.md §4–§5; app/services/virtual_folders.py). A folder is
 its tag and every tag below it (`Projects/` and `Projects/Client-A/`): each is renamed or
 deleted on every note, with the rules mentioning it, through the tag rename and delete Edit
 Tag Relationships uses. Renaming onto a folder that exists merges the two."""
@@ -54,7 +54,7 @@ def file_note_in_folder(
     *, note_id: str, folder: str, token: str, client_id: str, undo_context: str, viewport: Dict[str, object],
 ) -> Dict[str, object]:
     """A root note dragged from the column onto a folder ('' the top): it ends up in exactly
-    that folder (or in none), in one undo step (docs/ready-to-build/virtual-folders.md §4).
+    that folder (or in none), in one undo step (docs/design/virtual-folders.md §4).
     A child inherits its parent's folder, so a drag would not move it: it is refused."""
     if folder != NO_FOLDER and not is_folder_tag(folder):
         raise InputRejected(f"{folder} is not a folder.")
