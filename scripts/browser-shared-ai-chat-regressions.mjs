@@ -91,6 +91,38 @@ async function liveAnswerCase(here, there) {
     .some(message => message.textContent.includes(last)), LAST_PART);
 }
 
+// The line under the chat header (docs/ui/ai-chat.md, "How much text a chat has sent"): once
+// the answer is written, both tabs say how much text the one conversation has sent and
+// received, with the provider's usage page.
+function textSent(page) {
+  return page.$eval('#ai-chat-text-sent', line => ({
+    isShown: !line.hidden && line.getClientRects().length > 0,
+    text: line.textContent.replace(/\s+/g, ' ').trim(),
+    spentUrl: line.querySelector('a').href,
+  }));
+}
+
+// Asked from here, not in the page: the other tab is in the background, where the browser
+// pauses a wait that runs with the page's frames.
+async function untilTextSentIs(page, isShown) {
+  const deadline = Date.now() + ANSWERED_WITHIN_MS;
+  while ((await textSent(page)).isShown !== isShown) {
+    assert.ok(Date.now() < deadline, `text sent: the line should be ${isShown ? 'shown' : 'hidden'}`);
+    await pause(BACKGROUND_POLL_MS);
+  }
+}
+
+async function textSentCase(here, there) {
+  const written = /^This chat: [1-9]\d* KB of text sent, [1-9]\d* KB received · See what you've spent$/;
+  for (const [name, page] of [['the tab that asked', there], ['the other tab', here]]) {
+    await untilTextSentIs(page, true);
+    const line = await textSent(page);
+    assert.match(line.text, written, `text sent: ${name} says how much was sent and received`);
+    assert.equal(line.spentUrl, 'https://platform.openai.com/usage', `text sent: ${name} links to the provider's usage page`);
+  }
+  assert.equal((await textSent(here)).text, (await textSent(there)).text, 'text sent: both tabs show the one conversation\'s count');
+}
+
 // Case 11: a question typed there shows here, and the box here cannot be typed in until it is left.
 async function questionBoxCase(here, there) {
   await typeQuestion(there, 'Being typed over there');
@@ -145,6 +177,8 @@ async function waitingAndStopCase(here, there) {
 async function clearCase(here, there) {
   await clearThere(there);
   await waitForChat(here, () => document.querySelectorAll('#ai-chat-messages .ai-chat-message').length === 0);
+  // The count ends with the conversation.
+  for (const page of [there, here]) await untilTextSentIs(page, false);
 }
 
 export async function checkSharedAiChat(here, browser) {
@@ -161,6 +195,7 @@ export async function checkSharedAiChat(here, browser) {
   await idle(here);
   try {
     await liveAnswerCase(here, there);
+    await textSentCase(here, there);
     await questionBoxCase(here, there);
     await waitingAndStopCase(here, there);
     await clearCase(here, there);

@@ -164,7 +164,7 @@ Built 2026-11-27 (`events/leaving-events.js`; `docs/ready-to-build/commit-and-sh
 - Only the edited note's own work asks. A command that is running does not: MetaList reloads the page itself inside some commands (a restore, a lock), and a question there would stop them.
 - The drawing editor keeps its own warning (`docs/ui/excalidraw.md`); a note is never in edit mode while it is open, so the browser asks once.
 - The browser suites answer the question Leave and count it (`scripts/browser-app-idle.mjs`, `answerLeaveBoxes`), since a reload in a suite means to leave.
-- Tests: `tests/unit/leaving_save.test.mjs`, `tests/unit/external_editor_save.test.mjs` (`editedNoteHoldsUnsavedWork`), and the `leaving` browser suite (`scripts/browser-leaving-regressions.mjs`: hidden with typed text, with a typed tag, with a note over the limit; reload answered Leave and Stay; nothing typed). A headless browser never hides its page, so the suite plays the hiding; a real tab switch and reload were tried by hand in Chrome on 2026-11-27.
+- Tests: `tests/unit/leaving_save.test.mjs`, `tests/unit/external_editor_save.test.mjs` (`editedNoteHoldsUnsavedWork`), and the `leaving` browser suite (`scripts/browser-leaving-regressions.mjs`: hidden with typed text, with a typed tag, with a note over the limit; reload answered Leave and Stay; nothing typed). The suite's one page is always in front, so the suite plays the hiding; a real tab switch and reload were tried by hand in Chrome on 2026-11-27.
 
 ## Boolean Flags vs. Traditional State Machines
 

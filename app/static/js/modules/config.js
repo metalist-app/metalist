@@ -262,6 +262,7 @@ export const CONFIG = {
             CHAT: `${API_AI_BASE}/chat`,
             SUMMARIZE: `${API_AI_BASE}/chat/summarize`,
             HISTORY_METER: `${API_AI_BASE}/history-meter`,
+            TEXT_COUNTS: `${API_AI_BASE}/chat/text-counts`,
             MENU_RESULT: `${API_AI_BASE}/menu-result`,
             COPY_MESSAGE: (messageId) => `${API_AI_BASE}/messages/${messageId}/copy`,
         }

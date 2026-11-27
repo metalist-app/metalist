@@ -254,7 +254,9 @@ def test_a_chat_saved_before_answers_kept_their_web_pages_still_opens(vault) -> 
     """Format 1 (before 2026-11-13) kept no web pages: its answers show without their links."""
     _answered_citing_a_web_page()
     saved = json.loads(str(_saved_row()["state_json"]))
-    del saved["web_references"]
+    # Format 1 had neither the web pages nor, since format 3, the text counts.
+    for added_later in ("web_references", "text_sent_bytes", "text_received_bytes", "counted_text_pieces"):
+        del saved[added_later]
     saved["format"] = 1
     with begin_writer() as connection:
         upsert_ai_chat_row(connection, state_json=json.dumps(saved), state_encryption_nonce=None,

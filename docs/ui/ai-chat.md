@@ -1,6 +1,6 @@
 # AI Chat, Product Help and Scoped Investigation
 
-**Agreed, not built (2026-11-08):** the AI will read the whole view in batches rather than part of it (`docs/ready-to-build/ai-reads-whole-view.md`) and a line will show how much text a conversation has sent (`docs/ready-to-build/ai-chat-size-line.md`).
+**Agreed, not built (2026-11-08):** the AI will read the whole view in batches rather than part of it (`docs/ready-to-build/ai-reads-whole-view.md`). Built 2026-11-27: the line that shows how much text a conversation has sent ("How much text a chat has sent" below).
 
 ## Scope
 
@@ -472,6 +472,27 @@ the AI knows about them (built 2026-10-30, `app/services/agent/chat_compaction.p
   or updating moves nothing.
 - Tests: `tests/unit/test_chat_compaction.py`, `tests/unit/ai_chat_history_meter.test.mjs`,
   browser suite `ai-chat-summary`.
+
+## How much text a chat has sent
+
+Agreed with the maintainer 2026-11-08, built 2026-11-27. Directly below the chat header, in every deployment:
+
+> This chat: 42 MB of text sent, 3 MB received · See what you've spent
+
+- **Why.** People want some sense of how much they have used. Tokens mean little to them, dollars would be an estimate, and an ordinary API key cannot read the remaining budget. So: exact amounts of text, and a link to the provider for the money. MetaList shows no AI dollar figure to users (`docs/design/ai-providers.md` §5); the development-only spend tracker is unchanged.
+- **Quiet, and hidden until something has been sent.** Sizes are written short, a thousand bytes to the KB (`1 KB`, `42 KB`, `4.2 MB`, `1.5 GB`); anything sent shows as at least 1 KB. Its tooltip says how it counts.
+- **"See what you've spent"** opens the chosen provider's usage and billing page (`ai-providers.js`, `billingUrl`), in a new tab.
+- **Per conversation, not per month.** A vault has one conversation, shared by every tab and device, and MetaList keeps no list of past ones, so the number belongs to the conversation, however long it lasts: both tabs show the same line. There is no total across conversations and no history of the number.
+- **Each piece of text counts once** (decided 2026-11-27). A piece is one message MetaList writes for the model: the question, the view and the note being edited, a note or page that was read, a batch of notes for a summary or for tagging. Sent again, it adds nothing: the earlier turns that go along with a new message, a question's later steps, a retry, a note read a second time unchanged. So the number says how much text has left the computer, and a warning that says 18 MB adds 18 MB. It is less than what the provider bills in a long chat, where the whole conversation goes along with every message; the link is where the money is.
+- **Not counted as sent:** MetaList's own instructions (the same text every time, and not the user's), the model's own messages sent back to it (they were counted as received), and the agent's record of its earlier answers, which goes along one answer longer each time.
+- **Received** is what the model writes: its answers and the tools it asks for, also in a summary's or a tagging run's batches. Not its thinking.
+- **Summarizing a long chat changes nothing:** it sends back turns that were counted when first sent, and its summary is not counted as received. **Clear Chat ends the count** with the conversation; in the new chat the same text is new text again.
+- **Outside the chat nothing is counted:** tags suggested for one note, and a title suggested for an export.
+- **Saved with the conversation,** encrypted with it (`ai_chat.py`, saved format 3: `text_sent_bytes`, `text_received_bytes`, and `counted_text_pieces`, the 64-bit digests that tell a piece sent again from a new one). It survives reloads and restarts. During an answer the count is kept in memory and saved when the answer ends, fails or is stopped; a server that stops mid-answer loses that answer's part. A conversation saved before 2026-11-27 (format 2) opens as before and counts from then on.
+- How it is counted: every request to an AI provider passes through `app/services/agent/ai_send.py`, and each of its three functions tells a text meter what it sends and what comes back (`app/services/agent/text_meter.py`). A chat's run carries the conversation's meter (`AiChatSessionStore.text_meter()`); a caller outside any conversation says `NOT_COUNTED`. A stream that fails or is stopped counts what had arrived. The line reads `GET /ai/chat/text-counts` whenever the history meter is refreshed: on opening, after each answer, after Clear Chat, when the AI is changed, and when another tab changes the chat.
+- Invariants: MetaList shows no AI dollar figure to users; the number lives and ends with its conversation.
+- Not built yet: the warning before a very large request, which uses the same unit (`docs/ready-to-build/ai-reads-whole-view.md`); a cancelled warning will add nothing, since nothing is sent.
+- Tests: `tests/unit/test_text_meter.py` (a multi-step question counted once, a later message, a retry, a restart, a summary, Clear Chat, an answer still on its way at Clear Chat, a format-2 conversation, every way of sending, a stopped stream), `tests/unit/test_agent_loop.py` (the real answer loop), `tests/unit/ai_chat_text_sent.test.mjs` (the line's wording and sizes), and the `shared-ai-chat` browser suite (the line in both tabs after an answer, hidden after Clear Chat).
 
 ## Session and Debug Boundaries
 

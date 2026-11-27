@@ -18,6 +18,7 @@ from app.services.agent.failure_explanations import FailureSetup, explain_struct
 from app.services.agent.context import AgentContextBuilder
 from app.services.agent.context import serialize_investigation_evidence_payload
 from app.services.agent.inference import InferenceAdapter
+from app.services.agent.text_meter import TextMeter
 from app.services.agent.inference import InferenceAttempt
 from app.services.agent.inference import InferenceContextWindow
 from app.services.agent.inference import InferenceProviderError
@@ -130,6 +131,8 @@ class _RunContext:
     skills: AgentSkillSet
     retrieval_settings: AgentRetrievalSettings
     web_settings: AgentWebSettings
+    # Told of every request the run sends and of what comes back (text_meter.py).
+    text_meter: TextMeter
 
 
 @dataclass(slots=True)
@@ -173,6 +176,7 @@ class AgentRuntime(AgentLoopMixin):
         frozen_scope: ScopedSearchSnapshot,
         tagging_run,
         earlier_actions: list[dict[str, object]],
+        text_meter: TextMeter,
     ) -> AsyncIterator[dict[str, object]]:
         """Answer with the tool-using agent loop (see agent_loop.py).
 
@@ -182,6 +186,7 @@ class AgentRuntime(AgentLoopMixin):
             session_key=session_key, base_url=base_url, selected_model=selected_model,
             thinking_level=thinking_level, canonical_messages=canonical_messages, prompts=prompts,
             skills=skills, retrieval_settings=retrieval_settings, web_settings=web_settings,
+            text_meter=text_meter,
         )
         with record_history(self._trace_store, session_key=session_key, run_id=run.run_id):
             # lint: allow-PY001 rationale="record every agent run failure before immediately re-raising"
@@ -1111,6 +1116,7 @@ class AgentRuntime(AgentLoopMixin):
         skills: AgentSkillSet,
         retrieval_settings: AgentRetrievalSettings,
         web_settings: AgentWebSettings,
+        text_meter: TextMeter,
     ) -> tuple[_RunContext, list[dict[str, str]]]:
         messages = self._context_builder.build_initial_messages(
             canonical_messages=canonical_messages,
@@ -1132,6 +1138,7 @@ class AgentRuntime(AgentLoopMixin):
             skills=skills,
             retrieval_settings=retrieval_settings,
             web_settings=web_settings,
+            text_meter=text_meter,
         )
         return run, messages
 
@@ -1155,6 +1162,7 @@ class AgentRuntime(AgentLoopMixin):
                 messages=messages,
                 response_model=response_model,
                 on_progress=on_progress,
+                text_meter=run.text_meter,
             )
         except StructuredInferenceError as exc:
             self._record_structured_attempts(
@@ -1301,6 +1309,7 @@ class AgentRuntime(AgentLoopMixin):
                     thinking_level=run.thinking_level,
                     messages=final_messages,
                     on_request=self._final_response_request_recorder(run=run, attempt=attempt),
+                    text_meter=run.text_meter,
                 ):
                     if is_waiting_for_provider:
                         is_waiting_for_provider = False

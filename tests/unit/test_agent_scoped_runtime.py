@@ -41,6 +41,7 @@ from app.services.agent.summary_batch_store import summary_batch_store
 from app.services.agent.web_fetch import WebPageFetchResult
 from app.services.agent.trace import AgentTraceStore
 from app.services.agent.note_aliases import ALIAS_RE, NoteAliases
+from app.services.agent.text_meter import NOT_COUNTED
 from app.services.bulk_operation import bulk_operation_guard
 
 def _descriptor() -> AgentScopeDescriptor:
@@ -386,7 +387,7 @@ def _collect_summary_events(
     inference.note_ids_by_alias = NoteAliases.from_snapshot(snapshot).id_by_alias()
 
     async def collect() -> None:
-        async for event in _runtime(inference).stream_agent(earlier_actions=[], 
+        async for event in _runtime(inference).stream_agent(text_meter=NOT_COUNTED, earlier_actions=[], 
             tagging_run=None,
             session_key="session-1",
             base_url="https://api.openai.com/v1",
@@ -696,7 +697,7 @@ def test_closing_staged_summary_stream_cancels_running_batch_workers() -> None:
     }
 
     async def run() -> None:
-        stream = _runtime(inference).stream_agent(earlier_actions=[], 
+        stream = _runtime(inference).stream_agent(text_meter=NOT_COUNTED, earlier_actions=[], 
             tagging_run=None,
             session_key="session-1",
             base_url="https://api.openai.com/v1",
@@ -1095,7 +1096,7 @@ def test_a_summary_never_blocks_other_changes() -> None:
     blocked_while_running: list[str] = []
 
     async def collect() -> None:
-        async for event in _runtime(inference).stream_agent(earlier_actions=[], 
+        async for event in _runtime(inference).stream_agent(text_meter=NOT_COUNTED, earlier_actions=[], 
             tagging_run=None,
             session_key="session-1",
             base_url="https://api.openai.com/v1",
@@ -1138,6 +1139,7 @@ def _summary_run(
 
     async def collect() -> None:
         async for event in _runtime(inference).stream_agent(
+            text_meter=NOT_COUNTED,
             earlier_actions=[], tagging_run=None, session_key="session-1",
             base_url="https://api.openai.com/v1", selected_model=selected_model, thinking_level="off",
             canonical_messages=[{"role": "user", "content": message}],

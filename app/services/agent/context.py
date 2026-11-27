@@ -15,6 +15,7 @@ from app.services.agent.skill_settings import AgentSkillSet
 from app.services.agent.staged_summary import SummaryBatchResult
 from app.services.agent.staged_summary import summary_reference_note_ids
 from app.services.agent.web_settings import AgentWebSettings
+from app.services.agent.text_meter import EARLIER_ACTIONS_HEADER
 
 # The base system prompt and at least one message after it.
 _MIN_CONTEXT_MESSAGES_FOR_SKILL = 2
@@ -200,7 +201,7 @@ class AgentContextBuilder:
             *self.append_web_access_context(messages=[], settings=web_settings, available_urls=available_urls),
         ]
         if earlier_actions:
-            context_messages.append({"role": "user", "content": "EARLIER_ACTIONS\n" + json.dumps({
+            context_messages.append({"role": "user", "content": EARLIER_ACTIONS_HEADER + json.dumps({
                 "instruction": (
                     "Your own record of what you did for each earlier answer in this chat, oldest first: "
                     "the tools you called, what you asked for, and what came of them (page text and note "

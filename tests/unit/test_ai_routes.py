@@ -680,6 +680,7 @@ def test_stream_chat_updates_server_history_and_emits_typed_events(monkeypatch) 
             frozen_scope,
             tagging_run,
             earlier_actions,
+            text_meter,
         ):
             assert session_key == "session-key"
             assert base_url == "https://api.openai.com/v1"
@@ -1212,6 +1213,7 @@ def test_stream_chat_blocks_references_from_an_earlier_turn(monkeypatch) -> None
             frozen_scope,
             tagging_run,
             earlier_actions,
+            text_meter,
         ):
             del session_key, base_url, selected_model, thinking_level
             del prompts, skills, retrieval_settings, web_settings, frozen_scope
@@ -1309,6 +1311,7 @@ def test_stream_chat_persists_and_emits_provider_failure(monkeypatch) -> None:
             frozen_scope,
             tagging_run,
             earlier_actions,
+            text_meter,
         ):
             del session_key, base_url, selected_model, thinking_level
             del canonical_messages, prompts, skills, retrieval_settings, web_settings

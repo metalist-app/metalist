@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 from app.services.agent.ai_send import send_text_stream
+from app.services.agent.text_meter import NOT_COUNTED
 from app.services.agent.inference import InferenceAdapter, InferenceProviderError
 from app.services.agent.prompts import CONVERSATION_SUMMARY_PROMPT
 from app.services.agent.token_estimation import estimate_input_tokens, estimate_text_tokens
@@ -132,6 +133,8 @@ async def _make_summary(
     async for event in send_text_stream(  # shockharness: ignore[EXC003] reason="each pull from the provider's stream is the external operation; the body collects the text"
         inference, base_url=base_url, model=model, thinking_level=thinking_level, messages=messages,
         on_request=lambda wire_request: None,
+        # A summary sends back only turns that were counted when they were first sent.
+        text_meter=NOT_COUNTED,
     ):
         if event["type"] == "content_delta":
             text = event["text"]

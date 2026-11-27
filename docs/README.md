@@ -64,7 +64,7 @@
 - Built 2026-11-11 but for the Markdown export (links that open a search, `[[search:…]]`; Rename tag renames saved searches too): `docs/design/search-links.md`, described in `docs/ui/references.md`; built 2026-11-11: a folder tag in the search includes the folders below it, and the folder is search text, not a chip: `docs/design/folder-tags-in-search.md`
 - Built 2026-11-11, with the virtual folders experiment it changes (the folders tab only shows or hides the tree, no folder contexts as a kind; several folders in a search add results; a folder implies its parent folders, rules included): `docs/design/folders-tab-and-multiple-folders.md`
 - Ready to build (the AI reads the whole view, files included, in batches when it must; a warning before very large requests): `docs/ready-to-build/ai-reads-whole-view.md`
-- Ready to build (how much text a conversation has sent, under the chat header): `docs/ready-to-build/ai-chat-size-line.md`
+- Built 2026-11-27 (how much text a conversation has sent, under the chat header): `docs/ui/ai-chat.md`, "How much text a chat has sent"
 - Built 2026-11-13 but for the phone (following a reference opens a reference page with back and forward arrows, not a search context): `docs/design/reference-cards.md`, described in `docs/ui/references.md`
 - Built (a prefix folder for every import, so a whole import is one folder): `docs/design/import-prefix-folder.md`
 - Built but for two hosted leftovers, now in `docs/future-plans/resumable-uploads.md` (importing a folder of any files, with a size check and file-type checklist; previews for code, PDF, RTF/.docx, HTML, audio and video): `docs/design/folder-import-and-file-previews.md`

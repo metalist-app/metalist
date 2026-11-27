@@ -32,6 +32,7 @@ from app.services.agent.inference import StructuredInferenceError
 from app.services.agent.token_estimation import estimate_input_tokens
 from app.services.agent.trace import agent_trace_store
 from app.services.agent.ai_send import send_structured
+from app.services.agent.text_meter import NOT_COUNTED
 from app.services.content_formatting import extract_note_text_for_agent
 from app.services.content_formatting import is_password_note
 from app.services.content_formatting import is_username_note
@@ -178,6 +179,8 @@ async def suggest_export_title(
         response = await send_structured(
             inference, base_url=base_url, model=model, thinking_level=thinking_level,
             messages=messages, response_model=ExportTitleAnswer, on_progress=_ignore_progress,
+            # A title for an export belongs to no conversation.
+            text_meter=NOT_COUNTED,
         )
     # lint: allow-PY001 rationale="the model's replies were rejected on every attempt: say why, in plain words"
     except StructuredInferenceError as exc:

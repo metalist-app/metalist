@@ -2930,6 +2930,24 @@ body.ai-chat-resizing * {
     color: #0369a1;
 }
 
+/* How much text this chat has sent (ai-chat-text-sent.js): quiet, under the header. */
+.ai-chat-text-sent {
+    padding: 5px 14px 6px 18px;
+    border-bottom: 1px solid #e2e8f0;
+    color: #64748b;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ai-chat-text-sent[hidden] {
+    display: none;
+}
+
+.ai-chat-text-sent-link {
+    color: inherit;
+    text-decoration: underline;
+}
+
 .ai-chat-openai-cost {
     padding: 10px 14px 11px 18px;
     border-bottom: 1px solid #bfdbfe;
@@ -4139,6 +4157,11 @@ html[data-theme="dark"] .ai-agent-debug-event {
     border-color: #3a3a3a;
     background: #161616;
     color: #e5e5e5;
+}
+
+html[data-theme="dark"] .ai-chat-text-sent {
+    border-bottom-color: #2a2a2a;
+    color: #a3a3a3;
 }
 
 html[data-theme="dark"] .ai-chat-openai-cost {

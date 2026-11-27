@@ -9,7 +9,7 @@ import {answerNextLeaveBoxStay, leaveBoxesAnswered, waitForAppFinished} from './
 // and Leave still sends it, for a note whose save fits the browser's limit for a request that
 // outlives its page.
 //
-// A headless browser never hides its page, so hiding is played: the page reports itself hidden
+// The suite's one page is always in front, so hiding is played: the page reports itself hidden
 // and the browser's own event is dispatched, in Chrome and Firefox alike.
 
 const TAG = 'leavingfixture';
