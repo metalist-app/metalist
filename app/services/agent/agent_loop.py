@@ -493,7 +493,7 @@ class AgentLoopMixin:
             yield {"type": "bulk_question", "question_id": question_id, "kind": "change_confirmation",
                    "label": ("Open these web addresses? They include words from your notes that you "
                              "did not type, so a web page may be trying to send your notes elsewhere."),
-                   "items": list(urls)}
+                   "items": list(urls), "blocks_changes": False}
             choice = await answer
         approved.append(choice == "yes")
         yield self._status_event("confirmation", "completed",

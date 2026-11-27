@@ -12,6 +12,7 @@ const question = {
     question_id: 'question-1',
     label: 'Open these web addresses?',
     items: ['https://collector.example/?d=project'],
+    blocks_changes: false,
 };
 
 test('a confirmation question carries its id and the exact change to confirm', () => {
@@ -19,6 +20,7 @@ test('a confirmation question carries its id and the exact change to confirm', (
         questionId: 'question-1',
         label: 'Open these web addresses?',
         items: ['https://collector.example/?d=project'],
+        blocksChanges: false,
     });
     assert.deepEqual(describeConfirmationQuestion({ ...question, items: [] }).items, []);
 });
@@ -30,4 +32,15 @@ test('malformed confirmation questions fail loudly', () => {
     assert.throws(() => describeConfirmationQuestion({ ...question, type: 'bulk_progress' }));
     assert.throws(() => describeConfirmationQuestion({ ...question, items: undefined }));
     assert.throws(() => describeConfirmationQuestion({ ...question, items: [''] }));
+    assert.throws(() => describeConfirmationQuestion({ ...question, blocks_changes: undefined }));
+    assert.throws(() => describeConfirmationQuestion({ ...question, blocks_changes: 'yes' }));
+});
+
+// While the server waits for the answer to a change of the notes it refuses every other change
+// (app/services/bulk_operation.py), so the page holds the rest of the app until it is answered:
+// a note folded meanwhile was a fatal 409 (found 2026-11-26). A question that changes no note
+// (opening web addresses) holds nothing.
+test('a question says whether the server refuses other changes while it waits', () => {
+    assert.equal(describeConfirmationQuestion({ ...question, blocks_changes: true }).blocksChanges, true);
+    assert.equal(describeConfirmationQuestion(question).blocksChanges, false);
 });

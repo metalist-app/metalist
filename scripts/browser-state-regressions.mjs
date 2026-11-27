@@ -166,7 +166,7 @@ export async function checkAdditionalStateTransitions(page) {
     // 5): the chat's live check says so too, or it closes the card as answered elsewhere (seen
     // once in Firefox, 2026-11-15).
     const question = {type:'bulk_question', question_id:'question-1', kind:'change_confirmation', label,
-      items:['https://collector.example/?d=project']};
+      items:['https://collector.example/?d=project'], blocks_changes: true};
     let liveQuestion = null;
     window.fetch = async (url, options) => {
       if (url === CONFIG.API.AI.CHAT_LIVE) {
@@ -224,9 +224,22 @@ export async function checkAdditionalStateTransitions(page) {
       const buttonSizing = {flexGrow: yesStyle.flexGrow, width: yesStyle.width, fontSize: yesStyle.fontSize,
         justify: getComputedStyle(card.querySelector('.form-actions')).justifyContent, flexEnd};
       const buttons = [...card.querySelectorAll('button')].map((button) => button.textContent);
+      // The server refuses every other change while this question waits, so the rest of the app
+      // is held until the operation has ended: frozen, and no command can start (a note folded
+      // meanwhile was a fatal 409, found 2026-11-26).
+      const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+      const held = () => ({
+        frozen: document.body.classList.contains('ai-tagging-locked'),
+        notesInert: document.getElementById('notes-container').closest('[inert]') !== null,
+        cardInert: card.closest('[inert]') !== null,
+        commandRunning: CommandGate.isBusy(),
+      });
+      while (!CommandGate.isBusy() && performance.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+      const heldWhileAsked = held();
       card.querySelector('button[data-answer="yes"]').click();
       await submitted;
-      const result = {shownLabel, shownItems, itemFont, buttonSizing, buttons, answers,
+      const heldAfter = {...held(), cardInert: false};
+      const result = {shownLabel, shownItems, itemFont, buttonSizing, buttons, answers, heldWhileAsked, heldAfter,
         cardRemains: document.querySelector('#ai-chat-panel .ai-chat-confirmation') !== null,
         status: panel._messages.at(-1).status, content: panel._messages.at(-1).content};
       await panel._clearSession();
@@ -247,6 +260,10 @@ export async function checkAdditionalStateTransitions(page) {
   assert.equal(confirmation.buttonSizing.fontSize, '13px');
   assert.deepEqual(confirmation.buttons, ['Cancel', 'Apply']);
   assert.deepEqual(confirmation.answers, [{question_id:'question-1', value:'yes'}]);
+  assert.deepEqual(confirmation.heldWhileAsked, {frozen: true, notesInert: true, cardInert: false, commandRunning: true},
+    'while a question that changes notes waits, the rest of the app is held and the card is not');
+  assert.deepEqual(confirmation.heldAfter, {frozen: false, notesInert: false, cardInert: false, commandRunning: false},
+    'the app is given back once the operation has ended');
   assert.equal(confirmation.cardRemains, false, 'the card closes after the answer');
   assert.equal(confirmation.status, 'complete');
   assert.equal(confirmation.content, 'Accepted 3 tag proposals across 2 notes.');

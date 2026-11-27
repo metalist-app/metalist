@@ -24,5 +24,10 @@ export function describeConfirmationQuestion(event) {
         || event.items.some((item) => typeof item !== 'string' || item === '')) {
         throw new Error('Confirmation question requires a list of non-empty items');
     }
-    return { questionId: event.question_id, label: event.label, items: [...event.items] };
+    // Whether the server refuses every other change while it waits for the answer: the page
+    // then holds the rest of the app (confirmation-card.js).
+    if (typeof event.blocks_changes !== 'boolean') {
+        throw new Error('Confirmation question requires blocks_changes');
+    }
+    return { questionId: event.question_id, label: event.label, items: [...event.items], blocksChanges: event.blocks_changes };
 }

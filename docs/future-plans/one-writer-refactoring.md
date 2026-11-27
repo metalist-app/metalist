@@ -145,6 +145,25 @@ Two bugs came out of writing the tables, both a click going ahead while disconne
 
 **The text-reading tests on the event files, 2026-11-25.** Six tests only matched patterns in the three event files' source and ran none of it. A case table covers a decision; those tests checked wiring (which selector is read, which function is called, in what order), so each was replaced by a test that runs the handler on stand-in elements: `view_indicator_edit_exit`, `reference_click_handlers`, `keyboard_handler_wiring` and `context_menu_handler_wiring` (`tests/unit/`), with `source_slices.mjs` cutting the function out of the file and `fake_elements.mjs` standing in for the page. Three more sat among tests that otherwise run code, and were replaced the same way: two in `context_menu_registry` (the dates a note's menu is given, the background menu's settings) and one in `tab_drag_service` (the tab list's rows, and a drop on a row). No test matches patterns in the event files' text now; `tab_switch_view_response` and `note_paste_history` cut functions out of them and run them. Outside the event files, 27 test files read CSS, templates and dialogs as text and run nothing; those need a browser to test properly and are a separate job.
 
+## The AI chat's Yes, traced (2026-11-26)
+
+The one writer not traced when the others were: what the server does when Yes is pressed on a confirmation card in the AI chat. Read, not yet run.
+
+What happens, for accepting or removing tag proposals asked for in the chat (`TaggingRun.stream_review`, `app/services/agent/tagging_run.py`):
+
+1. The operation takes the bulk guard (`bulk_operation_guard.acquire`, `app/services/bulk_operation.py`), refused if another operation or any change is running, and checks that the notes are those the chat read (`validate_current`).
+2. It works out the change, and with none ends there. Otherwise it asks its question (`question()`), sent to the page as a `bulk_question` of kind `change_confirmation`, and waits.
+3. While it waits it still holds the guard: every other changing request is refused with a 409, "A bulk operation is running. Wait or cancel it before changing the app." (`_check_bulk_guard`, `app/api/transactions.py`; only the answer itself, the privacy preview, the debug details and saved preferences are let through).
+4. Yes arrives at `POST /ai/proposals/answer`, which hands the answer to the waiting operation. No, a stopped chat or a closed stream end it with nothing changed.
+5. On Yes the notes are checked again, the change is worked out again and written in one transaction under the guard's lock (`apply_bulk_proposals`, `app/usecases/bulk_tag_proposals.py`); the store and the caches follow with no await between; the undo history is cleared (a bulk change is a history boundary, `docs/ui/state-handling.md`).
+6. The page hears `bulk_complete`, and shows the change as it shows one made elsewhere (the notes' revision moved).
+
+On the server this is one writer: nothing else can change the notes between the question and the write, and a change that slipped in before the question fails the second check. A confirmation that changes nothing (opening web addresses, a summary) uses `ask()`, which holds no guard.
+
+**Found and fixed: the page did not hold the user back while such a card waited.** Generating tag proposals freezes the rest of the app while it runs (everything outside the chat is inert, and the command gate is taken). The Yes/No card for accepting or removing proposals did not, so with the card waiting a note could be folded, edited or deleted in the page, and that request was the one the server refuses in step 3: one click on a fold arrow gave the red fatal error, "API call failed: 409 Conflict" (reproduced 2026-11-26 with the scripted AI). Now the question says whether the server refuses other changes while it waits (`blocks_changes` on the `bulk_question`: true for a change of the notes, false for opening web addresses), and a card for one that does holds the rest of the app exactly as tag generation does, from the moment it shows until the operation has ended (`holdAppForChangeQuestion` and `releaseChangeQuestionHold` in `bulk-proposal-ui.js`; a view that only shows a question asked in another view is held while its card shows). Checked in the core browser suite (`browser-state-regressions.mjs`) and by `confirmation_question.test.mjs`.
+
+Not done, a possible later improvement: letting the user go on working while the card waits (to look at the proposals before answering), with the server checking on Yes whether the notes changed since it asked and asking again if so. Today the answer is Cancel, look, and ask again.
+
 ## More logic that could move to the server
 
 A proposal, not agreed or scheduled. Asked by the maintainer on 2026-11-16: Python is far quicker to test than several browsers on several systems, so what else that the page decides today could the server decide? Surveyed by size and by each module's opening comments, not read line by line; the sizes are lines of browser code.

@@ -21,7 +21,61 @@ const baseUrl = CONFIG.API.AI.CHAT.replace(/\/chat$/u, '/proposals');
 const moduleState = ApplicationState.createFields('bulk-proposal-ui', {
     active: null,
     headlessCompletion: null,
+    // The app held for a question that changes notes (holdAppForChangeQuestion).
+    changeHold: null,
 });
+
+// Everything outside the chat is frozen: no click or key reaches it, and it shows as set aside.
+// The server refuses every other change while an operation that changes notes runs or waits.
+function freezeAppOutside(chatHost) {
+    const frozen = [];
+    document.body.classList.add('ai-tagging-locked');
+    for (let branch = chatHost; branch.parentElement !== null; branch = branch.parentElement) {
+        for (const sibling of branch.parentElement.children) {
+            if (sibling === branch || sibling.inert) continue;
+            sibling.inert = true;
+            if (!sibling.closest('#ai-chat-panel')) sibling.classList.add('ai-tagging-locked-region');
+            frozen.push(sibling);
+        }
+    }
+    return frozen;
+}
+
+function unfreezeApp(frozen) {
+    for (const sibling of frozen) {
+        sibling.inert = false;
+        sibling.classList.remove('ai-tagging-locked-region');
+    }
+    document.body.classList.remove('ai-tagging-locked');
+}
+
+/**
+ * Holds the rest of the app while a question that changes notes waits for its answer and until
+ * its operation has ended (releaseChangeQuestionHold): the server refuses every other change
+ * from the question to the end of the operation, and a note folded meanwhile was a fatal 409
+ * (found 2026-11-26). Frozen as during tag generation, with the command gate taken so that no
+ * key starts a command either. Nothing more is held while tag generation already holds the app.
+ */
+export function holdAppForChangeQuestion(chatHost) {
+    if (!(chatHost instanceof HTMLElement)) {
+        throw new Error('Holding the app for a question needs the chat panel it shows in');
+    }
+    if (moduleState.changeHold !== null || moduleState.active !== null) return;
+    let release;
+    const waiting = new Promise((resolve) => { release = resolve; });
+    const gate = CommandGate.runWhenFree('aiChat.changeQuestion', async () => waiting, { disableWatchdog: true });
+    moduleState.changeHold = { frozen: freezeAppOutside(chatHost), release, gate };
+}
+
+/** Ends holdAppForChangeQuestion; nothing to do when the app is not held. */
+export async function releaseChangeQuestionHold() {
+    if (moduleState.changeHold === null) return;
+    const { frozen, release, gate } = moduleState.changeHold;
+    moduleState.changeHold = null;
+    unfreezeApp(frozen);
+    release();
+    await gate;
+}
 
 
 export async function proposalRequest(path, payload, signal) {
@@ -55,20 +109,11 @@ function openProgress(abortController, chatHost, initialEvent) {
     dialog.setAttribute('aria-label', operationLabel);
     dialog.innerHTML = `<div class="modal-content"><h2>${operationLabel}</h2><progress data-progress hidden aria-label="${isSummary ? 'Summary' : 'Tagging'} progress"></progress><div class="bulk-status-row"><p data-status role="status"></p><p data-elapsed title="Processing time" hidden></p></div><div data-question></div><p data-error role="alert"></p><div class="form-actions"><button type="button" data-cancel class="cancel-btn">Cancel</button><span data-submit></span></div></div>`;
     dialog.firstElementChild.className = 'ai-chat-tag-controls';
-    const inertSiblings = [];
     chatHost.append(dialog);
-    if (!isSummary) document.body.classList.add('ai-tagging-locked');
-    // Keep the active chat controls usable while freezing the surrounding app.
-    for (let branch = chatHost; branch.parentElement !== null; branch = branch.parentElement) {
-        for (const sibling of branch.parentElement.children) {
-            if (sibling === branch || sibling.inert) continue;
-            if (!isSummary) {
-                sibling.inert = true;
-                if (!sibling.closest('#ai-chat-panel')) sibling.classList.add('ai-tagging-locked-region');
-                inertSiblings.push(sibling);
-            }
-        }
-    }
+    // Keep the active chat controls usable while freezing the surrounding app. A summary
+    // changes no note and freezes nothing.
+    let inertSiblings = [];
+    if (!isSummary) inertSiblings = freezeAppOutside(chatHost);
     const cancel = () => {
         if (!dialog.querySelector('[data-cancel]').disabled) abortController.abort();
     };
@@ -229,6 +274,9 @@ export function bulkProgressEndsAtCompletion() {
 }
 
 export async function closeBulkProgress() {
+    // The operation a question belonged to has ended: the app it held is given back first, so
+    // the refresh below can run.
+    await releaseChangeQuestionHold();
     if (moduleState.active === null) {
         if (moduleState.headlessCompletion === null) return;
         const completion = moduleState.headlessCompletion;
@@ -239,11 +287,7 @@ export async function closeBulkProgress() {
     const { dialog, timer, completion, release, gate, inertSiblings } = moduleState.active;
     clearInterval(timer);
     dialog.remove();
-    for (const sibling of inertSiblings) {
-        sibling.inert = false;
-        sibling.classList.remove('ai-tagging-locked-region');
-    }
-    document.body.classList.remove('ai-tagging-locked');
+    unfreezeApp(inertSiblings);
     moduleState.active = null;
     release();
     await gate;

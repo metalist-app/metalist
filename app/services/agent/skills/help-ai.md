@@ -86,7 +86,9 @@ one evidence budget, generation asks confirmation before proceeding. Tagging
 batch size is independently configurable. Bulk accept/remove can target current
 context or the vault, optionally an exact tag. Asked in chat, accept/remove
 first shows a Yes/No box with exactly what will change (how many proposals, of
-which tag, across how many notes, where) and changes nothing without Yes. Successful bulk changes clear
+which tag, across how many notes, where) and changes nothing without Yes. While that box waits,
+the rest of the app is set aside (greyed, no click or key reaches it) as it is while
+tags are generated: answer it, or cancel to go on working. Successful bulk changes clear
 undo/redo and create no bulk undo entry. There is no persistent rejection memory
 or automatic background proposal generation. Individual proposal controls differ
 from bulk operations; do not promise bulk undo.
