@@ -3201,7 +3201,7 @@ class CommandPaletteController {
             openPasswordGenerator: async (onUse) => this._openPasswordGeneratorToUse(onUse),
             afterImport: async (sourceTag) => {
                 // Its own search context; the tree stays shown or hidden as it was
-                // (docs/ready-to-build/folders-tab-and-multiple-folders.md §1).
+                // (docs/design/folders-tab-and-multiple-folders.md §1).
                 const newTabId = await openSearchInNewSearchContext(sourceTag, 'importWizard.showImported');
                 if (newTabId === null) {
                     await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'importWizard' });

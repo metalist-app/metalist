@@ -19,7 +19,7 @@ export { isVirtualFoldersShown } from './virtual-folders-state.js';
 // folder in the vault, each with its subfolders, and no notes (the maintainer, 2026-11-01:
 // the column shows them). The tree belongs to the view: the folders tab shows or hides it and
 // changes nothing else, and switching search contexts leaves it as it is
-// (docs/ready-to-build/folders-tab-and-multiple-folders.md §1). Clicking a folder makes it the search
+// (docs/design/folders-tab-and-multiple-folders.md §1). Clicking a folder makes it the search
 // of the context shown (`Projects/`, folder-tags-in-search.md), which finds the folders below it
 // too; ⌘-click (Ctrl-click off the Mac) adds or takes out one folder, keeping the rest of the
 // search, and several folders add results (§2, §3). The notes column moves right to make room.
@@ -174,7 +174,7 @@ async function readAndDrawVirtualFolders() {
 }
 
 /** The folders tab, or Show/Hide Virtual Folders: the tree shown or hidden, nothing else
- * (docs/ready-to-build/folders-tab-and-multiple-folders.md §1). */
+ * (docs/design/folders-tab-and-multiple-folders.md §1). */
 export function toggleVirtualFoldersTree() {
     void handlers.setTreeShown(!isVirtualFoldersShown());
 }

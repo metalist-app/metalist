@@ -1,6 +1,6 @@
 import { ApplicationState } from '../../application-state.js';
 
-// An embedded search's ▾/▸ folds it to its heading (docs/ready-to-build/search-links.md §11). The
+// An embedded search's ▾/▸ folds it to its heading (docs/design/search-links.md §11). The
 // fold is a deliberate choice, kept in the vault's preferences by note and search, as a gallery's
 // outline is (gallery-view-service.js), so a reload or another device shows it the same.
 const FOLDED_PREFERENCE = 'pref.folded_search_embeds';

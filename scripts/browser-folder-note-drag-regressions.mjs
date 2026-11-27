@@ -263,7 +263,7 @@ export async function checkFolderNoteDrag(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
   await idle(page);
-  // The folders tab shows the tree (docs/ready-to-build/folders-tab-and-multiple-folders.md §1).
+  // The folders tab shows the tree (docs/design/folders-tab-and-multiple-folders.md §1).
   await page.click('#virtual-folders-button');
   await idle(page);
   await runThenCleanUp('dragging notes into folders', async () => {

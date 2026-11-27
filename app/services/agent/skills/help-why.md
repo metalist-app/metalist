@@ -8,7 +8,7 @@ claim that you inspected current notes or settings: none are supplied here.
 Prefer user-facing steps over implementation details. If the reference does not
 answer a question, say what is unknown; do not invent syntax or controls.
 
-Sources: docs/ui/interaction-principles.md, docs/ui/modals.md, docs/ui/floating-messages.md, docs/ui/controls.md, docs/ui/state-handling.md, docs/ui/search-semantics.md, docs/ui/tag-bar.md, docs/ui/references.md, docs/ui/content-formatting.md, docs/ui/find.md, docs/ui/command-palette.md, docs/ui/ai-chat.md, docs/design/multi-view-editing.md, docs/design/tag-suggestion-learnings.md, docs/design/search-suggestion-learnings.md, docs/design/similar-notes-learnings.md, docs/security/README.md, docs/security/cloud-privacy-boundary.md, docs/ready-to-build/import-export-launch.md, docs/ready-to-build/reference-cards.md
+Sources: docs/ui/interaction-principles.md, docs/ui/modals.md, docs/ui/floating-messages.md, docs/ui/controls.md, docs/ui/state-handling.md, docs/ui/search-semantics.md, docs/ui/tag-bar.md, docs/ui/references.md, docs/ui/content-formatting.md, docs/ui/find.md, docs/ui/command-palette.md, docs/ui/ai-chat.md, docs/design/multi-view-editing.md, docs/design/tag-suggestion-learnings.md, docs/design/search-suggestion-learnings.md, docs/design/similar-notes-learnings.md, docs/security/README.md, docs/security/cloud-privacy-boundary.md, docs/ready-to-build/import-export-launch.md, docs/design/reference-cards.md
 
 # Why MetaList works this way
 

@@ -1,6 +1,6 @@
 """A reference page whose notes are all deleted closes, with the pages opened from it, and its search
 context goes back to its search: `foo > bar`, bar deleted, reads `foo` (the maintainer, 2026-11-14;
-docs/ready-to-build/reference-cards.md §2 rule 10)."""
+docs/design/reference-cards.md §2 rule 10)."""
 
 from __future__ import annotations
 

@@ -73,7 +73,7 @@ class ImportFolderRequest(TypedDict):
     splitMode: Literal["none", "headings-and-lists", "paragraphs"]
     contentFormat: Literal["rich", "markdown"]
     # The folder everything goes under, as typed ('' for none), and whether to add to it when
-    # it exists already (docs/ready-to-build/import-prefix-folder.md).
+    # it exists already (docs/design/import-prefix-folder.md).
     prefixFolder: Annotated[str, Field(max_length=_MAX_FOLDER_PATH_LENGTH)]
     addToExisting: bool
     # A folder of files: the kinds of file unticked in the checklist, and the files ticked

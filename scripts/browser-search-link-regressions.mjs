@@ -3,7 +3,7 @@ import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // A link that opens a search, `[[search:…]]`, and an embedded search, `![[search:…]]`
-// (docs/ready-to-build/search-links.md §3 and §11). What each click does is decided in
+// (docs/design/search-links.md §3 and §11). What each click does is decided in
 // view-link-click-policy-service.js, whose unit test has every case; here the clicks are real.
 //
 // 1. A search link opens a new search context with its terms.

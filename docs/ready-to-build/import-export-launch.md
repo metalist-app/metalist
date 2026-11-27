@@ -86,7 +86,7 @@ Filed from `docs/inbox/2026-10-27-import-export-launch.md`.
   - made valid the way the tag bar makes a new tag: capitalization kept, spaces become dashes, disallowed characters removed (`docs/ui/tag-bar.md`, new-tag rule)
   - the path is only the tag's name; **no ontology rules are added**
   - files at the top of the vault get no folder tag
-  - **planned (agreed 2026-11-01):** a prefix folder the user picks, the vault's name by default, that every folder tag starts with, top-level files included: `docs/ready-to-build/import-prefix-folder.md`
+  - **planned (agreed 2026-11-01):** a prefix folder the user picks, the vault's name by default, that every folder tag starts with, top-level files included: `docs/design/import-prefix-folder.md`
 - **No container note.** The vault is never gathered under one "Imported from Obsidian" note.
 - ~~Remember which tags came from folders and their original names~~ **Dropped 2026-10-30:** the export no longer rebuilds folders (§6.1), so nothing needs it. Folder tags stay as tags.
 
@@ -273,6 +273,8 @@ Chosen by the user for an export whose first lines make usable titles (for examp
 - **Image size:** standard Markdown has none; images are written at their natural size, and a size is listed in the summary.
 - Anything that can't be converted goes in the export summary, never silently dropped.
 
+- **A search link** (`[[search:…]]`, `docs/design/search-links.md` §6, decided 2026-11-11): Markdown writes the link's text, then its search: `Current work (search: `work -archive -journal`)`, and `recipes (search: `recipes`)` for a link with no text. Other apps have no MetaList searches; the markup would read as a link to a note named `search:…` (Obsidian makes an empty one on click), and the text alone loses what was searched. The HTML export keeps the markup.
+
 ### 6.7 The HTML export beside it
 
 It offers the same scope, the one-file-per-root-note option (§6.2) and the two tag and metadata choices (§6.4) as the Markdown export. The HTML export exists (`app/services/html_export.py`; `docs/ui/controls.md`, Export ▸ and `View as HTML…`) and is faithful to how MetaList looks. Offer it beside the Markdown export, in the same walkthrough (agreed 2026-10-30), with these cases settled, each a choice only where it applies:
@@ -334,7 +336,7 @@ It offers the same scope, the one-file-per-root-note option (§6.2) and the two 
 6. **Image sizes:** Obsidian sets a width per image; MetaList sets a size factor on the note. How close counts as close enough on import, and what does export write? (Already open in `docs/future-plans/obsidian-import-export.md`.)
 7. ~~Children that aren't a list~~ **Decided 2026-10-31** (§6.3.1): a walkthrough choice of Outline (the default), Document or Plain paragraphs, the complete set; indentation, markers and escaping as written there. (Replaces the two-folder-tags question, dropped with folders.)
 8. ~~Logseq's label at launch~~ **Decided 2026-10-30:** one-way, like Obsidian (§4); the exact wording is still to write.
-9. ~~Finding a folder's notes~~ **Decided 2026-10-30: nothing new** (changed 2026-11-10 for folder tags: `docs/ready-to-build/folder-tags-in-search.md`). The main search matches tags exactly, but typing `Projects` in the search suggests every subfolder tag (`Projects/Client-A`, ...), so it is easy to find what to type. No prefix search and no added rules.
+9. ~~Finding a folder's notes~~ **Decided 2026-10-30: nothing new** (changed 2026-11-10 for folder tags: `docs/design/folder-tags-in-search.md`). The main search matches tags exactly, but typing `Projects` in the search suggests every subfolder tag (`Projects/Client-A`, ...), so it is easy to find what to type. No prefix search and no added rules.
 10. **Visible `#tags` that common apps don't read as tags** (§6.4): how to write tags with `=`, `:`, `.`, `@` or a leading digit; list the cases found. (Replaces super tags as frontmatter properties, dropped 2026-10-30: there is no per-note frontmatter; values go in the hidden metadata.)
 11. ~~Embeds in the export~~ **Decided 2026-10-30:** a walkthrough choice, default a link (§6.3).
 

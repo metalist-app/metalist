@@ -5017,7 +5017,7 @@ img.link-title-icon,
 
 /* A link that opens a search (search_links.py): drawn as a note link is, its colour and its icon
    after the text, with a magnifier in place of the reference icon, so it never reads as a link to a
-   note (docs/ready-to-build/search-links.md §5). */
+   note (docs/design/search-links.md §5). */
 .note-search-link {
     display: inline-flex;
     align-items: baseline;
@@ -8030,7 +8030,7 @@ body:not(.pref-show-search-results-count) .controls .search-results-count {
     outline: none;
 }
 
-/* A reference page (docs/ready-to-build/reference-cards.md): its arrows, centred in the bar,
+/* A reference page (docs/design/reference-cards.md): its arrows, centred in the bar,
    take the search input's place. The change animates only while a reference navigation plays
    it (.is-chip-animating, reference-view-transition-service.js): never on a reload or a tab
    switch. */

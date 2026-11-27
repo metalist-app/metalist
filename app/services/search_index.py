@@ -2251,7 +2251,7 @@ class SearchIndex:
         constraints: List[Set[int]] = []
 
         # Folder terms in a clause add results, every other term narrows: `A/ B/ @todo` finds
-        # to-dos in A or B (docs/ready-to-build/folders-tab-and-multiple-folders.md §3).
+        # to-dos in A or B (docs/design/folders-tab-and-multiple-folders.md §3).
         folder_terms = [tag for tag in clause.required_tags if tag.endswith(FOLDER_TAG_END)]
         if folder_terms:
             in_any_folder = set().union(*(self._search_term_posting_locked(tag.casefold()) for tag in folder_terms))
@@ -2346,7 +2346,7 @@ class SearchIndex:
     def _search_term_posting_locked(self, tag_casefold: str) -> Set[int]:
         """The notes a search's tag term finds: its tag's family, exactly. A folder term finds the
         folders below it too, as a folder tag implies the folders above it
-        (tag_ontology.parent_folder_tags; docs/ready-to-build/folders-tab-and-multiple-folders.md §6).
+        (tag_ontology.parent_folder_tags; docs/design/folders-tab-and-multiple-folders.md §6).
         A wildcard term (*burger*) finds the notes of every tag it stands for, values included
         (docs/ui/search-semantics.md, Wildcards)."""
         if is_wildcard_term(tag_casefold):

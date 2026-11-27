@@ -1,5 +1,5 @@
 """Embedded searches, `![[search:…]]`: a search's results drawn in a note, live
-(docs/ready-to-build/search-links.md §11). The renderer (embedded_references.py) asks this module
+(docs/design/search-links.md §11). The renderer (embedded_references.py) asks this module
 for a search's results; the view (snapshot.py), which knows how a search orders its notes,
 installs what answers, so the renderer needs no import of the view.
 """

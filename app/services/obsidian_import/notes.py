@@ -184,7 +184,7 @@ _TYPED_FOLDER_SEPARATORS_RE = re.compile(r"[\\/]+")
 
 
 def import_folder_prefix(name: str) -> str:
-    """The folder an import goes into (docs/ready-to-build/import-prefix-folder.md), from the
+    """The folder an import goes into (docs/design/import-prefix-folder.md), from the
     name the user typed: each part of a path made a tag part as a folder's name is (spaces as
     dashes), ending in `/`; '' for a blank name (no prefix). A name with nothing a tag can
     hold is refused."""

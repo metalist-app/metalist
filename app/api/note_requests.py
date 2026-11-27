@@ -132,7 +132,7 @@ class UpdateTabFileFilterRequest(TypedDict):
 
 @with_config(ConfigDict(strict=True))
 class SearchContextForSearchRequest(TypedDict):
-    # A search link's search (docs/ready-to-build/search-links.md).
+    # A search link's search (docs/design/search-links.md).
     search: str
 
 

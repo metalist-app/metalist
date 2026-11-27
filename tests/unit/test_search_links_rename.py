@@ -1,4 +1,4 @@
-"""Rename tag renames a tag in search links and saved searches (docs/ready-to-build/search-links.md §6)."""
+"""Rename tag renames a tag in search links and saved searches (docs/design/search-links.md §6)."""
 from __future__ import annotations
 
 import pytest

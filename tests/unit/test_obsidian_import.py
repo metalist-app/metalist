@@ -720,7 +720,7 @@ def test_the_preview_writes_no_notes_and_stores_no_files(note_store: NoteStore) 
 
 
 
-# --- The folder an import goes into (docs/ready-to-build/import-prefix-folder.md) ----------
+# --- The folder an import goes into (docs/design/import-prefix-folder.md) ----------
 
 @pytest.mark.parametrize(("typed", "folder"), [
     ("My Vault", "My-Vault/"),

@@ -1141,7 +1141,7 @@ class TabStateStore:
 
     def search_context_with_search(self, *, view_id: str, search: str) -> str:
         """The search context, in list order, whose search has the same terms as this one, or ""
-        for none: what a search link opens (docs/ready-to-build/search-links.md §3). Folder contexts
+        for none: what a search link opens (docs/design/search-links.md §3). Folder contexts
         are search contexts too (folder-tags-in-search.md §5); reference pages are never a search
         link's, nor is a context this view is on a page of: it shows the page, not its search, and
         stays there while the link opens the search in a new context (the maintainer, 2026-11-14)."""

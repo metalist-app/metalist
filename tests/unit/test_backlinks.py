@@ -183,7 +183,7 @@ def test_note_id_links_count_even_in_notes_with_square_formatting_wrappers(monke
 
 
 def test_backlinks_list_the_most_recently_edited_note_first(monkeypatch):
-    # The Backlinks page shows them in this order (docs/ready-to-build/reference-cards.md §3).
+    # The Backlinks page shows them in this order (docs/design/reference-cards.md §3).
     target_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
     def edited(day: int) -> datetime:
         return datetime(2026, 11, day, tzinfo=timezone.utc)

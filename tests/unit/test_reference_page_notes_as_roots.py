@@ -1,6 +1,6 @@
 """A search made only of note IDs, as every reference page's is, lists just those notes, each as a
 root with the notes under it, as an embed of the note shows it: no parents, no grey bars for the
-notes beside it (the maintainer, 2026-11-13; docs/ready-to-build/reference-cards.md, §3)."""
+notes beside it (the maintainer, 2026-11-13; docs/design/reference-cards.md, §3)."""
 from __future__ import annotations
 
 from typing import Dict, List, Optional

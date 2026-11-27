@@ -1,4 +1,4 @@
-"""A term ending in / matches that folder and every folder below it (docs/ready-to-build/folder-tags-in-search.md §1)."""
+"""A term ending in / matches that folder and every folder below it (docs/design/folder-tags-in-search.md §1)."""
 from __future__ import annotations
 
 import pytest

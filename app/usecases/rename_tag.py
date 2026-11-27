@@ -62,7 +62,7 @@ def apply_rename_tag_everywhere(*, old: str, new: str, token: str) -> dict:
             continue
         updates.append((note_id, record.content, updated))
 
-    # A search link's search names tags too (docs/ready-to-build/search-links.md §6): renamed
+    # A search link's search names tags too (docs/design/search-links.md §6): renamed
     # where it is a term, keeping the note's updated time as the tag bars' rename does.
     content_updates: list[tuple[str, str]] = []
     for note_id in note_store.list_note_ids():

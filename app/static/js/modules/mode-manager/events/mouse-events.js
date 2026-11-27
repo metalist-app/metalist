@@ -2240,7 +2240,7 @@ function handleBacklinksLinkClick(event) {
 }
 
 // A link that opens a search (search_links.py): the search context with the same terms, or a new
-// one; the context you were in is left as it was (docs/ready-to-build/search-links.md §3).
+// one; the context you were in is left as it was (docs/design/search-links.md §3).
 function handleSearchLinkClick(event) {
     const link = event.target instanceof Element ? event.target.closest('.note-search-link') : null;
     if (link === null) {

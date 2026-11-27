@@ -1,6 +1,6 @@
 # Reference pages
 
-**Status:** agreed with the maintainer 2026-11-13; ready to build. Replaces the stacked cards this note first described, which were built, tried and dropped the same day (§11). The on-screen cases (§10) need the maintainer's agreement before code.
+**Status:** agreed with the maintainer 2026-11-13. **Built** (`reference-source-navigation-service.js`, `reference-page-edit-guard.js`, `scripts/browser-reference-view-regressions.mjs`; described in `docs/ui/references.md`; checked 2026-11-27), but for the phone (§8 and case 12), which `docs/ready-to-build/phone-same-app.md` takes over. Kept as the design record: the code points here by section. Moved from `docs/ready-to-build/` on 2026-11-27. Replaces the stacked cards this note first described, which were built, tried and dropped the same day (§11). The on-screen cases (§10) need the maintainer's agreement before code.
 **Replaces:** reference views as search contexts with a chip (`docs/ui/references.md`, "Reference views").
 
 Following a reference stops opening a search context. It turns to a **reference page**: the notes column slides off to the left and the page slides in from the right, as today, under a header that says what it is, not a search bar.

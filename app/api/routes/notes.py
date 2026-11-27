@@ -676,7 +676,7 @@ def update_tab_untagged_view(payload: UpdateTabUntaggedViewRequest, view_id: Vie
 @transactional_route
 def search_context_for_search(payload: SearchContextForSearchRequest, view_id: ViewId) -> Dict[str, object]:
     """The search context a search link switches to: the one with the same terms, else none
-    (found false), and the browser opens a new one (docs/ready-to-build/search-links.md §3)."""
+    (found false), and the browser opens a new one (docs/design/search-links.md §3)."""
     tab_id = tab_state_store.search_context_with_search(view_id=view_id, search=payload["search"])
     return {"tabId": tab_id, "found": tab_id != ""}
 

@@ -534,7 +534,7 @@ def _compile_regex(pattern: str, flags: str) -> re.Pattern[str]:
 # A tag ending in / is a folder (virtual_folders.FOLDER_MARK). A folder tag implies the folders
 # above it: Projects/Client-A/ is in Projects/ too, for search and rules alike, so whatever
 # applies to a folder applies to every folder below it
-# (docs/ready-to-build/folders-tab-and-multiple-folders.md §6).
+# (docs/design/folders-tab-and-multiple-folders.md §6).
 FOLDER_TAG_END = "/"
 
 

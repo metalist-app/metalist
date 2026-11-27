@@ -4079,7 +4079,7 @@ async function openBlankSearchContext() {
 /**
  * A folder clicked in the tree ('' for `/`): the search of the context shown, the one before
  * replaced; with adds (⌘-click), added or taken out, the rest of the search kept
- * (docs/ready-to-build/folders-tab-and-multiple-folders.md §2). Shown from the top. From a reference
+ * (docs/design/folders-tab-and-multiple-folders.md §2). Shown from the top. From a reference
  * view, back to the context it was opened from first.
  */
 export async function chooseFolder(folder, adds) {

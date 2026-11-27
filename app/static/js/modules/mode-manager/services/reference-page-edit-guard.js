@@ -1,4 +1,4 @@
-// What may be added or moved on a reference page (docs/ready-to-build/reference-cards.md, §4):
+// What may be added or moved on a reference page (docs/design/reference-cards.md, §4):
 // anything inside a linked note, nothing outside it, so every note added there shows the next time
 // the reference is followed. A linked note is one the page's hidden search names; the page shows
 // it as a root, so a note is inside when one of the notes it is nested in is linked.

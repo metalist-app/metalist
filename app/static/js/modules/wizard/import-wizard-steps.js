@@ -705,7 +705,7 @@ function bookmarksPreviewHtml(preview) {
         </div>${leftOut}`;
 }
 
-// --- The folder the notes go into (docs/ready-to-build/import-prefix-folder.md) -----------
+// --- The folder the notes go into (docs/design/import-prefix-folder.md) -----------
 
 // "Changed since": only the files changed on or after a day come in ('' for all of them).
 // The day starts at this computer's midnight, as the server reads it (import_again.py).

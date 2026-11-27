@@ -41,7 +41,7 @@ const moduleState = ApplicationState.createFields('reference-source-navigation-s
     // This view's reference pages, as the server last named them (tab state's pageTabIds), with or
     // without a record here. A search context is never one, whatever its search.
     pageTabIds: Object.freeze([]),
-    // Reference pages gone back from, to go forward to again (docs/ready-to-build/reference-cards.md,
+    // Reference pages gone back from, to go forward to again (docs/design/reference-cards.md,
     // "Reference pages", §2), by search context: { referenceQuery, viewKind, scrollY }, the next
     // one forward last. Each context keeps its own while MetaList is open (2026-11-14); a reload, or
     // following another reference, drops them.

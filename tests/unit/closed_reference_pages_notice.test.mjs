@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 // When the browser takes its tabs again after the server closed reference pages whose notes were
-// deleted (ui-actions.js, hasNewlyClosedReferencePages; docs/ready-to-build/reference-cards.md §2
+// deleted (ui-actions.js, hasNewlyClosedReferencePages; docs/design/reference-cards.md §2
 // rule 10). Run as written, with its state given.
 // Read with \n line ends: a Windows checkout writes \r\n, and the function is found by its closing
 // "\n}\n" (CI, 2026-11-14).

@@ -18,7 +18,7 @@ search alone. Not built yet: §4's other drags, §5 renames, §6 New Folder, the
 
 ## Folder contexts (built 2026-11-07)
 
-(Changed 2026-11-11: the folder chosen in the tree is the context's search, `Projects/`, not a separate folder with a chip; the context is named by its search, and the chip, `folderFilters` and the `/virtual-folders/filter` route are gone: `docs/ready-to-build/folder-tags-in-search.md`. Agreed 2026-11-11, ready to build: folder contexts stop being a kind, the folders tab only shows or hides the tree, several folders in a search add results, and a folder tag implies its parent folders, rules included, replacing "no rules are added" in §1: `docs/ready-to-build/folders-tab-and-multiple-folders.md`.)
+(Changed 2026-11-11: the folder chosen in the tree is the context's search, `Projects/`, not a separate folder with a chip; the context is named by its search, and the chip, `folderFilters` and the `/virtual-folders/filter` route are gone: `docs/design/folder-tags-in-search.md`. Agreed 2026-11-11, ready to build: folder contexts stop being a kind, the folders tab only shows or hides the tree, several folders in a search add results, and a folder tag implies its parent folders, rules included, replacing "no rules are added" in §1: `docs/design/folders-tab-and-multiple-folders.md`.)
 
 Agreed with the maintainer 2026-11-07, cases 1-8, replacing §2's toggle and §3's "clicking a folder
 narrows the current search context". **A search context is a folder context or a plain search.**
@@ -67,7 +67,7 @@ narrows the current search context". **A search context is a folder context or a
 
 - Tags may contain `/` and end with one; only a leading `/` is refused, since it opens a regex in rules (`tag-token.js` `isValidTagToken`; `app/services/tag_ontology.py` `_is_valid_tag_token`). *Check* that a trailing `/` survives the tag bar, search and suggestions.
 - The Obsidian import gives each file its folder as a tag, `Projects/Client-A`, with no trailing slash (`app/services/obsidian_import/notes.py`, `folder_tag_for`). Obsidian's nested tags (`#a/b`) come in as `a/b`, so the two look identical.
-- Search matches tags exactly, never by prefix (`docs/ui/search-semantics.md`, Tag Terms; `docs/ready-to-build/import-export-launch.md` §9 item 9). This stays. (Changed 2026-11-10 for folder tags: `docs/ready-to-build/folder-tags-in-search.md` makes a term ending in `/` include the folders below it, and puts the folder in the search text instead of a chip.)
+- Search matches tags exactly, never by prefix (`docs/ui/search-semantics.md`, Tag Terms; `docs/ready-to-build/import-export-launch.md` §9 item 9). This stays. (Changed 2026-11-10 for folder tags: `docs/design/folder-tags-in-search.md` makes a term ending in `/` include the folders below it, and puts the folder in the search text instead of a chip.)
 - Tag rename exists in Edit Tag Relationships and updates rules mentioning the tag (`docs/design/ontology-rules-v1.md`).
 - View-indicator chips (date range, Notes with files, Untagged, sort) sit in the search box with an `×` (`docs/ui/controls.md`).
 - Clicking a link opens its note in the temporary reference-source context (`docs/ui/references.md`).
@@ -94,7 +94,7 @@ narrows the current search context". **A search context is a folder context or a
 
 ## 3. Clicking a folder filters
 
-(Replaced: since 2026-11-11 a folder clicked becomes the folder context's search, `Projects/`, with no chip: `docs/ready-to-build/folder-tags-in-search.md`. What follows is history.)
+(Replaced: since 2026-11-11 a folder clicked becomes the folder context's search, `Projects/`, with no chip: `docs/design/folder-tags-in-search.md`. What follows is history.)
 
 - **It narrows the current results to notes in exactly that folder,** shown as a view-indicator chip in the search box (`Projects/ ×`). The search text and the search context don't change; `×` removes the filter. In the list of search contexts the context is named by its search, then its folder (`journal Projects/`), or by the folder alone with no search (`Projects/`, never `(empty)`; built 2026-11-07: the server lists every tab's folder, `tabFolders`, and `search-context-label.js` names it).
 - **Exact folder only:** `Projects/` shows notes filed directly in it, not those in `Projects/Client-A/`. Subfolders are a click away in the tree.

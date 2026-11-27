@@ -59,8 +59,8 @@ Each was confirmed in the code.
 |---|---|---|---|---|
 | B1 | A `.md` file | ★ A root note. Its first line is the file name; the rest comes in by the split mode | One `.md` file per root note | None |
 | B2 | The file name as title | ★ The first line, as plain text. If the file starts with a heading that repeats the name, that heading becomes the title line instead of a second one | File name from the first line (`import-export-launch.md` §6.2) | **Form** when the name had characters MetaList dropped; the original name is kept for export (B9) |
-| B3 | Folder `Projects/Client A/` | ★ The folder tag `Projects/Client-A` (decided, §2.1; to become `Projects/Client-A/`, a folder, in `virtual-folders.md` §1). No folder notes | The file goes back into the folder, under its original name | **None**, given B9 |
-| B4 | Files at the vault's top | No folder tag (a prefix folder, when one is given, will be theirs too: `import-prefix-folder.md`) | Top of the export | None |
+| B3 | Folder `Projects/Client A/` | ★ The folder tag `Projects/Client-A` (decided, §2.1), under the import's prefix folder (`docs/design/import-prefix-folder.md`, built): `Vault/Projects/Client-A/`. No folder notes | The file goes back into the folder, under its original name | **None**, given B9 |
+| B4 | Files at the vault's top | The import's prefix folder alone (`docs/design/import-prefix-folder.md`, built) | Top of the export | None |
 | B5 | Created / modified times (from the file system) | ★ `created_at` / `updated_at` through the database layer (A6) | The zip entry's modified time. Creation time can't be set portably | **Lossy:** the created time doesn't come back as a file time. Mitigation: also write a `created` property (F) when the file had none |
 | B6 | Daily notes (`2026-10-30.md`, maybe in `YYYY/MM/` folders) | ★ An ordinary file, plus `@datetime=2026-10-30` on the root (a name matching a date). Folder tags as usual | Same name and folder | None. `@datetime` is removed on export when it only came from the name |
 | B7 | Template folder (`{{title}}`, `{{date}}` placeholders) | Options: (a) ★ import as ordinary notes, placeholders as text, with the folder tag; (b) skip the template folder | As imported | None, with (a) |
@@ -132,7 +132,7 @@ MetaList has **tag values** (`name=value`, which may repeat) and **super tags** 
 | E10 | `<iframe>` web pages, YouTube `![](https://youtube…)` | The sanitizer drops iframes. ★ Keep the URL as a link and the original HTML in the record | As written | **Lossy in MetaList:** a link, not a player |
 | E11 | Canvas `![[x.canvas]]`, the `.canvas` file | ★ Stored as a file (JSON), embed shows a card | The file as it was | **Kept as file**. Its paths to notes still work if notes keep their file paths (B9) |
 | E12 | Base `![[x.base]]`, `.base` files, `base` code blocks | ★ Stored as a file / kept as a code block (`@code=yaml`) | As it was | **Kept as file**. No views in MetaList |
-| E13 | `query` code blocks (embedded search; search links planned in `docs/ready-to-build/search-links.md`) | Options: (a) ★ kept as code text, reported; (b) translate to a MetaList search link (syntax differs a lot) | As it was | **Kept as text**. Inert |
+| E13 | `query` code blocks (embedded search; search links planned in `docs/design/search-links.md`) | Options: (a) ★ kept as code text, reported; (b) translate to a MetaList search link (syntax differs a lot) | As it was | **Kept as text**. Inert |
 
 ---
 
