@@ -26,13 +26,21 @@ from threading import Lock
 from typing import List, Tuple
 from uuid import uuid4
 
+from app.config import ACTIVE_NAMESPACE
 from app.data_directory import resolve_data_directory
 from app.db.blob_store import BlobStore, BlobWriter, StoredBlob
 from app.services.input_errors import InputRejected
 from app.services.obsidian_import.file_groups import FolderFile, group_of
 from app.services.obsidian_import.import_folder import ROOT, DiskFolder, ImportFolder
 
-HOLDING_FOLDER_NAME = "import-uploads"
+# Each vault's uploads in a folder of its own. Every vault is a server of its own and they
+# share the data directory: held in one folder for all, a vault starting or locking emptied
+# it, and an upload under way in another vault lost its files (found 2026-11-11).
+HOLDING_FOLDER_NAME = "import-uploads-by-vault"
+# Where every vault held its uploads until 2026-11-27; what is left there is discarded.
+_SHARED_HOLDING_FOLDER_NAME = "import-uploads"
+# With no vault chosen (the tests): not a name a vault can have, which has no underscore.
+_NO_VAULT_FOLDER_NAME = "no_vault"
 _UPLOAD_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 # A path segment that would leave the folder, or say nothing.
 _NOT_A_NAME = {"", ".", ".."}
@@ -44,8 +52,15 @@ _EPOCH = datetime.fromtimestamp(0, tz=timezone.utc)
 _FURTHEST_MS = (datetime.max.replace(tzinfo=timezone.utc) - _EPOCH) // timedelta(milliseconds=1)
 
 
+def _vault_folder_name() -> str:
+    if ACTIVE_NAMESPACE is None:
+        return _NO_VAULT_FOLDER_NAME
+    return ACTIVE_NAMESPACE
+
+
 def _holding_root() -> Path:
-    return resolve_data_directory(environ=os.environ) / HOLDING_FOLDER_NAME
+    """Where this vault's uploads are held."""
+    return resolve_data_directory(environ=os.environ) / HOLDING_FOLDER_NAME / _vault_folder_name()
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,8 +266,13 @@ def discard_upload(upload_id: str) -> None:
 
 
 def discard_every_upload() -> None:
-    """At startup and when the vault locks: nothing an upload held outlives its keys."""
+    """At startup and when the vault locks: nothing an upload of this vault's outlives its keys.
+    Another vault's uploads are its own to discard."""
     _held.forget_all()
     root = _holding_root()
     if root.is_dir():
         shutil.rmtree(root)
+    # Left by a MetaList from before each vault had its folder: every vault has restarted since.
+    shared = resolve_data_directory(environ=os.environ) / _SHARED_HOLDING_FOLDER_NAME
+    if shared.is_dir():
+        shutil.rmtree(shared)
