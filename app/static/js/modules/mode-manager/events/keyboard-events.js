@@ -146,6 +146,8 @@ import {
 import { promptForImageFileInsertMode } from '../services/image-file-insert-choice-modal-service.js';
 import { attachPickedFileToCurrentNote } from '../services/file-reference-service.js';
 import { FILE_DROP, decideFileDrop, shouldCreateTopNoteForFileDrop } from '../services/file-drop-policy-service.js';
+import { LINK_DROP, LINK_LIST_TYPE, decideLinkDrop, linkDropEffect, linksInUriList } from '../services/link-drop-policy-service.js';
+import { takesLinkDragAt, watchWhereDragsStart } from '../services/link-drag-service.js';
 import { COMPRESSIBLE_IMAGE_RE } from '../../wizard/compressible-images.js';
 import { scrollNoteIntoView } from '../services/scroll-restoration-service.js';
 import { shouldDeleteSelectedNoteFromKeyboard } from '../services/note-delete-shortcut-policy-service.js';
@@ -200,6 +202,8 @@ const MIN_TABS_TO_DRAG = 2;
 // Clicks this soon after a tab drag ends belong to the drag, not to the tab.
 const TAB_DRAG_CLICK_SUPPRESSION_MS = 500;
 const PASTE_AND_DROP_TIMEOUT_SECONDS = 120;
+// Several links dropped into a note being edited: one to a line.
+const LINKS_SEPARATOR = '\n';
 const COMMAND_BUSY_BANNER_SECONDS = 10;
 const FAILURE_BANNER_SECONDS = 6;
 const FAILURE_WITH_DETAIL_BANNER_SECONDS = 10;
@@ -267,6 +271,7 @@ export function initKeyboardEvents() {
     listen('keydown', handleKeyDown, { capture: true });
     listen('paste', handlePasteEvent, { capture: false });
     document.addEventListener('visibilitychange', handleVisibilityChange, { capture: false });
+    watchWhereDragsStart();
     listen('dragover', handleDragOverEvent, { capture: false });
     listen('drop', handleDropEvent, { capture: false });
     listen('mousedown', handleTabDragCandidateMouseDown, { capture: true });
@@ -2605,6 +2610,10 @@ function handleDragOverEvent(event) {
     }
 
     if (!transferHasFiles(event.dataTransfer)) {
+        // A link dragged from a browser (docs/ui/paste-sanitization.md).
+        if (!takesLinkDragAt(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = linkDropEffect(event.dataTransfer.effectAllowed);
         return;
     }
 
@@ -2618,6 +2627,7 @@ function handleDropEvent(event) {
     }
 
     if (!transferHasFiles(event.dataTransfer)) {
+        dropLinks(event);
         return;
     }
 
@@ -2643,6 +2653,80 @@ function handleDropEvent(event) {
     let intoFolder = null;
     if (goesIntoTreeFolder) intoFolder = folderUnderDrop;
     fileDropSteps()[action]({ event, droppedFiles, intoFolder });
+}
+
+// A link dragged from a browser, the same one or another (docs/ui/paste-sanitization.md, "A link
+// dropped from a browser"). While a note is being edited its address goes into that note, at
+// the drop point when it is let go on the note's text, as dropped files do; otherwise it
+// becomes a note at the top holding the address alone, filed in the tree folder it was let go
+// on. Anything else is left to the browser, as before.
+function dropLinks(event) {
+    if (!takesLinkDragAt(event)) return;
+    const links = linksInUriList(event.dataTransfer.getData(LINK_LIST_TYPE));
+    const action = decideLinkDrop({
+        linkCount: links.length,
+        hasEditingTarget: resolveEditingDropTarget(event) !== null,
+    });
+    if (action === LINK_DROP.NOTHING) return;
+    event.preventDefault();
+    event.stopPropagation();
+    let dropping = null;
+    if (action === LINK_DROP.INTO_EDITED_NOTE) {
+        dropping = insertLinksWhereDropped(event, links);
+    } else {
+        dropping = makeNotesOfLinks(links, virtualFolderAt(event.target));
+    }
+    void dropping.catch((error) => {
+        rethrowUnexpectedError(error);
+        showFileDropFailure(error);
+    });
+}
+
+// Into the note being edited: the addresses at the drop point, one to a line.
+async function insertLinksWhereDropped(event, links) {
+    await CommandGate.runWhenFree('keyboard.dropLinksIntoNote', async () => {
+        const target = resolveEditingDropTarget(event);
+        if (!(target instanceof HTMLElement)) {
+            throw new Error('The note a link was dropped into is no longer being edited');
+        }
+        focusDropTargetForInsertion(target, event);
+        insertPlainTextAtCurrentSelection(links.join(LINKS_SEPARATOR));
+        await actionSaveNote(ModeContext.currentNoteId);
+    }, {
+        timeoutMs: PASTE_AND_DROP_TIMEOUT_SECONDS * MS_PER_SECOND,
+    });
+}
+
+// A note at the top for each link, holding its address alone, in the order given; on a tree
+// folder, filed in it. None is left open, so each shows its page's title as any web link does,
+// and the first is brought into sight.
+async function makeNotesOfLinks(links, intoFolder) {
+    await CommandGate.runWhenFree('keyboard.dropLinksAsNotes', async () => {
+        if (ModeContext.isEditing) {
+            await actionSaveAndExitEditingWithoutRefreshing();
+        }
+        if (blockRootNoteCreation('top', 'dropLinksAsNotes')) {
+            return;
+        }
+        let firstLinkNoteId = null;
+        // Each goes to the top: the last made first.
+        for (const link of [...links].reverse()) {
+            requireCreatedNoteId(await createNoteAtTop(), 'dropLinkNote');
+            const noteId = ModeContext.currentNoteId;
+            insertPlainTextAtCurrentSelection(link);
+            await actionSaveNote(noteId);
+            await actionSaveAndExitEditingWithoutRefreshing();
+            if (intoFolder !== null) {
+                await fileNewNoteInFolder(noteId, intoFolder);
+            }
+            firstLinkNoteId = noteId;
+        }
+        await virtualFoldersUpToDate();
+        await refreshAfterDroppedFiles(firstLinkNoteId);
+        scrollNoteIntoView(firstLinkNoteId, { align: 'nearest', jump: true });
+    }, {
+        timeoutMs: PASTE_AND_DROP_TIMEOUT_SECONDS * MS_PER_SECOND,
+    });
 }
 
 // What carries out each kind of drop.

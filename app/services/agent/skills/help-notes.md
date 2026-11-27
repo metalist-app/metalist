@@ -57,6 +57,13 @@ Sources: docs/ui/controls.md, docs/ui/find.md
 - In any non-normal sort order, root-note reordering is disabled for drag/drop, `⌘ + ↑`, `⌘ + ↓`, and `⇧ + ⌘ + ↑`. Child-note reordering still works.
 - While the single-note tag bar is focused, note-level edit shortcuts still target the current note: create sibling/child, delete, move up/down, move to top, indent/outdent, split, unformat, and note copy/cut/paste.
 
+### Dropping a link from a browser
+- Drag a link from any browser window onto MetaList: a link on a page, or the page itself by the site icon at the left of the address bar.
+- On the notes, or on a folder in the folder tree: a new note at the top holding the address alone, filed in that folder. It shows the page's title, as any web link does, once MetaList has fetched it.
+- While a note is being edited, the address goes into that note: at the drop point when let go on its text, otherwise at its caret.
+- Several links dropped together (several tabs dragged from Firefox) make one note each, in order.
+- Tracking parameters come off, as for a pasted link. Only `http` and `https` addresses become notes. A link dragged from inside MetaList makes no note, and text dragged from a page is not a link.
+
 ### Saving
 - A note saves when you leave it (`Esc`, a click elsewhere, opening a menu or a dialog), and by itself 10 seconds after you stop typing.
 - It saves at once when the page is hidden: another tab, a minimized window, the browser in the background on a phone. You stay in edit mode, the caret where it was.

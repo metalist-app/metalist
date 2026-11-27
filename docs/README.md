@@ -69,7 +69,7 @@
 - Built (a prefix folder for every import, so a whole import is one folder): `docs/design/import-prefix-folder.md`
 - Built but for two hosted leftovers, now in `docs/future-plans/resumable-uploads.md` (importing a folder of any files, with a size check and file-type checklist; previews for code, PDF, RTF/.docx, HTML, audio and video): `docs/design/folder-import-and-file-previews.md`
 - Ready to build, replacing that note's preview notes (files shown, not copied: kept text for every file with text, a viewer with Open and Download, audio and video players, dropped `.md`/`.txt` asked about, Convert to Note): `docs/ready-to-build/files-shown-not-copied.md`
-- Ready to build (a link dragged from a browser becomes a note holding it, on the column, a tree folder or into an edited note): `docs/ready-to-build/dropped-links.md`
+- Built 2026-11-27 (a link dragged from a browser becomes a note holding it, on the column, a tree folder or into an edited note): `docs/ui/paste-sanitization.md`, "A link dropped from a browser"
 - Built 2026-11-02, checked with Firefox's export only (browser bookmarks as an import source: one note per website address, its title linked, folders as folder tags, dated when bookmarked; a dropped export asks Import or Keep as File): `docs/design/bookmark-import.md`
 - Future plan (charts of super-tag values, embedded like diagrams): `docs/future-plans/charts.md`
 - Being designed, nothing built (a decision model, such as OpenAI's Decisions API, for choosing tags and for choosing which notes the AI reads, with speed estimates): `docs/future-plans/decision-model.md`

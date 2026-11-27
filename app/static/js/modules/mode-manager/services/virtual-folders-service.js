@@ -11,6 +11,8 @@ import { initVirtualFoldersWidth } from './virtual-folders-width.js';
 import { FloatingMessages } from '../../floating-messages.js';
 import { TrimReminder } from '../../trim-reminder-service.js';
 import { CommandGate } from './command-gate-service.js';
+import { takesLinkDragAt } from './link-drag-service.js';
+import { linkDropEffect } from './link-drop-policy-service.js';
 
 export { isVirtualFoldersShown } from './virtual-folders-state.js';
 
@@ -424,8 +426,10 @@ function clearDropTarget() {
 }
 
 function onDragOver(event) {
-    // Files or a folder from the desktop: the folder they would go into (the top over empty space).
-    if (moduleState.draggedPath === '' && event.dataTransfer.types.includes('Files')) {
+    // Files or a folder from the desktop, or a link from a browser: the folder they would go into
+    // (the top over empty space).
+    const hasFiles = event.dataTransfer.types.includes('Files');
+    if (moduleState.draggedPath === '' && (hasFiles || takesLinkDragAt(event))) {
         clearDropTarget();
         // While a note is being edited dropped files go into it, not into a folder: no folder is
         // marked (the maintainer, 2026-11-19). A dragged folder would still go into the folder
@@ -438,7 +442,7 @@ function onDragOver(event) {
             row.classList.add(DROP_CLASS);
         }
         event.preventDefault();
-        event.dataTransfer.dropEffect = 'copy';
+        event.dataTransfer.dropEffect = hasFiles ? 'copy' : linkDropEffect(event.dataTransfer.effectAllowed);
         return;
     }
     const target = dropTargetOf(event);

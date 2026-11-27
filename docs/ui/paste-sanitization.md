@@ -32,7 +32,7 @@
   suggestions (`docs/ui/references.md`).
 
 ## Entry Points
-- Ready to build (2026-11-02): a link dragged from a browser becomes a note holding it, on the column, a tree folder or into an edited note: `docs/ready-to-build/dropped-links.md`.
+- A link dragged from a browser: "A link dropped from a browser" below (`dropLinks(...)` in the drop handler; `services/link-drop-policy-service.js`, `services/link-drag-service.js`).
 - Clipboard/drop handler: `app/static/js/modules/mode-manager/events/keyboard-events.js`
   - `handleDragOverEvent(...)`
   - `handleDropEvent(...)`
@@ -40,6 +40,30 @@
 - Sanitizer service: `app/static/js/modules/mode-manager/services/html-paste-sanitizer-service.js`
   - `sanitizeAndInsertExternalPaste(event)`
   - `sanitizeExternalClipboardHtml(rawHtml)`
+
+## A link dropped from a browser
+
+Agreed with the maintainer 2026-11-02, built 2026-11-27. Drag a link from any browser window, the same browser or another, onto MetaList: a link on a page, or the page itself by the site icon at the left of the address bar. Before, MetaList took a drop only when it carried files, so a link dropped on the notes did nothing.
+
+| Dropped | What happens |
+|---|---|
+| On the notes column, no note being edited | A new note at the top holding the address alone |
+| On a folder in the tree, no note being edited | The same note, filed in exactly that folder (the top, `/` or the tree's empty space: in none); the folder is marked while the link is over it and its count updates at once |
+| While a note is being edited, anywhere | The address goes into that note: at the drop point when let go on its text, otherwise at its caret (the end with none), as dropped files do (2026-11-19). No folder is marked |
+| On the search box, a tag bar or another text field, or while a dialog is open | Left to the browser, as before (it puts the address in the field as text) |
+
+- **The address alone, no title line.** The note shows the page's title through the link display every web link has (`docs/ui/content-formatting.md`, "Every web link looks the same"), once the server has fetched it, so a title line would repeat it.
+- **Only `http` and `https`.** Any other scheme (`javascript:`, `file:`, `data:`, `mailto:`, …) never becomes a note: the drop is left to the browser.
+- **Tracking parameters come off,** as for a pasted link (below).
+- **No confirm step.** A web page cannot fake a drag into another page or window: only the user's own drag carries the link, as with a paste. Undo covers a mistake.
+- **The new note is not left open** (unlike a lone dropped file's), so it shows as a link at once, and it is brought into sight (principle 3: never lose sight of what was just acted on).
+- **Several links in one drop** (Firefox can drag several tabs): one note per link, in the order given, the first on top; into an edited note, one address to a line. A link given twice counts once.
+- **A link dragged from inside MetaList** makes no note: where a drag began is noted (`link-drag-service.js`, `dragstart` to `dragend`), since such a drag carries what a link from another window carries.
+- **A drag that also carries files** (some browsers attach the picture when an image is dragged from a page) stays a file drop.
+- **Selected text dragged from a page** carries no address, so it is not a link: left to the browser, as before. A quote with its source belongs to the web clipper (`docs/future-plans/web-clipper.md`).
+- How it is told: every browser hands a dragged link over as `text/uri-list`, one address per line (`#` lines are comments). While the link is dragged over the page the browser says only that such a list is carried, not what is in it, so MetaList accepts the drag then and reads the addresses at the drop. The drop effect shown is one the drag's source allows (`linkDropEffect`): a browser cancels a drop whose effect is not allowed.
+- Invariants: a dropped link becomes a note with the link alone; only `http` and `https` addresses become notes; only the user's own drop creates the note; a link dropped on a folder ends up in exactly that folder.
+- Tests: `tests/unit/link_drop_policy_service.test.mjs` (the addresses of a link list, what is taken, what a drop does, the drop effect) and the `link-drop` browser suite (`scripts/browser-link-drop-regressions.mjs`: the column, a folder, several links, an edited note at the drop point and from a folder, and what is not taken: `javascript:`, `file:`, dragged text, a link from MetaList itself, the search box). The suite plays each drop; Chrome's own drag events were also sent by hand on 2026-11-27. Not tried: a real drag from another window or from the address bar, in Chrome, Safari and Firefox.
 
 ## Pipeline
 1. Resolve the paste destination: the active editor, a new top note when no note is selected, or native browser handling for a text-entry control/modal.
