@@ -47,7 +47,7 @@ def estimate_cached_root_tree_tokens(
 _ROOT_TREE_TOKEN_MEMO_ENTRIES = 32_768
 
 
-@sensitive_lru_cache(maxsize=_ROOT_TREE_TOKEN_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
+@sensitive_lru_cache(name="root_tree_tokens", maxsize=_ROOT_TREE_TOKEN_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
 def _estimate_cached_root_tree_tokens(
     *,
     root_id: str,

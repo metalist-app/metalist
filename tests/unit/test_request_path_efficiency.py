@@ -350,7 +350,7 @@ def test_render_cache_shows_link_title_after_it_arrives(monkeypatch: pytest.Monk
 
 
 def test_sensitive_memo_stores_nothing_while_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    memo = sensitive_cache.SensitiveMemo(maxsize=4, max_bytes=1024 * 1024)
+    memo = sensitive_cache.SensitiveMemo(name="test", maxsize=4, max_bytes=1024 * 1024)
     monkeypatch.setattr(sensitive_cache, "_enabled", False)
     memo.store("key", "plaintext")
     monkeypatch.setattr(sensitive_cache, "_enabled", True)

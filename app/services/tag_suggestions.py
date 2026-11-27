@@ -23,7 +23,7 @@ from app.services.note_gallery import GALLERY_TAG, gallery_kinds_found
 from app.services.ontology_rules_store import extract_ontology_tags
 from app.services.ontology_rules_store import get_ontology
 from app.services.ontology_rules_store import get_ontology_if_ready
-from app.security.sensitive_cache import SensitiveMemo
+from app.security.sensitive_cache import SensitiveMemo, Uncounted
 from app.services.resource_limits import SENSITIVE_MEMO_BYTES
 from app.services import safe_log
 from app.utils.time_units import MS_PER_SECOND
@@ -513,22 +513,6 @@ def _log_stages(*, times: Dict[str, float], total_ms: float, has_prefix: bool) -
     )
 
 
-class _SharedRules:
-    """The compiled rules an entry was worked out from, held without being counted as its own.
-
-    A memo measures each entry before keeping it and refuses one over its limit
-    (sensitive_cache.py). The rules are compiled once and shared by everything, yet counted into
-    each entry they made most of its size: 11.5 of the 16 MiB allowed with 8,000 simple rules. In
-    a vault with more, no entry was ever kept, silently, so every first list and every letter
-    typed was worked out from scratch (found 2026-11-26 from a real vault's step timings). Being
-    neither a container nor a dataclass, this is measured as one small object."""
-
-    __slots__ = ("rules",)
-
-    def __init__(self, rules: TagOntology) -> None:
-        self.rules = rules
-
-
 @dataclass(frozen=True)
 class _Vocabulary:
     """Every tag a note can be offered, with its uses: the same for every note, so it is worked
@@ -538,7 +522,8 @@ class _Vocabulary:
 
     # What it was worked out from: how many notes hold each tag, and the rules (by identity).
     family_counts: Dict[str, int]
-    shared: _SharedRules
+    # The rules it was worked out from, held without being measured as part of it.
+    shared: Uncounted[TagOntology]
     exact_tag_counts: Dict[str, int]
     all_terms: Tuple[str, ...]
     ontology_only_casefold: FrozenSet[str]
@@ -590,7 +575,7 @@ def _terms_by_their_words(*, terms: Iterable[str], ontology: TagOntology) -> Tup
 # Tag names are private: the memo is cleared on lock, as the typing memo is.
 _ONE_VAULT = 1
 _VOCABULARY_KEY = "vocabulary"
-_vocabularies = SensitiveMemo(maxsize=_ONE_VAULT, max_bytes=SENSITIVE_MEMO_BYTES)
+_vocabularies = SensitiveMemo(name="tag_vocabulary", maxsize=_ONE_VAULT, max_bytes=SENSITIVE_MEMO_BYTES)
 
 
 # One at a time: a tag bar asking while the list is being worked out ahead of it
@@ -609,7 +594,7 @@ def _vocabulary_locked(*, ontology: TagOntology) -> _Vocabulary:
     is_from_index = bool(family_counts) and note_store.loaded
     if is_from_index:
         found, kept = _vocabularies.lookup(_VOCABULARY_KEY)
-        if found and kept.shared.rules is ontology and kept.family_counts == family_counts:
+        if found and kept.shared.value is ontology and kept.family_counts == family_counts:
             return kept
     explicit_terms, exact_tag_counts = _collect_explicit_tag_statistics()
     all_terms, ontology_only_casefold = _merge_ontology_tag_terms(
@@ -617,7 +602,7 @@ def _vocabulary_locked(*, ontology: TagOntology) -> _Vocabulary:
     )
     terms_by_word, terms_by_written_word = _terms_by_their_words(terms=all_terms, ontology=ontology)
     vocabulary = _Vocabulary(
-        family_counts=family_counts, shared=_SharedRules(ontology), exact_tag_counts=exact_tag_counts,
+        family_counts=family_counts, shared=Uncounted(ontology), exact_tag_counts=exact_tag_counts,
         all_terms=tuple(all_terms), ontology_only_casefold=ontology_only_casefold,
         terms_by_word=terms_by_word, terms_by_written_word=terms_by_written_word,
     )
@@ -1535,7 +1520,8 @@ class _TypingBasis:
     # A link's title arriving changes what the note's text names.
     link_title_revision: int
     # Compared by identity: editing the rules compiles a new ontology.
-    shared: _SharedRules
+    # The rules it was worked out from, held without being measured as part of it.
+    shared: Uncounted[TagOntology]
     evidence: _RankedSuggestions
     already_applying_by_use: Tuple[str, ...]
     all_terms_by_use: Tuple[str, ...]
@@ -1544,7 +1530,7 @@ class _TypingBasis:
 
     def is_current(self, *, ontology: TagOntology) -> bool:
         return (self.store_revision == note_store.revision and self.index_revision == search_index.revision
-                and self.link_title_revision == link_title_store.get_revision() and self.shared.rules is ontology)
+                and self.link_title_revision == link_title_store.get_revision() and self.shared.value is ontology)
 
 
 # The empty-bar ranking is kept this deep for typing to narrow (measured in
@@ -1557,7 +1543,7 @@ _NO_PLACE = -1
 # A few notes' tag bars at once (several tabs or windows); tag names are private, so the
 # memo is cleared on lock.
 _TYPING_BASIS_MEMO_ENTRIES = 4
-_typing_bases = SensitiveMemo(maxsize=_TYPING_BASIS_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
+_typing_bases = SensitiveMemo(name="tag_typing_ranking", maxsize=_TYPING_BASIS_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
 
 
 def _typing_basis(
@@ -1589,7 +1575,7 @@ def _typing_basis(
         )
         basis = _TypingBasis(
             store_revision=store_revision, index_revision=index_revision, link_title_revision=link_title_revision,
-            shared=_SharedRules(ontology), evidence=evidence,
+            shared=Uncounted(ontology), evidence=evidence,
             already_applying_by_use=tuple(sorted(
                 already_applying, key=lambda term: (-_lookup_count(raw_tag_counts, term.casefold()), term.casefold()),
             )),
@@ -1638,7 +1624,7 @@ def _suggest_while_typing(
         exact_tag_counts=basis.exact_tag_counts, ontology_only_casefold=basis.ontology_only_casefold,
         inherited_non_meta=inherited_non_meta,
         base_tags=frozenset({tag for tag in anchors if not tag.startswith("@")} | inherited_non_meta),
-        ontology=basis.shared.rules, prefix=prefix, content_html=content_html,
+        ontology=basis.shared.value, prefix=prefix, content_html=content_html,
     )
     # Each candidate with how to explain it (the empty-bar ranking's evidence, or none) and
     # whether it has that evidence.
@@ -1649,7 +1635,7 @@ def _suggest_while_typing(
     )
     # The tag being typed is not written yet: its synonyms are still offered (`avocado` → `avocados`).
     left_out = {tag.casefold() for tag in explicit_tags if not tag.startswith("@")} | _synonyms_of_written_tags(
-        tags=empty_bar_explicit, ontology=basis.shared.rules,
+        tags=empty_bar_explicit, ontology=basis.shared.value,
     )
     already_applying = frozenset(basis.already_applying_by_use)
     starting: List[str] = []
@@ -1661,9 +1647,9 @@ def _suggest_while_typing(
             continue
         if not _typed_leads_to(term=term, prefix=prefix):
             continue
-        if has_evidence and match_tag_in_note_text(term=term, content_html=content_html, ontology=basis.shared.rules) is not None:
+        if has_evidence and match_tag_in_note_text(term=term, content_html=content_html, ontology=basis.shared.value) is not None:
             named_in_text.add(term)
-        if _keeps_its_place(term=term, prefix=prefix, has_evidence=has_evidence, content_html=content_html, ontology=basis.shared.rules):
+        if _keeps_its_place(term=term, prefix=prefix, has_evidence=has_evidence, content_html=content_html, ontology=basis.shared.value):
             starting.append(term)
         else:
             later_part.append(term)

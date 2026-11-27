@@ -22,7 +22,7 @@ _EMAIL_WORDS_MEMO_ENTRIES = 1024
 _EMAIL_WORDS_MEMO_MIB = 16
 
 
-@sensitive_lru_cache(maxsize=_EMAIL_WORDS_MEMO_ENTRIES, max_bytes=_EMAIL_WORDS_MEMO_MIB * MIB)
+@sensitive_lru_cache(name="email_words", maxsize=_EMAIL_WORDS_MEMO_ENTRIES, max_bytes=_EMAIL_WORDS_MEMO_MIB * MIB)
 def email_search_words(file_id: str) -> str:
     """The email's searchable words, or "" for a file that is no email."""
     if not isinstance(file_id, str) or file_id == "":

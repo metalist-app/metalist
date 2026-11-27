@@ -718,7 +718,7 @@ _COLLAPSED_PREVIEW_MEMO_ENTRIES = 8192
 _COLLAPSED_PREVIEW_MEMO_MIB = 32
 
 
-@sensitive_lru_cache(maxsize=_COLLAPSED_PREVIEW_MEMO_ENTRIES, max_bytes=_COLLAPSED_PREVIEW_MEMO_MIB * MIB)
+@sensitive_lru_cache(name="collapsed_preview", maxsize=_COLLAPSED_PREVIEW_MEMO_ENTRIES, max_bytes=_COLLAPSED_PREVIEW_MEMO_MIB * MIB)
 def _collapsed_preview_head(content_html: str) -> Tuple[str, bool]:
     """First meaningful fragment and whether another follows.
 

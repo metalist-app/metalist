@@ -931,11 +931,11 @@ def _select_view(
 _REMOTE_IMAGE_PROXY_MARKER = "data-remote-image-proxy-src="
 _VIEW_RENDER_MEMO_ENTRIES = 65536
 _VIEW_RENDER_MEMO_MIB = 64
-_VIEW_RENDER_MEMO = SensitiveMemo(maxsize=_VIEW_RENDER_MEMO_ENTRIES, max_bytes=_VIEW_RENDER_MEMO_MIB * MIB)
+_VIEW_RENDER_MEMO = SensitiveMemo(name="view_render", maxsize=_VIEW_RENDER_MEMO_ENTRIES, max_bytes=_VIEW_RENDER_MEMO_MIB * MIB)
 # The sites each note's own text links to, by record: what its descendants' links leave out.
 _LINKED_SITES_MEMO_ENTRIES = 65536
 _LINKED_SITES_MEMO_MIB = 8
-_LINKED_SITES_MEMO = SensitiveMemo(maxsize=_LINKED_SITES_MEMO_ENTRIES, max_bytes=_LINKED_SITES_MEMO_MIB * MIB)
+_LINKED_SITES_MEMO = SensitiveMemo(name="linked_sites", maxsize=_LINKED_SITES_MEMO_ENTRIES, max_bytes=_LINKED_SITES_MEMO_MIB * MIB)
 
 
 def _is_render_cacheable(content_html: str) -> bool:

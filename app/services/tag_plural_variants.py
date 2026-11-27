@@ -55,7 +55,7 @@ _IRREGULAR_PLURALS = {
 }
 
 
-@sensitive_lru_cache(maxsize=_SPELLINGS_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
+@sensitive_lru_cache(name="tag_plural_spellings", maxsize=_SPELLINGS_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
 def _plurals_of_word(word: str) -> frozenset[str]:
     assert word == word.casefold(), word
     plurals = set()
@@ -77,7 +77,7 @@ def _plurals_of_word(word: str) -> frozenset[str]:
     return frozenset(plurals)
 
 
-@sensitive_lru_cache(maxsize=_SPELLINGS_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
+@sensitive_lru_cache(name="tag_singular_spelling", maxsize=_SPELLINGS_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
 def plural_spellings(term: str) -> frozenset[str]:
     """The term (casefolded) with one of its words made plural, connectors kept."""
     if not isinstance(term, str) or term == "":
