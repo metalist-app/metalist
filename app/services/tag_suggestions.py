@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from app.services.tag_ontology import TagOntology
-from typing import Callable, Dict, FrozenSet, Iterable, Iterator, List, Optional, Tuple
+from typing import Callable, Dict, FrozenSet, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from app.config import TAG_SUGGESTION_CONNECTORS
 from app.config import TAG_SUGGESTION_SUPPRESS_REDUNDANT_CONTENT_VARIANTS
@@ -266,7 +266,7 @@ def _build_cooccurrence_query_anchors(
 
 def _collect_cooccurrence_candidates(
     *,
-    all_terms: List[str],
+    all_terms: Sequence[str],
     candidate_terms: List[str],
     explicit_anchors: Iterable[str],
     inherited_non_meta: FrozenSet[str],
@@ -525,7 +525,7 @@ class _SharedRules:
 
     __slots__ = ("rules",)
 
-    def __init__(self, rules: object) -> None:
+    def __init__(self, rules: TagOntology) -> None:
         self.rules = rules
 
 
@@ -568,7 +568,7 @@ def _terms_under(terms_by_word: Dict[str, FrozenSet[str]], words: Iterable[str])
     return terms
 
 
-def _terms_by_their_words(*, terms: Iterable[str], ontology: object) -> Tuple[Dict[str, FrozenSet[str]], Dict[str, FrozenSet[str]]]:
+def _terms_by_their_words(*, terms: Iterable[str], ontology: TagOntology) -> Tuple[Dict[str, FrozenSet[str]], Dict[str, FrozenSet[str]]]:
     by_word: Dict[str, set[str]] = {}
     by_written_word: Dict[str, set[str]] = {}
     for term in terms:
@@ -598,12 +598,12 @@ _vocabularies = SensitiveMemo(maxsize=_ONE_VAULT, max_bytes=SENSITIVE_MEMO_BYTES
 _vocabulary_lock = threading.Lock()
 
 
-def _vocabulary(*, ontology: object) -> _Vocabulary:
+def _vocabulary(*, ontology: TagOntology) -> _Vocabulary:
     with _vocabulary_lock:
         return _vocabulary_locked(ontology=ontology)
 
 
-def _vocabulary_locked(*, ontology: object) -> _Vocabulary:
+def _vocabulary_locked(*, ontology: TagOntology) -> _Vocabulary:
     # Asked every time: a few thousand numbers, against choosing and sorting every spelling.
     family_counts = search_index.list_explicit_tag_family_frequencies()
     is_from_index = bool(family_counts) and note_store.loaded
@@ -660,7 +660,7 @@ class _TagListKeeper:
             name="tag-list-ahead-of-the-tag-bar", daemon=True,
         ).start()
 
-    def _work_out(self, *, index: object, revision: int, ontology: object) -> None:
+    def _work_out(self, *, index: object, revision: int, ontology: TagOntology) -> None:
         try:
             _vocabulary(ontology=ontology)
         finally:
@@ -1911,7 +1911,8 @@ def _suggest_tags(
     exact_synonym_content_hits = content_candidates.exact_synonyms
 
     # Of the built-in tags, only @datetime is offered for going with the note's tags.
-    cooccurrence_vocabulary, cooccurrence_candidates = all_terms, candidate_terms
+    cooccurrence_vocabulary: Sequence[str] = all_terms
+    cooccurrence_candidates = candidate_terms
     reason_counts = exact_tag_counts
     if _datetime_goes_with_written_tags(note_id=note_id, written=explicit_tag_list):
         cooccurrence_vocabulary = [*all_terms, DATETIME_TAG]
