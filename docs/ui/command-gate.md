@@ -94,6 +94,7 @@ Pattern:
    - `void CommandGate.run('some.action', async () => { ... })`
 2. Do not call `ModeContext.setLoading(true/false)` directly.
 3. If you need refresh, call `actionRefreshAndMaybeSelect(...)` inside the gate.
+4. A control of the page with its own click listener (not a note, not in a dialog): its click also reaches the page's click handler, which leaves edit mode for a click outside any note, and that leaving saves the note as a command. A command the control then asks for with `CommandGate.run` is dropped while that save runs. Such a control waits instead: `await CommandGate.whenFree()` before it looks at what is being edited, and `CommandGate.runWhenFree(...)` for its own command. The list's arrows did not (found 2026-11-26: pressed while editing, an arrow left edit mode and did not scroll whenever the save outlasted the click); the folder rows, the filter chips, the menu and the chat button were checked then and are right. `scripts/browser-click-while-editing-regressions.mjs` clicks each of them once while a save is made slow, and fails on a dropped command or unsaved typing; add a new control there.
 
 For a live `@shell`-style interaction:
 - Manage a dedicated per-widget running state instead of `ModeContext.isLoading`.
