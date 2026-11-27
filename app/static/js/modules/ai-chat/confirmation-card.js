@@ -6,7 +6,7 @@
 
 import { rethrowUnexpectedError } from '../expected-errors.js';
 import { AiApiError } from './ai-chat-api.js';
-import { proposalRequest } from './bulk-proposal-ui.js';
+import { holdAppForChangeQuestion, proposalRequest } from './bulk-proposal-ui.js';
 import { describeConfirmationQuestion } from './confirmation-question.js';
 
 /**
@@ -16,6 +16,10 @@ import { describeConfirmationQuestion } from './confirmation-question.js';
  * card so the user can retry. Callers must not await it while reading the
  * stream: the server sends nothing until the answer arrives, and a cancelled
  * request must still end the stream.
+ *
+ * A question that changes notes holds the rest of the app from the moment it shows
+ * (holdAppForChangeQuestion): whoever showed the card gives the app back once the operation has
+ * ended (closeBulkProgress, or releaseChangeQuestionHold for a card another view answers).
  */
 export function showConfirmationCard({ event, host, signal }) {
     const question = describeConfirmationQuestion(event);
@@ -56,6 +60,7 @@ export function showConfirmationCard({ event, host, signal }) {
     if (question.items.length > 0) card.append(items);
     card.append(actions, error);
     host.append(card);
+    if (question.blocksChanges) holdAppForChangeQuestion(host);
     yes.focus();
     return new Promise((resolve) => {
         const abandon = () => {

@@ -1077,6 +1077,8 @@ def test_agent_tag_review_shows_the_exact_change_and_applies_only_after_yes(monk
     events = asyncio.run(collect_events())
     question = events[0]
     assert question["kind"] == "change_confirmation"
+    # The server refuses every other change while it waits: the page is told to hold the app.
+    assert question["blocks_changes"] is True
     assert question["label"] == "Accept 3 pending proposals of the tag `x` across 2 notes in the current view?"
     assert bool(applied) is applies
     text = "".join(event["text"] for event in events if event["type"] == "content_delta")

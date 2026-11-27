@@ -12186,9 +12186,12 @@ html[data-theme="dark"] body.loading::after {
 body.ai-tagging-locked,
 body.ai-tagging-locked * { cursor: not-allowed !important; }
 body.ai-tagging-locked .ai-chat-tag-operation,
-body.ai-tagging-locked .ai-chat-tag-operation * { cursor: auto !important; }
+body.ai-tagging-locked .ai-chat-tag-operation *,
+body.ai-tagging-locked .ai-chat-confirmation,
+body.ai-tagging-locked .ai-chat-confirmation * { cursor: auto !important; }
 body.ai-tagging-locked .ai-chat-tag-operation button:enabled,
-body.ai-tagging-locked .ai-chat-tag-operation select:enabled { cursor: var(--skin-cursor-pointer, pointer) !important; }
+body.ai-tagging-locked .ai-chat-tag-operation select:enabled,
+body.ai-tagging-locked .ai-chat-confirmation button:enabled { cursor: var(--skin-cursor-pointer, pointer) !important; }
 .ai-tagging-locked-region {
     filter: grayscale(1) blur(1px);
     opacity: 0.5;

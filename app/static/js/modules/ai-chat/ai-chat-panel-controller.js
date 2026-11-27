@@ -10,6 +10,7 @@ import { CONFIRMATION_QUESTION_KIND } from './confirmation-question.js';
 import {
     bulkProgressEndsAtCompletion,
     closeBulkProgress,
+    releaseChangeQuestionHold,
     handleBulkEvent,
 } from './bulk-proposal-ui.js';
 import { placeChatMessageElements } from './ai-chat-message-placement.js';
@@ -1580,9 +1581,11 @@ class AiChatPanelController {
         const card = question.kind === CONFIRMATION_QUESTION_KIND
             ? showConfirmationCard({ event: question, host: this._bulkPanel, signal: controller.signal })
             : showScopeQuestionCard({ event: question, host: this._bulkPanel, signal: controller.signal });
-        void card.then(() => {
+        void card.then(async () => {
             if (this._remoteQuestion !== null && this._remoteQuestion.controller === controller) this._remoteQuestion = null;
             this._removeOperationPanelIfEmpty();
+            // Asked in another view and answered: this view's app, held while its card showed, is free.
+            await releaseChangeQuestionHold();
         });
     }
 

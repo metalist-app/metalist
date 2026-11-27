@@ -258,7 +258,9 @@ class TaggingRun:
             question_id, answer = bulk_operation_guard.question(("yes", "no"))
             yield {"type": "bulk_question", "question_id": question_id, "kind": "change_confirmation",
                    "label": f"{verb} {count} {matching} across {len(changes)} notes in {scope_label}?",
-                   "items": []}
+                   # Asked inside the operation: every other change is refused until it ends
+                   # (bulk_operation.py), so the page holds the rest of the app meanwhile.
+                   "items": [], "blocks_changes": True}
             if await answer == "no":
                 async for event in self.finish("Cancelled. No proposals changed.", False, ()):
                     yield event

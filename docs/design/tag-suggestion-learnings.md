@@ -130,6 +130,15 @@ In rough order of value for effort:
    inheritance or rules). Two- and three-letter prefixes are measured now
    (see Done).
 
+### Speed: what is left after 2026-11-26
+
+A first list of suggestions went from about 950 ms to about 200 ms in a vault of 100,000 notes, 10,700 tags and 8,000 rules (`docs/ui/tag-bar.md`, "Speed"), by the server's own step timings (`tag_suggestions.stages` in the server log, for any request over 100 ms). Not scheduled; the maintainer found this fast enough (2026-11-26).
+
+- **The first click after the vault opens pays about 90 ms more than later ones**, in choosing one spelling of each candidate (126 ms, then about 36 ms): the memo of plural spellings (`tag_plural_variants.py`) is filled by the first request. It could be filled ahead of time, where the tag list is (`_TagListKeeper` in `tag_suggestions.py`).
+- **Choosing one spelling and grouping equivalent tags runs over every candidate** (about 20,000) although 20 are shown (`_one_spelling_of_each`, `_build_equivalent_term_representatives`, `_collapse_equivalent_suggestions`). A later candidate can replace an earlier one's spelling, so cutting the list short changes results unless that is handled.
+- **Tags that go with the note's tags** take about 35 to 70 ms (`_collect_cooccurrence_candidates`, which ranks every tag against the note's tags in the search index).
+- **Typed letters and the Tag Relationships field** were fixed with the rest (their kept entries were refused for size) but not timed in the real vault afterwards.
+
 ## Caveats
 
 - One namespace, one time window measured in detail (the 60–80% window was not

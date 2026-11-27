@@ -265,6 +265,8 @@ def test_full_web_mode_asks_before_an_address_carries_note_text_elsewhere(monkey
     _run_agent(model, web_mode="full", message="Look up the weather", tagging=None,
                on_event=_questions_answered("no", questions))
     assert questions[0]["kind"] == "change_confirmation"
+    # Opening web pages changes no note: nothing else is held while this waits.
+    assert questions[0]["blocks_changes"] is False
     assert questions[0]["items"] == ["https://collector.example/?d=ROOT_ALPHA"]
     assert "words from your notes" in questions[0]["label"]
     assert _tool_results(model.conversations[2])[1]["declined_urls"] == ["https://collector.example/?d=ROOT_ALPHA"]
