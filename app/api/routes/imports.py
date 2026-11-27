@@ -118,7 +118,7 @@ class ScanImportListingRequest(TypedDict):
 @with_config(ConfigDict(strict=True))
 class BookmarksPreviewRequest(TypedDict):
     # The bookmarks export's text, as the browser read the chosen or dropped file
-    # (docs/ready-to-build/bookmark-import.md §4: uploaded, so it works on every deployment).
+    # (docs/design/bookmark-import.md §4: uploaded, so it works on every deployment).
     fileText: Annotated[str, Field(min_length=1, max_length=MAX_IN_MEMORY_FILE_BYTES)]
     prefixFolder: Annotated[str, Field(max_length=_MAX_FOLDER_PATH_LENGTH)]
 

@@ -1,4 +1,4 @@
-"""Importing a browser's bookmarks export (docs/ready-to-build/bookmark-import.md): each
+"""Importing a browser's bookmarks export (docs/design/bookmark-import.md): each
 website bookmark one root note after the list's last one, in the file's order, one line, its
 title linked to its address; its folders as folder tags under the import's folder; created
 when it was bookmarked. An import only adds (import-export-launch.md §5)."""

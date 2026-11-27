@@ -421,7 +421,7 @@ const SOURCES = [
     { value: 'files', title: 'Any folder', badge: '', text: '',
         folderIntro: 'Choose any folder. Each file in it becomes a note: Markdown and text files with their text, every other file as its card or picture.',
         fileWord: 'files' },
-    // A browser's bookmarks export: a file, not a folder (docs/ready-to-build/bookmark-import.md).
+    // A browser's bookmarks export: a file, not a folder (docs/design/bookmark-import.md).
     { value: 'bookmarks', title: 'Browser bookmarks', badge: '', text: '',
         folderIntro: 'Choose the bookmarks file your browser exported. Each bookmark becomes a note, in its folder.',
         fileWord: 'bookmarks' },
@@ -632,7 +632,7 @@ async function chooseFolder(wizard) {
     wizard.redrawScreen();
 }
 
-// --- A browser's bookmarks export (docs/ready-to-build/bookmark-import.md) ---------------
+// --- A browser's bookmarks export (docs/design/bookmark-import.md) ---------------
 
 function countedWord(count, one, several) {
     return `${count.toLocaleString()} ${count === SINGLE ? one : several}`;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-// Importing a browser's bookmarks export (docs/ready-to-build/bookmark-import.md): recognized
+// Importing a browser's bookmarks export (docs/design/bookmark-import.md): recognized
 // by its first line, its own File step, and the walkthrough opened with a dropped file.
 
 const SERVICES = {

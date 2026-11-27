@@ -1,4 +1,4 @@
-"""Importing a browser's bookmarks export (docs/ready-to-build/bookmark-import.md). The sample
+"""Importing a browser's bookmarks export (docs/design/bookmark-import.md). The sample
 is made up in the structure of a real Firefox export (checked 2026-11-02): the outermost list
 is the Bookmarks Menu itself, the toolbar a folder marked PERSONAL_TOOLBAR_FOLDER."""
 

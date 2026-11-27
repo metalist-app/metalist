@@ -725,7 +725,7 @@ export const NotesAPI = {
         return this._apiCall(CONFIG.API.IMPORT.FOLDER, { method: 'POST', body: this._importBody(choices, 'importFolder') });
     },
 
-    // A browser's bookmarks export (docs/ready-to-build/bookmark-import.md): what importing it
+    // A browser's bookmarks export (docs/design/bookmark-import.md): what importing it
     // would do ({ prefixFolder, bookmarkCount, folderCount, folderTagCount, leftOut: [[title, why]] }),
     // and the import itself ({ noteCount, sourceTag }). fileText: the file as the browser read it.
     async previewBookmarkImport({ fileText, prefixFolder }) {

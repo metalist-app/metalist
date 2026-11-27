@@ -2672,7 +2672,7 @@ function fileDropSteps() {
             });
         },
         // A browser's bookmarks export asks first: import it (the default) or keep it as a file
-        // (docs/ready-to-build/bookmark-import.md §5). Only a lone web page is read to tell.
+        // (docs/design/bookmark-import.md §5). Only a lone web page is read to tell.
         [FILE_DROP.BOOKMARKS_CHECK]: ({ event, droppedFiles, intoFolder }) => {
             void dropPossibleBookmarksFile(event, droppedFiles, intoFolder).catch((error) => {
                 rethrowUnexpectedError(error);

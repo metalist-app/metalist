@@ -13701,7 +13701,7 @@ html[data-theme="dark"] .modal.wizard-modal .modal-content .wizard-kind button.w
 }
 
 /* A bookmarks import's Summary: what is left out, under the note-sized arrow the Files step's
-   kinds have (docs/ready-to-build/bookmark-import.md). */
+   kinds have (docs/design/bookmark-import.md). */
 .wizard-left-out summary {
     display: flex;
     align-items: center;

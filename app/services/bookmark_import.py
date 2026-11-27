@@ -1,4 +1,4 @@
-"""A browser's bookmarks export read (docs/ready-to-build/bookmark-import.md): every major
+"""A browser's bookmarks export read (docs/design/bookmark-import.md): every major
 browser writes the same HTML layout, folders (`<DT><H3>name</H3><DL>…</DL>`) of links
 (`<DT><A HREF="…" ADD_DATE="…">title</A>`). Recognized by its first line, never by its name.
 Only website addresses come in; the rest is left out and said on the Summary. Nothing is
