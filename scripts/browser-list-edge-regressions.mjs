@@ -12,6 +12,8 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 // does what the down arrow does.
 
 // Positions are compared to the pixel; 1px covers sub-pixel rounding only.
+// Longer than the few milliseconds between a click's press and its release.
+const SLOW_SAVE_MS = 300;
 const EXACT_PX = 1;
 const TALL_TAG = 'edgetallfixture';
 const SHORT_TAG = 'edgeshortfixture';
@@ -186,10 +188,31 @@ async function assertSavedAfterReload(page, label, prefix) {
 }
 
 // While editing, either arrow first leaves edit mode (saved), then goes to its end.
+// A save that takes longer than a click: the arrow's click then arrives while the press's own
+// leaving of edit mode is still saving. The arrow once gave up there and did not scroll (GitHub,
+// Firefox, 2026-11-26, where a save took 220 ms).
+async function slowSaves(page, isSlow) {
+  await page.evaluate(({isSlow, slowMs}) => {
+    if (!isSlow) {
+      window.fetch = window.__fetchBeforeSlowSaves;
+      return;
+    }
+    const pageFetch = window.fetch;
+    window.__fetchBeforeSlowSaves = pageFetch;
+    window.fetch = async (resource, options) => {
+      const url = String(resource instanceof Request ? resource.url : resource);
+      if (url.endsWith('/save')) await new Promise(resolve => setTimeout(resolve, slowMs));
+      return pageFetch(resource, options);
+    };
+  }, {isSlow, slowMs: SLOW_SAVE_MS});
+}
+
 async function editingCases(page) {
   await search(page, TALL_TAG);
   await editAtEndOfLine(page, 'Tall 1 line 1:');
+  await slowSaves(page, true);
   await clickArrow(page, 'down');
+  await slowSaves(page, false);
   const afterDown = await pageState(page);
   assert.equal(afterDown.isEditing, false, 'editing, down arrow: edit mode should end');
   assertAtBottom('editing, down arrow', afterDown, 'Tall 20');

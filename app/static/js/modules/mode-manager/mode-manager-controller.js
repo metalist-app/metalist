@@ -63,8 +63,13 @@ const ModeManager = {
         // The arrows leave edit mode first, as Escape does: jumping away should
         // not leave an edit going on out of sight.
         const leaveEditMode = async () => {
+            // The press on the arrow may already be leaving edit mode as a command of its own (a
+            // click outside any note), still saving when the arrow's click arrives. A command
+            // asked for meanwhile is dropped, and the arrow then scrolled before the save had
+            // landed and was held back at its old place: it waits for that command instead.
+            await CommandGate.whenFree();
             if (ModeContext.isEditing) {
-                await CommandGate.run('listEdge.leave_edit', async () => {
+                await CommandGate.runWhenFree('listEdge.leave_edit', async () => {
                     const { actionDeselectNote } = await import('./actions/selection-actions.js');
                     await actionDeselectNote();
                 });
