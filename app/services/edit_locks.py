@@ -168,6 +168,9 @@ class EditLocks:
         # Roots another view moved while they were edited: kept in place on the editor's screen.
         self._moved_elsewhere: set[str] = set()
         self._revision = 0
+        # Of those changes, the ones to each view's own lock alone (taken free, released, lapsed):
+        # they change no marker that view shows, so they are left out of the revision it is told.
+        self._own_changes: Dict[str, int] = {}
 
     # --- Who asks ----------------------------------------------------------------------------
 
@@ -224,9 +227,21 @@ class EditLocks:
         return None
 
     def _release_root_locked(self, root_id: str) -> None:
+        holder_id = self._roots[root_id].view_id
         del self._roots[root_id]
         self._moved_elsewhere.discard(root_id)
+        self._count_own_change_locked(holder_id)
+
+    def _take_free_root_locked(self, root_id: str, view_id: str) -> None:
+        self._roots[root_id] = _Lock(view_id=view_id, handing_over_from=NO_VIEW, handover_until=0.0)
+        self._count_own_change_locked(view_id)
+
+    def _count_own_change_locked(self, view_id: str) -> None:
+        """A change to this view's own lock and nobody else's: news for every other view."""
         self._revision += 1
+        if view_id not in self._own_changes:
+            self._own_changes[view_id] = 0
+        self._own_changes[view_id] += 1
 
     # --- Editing -----------------------------------------------------------------------------
 
@@ -265,8 +280,7 @@ class EditLocks:
                 if other != root_id:
                     self._release_root_locked(other)
             if lock is None:
-                self._roots[root_id] = _Lock(view_id=view_id, handing_over_from=NO_VIEW, handover_until=0.0)
-                self._revision += 1
+                self._take_free_root_locked(root_id, view_id)
             return {}
 
     def take_over(self, *, view_id: str, note_id: str, is_for_change: bool) -> bool:
@@ -278,8 +292,7 @@ class EditLocks:
             root_id = root_of(note_id)
             lock = self._live_lock_locked(root_id, now)
             if lock is None:
-                self._roots[root_id] = _Lock(view_id=view_id, handing_over_from=NO_VIEW, handover_until=0.0)
-                self._revision += 1
+                self._take_free_root_locked(root_id, view_id)
                 return True
             if lock.view_id != view_id:
                 where = self._where_locked(lock.view_id, view_id)
@@ -309,18 +322,23 @@ class EditLocks:
         with self._lock:
             return root_id in self._moved_elsewhere
 
-    def revision(self) -> int:
-        """Rises when a root's lock is taken, released or lapses: views show the markers again, and
-        refresh their notes for it. A search or an AI question being typed reaches the other views
-        by their own revisions (the shared search contexts', the AI chat's live state), not this
-        one: a view alone refreshed its whole list for its own search typing (2026-11-15)."""
+    def revision(self, *, view_id: str) -> int:
+        """Rises, for this view, when another view's lock on a root is taken, released, lapses or
+        is taken over: the view shows the markers again, and refreshes its notes for it. Its own
+        start and end of editing change no marker it shows and are left out: a view alone drew its
+        whole list again a second after every edit it started or left, and a click in that moment
+        was ignored (2026-11-26). A search or an AI question being typed reaches the other views by
+        their own revisions (the shared search contexts', the AI chat's live state), not this one:
+        a view alone refreshed its whole list for its own search typing (2026-11-15)."""
         with self._lock:
             now = monotonic()
             for root_id in list(self._roots):
                 self._live_lock_locked(root_id, now)
             for tab_id in list(self._searches):
                 self._live_search_lock_locked(tab_id, now)
-            return self._revision
+            if view_id not in self._own_changes:
+                return self._revision
+            return self._revision - self._own_changes[view_id]
 
     # --- Writes ------------------------------------------------------------------------------
 
@@ -481,6 +499,9 @@ class EditLocks:
             del self._views[view_id]
             if view_id in self._taken_from:
                 del self._taken_from[view_id]
+            # A view that comes back is told every change again: one more refresh, nothing missed.
+            if view_id in self._own_changes:
+                del self._own_changes[view_id]
 
 
 edit_locks = EditLocks()

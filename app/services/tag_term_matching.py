@@ -432,16 +432,10 @@ def match_tag_term_in_content_match_context(
             matched_positions.append(context.token_positions[segment])
             matched_raw_indexes.append(raw_index)
 
-    # Numeric version chunks retain phrase-ranking evidence, but must not make
-    # a tag harder to match than its non-numeric counterpart.
-    non_numeric_segment_count = sum(
-        1 for segment in raw_segments if not _NUMERIC_SEGMENT_RE.fullmatch(segment)
-    )
-    required_matched_segment_count = max(
-        1,
-        min(len(segments), non_numeric_segment_count - 1),
-    )
-    if matched_segment_count < required_matched_segment_count and not raw_partial_phrase_match:
+    # One meaningful word of the tag's name is enough, whatever the tag's length (the
+    # maintainer, 2026-11-26): "cosmic" names cosmic-breakfast-burrito. How much of the name
+    # the text holds decides the order, not whether the tag is offered.
+    if matched_segment_count == 0 and not raw_partial_phrase_match:
         return None
     # One letter alone does not name a tag that has real words: a stray `v`
     # is not `V-neuron`. Tags made only of letters (`X-Y-Z`, `Z`) still match.

@@ -294,12 +294,51 @@ def test_only_root_locks_move_the_revision_views_refresh_their_notes_for() -> No
     an AI question being typed moves it no more: they reach the other views by their own
     revisions, and a view alone refreshed its whole list for its own search typing (found
     2026-11-15: every search in a 100,000-note vault queued behind such a refresh)."""
-    before = edit_locks.revision()
+    before = edit_locks.revision(view_id=PHONE)
     edit_locks.note_search_typed(view_id=MAC, tab_id=TAB)
     edit_locks.release_search(view_id=MAC)
     edit_locks.note_composer_typed(view_id=MAC, text="a question")
     edit_locks.release_composer(view_id=MAC)
-    assert edit_locks.revision() == before
+    assert edit_locks.revision(view_id=PHONE) == before
 
     _mac_edits_the_child()
-    assert edit_locks.revision() > before
+    assert edit_locks.revision(view_id=PHONE) > before
+
+
+def test_a_views_own_editing_does_not_move_the_revision_it_is_told() -> None:
+    """The revision makes a view draw its notes again for the other views' markers. Its own start
+    and end of editing change no marker it shows, yet moved the one revision every view was told:
+    about a second after starting or leaving an edit the view drew its whole list again, and a
+    click landing in that moment was ignored (found 2026-11-26, GitHub, the floating-edit suite)."""
+    mac_before = edit_locks.revision(view_id=MAC)
+    phone_before = edit_locks.revision(view_id=PHONE)
+
+    _mac_edits_the_child()
+    assert edit_locks.revision(view_id=MAC) == mac_before, "starting its own edit"
+    phone_while_editing = edit_locks.revision(view_id=PHONE)
+    assert phone_while_editing > phone_before, "the phone shows the marker"
+
+    edit_locks.sync_editing(view_id=MAC, note_id="", tells_taken=True)
+    assert edit_locks.revision(view_id=MAC) == mac_before, "leaving its own edit"
+    assert edit_locks.revision(view_id=PHONE) > phone_while_editing, "the phone takes the marker away"
+
+
+def test_a_take_over_moves_the_revision_of_both_views() -> None:
+    _mac_edits_the_child()
+    mac_before = edit_locks.revision(view_id=MAC)
+    phone_before = edit_locks.revision(view_id=PHONE)
+
+    edit_locks.take_over(view_id=PHONE, note_id=CHILD, is_for_change=False)
+
+    assert edit_locks.revision(view_id=MAC) > mac_before, "the Mac now shows the phone's marker"
+    assert edit_locks.revision(view_id=PHONE) > phone_before, "the phone no longer shows the Mac's"
+
+
+def test_a_lock_that_lapses_moves_the_revision_of_the_other_views() -> None:
+    _mac_edits_the_child()
+    phone_before = edit_locks.revision(view_id=PHONE)
+
+    edit_locks_module.monotonic.now += LEASE_SECONDS + 1
+    edit_locks.heard_from(view_id=PHONE, token=PHONE_BROWSER, user_agent=PHONE_AGENT)
+
+    assert edit_locks.revision(view_id=PHONE) > phone_before

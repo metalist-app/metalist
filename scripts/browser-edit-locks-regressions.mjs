@@ -146,6 +146,11 @@ function isRootCollapsed(page, rootId) {
 // second click (decided 2026-11-15).
 async function clickTakesOverCase(here, there, ids) {
   await there.keyboard.type(TYPED_THERE);
+  // The other tab is behind this one, and Firefox can hand it its keys late: the click below
+  // then took the root before the typing landed, the other tab left with nothing to save, and
+  // the late keys made it edit again (GitHub, Firefox, 2026-11-26). The typing is there first.
+  await there.waitForFunction((childId, typed) => document.querySelector(`[data-note-id="${childId}"] > .note-content`).textContent.includes(typed),
+    {timeout: TAKES_OVER_WITHIN_MS, polling: BACKGROUND_POLL_MS}, ids['Child of Root 3'], TYPED_THERE.trim());
   await scrollNoteTopTo(here, ids['Root 3'], 200);
   const before = await noteTop(here, ids['Root 3']);
   await clickText(here, ids['Root 3']);

@@ -62,6 +62,7 @@ from app.services.agent.trace import agent_trace_store
 from app.services.note_store import store as note_store
 from app.services.sync import clear_all_locks
 from app.services.tab_state import tab_state_store
+from app.services.tag_suggestions import keep_tag_list_current
 from app.services.edit_locks import edit_locks
 from app.services.view_cache import view_cache
 from app.services import auth_cache_state
@@ -793,6 +794,10 @@ def auth_status(
         edit_lock = edit_locks.sync_editing(
             view_id=view_id, note_id=request.headers["x-metalist-editing"], tells_taken=True,
         )
+    # An open view's check: the tag list its tag bars will ask for is worked out ahead of them
+    # (nothing is done for a vault still locked, or while nothing changed).
+    if asking_view_id != "":
+        keep_tag_list_current()
     auth = AuthService(db)
     settings = auth.get_settings()
     database_user_version_row = db.connection().execute("PRAGMA user_version").fetchone()
@@ -831,7 +836,7 @@ def auth_status(
         # them again (multi-view editing step 3).
         "search_contexts_revision": tab_state_store.shared_revision(view_id=asking_view_id),
         # Notes and searches being edited in a view: the others show markers (multi-view step 4).
-        "edit_locks_revision": edit_locks.revision(),
+        "edit_locks_revision": edit_locks.revision(view_id=asking_view_id),
         "edit_lock": edit_lock,
         "client_preferences": client_preferences,
     }

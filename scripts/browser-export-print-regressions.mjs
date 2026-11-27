@@ -156,6 +156,9 @@ function optionsState(page) {
 }
 
 async function openNoteMenu(page, noteId) {
+  // Closing a dialog redraws the list as a command, and a click during a command is ignored
+  // (docs/ui/command-gate.md): the menu is asked for once the app has finished.
+  await waitForAppFinished(page);
   await page.evaluate(id => document.querySelector(`.note[data-note-id="${id}"]`).scrollIntoView({block: 'center'}), noteId);
   const box = await (await page.$(`.note[data-note-id="${noteId}"] > .note-content`)).boundingBox();
   await page.mouse.click(box.x + 10, box.y + box.height / 2, {button: 'right'});

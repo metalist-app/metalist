@@ -509,8 +509,8 @@ def test_tag_suggestions_prefer_shorter_partial_connector_match_for_single_segme
         content_html="<p>Z</p>",
     )
 
-    assert suggestions[:2] == ["Z", "Y-Z"]
-    assert "X-Y-Z" not in suggestions
+    # One word names each of them (2026-11-26); the less of a name is missing, the earlier.
+    assert suggestions[:3] == ["Z", "Y-Z", "X-Y-Z"]
 
 
 def test_tag_suggestions_prefer_full_connector_phrase_then_literal_suffix_tag(
@@ -2183,3 +2183,48 @@ def test_only_the_note_text_boosts_tags_not_nearby_notes(monkeypatch: pytest.Mon
     assert suggestions[:2] == ["ramen", "journal"]
     for nearby_only in ("kyoto", "noodles", "temples"):
         assert nearby_only in suggestions
+
+
+def _suggestions_for_text(monkeypatch: pytest.MonkeyPatch, *, tags: list[str], text: str) -> list[str]:
+    index = _build_index([(f"n{place}", tag) for place, tag in enumerate(tags)])
+    monkeypatch.setattr(
+        tag_suggestions_module,
+        "note_store",
+        _IndexOnlyNoteStore(get_inherited_non_meta_tag_terms=lambda _note_id: frozenset()),
+    )
+    monkeypatch.setattr(tag_suggestions_module, "get_ontology", lambda: _EmptyOntology())
+    monkeypatch.setattr(tag_suggestions_module, "search_index", index)
+    return _suggest_tags_for_note(
+        note_id="note-1", anchors=[], explicit_tags=[], prefix="", content_html=f"<p>{text}</p>",
+    )
+
+
+# Agreed 2026-11-26 (the maintainer: a note reading "cosmic" was not offered
+# cosmic-breakfast-burrito until its first letters were typed): one word of a tag's name in
+# the note is enough, whatever the tag's length, as it already was for a tag of two words.
+_BURRITO_TAGS = ["cosmic-breakfast-burrito", "FOMO-breakfast-burrito", "kefir", "unrelated-tag-name"]
+
+
+def test_one_word_of_a_three_word_tag_in_the_note_offers_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    suggestions = _suggestions_for_text(monkeypatch, tags=_BURRITO_TAGS, text="cosmic")
+
+    assert suggestions[0] == "cosmic-breakfast-burrito"
+    assert "FOMO-breakfast-burrito" not in suggestions[:1]
+
+
+def test_a_word_two_long_tags_share_offers_both(monkeypatch: pytest.MonkeyPatch) -> None:
+    suggestions = _suggestions_for_text(monkeypatch, tags=_BURRITO_TAGS, text="burrito")
+
+    assert set(suggestions[:2]) == {"cosmic-breakfast-burrito", "FOMO-breakfast-burrito"}
+
+
+def test_the_tag_with_more_of_its_words_in_the_note_comes_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    suggestions = _suggestions_for_text(monkeypatch, tags=_BURRITO_TAGS, text="a cosmic burrito")
+
+    assert suggestions[:2] == ["cosmic-breakfast-burrito", "FOMO-breakfast-burrito"]
+
+
+def test_a_small_word_alone_still_offers_no_long_tag(monkeypatch: pytest.MonkeyPatch) -> None:
+    suggestions = _suggestions_for_text(monkeypatch, tags=["Tree-of-Thoughts", "kefir"], text="of")
+
+    assert suggestions[:1] != ["Tree-of-Thoughts"]

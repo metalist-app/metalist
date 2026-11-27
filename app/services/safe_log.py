@@ -350,6 +350,14 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     # Search and the view
     "search.index.rebuild": {"elapsed_ms": MILLISECONDS, "notes": COUNT, "unique_tag_terms": COUNT, "revision": COUNT},
     "search.index.upsert": {"elapsed_ms": MILLISECONDS, "revision": COUNT},
+    # Where a slow list of tag suggestions spent its time, by step (tag_suggestions.py).
+    "tag_suggestions.stages": {
+        "total_ms": MILLISECONDS, "other_ms": MILLISECONDS, "typed": COUNT, "tags": COUNT,
+        "vocabulary_ms": MILLISECONDS, "text_ms": MILLISECONDS, "goes_with_ms": MILLISECONDS,
+        "saved_text_ms": MILLISECONDS, "shared_tags_ms": MILLISECONDS, "spellings_ms": MILLISECONDS,
+        "reasons_ms": MILLISECONDS, "last_values_ms": MILLISECONDS, "typed_ms": MILLISECONDS,
+        "kept_ms": MILLISECONDS,
+    },
     "search.index.bulk_update_tag_terms": {"elapsed_ms": MILLISECONDS, "revision": COUNT, "touched": COUNT, "updates": COUNT},
     "search.index.remove_many": {"elapsed_ms": MILLISECONDS, "notes": COUNT, "revision": COUNT},
     "search.query.cached": {"total_ms": MILLISECONDS, "revision": COUNT, "matched": COUNT},

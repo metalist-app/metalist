@@ -73,11 +73,14 @@ def test_match_tag_term_in_normalized_content_keeps_non_prose_uppercase_single_l
     assert match.matched_segments == ("y", "z")
 
 
-def test_match_tag_term_in_normalized_content_requires_near_complete_raw_chunk_coverage() -> None:
-    assert match_tag_term_in_normalized_content(
+def test_one_meaningful_word_of_a_long_tag_names_it() -> None:
+    # Agreed 2026-11-26; before, a tag of three words needed two of them in the text.
+    one_word = match_tag_term_in_normalized_content(
         term="X-Y-Z",
         normalized_content=normalize_tag_match_text("Y"),
-    ) is None
+    )
+    assert one_word is not None
+    assert one_word.matched_segments == ("y",)
 
     match = match_tag_term_in_normalized_content(
         term="X-Y-Z",
@@ -87,9 +90,16 @@ def test_match_tag_term_in_normalized_content_requires_near_complete_raw_chunk_c
     assert match is not None
     assert match.matched_segments == ("x", "y")
 
-    assert match_tag_term_in_normalized_content(
+    thoughts = match_tag_term_in_normalized_content(
         term="Tree-of-Thoughts",
         normalized_content=normalize_tag_match_text("misc thoughts"),
+    )
+    assert thoughts is not None
+    assert thoughts.matched_segments == ("thoughts",)
+    # A small word alone names nothing.
+    assert match_tag_term_in_normalized_content(
+        term="Tree-of-Thoughts",
+        normalized_content=normalize_tag_match_text("out of milk"),
     ) is None
 
 
@@ -175,11 +185,10 @@ def test_numeric_chunks_do_not_increase_required_content_coverage(
     [
         ("gpt-6-astra", "trying 6"),
         ("gpt-6-astra", "trying Astral"),
-        ("gpt-6-astra-preview", "trying Astra"),
-        ("Tree-2-of-Thoughts", "misc thoughts"),
+        ("Tree-2-of-Thoughts", "2 of them"),
     ],
 )
-def test_ignoring_numeric_chunks_preserves_weak_overlap_rejection(term: str, content: str) -> None:
+def test_a_number_a_small_word_or_another_word_names_no_tag(term: str, content: str) -> None:
     assert match_tag_term_in_normalized_content(
         term=term, normalized_content=normalize_tag_match_text(content),
     ) is None
