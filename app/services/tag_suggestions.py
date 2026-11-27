@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import threading
+import time
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from app.services.tag_ontology import TagOntology
-from typing import Callable, Dict, FrozenSet, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, FrozenSet, Iterable, Iterator, List, Optional, Tuple
 
 from app.config import TAG_SUGGESTION_CONNECTORS
 from app.config import TAG_SUGGESTION_SUPPRESS_REDUNDANT_CONTENT_VARIANTS
@@ -18,8 +22,11 @@ from app.services.file_storage import get_file_reference_record
 from app.services.note_gallery import GALLERY_TAG, gallery_kinds_found
 from app.services.ontology_rules_store import extract_ontology_tags
 from app.services.ontology_rules_store import get_ontology
+from app.services.ontology_rules_store import get_ontology_if_ready
 from app.security.sensitive_cache import SensitiveMemo
 from app.services.resource_limits import SENSITIVE_MEMO_BYTES
+from app.services import safe_log
+from app.utils.time_units import MS_PER_SECOND
 from app.services.search_index import own_value_token, search_index, tag_family_of
 from app.services.tag_properties import tag_part_of_token
 from app.services.tag_plural_variants import PluralSpellings, plural_spellings
@@ -460,6 +467,222 @@ def _merge_ontology_tag_terms(
     return merged_terms, ontology_only_casefold
 
 
+# Where a request's time goes, by step, logged for a request slower than _STAGES_LOGGED_FROM_MS:
+# numbers only, so a slow list in a real vault can be read from its log without its notes (a
+# made-up vault of the same size did not show where a real one spent 0.9 s, 2026-11-26).
+_VOCABULARY_STAGE = "vocabulary_ms"
+_TEXT_STAGE = "text_ms"
+_GOES_WITH_STAGE = "goes_with_ms"
+_SAVED_TEXT_STAGE = "saved_text_ms"
+_SHARED_TAGS_STAGE = "shared_tags_ms"
+_SPELLINGS_STAGE = "spellings_ms"
+_REASONS_STAGE = "reasons_ms"
+_LAST_VALUES_STAGE = "last_values_ms"
+_TYPED_STAGE = "typed_ms"
+# Measuring what is kept for the next request, before keeping it (sensitive_cache.py).
+_KEPT_STAGE = "kept_ms"
+_STAGES = (
+    _VOCABULARY_STAGE, _TEXT_STAGE, _GOES_WITH_STAGE, _SAVED_TEXT_STAGE, _SHARED_TAGS_STAGE, _SPELLINGS_STAGE,
+    _REASONS_STAGE, _LAST_VALUES_STAGE, _TYPED_STAGE, _KEPT_STAGE,
+)
+_STAGES_LOGGED_FROM_MS = 100.0
+_stage_times: ContextVar[Dict[str, float] | None] = ContextVar("tag_suggestion_stage_times", default=None)
+
+
+@contextmanager
+def _timed(stage: str) -> Iterator[None]:
+    """Counts the time inside toward one step of the request being timed, when one is."""
+    times = _stage_times.get()
+    if times is None:
+        yield
+        return
+    began = time.perf_counter()
+    try:
+        yield
+    finally:
+        times[stage] += (time.perf_counter() - began) * MS_PER_SECOND
+
+
+def _log_stages(*, times: Dict[str, float], total_ms: float, has_prefix: bool) -> None:
+    if total_ms < _STAGES_LOGGED_FROM_MS:
+        return
+    safe_log.log_event(
+        "INFO", "tag_suggestions.stages",
+        total_ms=total_ms, other_ms=total_ms - sum(times.values()), typed=int(has_prefix),
+        tags=len(search_index.list_explicit_tag_family_frequencies()), **times,
+    )
+
+
+class _SharedRules:
+    """The compiled rules an entry was worked out from, held without being counted as its own.
+
+    A memo measures each entry before keeping it and refuses one over its limit
+    (sensitive_cache.py). The rules are compiled once and shared by everything, yet counted into
+    each entry they made most of its size: 11.5 of the 16 MiB allowed with 8,000 simple rules. In
+    a vault with more, no entry was ever kept, silently, so every first list and every letter
+    typed was worked out from scratch (found 2026-11-26 from a real vault's step timings). Being
+    neither a container nor a dataclass, this is measured as one small object."""
+
+    __slots__ = ("rules",)
+
+    def __init__(self, rules: object) -> None:
+        self.rules = rules
+
+
+@dataclass(frozen=True)
+class _Vocabulary:
+    """Every tag a note can be offered, with its uses: the same for every note, so it is worked
+    out once and kept while the tags in use and the rules stay the same (choosing each tag's
+    spelling and order took about a quarter of every first list of suggestions, measured
+    2026-11-26 on 10,000 tags). Saving a note's text changes neither, so it is kept across it."""
+
+    # What it was worked out from: how many notes hold each tag, and the rules (by identity).
+    family_counts: Dict[str, int]
+    shared: _SharedRules
+    exact_tag_counts: Dict[str, int]
+    all_terms: Tuple[str, ...]
+    ontology_only_casefold: FrozenSet[str]
+    # For each meaningful word, the tags it can name: those holding it, or with a synonym holding
+    # it. A note's text names a tag only through one of its own words, so the tags to test against
+    # a note are looked up by its words: every tag was tested against every note before (about a
+    # quarter of each first list).
+    terms_by_word: Dict[str, FrozenSet[str]]
+    # For each word as written in a tag (small words and numbers too), the tags written with it:
+    # a tag spelled out whole in the text is spelled with words the text has.
+    terms_by_written_word: Dict[str, FrozenSet[str]]
+
+    def named_by(self, words: Iterable[str]) -> set[str]:
+        """The tags one of these words can name. Every other tag is named by none of them."""
+        return _terms_under(self.terms_by_word, words)
+
+    def written_with(self, words: Iterable[str]) -> set[str]:
+        """The tags written with one of these words."""
+        return _terms_under(self.terms_by_written_word, words)
+
+
+def _terms_under(terms_by_word: Dict[str, FrozenSet[str]], words: Iterable[str]) -> set[str]:
+    terms: set[str] = set()
+    for word in words:
+        if word in terms_by_word:
+            terms.update(terms_by_word[word])
+    return terms
+
+
+def _terms_by_their_words(*, terms: Iterable[str], ontology: object) -> Tuple[Dict[str, FrozenSet[str]], Dict[str, FrozenSet[str]]]:
+    by_word: Dict[str, set[str]] = {}
+    by_written_word: Dict[str, set[str]] = {}
+    for term in terms:
+        for spelling in _list_content_match_terms_for_candidate(term=term, ontology=ontology):
+            for word in list_significant_content_match_segments(spelling):
+                if word not in by_word:
+                    by_word[word] = set()
+                by_word[word].add(term)
+        for word in split_tag_term_segments(term):
+            if word not in by_written_word:
+                by_written_word[word] = set()
+            by_written_word[word].add(term)
+    return (
+        {word: frozenset(named) for word, named in by_word.items()},
+        {word: frozenset(written) for word, written in by_written_word.items()},
+    )
+
+
+# Tag names are private: the memo is cleared on lock, as the typing memo is.
+_ONE_VAULT = 1
+_VOCABULARY_KEY = "vocabulary"
+_vocabularies = SensitiveMemo(maxsize=_ONE_VAULT, max_bytes=SENSITIVE_MEMO_BYTES)
+
+
+# One at a time: a tag bar asking while the list is being worked out ahead of it
+# (_TagListKeeper) waits for that list instead of working out its own.
+_vocabulary_lock = threading.Lock()
+
+
+def _vocabulary(*, ontology: object) -> _Vocabulary:
+    with _vocabulary_lock:
+        return _vocabulary_locked(ontology=ontology)
+
+
+def _vocabulary_locked(*, ontology: object) -> _Vocabulary:
+    # Asked every time: a few thousand numbers, against choosing and sorting every spelling.
+    family_counts = search_index.list_explicit_tag_family_frequencies()
+    is_from_index = bool(family_counts) and note_store.loaded
+    if is_from_index:
+        found, kept = _vocabularies.lookup(_VOCABULARY_KEY)
+        if found and kept.shared.rules is ontology and kept.family_counts == family_counts:
+            return kept
+    explicit_terms, exact_tag_counts = _collect_explicit_tag_statistics()
+    all_terms, ontology_only_casefold = _merge_ontology_tag_terms(
+        explicit_terms=explicit_terms, exact_tag_counts=exact_tag_counts, ontology=ontology,
+    )
+    terms_by_word, terms_by_written_word = _terms_by_their_words(terms=all_terms, ontology=ontology)
+    vocabulary = _Vocabulary(
+        family_counts=family_counts, shared=_SharedRules(ontology), exact_tag_counts=exact_tag_counts,
+        all_terms=tuple(all_terms), ontology_only_casefold=ontology_only_casefold,
+        terms_by_word=terms_by_word, terms_by_written_word=terms_by_written_word,
+    )
+    # Counted from the saved notes themselves (no index yet): nothing to compare it by, not kept.
+    if is_from_index:
+        _vocabularies.store(_VOCABULARY_KEY, vocabulary)
+    return vocabulary
+
+
+class _TagListKeeper:
+    """Works the tag list out before a tag bar asks for it (the maintainer, 2026-11-26: "build it
+    ahead of time so the very first click would not be slow").
+
+    Asked at every status check of an open view, about once a second: when the notes' index or
+    the rules changed since it last looked, the list is worked out again in the background,
+    unless the tags in use and the rules turn out the same (_vocabulary keeps it then). So the
+    list is ready a second or two after the vault opens, a new tag is written or a rule changes,
+    and no tag bar pays for it. Looking costs two comparisons while nothing changed."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._is_working = False
+        # What the list was last worked out from, compared by identity and revision.
+        self._seen_index: object = None
+        self._seen_revision = _NOTHING_SEEN
+        self._seen_rules: object = None
+
+    def keep_current(self) -> None:
+        ontology = get_ontology_if_ready()
+        if ontology is None or not note_store.loaded:
+            return
+        index, revision = search_index, search_index.revision
+        with self._lock:
+            is_seen = self._seen_index is index and self._seen_revision == revision and self._seen_rules is ontology
+            if self._is_working or is_seen:
+                return
+            self._is_working = True
+        threading.Thread(
+            target=self._work_out, kwargs={"index": index, "revision": revision, "ontology": ontology},
+            name="tag-list-ahead-of-the-tag-bar", daemon=True,
+        ).start()
+
+    def _work_out(self, *, index: object, revision: int, ontology: object) -> None:
+        try:
+            _vocabulary(ontology=ontology)
+        finally:
+            # Also when it failed: the failure is logged once (the thread hook), not every second.
+            with self._lock:
+                self._seen_index, self._seen_revision, self._seen_rules = index, revision, ontology
+                self._is_working = False
+
+    def is_working(self) -> bool:
+        with self._lock:
+            return self._is_working
+
+
+_NOTHING_SEEN = -1
+_tag_list_keeper = _TagListKeeper()
+
+
+def keep_tag_list_current() -> None:
+    """Called at each status check of an open view (auth.py): see _TagListKeeper."""
+    _tag_list_keeper.keep_current()
+
+
 def _build_saved_note_context_non_meta_tags(
     *,
     note_id: str,
@@ -588,6 +811,7 @@ def _rank_terms_by_local_context(
     exact_tag_counts: Dict[str, int],
     cooccurrence_rank: Dict[str, int],
     ontology,
+    vocabulary: _Vocabulary,
 ) -> Tuple[List[str], Dict[str, TagContentMatch]]:
     """Terms named in the note's saved text, strongest first, with their matches."""
     current_record = _get_note_record_or_none(note_id)
@@ -596,11 +820,13 @@ def _rank_terms_by_local_context(
 
     local_scores: Counter[str] = Counter()
 
+    saved_text = build_normalized_content_match_context(
+        normalized_content=_note_text_with_link_titles(current_record.content),
+    )
+    named = vocabulary.named_by(saved_text.token_positions)
     current_note_content_matches = _collect_content_match_scores(
-        candidate_terms=candidate_terms,
-        context=build_normalized_content_match_context(
-            normalized_content=_note_text_with_link_titles(current_record.content),
-        ),
+        candidate_terms=[term for term in candidate_terms if term in named],
+        context=saved_text,
         ontology=ontology,
     )
     for term, match in current_note_content_matches.items():
@@ -641,18 +867,33 @@ def _rank_terms_by_context_overlap(
     # The shared tags at the maximum; two distinct sets are enough to know they differ.
     overlap_shared_by_term: Dict[str, List[FrozenSet[str]]] = {}
 
+    # Every tagged note is looked at, and few share a tag with this one: each tag is casefolded
+    # once for the whole walk, and a note's context is put together only when it shares one.
+    casefolded: Dict[str, str] = {}
+
+    def shared_with(tags: Iterable[str]) -> List[str]:
+        shared = []
+        for tag in tags:
+            if tag not in casefolded:
+                casefolded[tag] = tag.casefold()
+            if casefolded[tag] in current_context_casefold and not tag.startswith("@"):
+                shared.append(casefolded[tag])
+        return shared
+
+    # A note sharing one of this note's tags has that tag applying to it, so the index knows it:
+    # only those are looked at (every tagged note was, about 125 ms of each first list in a vault
+    # of 100,000 notes, measured 2026-11-26). In the store's order, which decides the reasons shown.
+    may_share = search_index.note_ids_with_any_tag(current_context_casefold)
     for other_note_id in _list_saved_note_ids():
-        if other_note_id == note_id:
+        if other_note_id == note_id or other_note_id not in may_share:
             continue
         record = note_store.get_note(other_note_id)
         if not record.non_meta_tag_terms:
             continue
-
-        other_context_tags = _build_saved_note_context_non_meta_tags(note_id=other_note_id)
-        if not other_context_tags:
-            continue
-        other_context_casefold = {tag.casefold() for tag in other_context_tags}
-        shared_casefold = frozenset(current_context_casefold & other_context_casefold)
+        shared_casefold = frozenset(
+            shared_with(record.non_meta_tag_terms)
+            + shared_with(note_store.get_inherited_non_meta_tag_terms(other_note_id))
+        )
         overlap_count = len(shared_casefold)
         if overlap_count <= 0:
             continue
@@ -812,22 +1053,26 @@ class _ContentCandidates:
 
 
 def _score_content_candidates(
-    *, candidate_terms: List[str], normalized_content: str, ontology: TagOntology,
+    *, candidate_terms: List[str], normalized_content: str, ontology: TagOntology, vocabulary: _Vocabulary,
     suppressed_casefold: set[str], explicit_tag_list: List[str], inherited_non_meta: FrozenSet[str],
 ) -> _ContentCandidates:
     context = build_normalized_content_match_context(normalized_content=normalized_content)
+    # In the candidates' order, which the rankings below keep.
+    named = vocabulary.named_by(context.token_positions)
+    named_candidates = [term for term in candidate_terms if term in named]
+    written = vocabulary.written_with(context.segment_match_indexes)
     content_match_scores = _collect_content_match_scores(
-        candidate_terms=candidate_terms,
+        candidate_terms=named_candidates,
         context=context,
         ontology=ontology,
     )
     direct_standalone_literal_terms = _collect_direct_standalone_literal_terms(
-        candidate_terms=candidate_terms,
+        candidate_terms=[term for term in candidate_terms if term in written],
         context=context,
         ontology=ontology,
     )
     exact_synonym_content_hits = _collect_exact_synonym_content_hits(
-        candidate_terms=candidate_terms,
+        candidate_terms=named_candidates,
         context=context,
         ontology=ontology,
         suppressed_casefold=suppressed_casefold,
@@ -975,16 +1220,27 @@ def suggest_tags_with_reasons_for_note(
     last time's values, each with why it is suggested (shown on right-click). `search` is the
     search of the list the note is edited in: with nothing typed, a tag it excludes is not offered."""
     explicit_list = list(explicit_tags)
-    ranked = _rank_tag_suggestions(
-        note_id=note_id, anchors=anchors, explicit_tags=explicit_list, prefix=prefix,
-        content_html=content_html, limit=limit, excluded_by_search=tags_excluded_by_search(search),
-    )
-    if prefix.startswith("@"):
-        return ranked.with_reasons()
-    return _with_last_values(
-        shown=ranked.tags, explain=ranked.explain, prefix=prefix,
-        written=_written_besides_typed(explicit_tags=explicit_list, prefix=prefix), note_id=note_id, limit=limit,
-    ).with_reasons()
+    times = {stage: 0.0 for stage in _STAGES}
+    timing = _stage_times.set(times)
+    began = time.perf_counter()
+    try:
+        ranked = _rank_tag_suggestions(
+            note_id=note_id, anchors=anchors, explicit_tags=explicit_list, prefix=prefix,
+            content_html=content_html, limit=limit, excluded_by_search=tags_excluded_by_search(search),
+        )
+        if prefix.startswith("@"):
+            with _timed(_REASONS_STAGE):
+                return ranked.with_reasons()
+        with _timed(_LAST_VALUES_STAGE):
+            with_values = _with_last_values(
+                shown=ranked.tags, explain=ranked.explain, prefix=prefix,
+                written=_written_besides_typed(explicit_tags=explicit_list, prefix=prefix), note_id=note_id, limit=limit,
+            )
+        with _timed(_REASONS_STAGE):
+            return with_values.with_reasons()
+    finally:
+        _stage_times.reset(timing)
+        _log_stages(times=times, total_ms=(time.perf_counter() - began) * MS_PER_SECOND, has_prefix=prefix != "")
 
 
 def _written_besides_typed(*, explicit_tags: List[str], prefix: str) -> List[str]:
@@ -1279,7 +1535,7 @@ class _TypingBasis:
     # A link's title arriving changes what the note's text names.
     link_title_revision: int
     # Compared by identity: editing the rules compiles a new ontology.
-    ontology: TagOntology
+    shared: _SharedRules
     evidence: _RankedSuggestions
     already_applying_by_use: Tuple[str, ...]
     all_terms_by_use: Tuple[str, ...]
@@ -1288,7 +1544,7 @@ class _TypingBasis:
 
     def is_current(self, *, ontology: TagOntology) -> bool:
         return (self.store_revision == note_store.revision and self.index_revision == search_index.revision
-                and self.link_title_revision == link_title_store.get_revision() and self.ontology is ontology)
+                and self.link_title_revision == link_title_store.get_revision() and self.shared.rules is ontology)
 
 
 # The empty-bar ranking is kept this deep for typing to narrow (measured in
@@ -1321,29 +1577,30 @@ def _typing_basis(
         # Typed letters offer a tag the search excludes like any other.
         limit=_TYPING_EVIDENCE_DEPTH, include_unranked=False, excluded_by_search=_NO_SEARCH,
     )
-    raw_tag_counts = search_index.list_raw_tag_family_frequencies_by_casefold()
-    explicit_terms, exact_tag_counts = _collect_explicit_tag_statistics()
-    all_terms, ontology_only_casefold = _merge_ontology_tag_terms(
-        explicit_terms=explicit_terms, exact_tag_counts=exact_tag_counts, ontology=ontology,
-    )
-    explicit_casefold = {tag.casefold() for tag in empty_bar_explicit if not tag.startswith("@")}
-    already_applying = _select_preferred_case_variants(
-        terms=_inherited_or_implied_tags(note_id=note_id, anchors=anchors, explicit_casefold=explicit_casefold),
-        exact_tag_counts=exact_tag_counts,
-    )
-    basis = _TypingBasis(
-        store_revision=store_revision, index_revision=index_revision, link_title_revision=link_title_revision,
-        ontology=ontology, evidence=evidence,
-        already_applying_by_use=tuple(sorted(
-            already_applying, key=lambda term: (-_lookup_count(raw_tag_counts, term.casefold()), term.casefold()),
-        )),
-        # Raw usage: explicit plus inherited, not implied.
-        all_terms_by_use=tuple(sorted(
-            all_terms, key=lambda term: (-_lookup_count(raw_tag_counts, term.casefold()), *_suggestion_tiebreak(term)),
-        )),
-        exact_tag_counts=exact_tag_counts, ontology_only_casefold=ontology_only_casefold,
-    )
-    _typing_bases.store(key, basis)
+    with _timed(_TYPED_STAGE):
+        raw_tag_counts = search_index.list_raw_tag_family_frequencies_by_casefold()
+        vocabulary = _vocabulary(ontology=ontology)
+        exact_tag_counts, all_terms = vocabulary.exact_tag_counts, vocabulary.all_terms
+        ontology_only_casefold = vocabulary.ontology_only_casefold
+        explicit_casefold = {tag.casefold() for tag in empty_bar_explicit if not tag.startswith("@")}
+        already_applying = _select_preferred_case_variants(
+            terms=_inherited_or_implied_tags(note_id=note_id, anchors=anchors, explicit_casefold=explicit_casefold),
+            exact_tag_counts=exact_tag_counts,
+        )
+        basis = _TypingBasis(
+            store_revision=store_revision, index_revision=index_revision, link_title_revision=link_title_revision,
+            shared=_SharedRules(ontology), evidence=evidence,
+            already_applying_by_use=tuple(sorted(
+                already_applying, key=lambda term: (-_lookup_count(raw_tag_counts, term.casefold()), term.casefold()),
+            )),
+            # Raw usage: explicit plus inherited, not implied.
+            all_terms_by_use=tuple(sorted(
+                all_terms, key=lambda term: (-_lookup_count(raw_tag_counts, term.casefold()), *_suggestion_tiebreak(term)),
+            )),
+            exact_tag_counts=exact_tag_counts, ontology_only_casefold=ontology_only_casefold,
+        )
+    with _timed(_KEPT_STAGE):
+        _typing_bases.store(key, basis)
     return basis
 
 
@@ -1381,7 +1638,7 @@ def _suggest_while_typing(
         exact_tag_counts=basis.exact_tag_counts, ontology_only_casefold=basis.ontology_only_casefold,
         inherited_non_meta=inherited_non_meta,
         base_tags=frozenset({tag for tag in anchors if not tag.startswith("@")} | inherited_non_meta),
-        ontology=basis.ontology, prefix=prefix, content_html=content_html,
+        ontology=basis.shared.rules, prefix=prefix, content_html=content_html,
     )
     # Each candidate with how to explain it (the empty-bar ranking's evidence, or none) and
     # whether it has that evidence.
@@ -1392,7 +1649,7 @@ def _suggest_while_typing(
     )
     # The tag being typed is not written yet: its synonyms are still offered (`avocado` → `avocados`).
     left_out = {tag.casefold() for tag in explicit_tags if not tag.startswith("@")} | _synonyms_of_written_tags(
-        tags=empty_bar_explicit, ontology=basis.ontology,
+        tags=empty_bar_explicit, ontology=basis.shared.rules,
     )
     already_applying = frozenset(basis.already_applying_by_use)
     starting: List[str] = []
@@ -1404,9 +1661,9 @@ def _suggest_while_typing(
             continue
         if not _typed_leads_to(term=term, prefix=prefix):
             continue
-        if has_evidence and match_tag_in_note_text(term=term, content_html=content_html, ontology=basis.ontology) is not None:
+        if has_evidence and match_tag_in_note_text(term=term, content_html=content_html, ontology=basis.shared.rules) is not None:
             named_in_text.add(term)
-        if _keeps_its_place(term=term, prefix=prefix, has_evidence=has_evidence, content_html=content_html, ontology=basis.ontology):
+        if _keeps_its_place(term=term, prefix=prefix, has_evidence=has_evidence, content_html=content_html, ontology=basis.shared.rules):
             starting.append(term)
         else:
             later_part.append(term)
@@ -1628,12 +1885,10 @@ def _suggest_tags(
     suppressed_casefold.update(tag.casefold() for tag in inherited_or_implied_tags)
     suppressed_casefold.update(_synonyms_of_written_tags(tags=explicit_tag_list, ontology=ontology))
 
-    explicit_terms, exact_tag_counts = _collect_explicit_tag_statistics()
-    all_terms, ontology_only_casefold = _merge_ontology_tag_terms(
-        explicit_terms=explicit_terms,
-        exact_tag_counts=exact_tag_counts,
-        ontology=ontology,
-    )
+    with _timed(_VOCABULARY_STAGE):
+        vocabulary = _vocabulary(ontology=ontology)
+    exact_tag_counts, all_terms = vocabulary.exact_tag_counts, vocabulary.all_terms
+    ontology_only_casefold = vocabulary.ontology_only_casefold
     normalized_content = _note_text_with_link_titles(content_html)
     candidate_terms: List[str] = []
     for term in all_terms:
@@ -1643,11 +1898,13 @@ def _suggest_tags(
             continue
         candidate_terms.append(term)
 
-    content_candidates = _score_content_candidates(
-        candidate_terms=candidate_terms, normalized_content=normalized_content, ontology=ontology,
-        suppressed_casefold=suppressed_casefold,
-        explicit_tag_list=explicit_tag_list, inherited_non_meta=inherited_non_meta,
-    )
+    with _timed(_TEXT_STAGE):
+        content_candidates = _score_content_candidates(
+            candidate_terms=candidate_terms, normalized_content=normalized_content, ontology=ontology,
+            vocabulary=vocabulary,
+            suppressed_casefold=suppressed_casefold,
+            explicit_tag_list=explicit_tag_list, inherited_non_meta=inherited_non_meta,
+        )
     candidate_terms = content_candidates.terms
     content_match_scores = content_candidates.scores
     direct_standalone_literal_terms = content_candidates.literal_terms
@@ -1660,12 +1917,13 @@ def _suggest_tags(
         cooccurrence_vocabulary = [*all_terms, DATETIME_TAG]
         cooccurrence_candidates = [*candidate_terms, DATETIME_TAG]
         reason_counts = {**exact_tag_counts, DATETIME_TAG: search_index.count_notes_in_tag_family(DATETIME_TAG)}
-    cooccurrence, cooccurrence_rank, cooccurrence_hit_terms, cooccurrence_anchors = _collect_cooccurrence_candidates(
-        all_terms=cooccurrence_vocabulary,
-        candidate_terms=cooccurrence_candidates,
-        explicit_anchors=anchor_list,
-        inherited_non_meta=inherited_non_meta,
-    )
+    with _timed(_GOES_WITH_STAGE):
+        cooccurrence, cooccurrence_rank, cooccurrence_hit_terms, cooccurrence_anchors = _collect_cooccurrence_candidates(
+            all_terms=cooccurrence_vocabulary,
+            candidate_terms=cooccurrence_candidates,
+            explicit_anchors=anchor_list,
+            inherited_non_meta=inherited_non_meta,
+        )
 
     content_first = list(content_match_scores.keys())
     content_first.sort(
@@ -1678,20 +1936,23 @@ def _suggest_tags(
         )
     )
     content_first_with_exact_synonyms = _expand_exact_synonyms(content_first, exact_synonym_content_hits)
-    local_first, saved_text_matches = _rank_terms_by_local_context(
-        note_id=note_id,
-        candidate_terms=candidate_terms,
-        exact_tag_counts=exact_tag_counts,
-        cooccurrence_rank=cooccurrence_rank,
-        ontology=ontology,
-    )
+    with _timed(_SAVED_TEXT_STAGE):
+        local_first, saved_text_matches = _rank_terms_by_local_context(
+            note_id=note_id,
+            candidate_terms=candidate_terms,
+            exact_tag_counts=exact_tag_counts,
+            cooccurrence_rank=cooccurrence_rank,
+            ontology=ontology,
+            vocabulary=vocabulary,
+        )
     current_context_tags = frozenset(tag for tag in base_tags if not tag.startswith("@"))
-    overlap_first, overlaps = _rank_terms_by_context_overlap(
-        note_id=note_id,
-        candidate_terms=candidate_terms,
-        current_context_tags=current_context_tags,
-        exact_tag_counts=exact_tag_counts,
-    )
+    with _timed(_SHARED_TAGS_STAGE):
+        overlap_first, overlaps = _rank_terms_by_context_overlap(
+            note_id=note_id,
+            candidate_terms=candidate_terms,
+            current_context_tags=current_context_tags,
+            exact_tag_counts=exact_tag_counts,
+        )
 
     suggestions = _combine_candidate_rankings(
         content_terms=content_first_with_exact_synonyms, cooccurrence=cooccurrence,
@@ -1703,24 +1964,24 @@ def _suggest_tags(
     # Another spelling of a tag the note has (eggs beside egg) says nothing new here;
     # typing offers every spelling that matches (_suggest_while_typing adds them by use).
     applying = PluralSpellings([*explicit_tag_list, *inherited_or_implied_tags])
-    suggestions = _one_spelling_of_each(
-        [term for term in suggestions if not applying.covers(term)], exact_tag_counts=exact_tag_counts,
-    )
-
-    representative_by_term = _build_equivalent_term_representatives(
-        terms=list(candidate_terms) + suggestions,
-        exact_tag_counts=exact_tag_counts,
-        ontology=ontology,
-    )
-    collapsed_suggestions, sources = _collapse_equivalent_suggestions(
-        suggestions=suggestions,
-        representative_by_term=representative_by_term,
-        preserve_duplicate_terms=frozenset(
-            synonym_match.term.casefold()
-            for synonym_matches in exact_synonym_content_hits.values()
-            for synonym_match in synonym_matches
-        ),
-    )
+    with _timed(_SPELLINGS_STAGE):
+        suggestions = _one_spelling_of_each(
+            [term for term in suggestions if not applying.covers(term)], exact_tag_counts=exact_tag_counts,
+        )
+        representative_by_term = _build_equivalent_term_representatives(
+            terms=list(candidate_terms) + suggestions,
+            exact_tag_counts=exact_tag_counts,
+            ontology=ontology,
+        )
+        collapsed_suggestions, sources = _collapse_equivalent_suggestions(
+            suggestions=suggestions,
+            representative_by_term=representative_by_term,
+            preserve_duplicate_terms=frozenset(
+                synonym_match.term.casefold()
+                for synonym_matches in exact_synonym_content_hits.values()
+                for synonym_match in synonym_matches
+            ),
+        )
     shown = collapsed_suggestions[:limit]
     # Without anchors the co-occurrence query ranks every tag by use: nothing co-occurs.
     if not cooccurrence_anchors:
@@ -1748,4 +2009,7 @@ def _suggest_tags(
     return _RankedSuggestions(tags=shown, explain=evidence.reasons_for)
 
 
-__all__ = ["TagSuggestion", "match_tag_in_note_text", "suggest_tags_for_note", "suggest_tags_with_reasons_for_note"]
+__all__ = [
+    "TagSuggestion", "keep_tag_list_current", "match_tag_in_note_text", "suggest_tags_for_note",
+    "suggest_tags_with_reasons_for_note",
+]

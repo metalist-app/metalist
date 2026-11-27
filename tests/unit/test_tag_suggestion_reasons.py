@@ -23,6 +23,8 @@ from tests.unit.test_segment_aware_tag_suggestions import _build_note_record
 from tests.unit.test_segment_aware_tag_suggestions import _build_ontology
 from tests.unit.test_segment_aware_tag_suggestions import _use_parent_tagged_maple
 
+_PROGRESS_INTERVAL = 1000
+
 
 def _use(monkeypatch: pytest.MonkeyPatch, *, rows, ontology) -> None:
     monkeypatch.setattr(
@@ -110,7 +112,7 @@ def test_a_tag_that_goes_with_different_tags_on_different_notes(monkeypatch: pyt
     assert reasons["kyoto"] == ("On 2 notes together with 1 of this note's tags", "You've tagged 2 notes with it")
 
 
-def test_a_tag_on_notes_that_share_this_notes_tags(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_tag_on_a_note_that_shares_an_inherited_tag(monkeypatch: pytest.MonkeyPatch) -> None:
     store = _FakeHierarchyNoteStore(
         records=[
             _build_note_record(note_id="current", parent_id=None, content="4", tags=""),
@@ -120,9 +122,20 @@ def test_a_tag_on_notes_that_share_this_notes_tags(monkeypatch: pytest.MonkeyPat
     )
     monkeypatch.setattr(tag_suggestions_module, "note_store", store)
     monkeypatch.setattr(tag_suggestions_module, "get_ontology", lambda: _EmptyOntology())
-    monkeypatch.setattr(tag_suggestions_module, "search_index", _build_index([("other", "hangover")]))
+    # As the real index holds it: the tags written on a note, and every tag that applies to it,
+    # the one it inherits included (notes sharing a tag are found through the index).
+    index = SearchIndex()
+    index.rebuild(
+        [SearchRecord(note_id="other", content_text="", tags="hangover", tag_terms=frozenset({"hangover", "journal"}))],
+        raw_tag_terms_by_id={"other": frozenset({"hangover", "journal"})},
+        progress_update=lambda _processed: None, progress_interval=_PROGRESS_INTERVAL,
+    )
+    monkeypatch.setattr(tag_suggestions_module, "search_index", index)
     reasons = _reasons(anchors=[], prefix="", content="4")
-    assert reasons["hangover"] == ('On 1 note that shares "journal" with this one', "You've tagged 1 note with it")
+    # Until 2026-11-26 this test's index left the inherited tag out, which the real one never
+    # does, and the reason read 'On 1 note that shares "journal" with this one'. With the index as
+    # it really is, the tag is found as going with "journal", which is what a vault shows.
+    assert reasons["hangover"] == ('On 1 note together with "journal"', "You've tagged 1 note with it")
 
 
 def test_a_synonym_named_in_the_note(monkeypatch: pytest.MonkeyPatch) -> None:

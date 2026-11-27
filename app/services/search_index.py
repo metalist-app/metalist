@@ -1091,6 +1091,16 @@ class SearchIndex:
                 return 0
             return len(self._tag_notes_casefold[term_casefold])
 
+    def note_ids_with_any_tag(self, tags_casefold: Iterable[str]) -> Set[str]:
+        """The notes any of these tags applies to (its own, inherited or implied by the rules),
+        by casefolded tag: the notes that can share one of them with another note."""
+        with self._lock:
+            note_int_ids: Set[int] = set()
+            for tag_casefold in tags_casefold:
+                if tag_casefold in self._tag_notes_casefold:
+                    note_int_ids.update(self._tag_notes_casefold[tag_casefold])
+            return {self._id_to_uuid[note_int_id] for note_int_id in note_int_ids}
+
     def count_notes_in_tag_family(self, tag: str) -> int:
         """Notes carrying the tag with or without a value (@datetime counts every dated note)."""
         if not isinstance(tag, str) or tag == "":
