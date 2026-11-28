@@ -29,6 +29,8 @@ _DAY_RE = re.compile(r"(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})")
 _NO_DAY = ""
 # The standing note of a file that never came in.
 NO_NOTE = ""
+# When a folder last came into a place, for one that never did.
+NEVER_IMPORTED = ""
 _FIRST_MONTH = 1
 _LAST_MONTH = 12
 
@@ -152,6 +154,17 @@ def meet_earlier_import(
             is_edited=notes_fingerprint(before.file.root_id) != before.file.written,
         )
     return ImportedBefore(met=met, choice=choice, earlier=earlier, left_out=left_out)
+
+
+def last_imported_at(*, folder_name: str, prefix_folder: str) -> str:
+    """When the folder named folder_name last came into prefix_folder, its notes still there
+    ('' for never): the walkthrough's Folder screen says so before the Summary asks."""
+    if folder_name == "":
+        return NEVER_IMPORTED
+    earlier = earlier_files(folder_name=folder_name, prefix_folder=prefix_folder)
+    if not earlier:
+        return NEVER_IMPORTED
+    return max(file.imported_at for file in earlier.values()).isoformat()
 
 
 def nothing_to_bring_in(before: ImportedBefore, paths: List[str]) -> bool:

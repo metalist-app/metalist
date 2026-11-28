@@ -33,7 +33,9 @@ from app.services.reference_suggestions import build_catalog_in_background
 from app.services.tab_state import tab_state_store
 from app.services.disk_space import full_disk_is_rejected, require_room_for_files
 from app.upload_limits import MAX_IN_MEMORY_FILE_BYTES
-from app.usecases.import_again import changed_since_day, is_changed_since, nothing_changed_since
+from app.usecases.import_again import (
+    NEVER_IMPORTED, changed_since_day, is_changed_since, last_imported_at, nothing_changed_since,
+)
 from app.usecases.import_bookmarks import CmdImportBookmarks, CmdPreviewBookmarkImport
 from app.usecases.import_obsidian_vault import (
     CmdEstimateImportImages,
@@ -72,10 +74,9 @@ class ImportFolderRequest(TypedDict):
     # obsidian_import.tree's SPLIT_MODES and CONTENT_FORMATS (import-export-launch.md §2.2).
     splitMode: Literal["none", "headings-and-lists", "paragraphs"]
     contentFormat: Literal["rich", "markdown"]
-    # The folder everything goes under, as typed ('' for none), and whether to add to it when
-    # it exists already (docs/design/import-prefix-folder.md).
+    # The folder everything goes under, as typed ('' for none); an existing one is added to
+    # (docs/design/import-prefix-folder.md).
     prefixFolder: Annotated[str, Field(max_length=_MAX_FOLDER_PATH_LENGTH)]
-    addToExisting: bool
     # A folder of files: the kinds of file unticked in the checklist, and the files ticked
     # against their kind (by path in the folder): left out of a ticked kind, brought in from
     # an unticked one. All empty for the other sources.
@@ -127,12 +128,13 @@ class BookmarksPreviewRequest(TypedDict):
 class BookmarksImportRequest(TypedDict):
     fileText: Annotated[str, Field(min_length=1, max_length=MAX_IN_MEMORY_FILE_BYTES)]
     prefixFolder: Annotated[str, Field(max_length=_MAX_FOLDER_PATH_LENGTH)]
-    addToExisting: bool
 
 
 @with_config(ConfigDict(strict=True))
 class ImportPrefixFolderRequest(TypedDict):
     name: Annotated[str, Field(max_length=_MAX_FOLDER_PATH_LENGTH)]
+    # The folder coming in, by its name ('' for bookmarks): whether it came into this one before.
+    folderName: Annotated[str, Field(max_length=_MAX_FOLDER_PATH_LENGTH)]
 
 
 @router.post("/pick-folder")
@@ -301,15 +303,19 @@ def _require_no_excluded_groups(body: ImportFolderRequest) -> None:
 @transactional_route
 def check_import_prefix_folder(request: Request, body: ImportPrefixFolderRequest) -> dict[str, object]:
     """The folder a typed name makes (cleaned as folder names are; '' for none), whether it
-    exists already, and what is wrong with the name ('' when nothing): the import's folder
-    step shows them as the name is typed, so a name it can't use is said there, not as an
-    error after each keystroke."""
+    exists already, what is wrong with the name ('' when nothing), and when the folder coming
+    in last came into it ('' for never): the import's folder step shows them as the name is
+    typed, so a name it can't use is said there, not as an error after each keystroke."""
     require_request_auth_token(request)
     try:
         folder = import_folder_prefix(body["name"])
     except InputRejected as rejected:
-        return {"folder": "", "exists": False, "problem": str(rejected)}
-    return {"folder": folder, "exists": import_folder_exists(folder), "problem": ""}
+        return {"folder": "", "exists": False, "problem": str(rejected), "importedBefore": NEVER_IMPORTED}
+    exists = import_folder_exists(folder)
+    imported_before = NEVER_IMPORTED
+    if exists:
+        imported_before = last_imported_at(folder_name=body["folderName"], prefix_folder=folder)
+    return {"folder": folder, "exists": exists, "problem": "", "importedBefore": imported_before}
 
 
 @router.post("/folder")
@@ -319,7 +325,7 @@ def import_folder(request: Request, body: ImportFolderRequest) -> dict[str, obje
     if body["source"] == FILES.key:
         result = CmdImportFolderOfFiles(
             folder_path=body["folderPath"], selection=_file_selection(body), split_mode=body["splitMode"],
-            content_format=body["contentFormat"], folder_prefix=body["prefixFolder"], add_to_existing=body["addToExisting"],
+            content_format=body["contentFormat"], folder_prefix=body["prefixFolder"],
             images=_image_choice(body), token=token, imported_at=datetime.now(timezone.utc),
             folder_name=body["folderName"], changed_since=body["changedSince"], earlier_notes=body["earlierNotes"],
         ).execute()
@@ -327,7 +333,7 @@ def import_folder(request: Request, body: ImportFolderRequest) -> dict[str, obje
         _require_no_excluded_groups(body)
         result = CmdImportObsidianVault(
             source=body["source"], folder_path=body["folderPath"], split_mode=body["splitMode"],
-            content_format=body["contentFormat"], folder_prefix=body["prefixFolder"], add_to_existing=body["addToExisting"],
+            content_format=body["contentFormat"], folder_prefix=body["prefixFolder"],
             images=_image_choice(body), token=token, imported_at=datetime.now(timezone.utc),
             folder_name=body["folderName"], changed_since=body["changedSince"], earlier_notes=body["earlierNotes"],
         ).execute()
@@ -352,7 +358,7 @@ def preview_bookmark_import(request: Request, body: BookmarksPreviewRequest) -> 
 def import_bookmarks(request: Request, body: BookmarksImportRequest) -> dict[str, object]:
     token = require_request_auth_token(request)
     result = CmdImportBookmarks(
-        file_text=body["fileText"], folder_prefix=body["prefixFolder"], add_to_existing=body["addToExisting"],
+        file_text=body["fileText"], folder_prefix=body["prefixFolder"],
         token=token, imported_at=datetime.now(timezone.utc),
     ).execute()
     build_catalog_in_background()

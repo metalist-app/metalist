@@ -5,7 +5,7 @@ import test from 'node:test';
 // API client built the request field by field and left the two new lists out (2026-11-01).
 // The body carries every field the server's ImportFolderRequest requires.
 const IMPORT_REQUEST_FIELDS = [
-    'source', 'folderPath', 'splitMode', 'contentFormat', 'prefixFolder', 'addToExisting',
+    'source', 'folderPath', 'splitMode', 'contentFormat', 'prefixFolder',
     'excludedGroups', 'excludedFiles', 'includedFiles', 'keepsMarkdownAsFiles', 'compressesImages', 'imageLongestSide',
     'folderName', 'changedSince', 'earlierNotes',
 ];
@@ -26,7 +26,7 @@ test('an import request carries every field the server requires, the checklist\'
     const { NotesAPI } = await import('../../app/static/js/modules/api-client.js');
     const body = JSON.parse(NotesAPI._importBody({
         source: 'files', folderPath: '/notes', splitMode: 'none', contentFormat: 'rich', prefixFolder: 'Notes',
-        addToExisting: true, excludedGroups: ['hidden'], excludedFiles: ['a.png'], includedFiles: ['.config/b.txt'],
+        excludedGroups: ['hidden'], excludedFiles: ['a.png'], includedFiles: ['.config/b.txt'],
         keepsMarkdownAsFiles: true, compressesImages: true, imageLongestSide: 1920,
         folderName: 'notes', changedSince: '2026-11-01', earlierNotes: 'replace',
     }, 'previewImport'));

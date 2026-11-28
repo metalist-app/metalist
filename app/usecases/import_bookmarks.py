@@ -26,7 +26,7 @@ from app.services.obsidian_import.notes import (
 from app.services.obsidian_import.tree import NoteNode
 from app.usecases.base import QueryCommand
 from app.usecases.delete_subtree import apply_restore_records
-from app.usecases.import_obsidian_vault import WrittenRoot, first_root_id, import_folder_exists, is_new_import_folder, root_records
+from app.usecases.import_obsidian_vault import WrittenRoot, first_root_id, is_new_import_folder, root_records
 
 # The source tag's value: `imported:source=bookmarks:at=…`.
 BOOKMARKS_SOURCE = "bookmarks"
@@ -172,14 +172,11 @@ class CmdImportBookmarks(QueryCommand):
 
     file_text: str
     folder_prefix: str
-    add_to_existing: bool
     token: str
     imported_at: datetime
 
     def execute(self) -> Dict[str, object]:
         plan = _plan(file_text=self.file_text, folder_prefix=self.folder_prefix, imported_at=self.imported_at)
-        if import_folder_exists(plan.folder_prefix) and not self.add_to_existing:
-            raise InputRejected(f"{plan.folder_prefix} already exists. Tick Add to it, or choose another name.")
         is_new_folder = is_new_import_folder(plan.folder_prefix)
         earlier = _earlier_bookmarks(plan.folder_prefix).addresses
         bookmarks = tuple(bookmark for bookmark in plan.bookmarks_file.bookmarks if bookmark.address not in earlier)

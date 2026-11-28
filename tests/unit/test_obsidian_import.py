@@ -299,7 +299,7 @@ def first_line(store: NoteStore, note_id: str) -> str:
 # everything to someone who works without a search.
 def test_a_vault_comes_in_as_root_notes_after_the_last_one_folders_first(note_store: NoteStore) -> None:
     before = folder_fingerprint(FIXTURE_VAULT)
-    result = CmdImportObsidianVault(source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT, folder_name="vault", changed_since="", earlier_notes="keep").execute()
+    result = CmdImportObsidianVault(source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT, folder_name="vault", changed_since="", earlier_notes="keep").execute()
     roots = note_store.get_children(None)
     assert len(roots) == 1 + 12
     assert roots[0] == "mine"
@@ -323,7 +323,7 @@ def test_files_come_in_folders_first_each_a_to_z(tmp_path: Path, note_store: Not
         (tmp_path / path).write_text(Path(path).stem)
     CmdImportObsidianVault(
         source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN,
-        folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
     roots = note_store.get_children(None)
@@ -341,7 +341,7 @@ def test_an_import_of_one_note_comes_in_after_the_last_one(tmp_path: Path, note_
 
 
 def _import_folder(folder: str) -> None:
-    CmdImportObsidianVault(source="obsidian", folder_path=folder, split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT, folder_name="vault", changed_since="", earlier_notes="keep").execute()
+    CmdImportObsidianVault(source="obsidian", folder_path=folder, split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT, folder_name="vault", changed_since="", earlier_notes="keep").execute()
 
 
 def test_a_relative_folder_is_refused(note_store: NoteStore) -> None:
@@ -359,7 +359,7 @@ def test_a_folder_that_is_not_there_is_refused(note_store: NoteStore, tmp_path: 
 def test_a_folder_without_markdown_is_refused(note_store: NoteStore, tmp_path: Path) -> None:
     (tmp_path / "picture.png").write_bytes(b"x")
     with pytest.raises(InputRejected, match="holds no Markdown files"):
-        CmdImportObsidianVault(source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT, folder_name="vault", changed_since="", earlier_notes="keep").execute()
+        CmdImportObsidianVault(source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT, folder_name="vault", changed_since="", earlier_notes="keep").execute()
     assert note_store.get_children(None) == ["mine"]
 
 
@@ -491,7 +491,7 @@ def test_a_file_kept_whole_as_rich_text_is_one_note() -> None:
 
 def test_a_split_import_writes_each_files_notes_under_it(note_store: NoteStore) -> None:
     result = CmdImportObsidianVault(
-        source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=SPLIT_PARAGRAPHS, content_format=CONTENT_RICH, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN,
+        source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=SPLIT_PARAGRAPHS, content_format=CONTENT_RICH, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN,
         imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
@@ -511,7 +511,7 @@ def test_the_summary_counts_every_note_the_import_writes(note_store: NoteStore) 
     ).execute()
     before = len(note_store.list_note_ids())
     CmdImportObsidianVault(
-        source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=SPLIT_PARAGRAPHS, content_format=CONTENT_RICH, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN,
+        source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=SPLIT_PARAGRAPHS, content_format=CONTENT_RICH, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN,
         imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
@@ -524,7 +524,7 @@ def test_the_summary_counts_every_note_the_import_writes(note_store: NoteStore) 
 # missing raw text" on every imported note).
 def test_imported_notes_are_in_the_content_caches(note_store: NoteStore) -> None:
     CmdImportObsidianVault(
-        source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=SPLIT_PARAGRAPHS, content_format=CONTENT_RICH, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN,
+        source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=SPLIT_PARAGRAPHS, content_format=CONTENT_RICH, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN,
         imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
@@ -542,7 +542,7 @@ def test_imported_notes_are_in_the_content_caches(note_store: NoteStore) -> None
 def imported_tree(store: NoteStore, *, split_mode: str, content_format: str) -> dict[str, str]:
     """Import the fixture vault; each imported note's id by its first line (the first one wins)."""
     CmdImportObsidianVault(
-        source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=split_mode, content_format=content_format, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN,
+        source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=split_mode, content_format=content_format, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN,
         imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
@@ -615,7 +615,7 @@ def test_links_find_notes_as_obsidian_does(tmp_path: Path, note_store: NoteStore
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(text)
     CmdImportObsidianVault(
-        source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_RICH, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_RICH, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
     # Each note's last line is its file's text, which tells the two Index notes apart.
@@ -633,7 +633,7 @@ def test_a_canvas_comes_in_as_a_file_in_a_note_of_its_own(tmp_path: Path, note_s
     (tmp_path / "Board.canvas").write_text('{"nodes": [], "edges": []}')
     (tmp_path / "Sketch.excalidraw.md").write_text("# Excalidraw Data")
     CmdImportObsidianVault(
-        source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_RICH, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_RICH, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
     roots = note_store.get_children(None)
@@ -650,7 +650,7 @@ def test_a_file_too_large_to_hold_in_memory_still_comes_in(tmp_path: Path, note_
     (tmp_path / "Note.md").write_text("See ![[big.png]]")
     (tmp_path / "big.png").write_bytes(b"12345")
     CmdImportObsidianVault(
-        source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_RICH, folder_prefix="", add_to_existing=False,
+        source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_RICH, folder_prefix="",
         images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
@@ -669,7 +669,7 @@ def test_a_markdown_folder_comes_in_with_its_own_source(tmp_path: Path, note_sto
     (tmp_path / ".obsidian" / "app.json").write_text("{broken")
     CmdImportObsidianVault(
         source="markdown", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN,
-        folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
     trip = note_store.get_note(imported_roots(note_store)[0])
@@ -693,7 +693,7 @@ def test_the_preview_counts_what_the_import_would_do_and_writes_nothing(note_sto
     ).execute()
     imported = CmdImportObsidianVault(
         source="obsidian", folder_path=str(FIXTURE_VAULT), split_mode=SPLIT_PARAGRAPHS, content_format=CONTENT_RICH,
-        folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
     # Every root note but the list's own note ("mine").
@@ -739,10 +739,10 @@ def test_a_folder_name_with_nothing_a_tag_can_hold_is_refused() -> None:
         import_folder_prefix("@@@")
 
 
-def _import_into(tmp_path: Path, prefix: str, *, add_to_existing: bool) -> None:
+def _import_into(tmp_path: Path, prefix: str) -> None:
     CmdImportObsidianVault(
         source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN,
-        folder_prefix=prefix, add_to_existing=add_to_existing, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        folder_prefix=prefix, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
 
@@ -758,7 +758,7 @@ def test_every_folder_tag_starts_with_the_import_folder_top_level_files_included
     for path in ["top.md", "Projects/Client A/plan.md"]:
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(Path(path).stem)
-    _import_into(tmp_path, "My Vault", add_to_existing=False)
+    _import_into(tmp_path, "My Vault")
     tags = _folder_tags_by_first_line(note_store)
     assert tags["top"] == ["My-Vault/"]
     assert tags["plan"] == ["My-Vault/Projects/Client-A/"]
@@ -768,18 +768,17 @@ def test_a_blank_import_folder_imports_as_before(tmp_path: Path, note_store: Not
     for path in ["top.md", "Projects/plan.md"]:
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(Path(path).stem)
-    _import_into(tmp_path, "", add_to_existing=False)
+    _import_into(tmp_path, "")
     tags = _folder_tags_by_first_line(note_store)
     assert tags["top"] == []
     assert tags["plan"] == ["Projects/"]
 
 
-def test_an_existing_import_folder_is_added_to_only_when_asked(tmp_path: Path, note_store: NoteStore) -> None:
+# The Folder screen says so in words; there is nothing to tick (the maintainer, 2026-11-27).
+def test_an_existing_import_folder_is_added_to_beside_what_is_there(tmp_path: Path, note_store: NoteStore) -> None:
     (tmp_path / "top.md").write_text("top")
-    _import_into(tmp_path, "My Vault", add_to_existing=False)
-    with pytest.raises(InputRejected, match="already exists"):
-        _import_into(tmp_path, "my vault", add_to_existing=False)
-    _import_into(tmp_path, "My Vault", add_to_existing=True)
+    _import_into(tmp_path, "My Vault")
+    _import_into(tmp_path, "My Vault")
     assert [tags for line, tags in _folder_tags_by_first_line(note_store).items() if line == "top"] == [["My-Vault/"]]
     assert sum(1 for note_id in note_store.get_children(None) if first_line(note_store, note_id) == "top") == 2
 
@@ -787,7 +786,7 @@ def test_an_existing_import_folder_is_added_to_only_when_asked(tmp_path: Path, n
 def _import_files_into(folder: Path, prefix: str) -> dict[str, object]:
     return CmdImportFolderOfFiles(
         folder_path=str(folder), selection=_selection([], excluded_files=(), included_files=()), split_mode=SPLIT_NONE,
-        content_format=CONTENT_MARKDOWN, folder_prefix=prefix, add_to_existing=True, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        content_format=CONTENT_MARKDOWN, folder_prefix=prefix, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
 
@@ -866,7 +865,7 @@ def test_a_folder_of_files_comes_in_every_file_a_note_the_unticked_left_out(tmp_
     })
     result = CmdImportFolderOfFiles(
         folder_path=str(tmp_path), selection=_selection(["hidden", "dependencies", "build"], excluded_files=(), included_files=()), split_mode=SPLIT_NONE,
-        content_format=CONTENT_MARKDOWN, folder_prefix="Stuff", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        content_format=CONTENT_MARKDOWN, folder_prefix="Stuff", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
     assert result["noteCount"] == 4
@@ -887,7 +886,7 @@ def test_nothing_ticked_is_refused(tmp_path: Path, note_store: NoteStore) -> Non
     with pytest.raises(InputRejected, match="tick at least one kind"):
         CmdImportFolderOfFiles(
             folder_path=str(tmp_path), selection=_selection(["hidden"], excluded_files=(), included_files=()), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN,
-            folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+            folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
             folder_name="vault", changed_since="", earlier_notes="keep",
         ).execute()
 
@@ -901,7 +900,7 @@ def test_single_files_can_be_ticked_against_their_kind(tmp_path: Path, note_stor
     CmdImportFolderOfFiles(
         folder_path=str(tmp_path),
         selection=_selection(["hidden"], excluded_files=("skip.png",), included_files=(".config/wanted.txt",)),
-        split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN,
+        split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN,
         imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
@@ -914,7 +913,7 @@ def test_a_ticked_file_no_longer_in_the_folder_is_refused(tmp_path: Path, note_s
     with pytest.raises(InputRejected, match="no longer in the folder"):
         CmdImportFolderOfFiles(
             folder_path=str(tmp_path), selection=_selection([], excluded_files=("gone.png",), included_files=()), split_mode=SPLIT_NONE,
-            content_format=CONTENT_MARKDOWN, folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+            content_format=CONTENT_MARKDOWN, folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
             folder_name="vault", changed_since="", earlier_notes="keep",
         ).execute()
 
@@ -927,7 +926,7 @@ def test_markdown_files_can_be_kept_as_files(tmp_path: Path, note_store: NoteSto
     selection = FileSelection(excluded_groups=(), excluded_files=(), included_files=(), keeps_markdown_as_files=True)
     CmdImportFolderOfFiles(
         folder_path=str(tmp_path), selection=selection, split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN,
-        folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
     roots = imported_roots(note_store)
@@ -977,7 +976,7 @@ def test_a_folder_of_files_images_come_in_compressed_only_when_asked(
     _write_files(tmp_path, {"photo.jpg": photo, "notes.txt": b"Text"})
     CmdImportFolderOfFiles(
         folder_path=str(tmp_path), selection=_selection([], excluded_files=(), included_files=()), split_mode=SPLIT_NONE,
-        content_format=CONTENT_MARKDOWN, folder_prefix="", add_to_existing=False, images=ImageChoice(compresses=compresses_images, longest_side_px=2560),
+        content_format=CONTENT_MARKDOWN, folder_prefix="", images=ImageChoice(compresses=compresses_images, longest_side_px=2560),
         token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
@@ -994,7 +993,7 @@ def test_a_vaults_linked_image_comes_in_compressed(tmp_path: Path, note_store: N
     _write_files(tmp_path, {"Trip.md": b"Look:\n\n![[photo.jpg]]\n", "photo.jpg": _photo_bytes()})
     CmdImportObsidianVault(
         source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN,
-        folder_prefix="", add_to_existing=False, images=ImageChoice(compresses=True, longest_side_px=2560), token=TOKEN, imported_at=IMPORTED_AT,
+        folder_prefix="", images=ImageChoice(compresses=True, longest_side_px=2560), token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
     trip = imported_roots(note_store)[0]
@@ -1044,7 +1043,7 @@ def test_an_imported_file_is_its_card_alone_with_no_preview_note(tmp_path: Path,
     })
     CmdImportFolderOfFiles(
         folder_path=str(tmp_path), selection=_selection([], excluded_files=(), included_files=()), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN,
-        folder_prefix="", add_to_existing=False, images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
         folder_name="vault", changed_since="", earlier_notes="keep",
     ).execute()
     roots = imported_roots(note_store)

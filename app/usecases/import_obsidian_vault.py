@@ -110,10 +110,9 @@ class CmdImportObsidianVault(QueryCommand):
     folder_path: str
     split_mode: str
     content_format: str
-    # The folder everything goes under, as typed ('' for none), and whether to add to it when
-    # it exists already (docs/design/import-prefix-folder.md).
+    # The folder everything goes under, as typed ('' for none); an existing one is added to
+    # (docs/design/import-prefix-folder.md).
     folder_prefix: str
-    add_to_existing: bool
     # Images compressed as they come in, or not (folder-import-and-file-previews.md, Images compressed).
     images: ImageChoice
     token: str
@@ -135,8 +134,6 @@ class CmdImportObsidianVault(QueryCommand):
             content_format=self.content_format, folder_prefix=self.folder_prefix, imported_at=self.imported_at,
             changed_since=self.changed_since,
         )
-        if import_folder_exists(plan.folder_prefix) and not self.add_to_existing:
-            raise InputRejected(f"{plan.folder_prefix} already exists. Tick Add to it, or choose another name.")
         is_new_folder = is_new_import_folder(plan.folder_prefix)
         before = meet_earlier_import(
             folder_name=self.folder_name, prefix_folder=plan.folder_prefix, fingerprints=plan.fingerprints,
@@ -843,7 +840,6 @@ class CmdImportFolderOfFiles(QueryCommand):
     split_mode: str
     content_format: str
     folder_prefix: str
-    add_to_existing: bool
     images: ImageChoice
     token: str
     imported_at: datetime
@@ -863,8 +859,6 @@ class CmdImportFolderOfFiles(QueryCommand):
             content_format=self.content_format, folder_prefix=self.folder_prefix, imported_at=self.imported_at,
             changed_since=self.changed_since,
         )
-        if import_folder_exists(plan.folder_prefix) and not self.add_to_existing:
-            raise InputRejected(f"{plan.folder_prefix} already exists. Tick Add to it, or choose another name.")
         is_new_folder = is_new_import_folder(plan.folder_prefix)
         before = meet_earlier_import(
             folder_name=self.folder_name, prefix_folder=plan.folder_prefix, fingerprints=plan.fingerprints,

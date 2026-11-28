@@ -648,24 +648,24 @@ export const NotesAPI = {
 
     // What importing would do (the import wizard's summary), before anything is written.
     // An import's choices: { source, folderPath, splitMode, contentFormat, prefixFolder (the
-    // folder everything goes under, as typed; '' for none), addToExisting, and a folder of
+    // folder everything goes under, as typed; '' for none; an existing one is added to), and a folder of
     // files' checklist: excludedGroups (the kinds unticked), excludedFiles and includedFiles
     // (files ticked against their kind), keepsMarkdownAsFiles; [] and false for the others }.
     _importBody(choices, caller) {
         const {
-            source, folderPath, splitMode, contentFormat, prefixFolder, addToExisting, excludedGroups, excludedFiles, includedFiles,
+            source, folderPath, splitMode, contentFormat, prefixFolder, excludedGroups, excludedFiles, includedFiles,
             keepsMarkdownAsFiles, compressesImages, imageLongestSide, folderName, changedSince, earlierNotes,
         } = choices;
         if (typeof source !== 'string' || typeof folderPath !== 'string' || folderPath.length === 0
             || typeof splitMode !== 'string' || typeof contentFormat !== 'string'
-            || typeof prefixFolder !== 'string' || typeof addToExisting !== 'boolean'
+            || typeof prefixFolder !== 'string'
             || !Array.isArray(excludedGroups) || !Array.isArray(excludedFiles) || !Array.isArray(includedFiles)
             || typeof keepsMarkdownAsFiles !== 'boolean' || typeof compressesImages !== 'boolean' || !Number.isInteger(imageLongestSide)
             || typeof folderName !== 'string' || typeof changedSince !== 'string' || typeof earlierNotes !== 'string') {
             throw new Error(`NotesAPI.${caller} requires every import choice`);
         }
         return JSON.stringify({
-            source, folderPath, splitMode, contentFormat, prefixFolder, addToExisting, excludedGroups, excludedFiles, includedFiles,
+            source, folderPath, splitMode, contentFormat, prefixFolder, excludedGroups, excludedFiles, includedFiles,
             keepsMarkdownAsFiles, compressesImages, imageLongestSide, folderName, changedSince, earlierNotes,
         });
     },
@@ -750,21 +750,22 @@ export const NotesAPI = {
         return this._apiCall(CONFIG.API.IMPORT.BOOKMARKS_PREVIEW, { method: 'POST', body: JSON.stringify({ fileText, prefixFolder }) });
     },
 
-    async importBookmarks({ fileText, prefixFolder, addToExisting }) {
-        if (typeof fileText !== 'string' || fileText.length === 0 || typeof prefixFolder !== 'string' || typeof addToExisting !== 'boolean') {
-            throw new Error('NotesAPI.importBookmarks requires the file\'s text, the folder and whether to add to it');
+    async importBookmarks({ fileText, prefixFolder }) {
+        if (typeof fileText !== 'string' || fileText.length === 0 || typeof prefixFolder !== 'string') {
+            throw new Error('NotesAPI.importBookmarks requires the file\'s text and the folder');
         }
         return this._apiCall(CONFIG.API.IMPORT.BOOKMARKS, {
-            method: 'POST', body: JSON.stringify({ fileText, prefixFolder, addToExisting }),
+            method: 'POST', body: JSON.stringify({ fileText, prefixFolder }),
         });
     },
 
-    // The folder a typed name makes ({ folder: cleaned, '' for none; exists }).
-    async checkImportPrefixFolder(name) {
-        if (typeof name !== 'string') {
-            throw new Error('NotesAPI.checkImportPrefixFolder requires the typed name');
+    // The folder a typed name makes ({ folder: cleaned, '' for none; exists; problem;
+    // importedBefore: when the folder named folderName last came into it, '' for never }).
+    async checkImportPrefixFolder(name, folderName) {
+        if (typeof name !== 'string' || typeof folderName !== 'string') {
+            throw new Error('NotesAPI.checkImportPrefixFolder requires the typed name and the folder coming in');
         }
-        return this._apiCall(CONFIG.API.IMPORT.PREFIX_FOLDER, { method: 'POST', body: JSON.stringify({ name }) });
+        return this._apiCall(CONFIG.API.IMPORT.PREFIX_FOLDER, { method: 'POST', body: JSON.stringify({ name, folderName }) });
     },
 
     async unformatNote(noteId) {

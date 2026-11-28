@@ -133,7 +133,7 @@ def test_the_summary_counts_what_comes_in_and_what_is_left_out(live_database) ->
 
 def test_each_bookmark_is_one_note_at_the_top_its_title_linked(live_database) -> None:  # noqa: F811
     result = CmdImportBookmarks(
-        file_text=_FIREFOX_LIKE, folder_prefix="Bookmarks", add_to_existing=True, token="", imported_at=_IMPORTED_AT,
+        file_text=_FIREFOX_LIKE, folder_prefix="Bookmarks", token="", imported_at=_IMPORTED_AT,
     ).execute()
 
     assert result["noteCount"] == 6
@@ -152,22 +152,11 @@ def test_each_bookmark_is_one_note_at_the_top_its_title_linked(live_database) ->
     assert soup.updated_at == datetime.fromtimestamp(_JANUARY_2020, tz=timezone.utc)
 
 
-def test_an_existing_folder_is_added_to_only_when_ticked(live_database) -> None:  # noqa: F811
-    CmdImportBookmarks(
-        file_text=_FIREFOX_LIKE, folder_prefix="Bookmarks", add_to_existing=True, token="", imported_at=_IMPORTED_AT,
-    ).execute()
-
-    with pytest.raises(InputRejected, match="already exists"):
-        CmdImportBookmarks(
-            file_text=_FIREFOX_LIKE, folder_prefix="Bookmarks", add_to_existing=False, token="", imported_at=_IMPORTED_AT,
-        ).execute()
-
-
 def test_bookmarks_say_whether_they_made_a_new_folder(live_database) -> None:  # noqa: F811
     # The second brings one bookmark the first did not have.
     results = [
         CmdImportBookmarks(
-            file_text=file_text, folder_prefix="Bookmarks", add_to_existing=True, token="", imported_at=_IMPORTED_AT,
+            file_text=file_text, folder_prefix="Bookmarks", token="", imported_at=_IMPORTED_AT,
         ).execute()
         for file_text in (_FIREFOX_LIKE, _with_one_more(_FIREFOX_LIKE))
     ]
@@ -179,7 +168,7 @@ def test_bookmarks_say_whether_they_made_a_new_folder(live_database) -> None:  #
 _LATER = datetime(2026, 11, 27, 15, 40, tzinfo=timezone.utc)
 def _import(file_text: str, *, folder: str, at: datetime) -> dict:
     return CmdImportBookmarks(
-        file_text=file_text, folder_prefix=folder, add_to_existing=True, token="", imported_at=at,
+        file_text=file_text, folder_prefix=folder, token="", imported_at=at,
     ).execute()
 
 
@@ -228,7 +217,7 @@ def test_a_dropped_import_takes_none_of_the_searchs_tags(live_database, monkeypa
     monkeypatch.setattr(imports_routes, "build_catalog_in_background", lambda: None)
 
     result = imports_routes.import_bookmarks.__wrapped__(request=None, body={
-        "fileText": _FIREFOX_LIKE, "prefixFolder": "Bookmarks", "addToExisting": True,
+        "fileText": _FIREFOX_LIKE, "prefixFolder": "Bookmarks",
     })
 
     menu_top = store.get_note(tree.children(None)[2])

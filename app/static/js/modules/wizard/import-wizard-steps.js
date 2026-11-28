@@ -282,10 +282,7 @@ export async function runImport(wizard, progress) {
     // Waiting for a command still running: dropped, the wizard closed having imported nothing.
     await CommandGate.runWhenFree('importWizard.import', async () => {
         if (isBookmarks) {
-            result = await NotesAPI.importBookmarks({
-                // Bookmarks go into a folder that exists: there is no box to untick for that.
-                ...bookmarksRequest(wizard.choices), addToExisting: true,
-            });
+            result = await NotesAPI.importBookmarks(bookmarksRequest(wizard.choices));
         } else {
             // The bar follows the files stored, as the server counts them (the maintainer,
             // 2026-11-02: "I have no idea how long it's going to take").
@@ -356,7 +353,7 @@ function importRequest(choices) {
     return {
         source: choices.source, folderPath: choices.folderPath,
         splitMode: turnsMarkdownIntoNotes(choices) ? choices.split : WHOLE_FILES, contentFormat: choices.content,
-        prefixFolder: choices.prefixText, addToExisting: choices.addToExisting,
+        prefixFolder: choices.prefixText,
         compressesImages: bringsInImages(choices) && choices.imagesAs === IMAGES_COMPRESSED,
         imageLongestSide: Number(choices.imageLongestSide),
         // A dropped folder's holding folder has the files changed since alone (scanFolder).
@@ -788,14 +785,13 @@ function wirePrefixField(screen, wizard) {
         wizard.choose('prefixText', input.value);
         void checkPrefix(screen, wizard);
     });
-    wirePrefixStatus(screen.querySelector('.wizard-prefix-status'), wizard);
     if (wizard.choices.prefixCheckedFor !== wizard.choices.prefixText) void checkPrefix(screen, wizard);
 }
 
 // What the typed name makes, as the server last said: the folder (cleaned as folder names
 // are), whether it exists, and what is wrong with the name; prefixCheckedFor is the text it
 // was said for, so an answer for older text is dropped.
-function prefixStatusHtml(choices) {
+export function prefixStatusHtml(choices) {
     if (choices.prefixText.trim() === '') {
         return '<p class="wizard-note">No folder: your folders stay at the top.</p>';
     }
@@ -804,9 +800,18 @@ function prefixStatusHtml(choices) {
     const folder = `<code>${escapeHtml(choices.prefixFolder)}</code>`;
     if (!choices.prefixExists) return `<p class="wizard-note">The notes go into ${folder}.</p>`;
     if (choices.source === BOOKMARKS_SOURCE) return bookmarksIntoExistingHtml(choices, folder);
-    return `
-        <p class="wizard-note">${folder} already exists.</p>
-        <label class="wizard-toggle"><input type="checkbox" data-wizard-add-existing${choices.addToExisting ? ' checked' : ''}> Add the notes to it</label>`;
+    return folderIntoExistingHtml(choices, folder);
+}
+
+// A vault or folder into a folder that exists: its notes go into it, beside what is there,
+// said in words (the maintainer, 2026-11-27: a box "Add the notes to it" said nothing of
+// what ticking it did). The same folder imported into it before: the Summary asks whether
+// to keep both or replace the old notes (import-export-launch.md §5, "Importing again").
+function folderIntoExistingHtml(choices, folder) {
+    if (choices.prefixImportedBefore === '') {
+        return `<p class="wizard-note">${folder} already exists: the notes go into it, beside what is there. Nothing in it is overwritten.</p>`;
+    }
+    return `<p class="wizard-note"><strong>${escapeHtml(choices.folderName)} was imported into ${folder} before</strong> (${escapeHtml(dayText(choices.prefixImportedBefore))}). The notes go into it again: the Summary asks whether to keep both or replace the old notes.</p>`;
 }
 
 // Bookmarks into a folder that exists: they go into it, beside what is there, and the ones an
@@ -830,10 +835,7 @@ function bookmarksIntoExistingHtml(choices, folder) {
 
 async function checkPrefix(screen, wizard) {
     const typed = wizard.choices.prefixText;
-    const answer = await NotesAPI.checkImportPrefixFolder(typed);
-    if (typeof answer.folder !== 'string' || typeof answer.exists !== 'boolean' || typeof answer.problem !== 'string') {
-        throw new Error('Import folder check answered malformed');
-    }
+    const answer = validatePrefixAnswer(await NotesAPI.checkImportPrefixFolder(typed, wizard.choices.folderName));
     // Typed on since: the answer is for older text.
     if (wizard.choices.prefixText !== typed) return;
     let alreadyThere = { bookmarksAlreadyThere: NONE, bookmarksImportedBefore: '' };
@@ -845,19 +847,21 @@ async function checkPrefix(screen, wizard) {
     }
     wizard.chooseMany({
         prefixCheckedFor: typed, prefixFolder: answer.folder, prefixExists: answer.exists, prefixProblem: answer.problem,
-        ...alreadyThere,
+        prefixImportedBefore: answer.importedBefore, ...alreadyThere,
     });
     const status = screen.querySelector('.wizard-prefix-status');
     if (status === null || !status.isConnected) return;
     status.innerHTML = prefixStatusHtml(wizard.choices);
-    wirePrefixStatus(status, wizard);
     // Next follows the answer (the wizard listens for input).
     screen.dispatchEvent(new Event('input'));
 }
 
-function wirePrefixStatus(status, wizard) {
-    const box = status.querySelector('[data-wizard-add-existing]');
-    if (box !== null) box.onchange = () => wizard.choose('addToExisting', box.checked);
+function validatePrefixAnswer(answer) {
+    if (typeof answer.folder !== 'string' || typeof answer.exists !== 'boolean' || typeof answer.problem !== 'string'
+        || typeof answer.importedBefore !== 'string') {
+        throw new Error('Import folder check answered malformed');
+    }
+    return answer;
 }
 
 // --- What comes in, for a folder of files (folder-import-and-file-previews.md §3) --------
@@ -926,14 +930,14 @@ export async function droppedFilesChoices(files, intoFolder) {
     if (!Array.isArray(scan.groups) || !Number.isInteger(scan.freeBytes)) {
         throw new Error('Import folder scan answered malformed');
     }
-    let prefix = { prefixCheckedFor: null, prefixFolder: '', prefixExists: false, prefixProblem: '' };
+    let prefix = { prefixCheckedFor: null, prefixFolder: '', prefixExists: false, prefixProblem: '', prefixImportedBefore: '' };
     // The Folder screen, which checks the folder's name, isn't shown: checked here.
     if (intoFolder !== '') {
-        const answer = await NotesAPI.checkImportPrefixFolder(intoFolder);
-        if (typeof answer.folder !== 'string' || typeof answer.exists !== 'boolean' || typeof answer.problem !== 'string') {
-            throw new Error('Import folder check answered malformed');
-        }
-        prefix = { prefixCheckedFor: intoFolder, prefixFolder: answer.folder, prefixExists: answer.exists, prefixProblem: answer.problem };
+        const answer = validatePrefixAnswer(await NotesAPI.checkImportPrefixFolder(intoFolder, files[0].name));
+        prefix = {
+            prefixCheckedFor: intoFolder, prefixFolder: answer.folder, prefixExists: answer.exists, prefixProblem: answer.problem,
+            prefixImportedBefore: answer.importedBefore,
+        };
     }
     return {
         source: FILES_SOURCE, folderPath: started.folderPath, uploadId: started.uploadId, folderName: files[0].name,
@@ -1264,7 +1268,6 @@ function prefixProblem(choices) {
         }
         return '';
     }
-    if (choices.prefixExists && !choices.addToExisting) return 'That folder already exists: tick Add the notes to it, or choose another name.';
     return '';
 }
 
@@ -1481,8 +1484,9 @@ export function importChoices() {
         // estimate ({ request, estimate }, null until asked) for the choices it was asked for.
         imagesAs: IMAGES_ORIGINALS, imageLongestSide: FIRST_IMAGE_LONGEST_SIDE, imageCount: 0, imageEstimate: null,
         // The folder the notes go into, as typed (the vault's name once a folder is chosen), and
-        // what the server last said of it (prefixStatusHtml); adding to an existing one is ticked.
-        prefixText: '', prefixCheckedFor: null, prefixFolder: '', prefixExists: false, prefixProblem: '', addToExisting: true,
+        // what the server last said of it (prefixStatusHtml): an existing one is added to, and
+        // when this folder last came into it ('' for never).
+        prefixText: '', prefixCheckedFor: null, prefixFolder: '', prefixExists: false, prefixProblem: '', prefixImportedBefore: '',
         // A bookmarks export (bookmarks-file.js): its name, its text, its counts, and the
         // sentence saying it isn't one ('' when it is).
         bookmarksFileName: '', bookmarksText: '', bookmarkCount: 0, bookmarkFolderCount: 0, bookmarksProblem: '',
