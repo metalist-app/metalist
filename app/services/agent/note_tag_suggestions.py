@@ -34,6 +34,7 @@ from app.services.agent.tagging import partition_trees
 from app.services.agent.tagging_run import infer_validated_batch
 from app.services.agent.tagging_run import tag_batch_messages
 from app.services.agent.token_estimation import estimate_input_tokens
+from app.services.agent.text_meter import NOT_COUNTED, TextMeter
 from app.services.agent.web_settings import AgentWebSettings
 from app.services.content_formatting import extract_note_text_for_agent
 from app.services.note_store import store as note_store
@@ -99,6 +100,7 @@ class _OneNoteRun:
     web_settings: AgentWebSettings
     session_key: str
     run_id: str
+    text_meter: TextMeter
 
 
 def ranked_vocabulary(*, note_id: str, boundary: CloudPrivacyBoundary) -> tuple[tuple[str, int], ...]:
@@ -304,6 +306,8 @@ async def suggest_note_tags(
     run = _OneNoteRun(
         base_url=base_url, selected_model=model, thinking_level=thinking_level,
         web_settings=web_settings, session_key=session_key, run_id=run_id,
+        # Tags suggested for one note belong to no conversation.
+        text_meter=NOT_COUNTED,
     )
     context = await inference.inspect_context_window(base_url=base_url, model=model)
     total = len(request.batches)

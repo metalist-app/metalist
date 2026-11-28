@@ -141,6 +141,16 @@ and cannot be edited, so the AI behaves the same for everyone; instructions save
 by older versions are ignored. A model's knowledge of an operation does not make
 that operation available as a tool.
 
+Under the chat's header a quiet line says how much text this chat has sent and received,
+for example "This chat: 42 MB of text sent, 3 MB received · See what you've spent". It
+appears once something has been sent. Each piece of text counts once: your question, the
+view and the note being edited, and each note or page the AI read; the earlier turns that
+go along with every new message are not added again, and MetaList's own instructions are
+not counted. So it says how much text has left the computer, which is less than what the
+provider bills in a long chat. **See what you've spent** opens the provider's usage and
+billing page; MetaList shows no dollar figure. The count is saved with the conversation,
+is not reset when a long chat is summarized, and ends with **Clear Chat**.
+
 Long chats are never cut off silently. The chat's history (a summary, the turns and the
 agent's records of what it did) may take a quarter of the model's context, at most
 32,000 tokens. When the next Send would pass that, the oldest turns are first replaced by

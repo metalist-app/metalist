@@ -52,6 +52,7 @@ test('buildCommandPaletteEndpoints includes utility action endpoints', async () 
             openSearchSuggestionStatistics: noop,
             openKeyboardShortcutsHelp: noop,
             exportCurrentViewAsHtml: noop,
+            exportCurrentViewAsMarkdown: noop,
             reportProblem: noop,
             exportProblemReports: noop,
             printView: noop,
@@ -167,6 +168,7 @@ test('buildCommandPaletteEndpoints includes utility action endpoints', async () 
     assert.equal(endpointIds.has('form.password_audit'), true);
     assert.equal(endpointIds.has('pref.auto_collapse_long_notes'), false);
     assert.equal(endpointIds.has('action.export_html'), true);
+    assert.equal(endpointIds.has('action.export_markdown'), true);
     assert.equal(endpointIds.has('action.attach_file_to_current_note'), true);
     assert.equal(attachFileEndpoint.label, 'Attach File…');
     assert.equal(endpointIds.has('action.trim_unused_files'), true);

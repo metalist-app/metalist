@@ -25,6 +25,7 @@ from app.services.agent.inference import InferenceProviderError
 from app.services.agent.inference import InferenceAttempt
 from app.services.agent.inference import StructuredInferenceError
 from app.services.agent.skill_settings import DEFAULT_AGENT_SKILLS
+from app.services.agent.text_meter import NOT_COUNTED
 
 
 _BOUNDARY = CloudPrivacyBoundary(provider="openai", apply_cloud_policy=True, policy=EMPTY_CLOUD_PRIVACY_POLICY)
@@ -1038,6 +1039,7 @@ def test_a_failed_tagging_call_explains_itself_like_the_chat_steps() -> None:
         raise StructuredInferenceError(attempts=[cut_off, cut_off])
 
     run = SimpleNamespace(
+        text_meter=NOT_COUNTED,
         base_url="https://api.openai.com/v1", selected_model="gpt-5.6-sol", thinking_level="high",
         web_settings=SimpleNamespace(mode="none"), session_key="session", run_id="run",
     )

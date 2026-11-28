@@ -26,6 +26,7 @@ import {
     listAiModelChoices,
     summarizeAiChat,
     loadAiHistoryMeter,
+    loadAiTextCounts,
     loadAiChatLive,
     loadAiChatSession,
     loadOpenAiCostSnapshot,
@@ -71,6 +72,7 @@ import {
 import { serverRenderedHtml } from '../server-rendered-html.js';
 import { FloatingMessages } from '../floating-messages.js';
 import { renderHistoryMeter, validateHistoryMeter } from './ai-chat-history-meter.js';
+import { renderTextSent, validateTextCounts } from './ai-chat-text-sent.js';
 import {
     SUMMARY_VISIBILITY_SENT, conversationItems, hasTurnsToSummarize, validateSummary, validateVisibility,
 } from './ai-chat-summaries.js';
@@ -346,6 +348,7 @@ class AiChatPanelController {
         this._expandedSummaryIds = new Set();
         // Counts history-meter loads, so an older answer never replaces a newer one.
         this._historyMeterRequest = 0;
+        this._textSentRequest = 0;
         // "Summarize now" is running: Send waits for it, and Clear waits for _activeSummary.
         this._isSummarizing = false;
         this._activeSummary = null;
@@ -524,6 +527,7 @@ class AiChatPanelController {
             form: requireElement('ai-chat-form', HTMLFormElement),
             input: requireElement('ai-chat-input', HTMLTextAreaElement),
             historyMeter: requireElement('ai-chat-history-meter', HTMLDivElement),
+            textSent: requireElement('ai-chat-text-sent', HTMLDivElement),
             send: requireElement('ai-chat-send', HTMLButtonElement),
             model: requireElement('ai-chat-model', HTMLSelectElement),
             thinkingLevel: requireElement('ai-chat-thinking-level', HTMLSelectElement),
@@ -1635,9 +1639,21 @@ class AiChatPanelController {
         this._elements.input.focus();
     }
 
+    // The line under the header (ai-chat-text-sent.js): how much text this chat has sent and
+    // received, with the chosen provider's usage page. Refreshed whenever the meter is: on
+    // opening, after each answer, after Clear Chat and when the AI is changed.
+    async _refreshTextSent() {
+        this._textSentRequest += 1;
+        const request = this._textSentRequest;
+        const counts = validateTextCounts(await loadAiTextCounts());
+        if (request !== this._textSentRequest) return;
+        renderTextSent(this._elements.textSent, counts, this._getSettings().provider);
+    }
+
     // The history meter above the message box (ai-chat-history-meter.js), for the chosen
     // AI: its context sets the budget. Hidden while no AI model is available.
     async _refreshHistoryMeter() {
+        await this._refreshTextSent();
         this._historyMeterRequest += 1;
         const request = this._historyMeterRequest;
         const settings = this._getSettings();

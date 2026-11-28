@@ -491,7 +491,7 @@ export async function deleteTabOnServer(tabId) {
 
 /** A folder clicked in the tree ('' for `/`) in the search context tabId: its search, the one
  * before replaced; with adds (⌘-click), added or taken out, the rest of the search kept
- * (docs/ready-to-build/folders-tab-and-multiple-folders.md §2). The tab state answered. */
+ * (docs/design/folders-tab-and-multiple-folders.md §2). The tab state answered. */
 export async function chooseFolderOnServer(tabId, folder, adds) {
     if (typeof tabId !== 'string' || tabId.length === 0 || typeof folder !== 'string' || typeof adds !== 'boolean') {
         throw new Error('chooseFolderOnServer requires the search context, the folder and whether it adds');

@@ -1,6 +1,6 @@
 import { ApplicationState } from '../../application-state.js';
 
-// Folders dropped from the desktop (docs/ready-to-build/desktop-drops-into-folders.md). A
+// Folders dropped from the desktop (docs/design/desktop-drops-into-folders.md). A
 // browser hands a dropped folder over as a File it can't read, so a drop is looked at before
 // anything is uploaded: its entries say which items are folders. Read during the drop event
 // itself; the browser empties the items once it ends.

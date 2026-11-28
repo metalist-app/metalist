@@ -1,5 +1,5 @@
 // What a click does on the links that open another view: the Referenced by badge, a link that
-// opens a search, and an embedded search (docs/ui/references.md, docs/ready-to-build/search-links.md).
+// opens a search, and an embedded search (docs/ui/references.md, docs/design/search-links.md).
 // The decision alone, so a test can run every case; mouse-events.js reads the click and carries
 // it out (docs/future-plans/one-writer-refactoring.md, idea 6).
 

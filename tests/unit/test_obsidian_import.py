@@ -144,7 +144,7 @@ def test_a_notes_first_line_is_its_file_name(path: str, text: str, expected: str
     assert text_of(planned(path, text, strict=True)) == expected
 
 
-# A folder tag ends in `/`, which makes it a folder (docs/ready-to-build/virtual-folders.md §1).
+# A folder tag ends in `/`, which makes it a folder (docs/design/virtual-folders.md §1).
 @pytest.mark.parametrize(("path", "folder_tag"), [
     ("Note.md", ""),
     ("Projects/Client A/Note.md", "Projects/Client-A/"),
@@ -720,7 +720,7 @@ def test_the_preview_writes_no_notes_and_stores_no_files(note_store: NoteStore) 
 
 
 
-# --- The folder an import goes into (docs/ready-to-build/import-prefix-folder.md) ----------
+# --- The folder an import goes into (docs/design/import-prefix-folder.md) ----------
 
 @pytest.mark.parametrize(("typed", "folder"), [
     ("My Vault", "My-Vault/"),
@@ -803,7 +803,7 @@ def test_a_folder_of_files_says_whether_it_made_a_new_folder(tmp_path: Path, not
     assert (in_no_folder["isNewFolder"], in_no_folder["prefixFolder"]) == (False, "")
 
 
-# --- A folder of any files (docs/ready-to-build/folder-import-and-file-previews.md) ---------
+# --- A folder of any files (docs/design/folder-import-and-file-previews.md) ---------
 
 @pytest.mark.parametrize(("path", "group"), [
     ("notes.md", "text"),

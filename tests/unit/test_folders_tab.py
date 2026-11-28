@@ -1,4 +1,4 @@
-"""The folders tab only shows or hides the tree (docs/ready-to-build/folders-tab-and-multiple-folders.md
+"""The folders tab only shows or hides the tree (docs/design/folders-tab-and-multiple-folders.md
 §1, agreed with the maintainer 2026-11-11): no search context changes, and the tree belongs to the view,
 kept with the tabs over a restart. A folder clicked is the search of the context it was clicked in;
 ⌘-clicked, added or taken out (§2). Folder contexts, a kind of search context from 2026-11-07, became

@@ -1,5 +1,5 @@
 """A folder of any files, grouped by type for the import's checklist
-(docs/ready-to-build/folder-import-and-file-previews.md §3): every file in the folder, each
+(docs/design/folder-import-and-file-previews.md §3): every file in the folder, each
 in one group, with how many and how large, and which groups start unticked. Only reads."""
 
 from __future__ import annotations

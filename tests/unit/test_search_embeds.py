@@ -1,4 +1,4 @@
-"""Embedded searches, ![[search:…]] (docs/ready-to-build/search-links.md §11)."""
+"""Embedded searches, ![[search:…]] (docs/design/search-links.md §11)."""
 from __future__ import annotations
 
 import re

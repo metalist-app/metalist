@@ -4,7 +4,7 @@ import { assertSentInCommands, watchRequests } from './browser-in-command.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
-// The folders tab only shows or hides the tree (docs/ready-to-build/folders-tab-and-multiple-folders.md
+// The folders tab only shows or hides the tree (docs/design/folders-tab-and-multiple-folders.md
 // §1, agreed with the maintainer 2026-11-11): the search context shown, its search, its notes and
 // its scroll stay as they are; switching contexts leaves the tree as it is, so the column never moves
 // on a switch; a reload keeps it. A folder clicked is the search of the context shown, from the top

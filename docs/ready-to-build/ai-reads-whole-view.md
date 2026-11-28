@@ -81,7 +81,7 @@ A downloaded PDF can hold instructions aimed at the AI.
 - **What the AI is shown about a file today (§0's check):** the names of the files a note references (`[[id]]`, `![[id]]`), with the note's text (`docs/design/agent-harness.md`). Never their contents.
 - **"Never-send phrase" (§2)** exists: the blacklist phrases of `cloud_privacy.py`, set under **Never send notes with** on the AI Privacy tab.
 - **File text now lives in blobs** (`docs/design/file-storage.md` §3): its reader is `file_texts.text_of`, and §2 reads through that.
-- **Companion notes:** `docs/ready-to-build/ai-chat-size-line.md` (same unit) and the rule folded into `docs/future-plans/decision-model.md` §10.
+- **Companion notes:** the line under the chat header, built 2026-11-27 (`docs/ui/ai-chat.md`, "How much text a chat has sent"; same unit, each piece of text counted once) and the rule folded into `docs/future-plans/decision-model.md` §10.
 - **Docs that describe today's partial read,** to change when this is built: `docs/ui/ai-chat.md` ("trees were left unread") and the evidence budget in `docs/design/agent-harness.md`.
 
 **Decided 2026-11-08:** bulk tagging's **Use first K only** button goes (`tagging_run.py`, `bulk-scope-question.js`, and the size against the evidence budget on its card). The maintainer: exactly as summaries are done, everything uniform. Above the threshold in §4 the person is warned; otherwise MetaList makes as many batches as the job needs.

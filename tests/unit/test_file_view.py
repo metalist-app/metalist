@@ -126,7 +126,7 @@ def test_a_utf8_byte_order_mark_is_not_part_of_the_text() -> None:
     assert preview.content_html == "a,b"
 
 
-# --- Code and HTML previews (docs/ready-to-build/folder-import-and-file-previews.md §5;
+# --- Code and HTML previews (docs/design/folder-import-and-file-previews.md §5;
 # the acceptance checks of 2026-11-01) --------------------------------------------------------
 
 

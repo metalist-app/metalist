@@ -15,7 +15,10 @@ from app.db.session import begin_writer
 from app.services.encryption import EncryptionService
 from app.security.encryption import get_encryption_service, get_encryption_service_with_token, is_encryption_required
 
+from collections.abc import Mapping, Sequence
+
 from app.services.agent.cloud_privacy import HistoryDisclosure
+from app.services.agent.text_meter import TextMeter, TextPiece, pieces_sent, text_bytes
 from app.services.agent.web_evidence import WebCitationReference
 from app.services.ai_chat_rendering import strip_note_citations_for_history
 from app.utils.time_units import MS_PER_SECOND
@@ -23,6 +26,8 @@ from app.utils.time_units import MS_PER_SECOND
 
 # What the history meter shows before any answer: no request yet.
 NO_REQUEST = {"total": 0, "instructions": 0, "history": 0, "this_turn": 0}
+# What a conversation has sent and received before anything was sent (text_meter.py).
+NO_TEXT = {"sent_bytes": 0, "received_bytes": 0}
 # A turn is the user's message followed by the assistant's answer.
 _MESSAGES_PER_TURN = 2
 _MAX_MESSAGE_CHARACTERS = 32_000
@@ -217,13 +222,34 @@ class _ChatSession:
     # The web pages each answer cites, by assistant message id, as saved (_web_reference_saved):
     # the pages the AI opened are kept only for the login, the answer's links to them for good.
     web_references: dict[str, list[dict[str, str]]]
+    # How much text the conversation has sent and received, each piece once (text_meter.py):
+    # the digests of the pieces counted tell a piece sent again from a new one.
+    text_sent_bytes: int
+    text_received_bytes: int
+    counted_text_pieces: set[str]
+
+
+class _ConversationTextMeter:
+    """Counts for one conversation: what reaches it after Clear Chat belongs to a
+    conversation that is gone, and is dropped."""
+
+    def __init__(self, *, store: AiChatSessionStore, session_id: str) -> None:
+        self._store = store
+        self._session_id = session_id
+
+    def sent(self, messages: Sequence[Mapping[str, object]]) -> None:
+        self._store.count_text_sent(session_id=self._session_id, pieces=pieces_sent(messages))
+
+    def received(self, text: str) -> None:
+        self._store.count_text_received(session_id=self._session_id, size_bytes=text_bytes(text))
 
 
 def _new_chat_session() -> _ChatSession:
     return _ChatSession(id=str(uuid4()), messages=[], activities={}, action_logs={}, history_start=0,
                         disclosure_policy_key=None, permitted_note_ids=frozenset(),
                         summaries=[], active_summary=None, held_back_until=0, is_summarizing=False,
-                        last_request=dict(NO_REQUEST), web_references={})
+                        last_request=dict(NO_REQUEST), web_references={},
+                        text_sent_bytes=0, text_received_bytes=0, counted_text_pieces=set())
 
 
 def _visibility(index: int, *, held_back_until: int, history_start: int) -> str:
@@ -580,6 +606,41 @@ class AiChatSessionStore:
                 return dict(NO_REQUEST)
             return dict(session.last_request)
 
+    def text_meter(self) -> TextMeter:
+        """The meter an answer's requests report to: it counts for the conversation as it is
+        now."""
+        with self._lock:
+            return _ConversationTextMeter(store=self, session_id=self._session_locked().id)
+
+    def count_text_sent(self, *, session_id: str, pieces: tuple[TextPiece, ...]) -> None:
+        """Adds the pieces not counted before. Saved with the conversation when its turn ends."""
+        with self._lock:
+            session = self._existing_session_locked()
+            if session is None or session.id != session_id:
+                return
+            for piece in pieces:
+                if piece.digest in session.counted_text_pieces:
+                    continue
+                session.counted_text_pieces.add(piece.digest)
+                session.text_sent_bytes += piece.size_bytes
+
+    def count_text_received(self, *, session_id: str, size_bytes: int) -> None:
+        if not isinstance(size_bytes, int) or isinstance(size_bytes, bool) or size_bytes < 0:
+            raise ValueError("Text received is a count of bytes")
+        with self._lock:
+            session = self._existing_session_locked()
+            if session is None or session.id != session_id:
+                return
+            session.text_received_bytes += size_bytes
+
+    def text_counts(self) -> dict[str, int]:
+        """{sent_bytes, received_bytes} for the conversation; NO_TEXT when there is none."""
+        with self._lock:
+            session = self._existing_session_locked()
+            if session is None:
+                return dict(NO_TEXT)
+            return {"sent_bytes": session.text_sent_bytes, "received_bytes": session.text_received_bytes}
+
     def live_mark(self) -> str:
         """Changes whenever what the chat shows changes: views load it again (step 5). A chat
         nobody used yet shows what an empty one does, so starting it changes no mark (2026-11-15:
@@ -802,13 +863,23 @@ def _encryption_service(*, token: str, explicit_service: EncryptionService | Non
 # --- The conversation as saved -------------------------------------------------------------
 # A JSON object; SAVED_FORMAT names its shape, for a later change to it to read. Format 2
 # (2026-11-13) adds each answer's web pages; format 1 saved none, so its answers have none.
-SAVED_FORMAT = 2
+# Format 3 (2026-11-27) adds how much text was sent and received; an earlier format saved no
+# count, so its conversation counts from when it is next used.
+SAVED_FORMAT = 3
 _FORMAT_WITHOUT_WEB_REFERENCES = 1
+_FORMAT_WITHOUT_TEXT_COUNTS = 2
 _SAVED_KEYS_FORMAT_1 = frozenset({
     "format", "id", "messages", "activities", "action_logs", "history_start", "disclosure_policy_key",
     "permitted_note_ids", "summaries", "active_summary_id", "held_back_until", "last_request",
 })
-_SAVED_KEYS = _SAVED_KEYS_FORMAT_1 | {"web_references"}
+_SAVED_KEYS_FORMAT_2 = _SAVED_KEYS_FORMAT_1 | {"web_references"}
+_TEXT_COUNT_KEYS = frozenset({"text_sent_bytes", "text_received_bytes", "counted_text_pieces"})
+_SAVED_KEYS = _SAVED_KEYS_FORMAT_2 | _TEXT_COUNT_KEYS
+_SAVED_KEYS_BY_FORMAT = {
+    _FORMAT_WITHOUT_WEB_REFERENCES: _SAVED_KEYS_FORMAT_1,
+    _FORMAT_WITHOUT_TEXT_COUNTS: _SAVED_KEYS_FORMAT_2,
+    SAVED_FORMAT: _SAVED_KEYS,
+}
 _WEB_REFERENCE_FIELDS = ("evidence_id", "final_url", "title", "source_kind", "source_page_evidence_id")
 _WEB_SOURCE_KINDS: dict[str, Literal["opened_page", "page_link"]] = {
     "opened_page": "opened_page", "page_link": "page_link",
@@ -836,6 +907,9 @@ def _saved_session(session: _ChatSession) -> dict[str, object]:
         "held_back_until": session.held_back_until,
         "last_request": session.last_request,
         "web_references": session.web_references,
+        "text_sent_bytes": session.text_sent_bytes,
+        "text_received_bytes": session.text_received_bytes,
+        "counted_text_pieces": sorted(session.counted_text_pieces),
     }
 
 
@@ -864,18 +938,28 @@ def _saved_web_references(saved: dict[str, object], messages: list[dict[str, str
     return web_references
 
 
+def _saved_text_counts(saved: dict[str, object]) -> tuple[int, int, set[str]]:
+    """(sent, received, the pieces counted); nothing for a chat saved before text was counted."""
+    if saved["format"] in {_FORMAT_WITHOUT_WEB_REFERENCES, _FORMAT_WITHOUT_TEXT_COUNTS}:
+        return 0, 0, set()
+    sent, received, pieces = saved["text_sent_bytes"], saved["text_received_bytes"], saved["counted_text_pieces"]
+    assert isinstance(sent, int) and isinstance(received, int) and sent >= 0 and received >= 0, \
+        "saved text counts are counts of bytes"
+    assert isinstance(pieces, list) and all(isinstance(piece, str) for piece in pieces), \
+        "the saved pieces counted are digests"
+    return sent, received, set(pieces)
+
+
 def _session_from_saved(saved: object) -> _ChatSession:
     """The saved conversation, an answer still streaming when it was saved as interrupted, and
     no summary being made (that work ended with the server)."""
     if not isinstance(saved, dict):
         raise RuntimeError("The saved AI conversation does not have the expected shape")
-    if saved["format"] not in {_FORMAT_WITHOUT_WEB_REFERENCES, SAVED_FORMAT}:
+    if saved["format"] not in _SAVED_KEYS_BY_FORMAT:
         raise RuntimeError(f"The saved AI conversation has format {saved['format']}, not {SAVED_FORMAT}")
-    expected_keys = _SAVED_KEYS
-    if saved["format"] == _FORMAT_WITHOUT_WEB_REFERENCES:
-        expected_keys = _SAVED_KEYS_FORMAT_1
-    if set(saved) != expected_keys:
+    if set(saved) != _SAVED_KEYS_BY_FORMAT[saved["format"]]:
         raise RuntimeError("The saved AI conversation does not have the expected shape")
+    text_sent_bytes, text_received_bytes, counted_text_pieces = _saved_text_counts(saved)
     messages = saved["messages"]
     assert isinstance(messages, list) and len(messages) % _MESSAGES_PER_TURN == 0, "saved turns come in pairs"
     for message in messages:
@@ -895,6 +979,8 @@ def _session_from_saved(saved: object) -> _ChatSession:
         permitted_note_ids=frozenset(saved["permitted_note_ids"]), summaries=summaries,
         active_summary=active_summary, held_back_until=saved["held_back_until"], is_summarizing=False,
         last_request=saved["last_request"], web_references=_saved_web_references(saved, messages),
+        text_sent_bytes=text_sent_bytes, text_received_bytes=text_received_bytes,
+        counted_text_pieces=counted_text_pieces,
     )
 
 

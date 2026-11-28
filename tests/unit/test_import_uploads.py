@@ -1,5 +1,5 @@
 """A folder dropped on the page, uploaded file by file into a holding folder outside the vault
-(docs/ready-to-build/desktop-drops-into-folders.md §4): the checklist comes from the
+(docs/design/desktop-drops-into-folders.md §4): the checklist comes from the
 browser's list of its files before anything is sent, and only the ticked files are sent."""
 
 from __future__ import annotations
@@ -227,3 +227,43 @@ def test_a_file_that_does_not_arrive_whole_leaves_nothing(data_directory: Path) 
 
     assert [path for path in Path(folder_path).rglob("*") if path.is_file()] == []
     assert not import_uploads.open_import_folder(Path(folder_path)).is_plain_file(PurePosixPath("notes/plan.md"))
+
+
+def test_another_vault_starting_or_locking_leaves_this_vaults_upload(data_directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every vault is a server of its own, and they share one data directory. All uploads were
+    held in one folder, which each vault emptied when it started or locked: a folder being
+    imported into one vault lost its files when another vault was opened (found 2026-11-11,
+    unbounded-growth audit)."""
+    monkeypatch.setattr(import_uploads, "_vault_folder_name", lambda: "thomas")
+    upload_id, folder_path = import_uploads.start_upload()
+    _store(upload_id, "a.md", b"a")
+
+    monkeypatch.setattr(import_uploads, "_vault_folder_name", lambda: "another")
+    import_uploads.discard_every_upload()
+
+    assert Path(folder_path).is_dir(), "the other vault's start left this vault's upload alone"
+    assert any(Path(folder_path).iterdir()), "with its files"
+
+
+def test_a_vault_starting_discards_its_own_uploads_only(data_directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(import_uploads, "_vault_folder_name", lambda: "thomas")
+    _upload_id, mine = import_uploads.start_upload()
+    monkeypatch.setattr(import_uploads, "_vault_folder_name", lambda: "another")
+    _other_id, theirs = import_uploads.start_upload()
+
+    import_uploads.discard_every_upload()
+
+    assert not Path(theirs).exists()
+    assert Path(mine).is_dir()
+
+
+def test_uploads_left_in_the_one_folder_all_vaults_shared_are_discarded(data_directory: Path) -> None:
+    """Before 2026-11-27 every vault held its uploads in import-uploads/ itself. None there is
+    still being uploaded once MetaList has been updated: every vault restarted."""
+    left_over = data_directory / "import-uploads" / "0b6f4c4e-0f43-4a8e-9a2a-2c7f3c1b8e11"
+    left_over.mkdir(parents=True)
+    (left_over / "blob").write_bytes(b"sealed")
+
+    import_uploads.discard_every_upload()
+
+    assert not (data_directory / "import-uploads").exists()

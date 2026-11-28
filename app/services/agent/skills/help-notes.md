@@ -57,6 +57,19 @@ Sources: docs/ui/controls.md, docs/ui/find.md
 - In any non-normal sort order, root-note reordering is disabled for drag/drop, `⌘ + ↑`, `⌘ + ↓`, and `⇧ + ⌘ + ↑`. Child-note reordering still works.
 - While the single-note tag bar is focused, note-level edit shortcuts still target the current note: create sibling/child, delete, move up/down, move to top, indent/outdent, split, unformat, and note copy/cut/paste.
 
+### Dropping a link from a browser
+- Drag a link from any browser window onto MetaList: a link on a page, or the page itself by the site icon at the left of the address bar.
+- On the notes, or on a folder in the folder tree: a new note at the top holding the address alone, filed in that folder. It shows the page's title, as any web link does, once MetaList has fetched it.
+- While a note is being edited, the address goes into that note: at the drop point when let go on its text, otherwise at its caret.
+- Several links dropped together (several tabs dragged from Firefox) make one note each, in order.
+- Tracking parameters come off, as for a pasted link. Only `http` and `https` addresses become notes. A link dragged from inside MetaList makes no note, and text dragged from a page is not a link.
+
+### Saving
+- A note saves when you leave it (`Esc`, a click elsewhere, opening a menu or a dialog), and by itself 10 seconds after you stop typing.
+- It saves at once when the page is hidden: another tab, a minimized window, the browser in the background on a phone. You stay in edit mode, the caret where it was.
+- Closing or reloading the page with typing not yet saved makes the browser ask first ("Leave site?", in the browser's own words, which MetaList cannot change). **Stay** goes on editing, the typing saved meanwhile, so closing again does not ask. **Leave** still sends the save; only a very long note, whose save is over 64 KiB, can lose its last seconds of typing that way.
+- Tags typed in the tag bar and not saved yet count as the note's text does.
+
 ### General Shortcuts
 | Shortcut | Action |
 |----------|--------|
@@ -93,7 +106,7 @@ On macOS, `⌘ + Y` normally opens Safari History rather than performing native 
 - A super tag (a tag used with values, like `breakfast-burrito:calories=800:fat=10g`) is offered twice wherever the tag bar suggests it, empty or while typing: first with the values from the most recently created other note that wrote values on it (units as written), then bare. Once the whole tag name is typed, only the version with values is offered. Accepting inserts the text as if typed; the values can be changed before leaving the note. Only values written on a note's own tag line count, never inherited ones.
 - For blank-prefix suggestions, content-hit candidates whose matched segments are already covered by an explicit or inherited tag are suppressed as redundant.
 - Literal segment hits can surface connector-separated tags, but low-signal glue segments like `and`, `no`, `of`, `the`, `to`, or `up` do not count on their own. They still contribute to exact full-phrase literal matches, so `No Kings` can strongly promote `no-kings` even though bare `no` would not.
-- One meaningful word of a tag's name in the note is enough to offer the tag, whatever its length: a note reading `cosmic` is offered `cosmic-breakfast-burrito`, and `burrito` alone offers every burrito tag. How much of the name the note holds decides the order (more of it comes first), not whether the tag is offered. Numbers and small words such as `of`, `the` and `to` name nothing alone: `gpt-6-astra` is offered from `GPT` or `Astra`, not from `6`.
+- One meaningful word of a tag's name in the note is enough to offer the tag, whatever its length: a note reading `cosmic` is offered `cosmic-breakfast-burrito`, and `burrito` alone offers every burrito tag. How much of the name the note holds decides the order (more of it comes first), not whether the tag is offered. Small words such as `of`, `the` and `to`, and numbers of one or two digits, name nothing alone: `gpt-6-astra` is offered from `GPT` or `Astra`, not from `6`. A number of three digits or more counts as a word: a note reading `206` is offered `206-burger`.
 - For connector matches, the candidate covering the longest contiguous portion of the note is ordered first: fewer unmatched connector segments beat more padded tags, and prefix-aligned partials beat suffix-aligned ones when coverage otherwise ties.
 - Lowercase one-letter connector segments still count as noise. Uppercase one-letter segments can still match as meaningful literals for entity-like tags, but prose-like `A` and `I` are treated as noise.
 - For otherwise tied literal content hits, more structured/specific tags beat broader plain words; frequency then breaks structurally equal ties before content position, raw tag length, or alphabetical ordering.

@@ -9,6 +9,9 @@ const PDF_COUNT = 6;
 const FRAMES_TO_LAY_OUT = 2;
 const PAGES_PER_PDF = 1500;
 const CARD = '#floating-work .floating-message-work';
+// A work card the suite holds while it measures where work cards sit.
+const HELD_CARD_KEY = 'suite-held-work';
+const HELD_CARD = `#floating-work .floating-message-work[data-key="${HELD_CARD_KEY}"]`;
 const CARD_TIMEOUT_MS = 30000;
 // The server answers a request in this long while PDFs are read (it took seconds before).
 const QUICK_ANSWER_MS = 1500;
@@ -87,9 +90,28 @@ export async function checkBackgroundWork(page) {
   assert.equal(shown.isLeftAtRightAboveBar, true, 'the time left is above the bar at its right');
   // A fixed width: sized to its text, it grew and shrank as the numbers changed (2026-11-03).
   assert.equal(shown.width, WORK_CARD_WIDTH_PX, 'the card is its fixed width, whatever its text');
-  // In the lower left, above the folders' pull tab: at the top right it covered the search bar
-  // and the menu (the maintainer, 2026-11-02). It stays put whether the folders show or not
-  // (2026-11-03).
+  const answerMs = await page.evaluate(async () => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const started = performance.now();
+    await NotesAPI.fetchBackgroundWork();
+    return performance.now() - started;
+  });
+  assert.ok(answerMs < QUICK_ANSWER_MS, `the server answers at once while PDFs are read (${Math.round(answerMs)} ms)`);
+  await page.waitForFunction(card => document.querySelector(card) === null, {timeout: CARD_TIMEOUT_MS * PDF_COUNT}, CARD);
+  await checkWorkCardPlace(page);
+}
+
+// In the lower left, above the folders' pull tab: at the top right it covered the search bar
+// and the menu (the maintainer, 2026-11-02). It stays put whether the folders show or not
+// (2026-11-03). Measured on a work card the suite holds until it ends it: the PDFs' own card
+// can finish while the window is resized, and a card gone measures as an empty box at the top
+// left (GitHub, Firefox, 2026-11-27, twice).
+async function checkWorkCardPlace(page) {
+  await page.evaluate(async key => {
+    const {FloatingMessages} = await import('/static/js/modules/floating-messages.js');
+    FloatingMessages.showWorkProgress(key, {label: 'Reading document text: 1 of 6', spent: '0:01', left: ''}, 1, 6);
+  }, HELD_CARD_KEY);
+  await page.waitForSelector(HELD_CARD, {visible: true});
   const placeCard = () => page.evaluate(card => {
     const box = selector => document.querySelector(selector).getBoundingClientRect();
     const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -100,7 +122,7 @@ export async function checkBackgroundWork(page) {
       overlapsFoldersTab: overlaps(cardBox, box('#virtual-folders-button')),
       isLowerLeft: cardBox.bottom > window.innerHeight * 0.75 && cardBox.left < window.innerWidth / 2,
     };
-  }, CARD);
+  }, HELD_CARD);
   const toggleFolders = async () => {
     const wasOn = await page.evaluate(() => document.body.classList.contains('virtual-folders-on'));
     await page.click('#virtual-folders-button');
@@ -110,23 +132,20 @@ export async function checkBackgroundWork(page) {
   const smokeWindow = page.viewport();
   await page.setViewport({...smokeWindow, width: FOLDERS_WINDOW_WIDTH});
   // The window's new size is laid out in the frames that follow: read at once, the card was
-  // measured against a window not yet drawn at that size (GitHub, Firefox, 2026-11-27). Only
-  // the frames are waited for: the work shown is over within a second or two, and its card gone.
+  // measured against a window not yet drawn at that size (GitHub, Firefox, 2026-11-27).
   await page.evaluate(frames => window.__metalistRequests.drawn(frames), FRAMES_TO_LAY_OUT);
   const place = await placeCard();
   const {left, bottom, ...clearance} = place;
   assert.deepEqual(clearance, {overlapsSearch: false, overlapsMenu: false, overlapsFoldersTab: false, isLowerLeft: true},
-    'the card sits in the lower left, clear of the search bar, the menu and the folders tab');
+    `the card sits in the lower left, clear of the search bar, the menu and the folders tab (left ${left}, bottom ${bottom})`);
   await toggleFolders();
   assert.deepEqual(await placeCard(), place, 'showing or hiding the folders leaves the card where it is');
   await toggleFolders();
   await page.setViewport(smokeWindow);
-  const answerMs = await page.evaluate(async () => {
-    const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const started = performance.now();
-    await NotesAPI.fetchBackgroundWork();
-    return performance.now() - started;
-  });
-  assert.ok(answerMs < QUICK_ANSWER_MS, `the server answers at once while PDFs are read (${Math.round(answerMs)} ms)`);
-  await page.waitForFunction(card => document.querySelector(card) === null, {timeout: CARD_TIMEOUT_MS * PDF_COUNT}, CARD);
+  await page.evaluate(async key => {
+    const {FloatingMessages} = await import('/static/js/modules/floating-messages.js');
+    FloatingMessages.end(key);
+  }, HELD_CARD_KEY);
+  await page.waitForFunction(card => document.querySelector(card) === null, {}, HELD_CARD);
+
 }

@@ -90,7 +90,7 @@ async function idle(page) {
   await waitForAppFinished(page);
 }
 
-// The tree shows in folder contexts (docs/ready-to-build/virtual-folders.md, "Folder contexts"): after the
+// The tree shows in folder contexts (docs/design/virtual-folders.md, "Folder contexts"): after the
 // reload, the folders tab opens or closes it.
 async function reloadWithFolders(page, isShown) {
   await page.reload();

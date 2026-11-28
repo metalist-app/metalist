@@ -1,5 +1,5 @@
 """Links that open a search: `[[search:work -archive]]`, `[[search:work -archive|Current work]]`
-(docs/ready-to-build/search-links.md). A click opens a search context with the search, or the one
+(docs/design/search-links.md). A click opens a search context with the search, or the one
 that already has it. A search link is never a reference to a note: every reference scanner takes only
 a note ID, and search: is never one.
 """

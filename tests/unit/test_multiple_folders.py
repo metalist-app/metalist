@@ -1,5 +1,5 @@
 """Several folders in a search add results, and a folder tag implies the folders above it
-(docs/ready-to-build/folders-tab-and-multiple-folders.md §3, §4, §6, agreed with the maintainer 2026-11-11)."""
+(docs/design/folders-tab-and-multiple-folders.md §3, §4, §6, agreed with the maintainer 2026-11-11)."""
 from __future__ import annotations
 
 import pytest

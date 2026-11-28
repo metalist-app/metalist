@@ -1,6 +1,6 @@
 # A prefix folder for every import
 
-**Status:** Agreed with the maintainer 2026-11-01. Ready to build. Applies to every folder import: an Obsidian vault, a Markdown folder, and a folder of any files (`folder-import-and-file-previews`, handed over the same day). Builds on folder tags ending in `/` (`virtual-folders`, the same day).
+**Status:** Agreed with the maintainer 2026-11-01. **Built** (`import_folder_prefix` in `app/services/obsidian_import/notes.py`, the walkthrough's folder step in `import-wizard-steps.js`; `tests/unit/test_obsidian_import.py`, "The folder an import goes into"; checked 2026-11-27). Kept as the design record; moved from `docs/ready-to-build/` on 2026-11-27. Applies to every folder import: an Obsidian vault, a Markdown folder, and a folder of any files (`folder-import-and-file-previews`, handed over the same day). Builds on folder tags ending in `/` (`virtual-folders`, the same day).
 
 Written from a read-only look at the repo; filed from `docs/inbox/` on 2026-11-01, with the references checked (§6).
 

@@ -12,7 +12,7 @@ Three notes lean on these states and none defines them:
 
 - `hosted-own-copy.md`: the one-time "Download your own copy" prompt (trial ends, cancel, lapse, account deletion) and the download never being gated.
 - `free-accounts.md`: a revoked or ended grant behaves "as a lapsed subscription".
-- `docs/ready-to-build/folder-import-and-file-previews.md`: the import's total bar measures against the hosted plan's storage.
+- `docs/design/folder-import-and-file-previews.md`: the import's total bar measures against the hosted plan's storage.
 
 ## 2. The states
 

@@ -392,6 +392,13 @@ export async function loadAiHistoryMeter({ provider }) {
 }
 
 
+// How much text the chat has sent and received (GET /ai/chat/text-counts).
+export async function loadAiTextCounts() {
+    const response = await fetchAi(CONFIG.API.AI.TEXT_COUNTS, { headers: buildSessionHeaders(false), cache: 'no-store' });
+    return await readJsonResponse(response, 'Failed to load how much text the AI chat has sent');
+}
+
+
 export async function previewCloudPrivacy({ provider, noteIds, signal }) {
     if (!isAiProvider(provider)) {
         throw new Error('previewCloudPrivacy requires supported provider');

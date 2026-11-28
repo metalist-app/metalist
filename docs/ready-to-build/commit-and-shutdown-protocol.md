@@ -32,7 +32,7 @@ An edit is in one of three places when a process stops:
 
 **Gaps:**
 1. **Notes autosave only after 60 s idle,** a value marked "for debugging" (`app/static/js/modules/mode-manager/events/inactivity-events.js:9`). **Changed to 10 s on 2026-10-31** (`CONTENT_INACTIVITY_THRESHOLD`), alone, as a trial: saves still run as before.
-2. **Hiding or closing a tab doesn't save a note.** The mode manager's `visibilitychange` handler only logs (`mode-manager-controller.js`, `_handleVisibilityChange`); there is no `beforeunload` for notes.
+2. **Hiding or closing a tab doesn't save a note.** **Built 2026-11-27** (`events/leaving-events.js`; `docs/ui/state-handling.md`, "Leaving the page"): hiding saves at once, closing with unsaved typing asks and still sends the save. Before: the mode manager's `visibilitychange` handler only logs (`mode-manager-controller.js`, `_handleVisibilityChange`); there is no `beforeunload` for notes.
 3. **A save can mark text typed during the request as saved** (fixed 2026-10-31, see §10). `actionSaveNoteOnIdle` captures the content, awaits the server, then calls `ModeContext.setDirty(false)` unconditionally (`content-actions.js:123`; also line 70). Keystrokes typed while the request was in flight are marked clean without being sent. **Fix this first; it applies today, not only to hosted.**
 4. **No retry, no change IDs.** A failed save stays dirty; nothing resends after a reconnect, leaving edit mode or a restart.
 5. **Every save records an undo step** (`app/usecases/update_content.py:159`). At a 10-second autosave, one editing pass would still become many steps.
@@ -139,10 +139,10 @@ It must finish within `DRAIN_TIMEOUT_SECONDS`, below the container's stop timeou
 
 ## 9. Done when (client part, buildable now)
 
-1. Notes autosave 10 s after typing stops and when the tab is hidden or closed; the 60-second idle save is gone.
+1. Notes autosave 10 s after typing stops and when the tab is hidden or closed; the 60-second idle save is gone. **Done 2026-11-27.**
 2. Typing during a save is never marked saved (a test reproduces the race and passes).
 3. A save that fails is retried with backoff and the same change ID, and survives a server restart; a repeated change ID applies once.
-4. `Saving… / Saved / Not saved, reconnecting…` and the close warning behave as in §3.5.
+4. `Saving… / Saved / Not saved, reconnecting…` and the close warning behave as in §3.5. **The close warning is done (2026-11-27), for the note being edited; the status is not built, and the warning does not yet cover a pending list, which does not exist (§3.2).**
 5. One editing pass is one undo step.
 6. Saves no longer send the session claim.
 7. `docs/ui/state-handling.md` and `docs/ui/interaction-principles.md` describe the protocol.

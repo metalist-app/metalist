@@ -36,6 +36,16 @@ the current live password or choose a new password. A later explicit password
 change affects only that restored live copy. A backup is not the same
 as an HTML export.
 
+Export View as Markdown… (the command palette; a note's menu has Export ▸ Note as Markdown…)
+writes notes as standard Markdown that any app reads: one `.md` file, or a `.zip` with the
+files beside it. It is how to take notes out of MetaList as plain text. A walkthrough asks
+how to lay the notes out (an outline, a document with headings, or plain paragraphs), whether
+to write tags and hidden dates, what becomes of embedded notes, whether the files come along,
+and whether passwords are written out (they are hidden unless included and confirmed); each
+choice shows a few of the export's own notes as the file would have them. The file is not
+encrypted. It is not a backup: colours, sizes and inherited tags are not written, and
+MetaList cannot read it back exactly. Only a backup restores a vault.
+
 Export View as HTML… exports the current view for viewing/sharing, not a full restorable
 database backup. It and Print (note menu, view menu, palette `Print View…`) show
 the view as it is shown (search, sort, Untagged; notes a search leaves out are

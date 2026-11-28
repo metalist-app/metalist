@@ -102,7 +102,7 @@ def _tags_matching_clause(clause: SearchClause, *, parent_id: str | None, conten
             for term in sorted(tags_named(clause.required_tags))
         ]
     )
-    # Folder terms add results (docs/ready-to-build/folders-tab-and-multiple-folders.md §4): a
+    # Folder terms add results (docs/design/folders-tab-and-multiple-folders.md §4): a
     # note in one of them, or a folder below one, misses none; a note in none gets them all.
     carried_casefold = inherited_non_meta_casefold | explicit_terms_casefold
     folder_terms_casefold = [term.casefold() for term in required_tag_terms if term.endswith(FOLDER_TAG_END)]

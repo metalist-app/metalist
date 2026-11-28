@@ -1,4 +1,4 @@
-"""Links that open a search, [[search:…]] (docs/ready-to-build/search-links.md)."""
+"""Links that open a search, [[search:…]] (docs/design/search-links.md)."""
 from __future__ import annotations
 
 import pytest

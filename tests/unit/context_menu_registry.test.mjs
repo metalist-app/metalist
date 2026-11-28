@@ -25,6 +25,8 @@ function buildNoteHandlers(calls) {
         onResetImageSize: (context) => calls.push(['resetImageSize', context]),
         onExportNoteHtml: (noteId) => calls.push(['exportNoteHtml', noteId]),
         onExportViewHtml: () => calls.push(['exportViewHtml']),
+        onExportNoteMarkdown: (noteId) => calls.push(['exportNoteMarkdown', noteId]),
+        onExportViewMarkdown: () => calls.push(['exportViewMarkdown']),
         onPrintNote: (noteId) => calls.push(['printNote', noteId]),
         onPrintView: () => calls.push(['printView']),
         onViewNoteFullscreen: (noteId) => calls.push(['viewNoteFullscreen', noteId]),
@@ -129,7 +131,7 @@ test('the note menu groups copy, add, move, outline, focus, export, and delete l
         ['Outline', ['Fully Expand', 'Fully Collapse', '— Indent ⌘→', 'Outdent ⌘←']],
         ['Focus', ['Full Screen', 'Floating Window']],
         // A note always comes with its children.
-        ['Export', ['Note as HTML…', 'View as HTML…']],
+        ['Export', ['Note as HTML…', 'View as HTML…', 'Note as Markdown…', 'View as Markdown…']],
         ['Print', ['Note…', 'View…']],
         '— Delete Note ⌘⌫',
     ]);
@@ -156,6 +158,8 @@ test('note menu actions call their handlers with the clicked note', () => {
         ['outdent', 'note-123'],
         ['exportNoteHtml', 'note-123'],
         ['exportViewHtml'],
+        ['exportNoteMarkdown', 'note-123'],
+        ['exportViewMarkdown'],
         ['printNote', 'note-123'],
         ['printView'],
         ['delete', 'note-123'],
@@ -578,7 +582,7 @@ const VIEW_HANDLER_NAMES = [
     'onAddNoteAtTop', 'onPasteNoteAtTop', 'onUndo', 'onRedo', 'onGoToTop', 'onGoToBottom', 'onExpandAll', 'onCollapseAll', 'onFullyExpandAll',
     'onFullyCollapseAll', 'onSetUntaggedView', 'onSetSortMode', 'onSetDateRangeField', 'onSetDateRangePreset',
     'onOpenCustomDateRange', 'onSetFileFilter', 'onSetTheme', 'onNewTab', 'onOpenNamespace', 'onOpenReminders',
-    'onExportViewHtml', 'onPrintView', 'onLogOut', 'onTagNotesInView',
+    'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut', 'onTagNotesInView',
 ];
 
 function buildViewHandlers(calls) {
@@ -624,7 +628,7 @@ test('the background menu groups adding, going, the outline, the view, opening a
     // Themes alone (the maintainer, 2026-11-02: the chat and the folders have their tabs on screen).
     assert.deepEqual(submenu('themes'), ['System', 'Light', 'Dark', 'Fathom', 'Phosphor', 'Vellum', 'Ye Olde Scrypte']);
     assert.deepEqual(submenu('open'), ['New Search Context', 'Vault…', 'Reminders']);
-    assert.deepEqual(submenu('export-print'), ['View as HTML…', 'Print View…']);
+    assert.deepEqual(submenu('export-print'), ['View as HTML…', 'View as Markdown…', 'Print View…']);
 });
 
 test('background items that do not apply are hidden, not greyed', () => {
@@ -689,7 +693,7 @@ test('background actions call their handlers', () => {
     }
     assert.deepEqual(calls.map((call) => call[0]), [
         'onAddNoteAtTop', 'onPasteNoteAtTop', 'onUndo', 'onRedo', 'onGoToTop', 'onGoToBottom',
-        'onExpandAll', 'onCollapseAll', 'onFullyExpandAll', 'onFullyCollapseAll', 'onTagNotesInView', 'onNewTab', 'onOpenNamespace', 'onOpenReminders', 'onExportViewHtml', 'onPrintView', 'onLogOut',
+        'onExpandAll', 'onCollapseAll', 'onFullyExpandAll', 'onFullyCollapseAll', 'onTagNotesInView', 'onNewTab', 'onOpenNamespace', 'onOpenReminders', 'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut',
     ]);
 });
 

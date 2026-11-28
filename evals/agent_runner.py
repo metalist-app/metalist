@@ -46,6 +46,7 @@ from app.services.agent.trace import AgentTraceStore
 from app.services.agent.web_evidence import web_evidence_store
 from app.services.agent.web_fetch import WebPageFetchResult
 from app.services.agent.web_settings import AgentWebSettings
+from app.services.agent.text_meter import NOT_COUNTED
 from app.services.bulk_operation import BulkOperationGuard
 from app.services.public_http import normalize_public_http_url
 from app.services.search_index import extract_ordered_tags_for_search
@@ -332,7 +333,7 @@ async def run_trial(case: AgentCase, *, adapter, judge, model: str, thinking_lev
         with record_history(traces, session_key=session_key, run_id=run_id):
             # lint: allow-PY001 rationale="count provider and model-output failures as errors; internal errors propagate"
             try:
-                async for event in runtime.stream_agent(earlier_actions=case.earlier_actions, 
+                async for event in runtime.stream_agent(text_meter=NOT_COUNTED, earlier_actions=case.earlier_actions, 
                     session_key=session_key, base_url=OPENAI_API_BASE_URL, selected_model=model,
                     thinking_level=thinking_level,
                     canonical_messages=[message.model_dump() for message in case.conversation],

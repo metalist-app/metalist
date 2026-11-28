@@ -117,7 +117,8 @@ async def infer_with_progress(inference, run, messages, response_model, on_progr
     try:
         response = await send_structured(
             inference, base_url=run.base_url, model=run.selected_model, thinking_level=run.thinking_level,
-            messages=messages, response_model=response_model, on_progress=on_progress)
+            messages=messages, response_model=response_model, on_progress=on_progress,
+            text_meter=run.text_meter)
     # lint: allow-PY001 rationale="the model's replies were rejected on every attempt: say why, in plain words"
     except StructuredInferenceError as exc:
         raise InferenceProviderError(explain_structured_failure(

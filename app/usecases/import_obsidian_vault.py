@@ -111,7 +111,7 @@ class CmdImportObsidianVault(QueryCommand):
     split_mode: str
     content_format: str
     # The folder everything goes under, as typed ('' for none), and whether to add to it when
-    # it exists already (docs/ready-to-build/import-prefix-folder.md).
+    # it exists already (docs/design/import-prefix-folder.md).
     folder_prefix: str
     add_to_existing: bool
     # Images compressed as they come in, or not (folder-import-and-file-previews.md, Images compressed).
@@ -669,7 +669,7 @@ def _record(
     )
 
 
-# --- A folder of any files (docs/ready-to-build/folder-import-and-file-previews.md) --------
+# --- A folder of any files (docs/design/folder-import-and-file-previews.md) --------
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,5 @@
 """Migration 12→13: the files database gains the encrypted `file_texts` table, a file's text
-kept for search (docs/ready-to-build/folder-import-and-file-previews.md, "Searchable file text").
+kept for search (docs/design/folder-import-and-file-previews.md, "Searchable file text").
 
 Opening a files database also adds it (see `initialize_file_schema`), so this step is
 idempotent; it exists so the upgrade is recorded in the namespace version like every other

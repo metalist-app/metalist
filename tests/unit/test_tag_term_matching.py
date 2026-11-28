@@ -194,6 +194,46 @@ def test_a_number_a_small_word_or_another_word_names_no_tag(term: str, content: 
     ) is None
 
 
+@pytest.mark.parametrize(
+    ("term", "content", "expected_segments"),
+    [
+        # Reported 2026-11-27: a note reading "206" was not offered 206-burger.
+        ("206-burger", "206", ("206",)),
+        ("206-burger", "lunch at 206 again", ("206",)),
+        ("taxes-2024", "filed for 2024", ("2024",)),
+    ],
+)
+def test_a_number_of_three_digits_or_more_names_a_tag_as_a_word_does(
+    term: str, content: str, expected_segments: tuple[str, ...],
+) -> None:
+    match = match_tag_term_in_normalized_content(
+        term=term, normalized_content=normalize_tag_match_text(content),
+    )
+
+    assert match is not None
+    assert match.matched_segments == expected_segments
+    assert expected_segments[0] in list_significant_content_match_segments(term)
+
+
+@pytest.mark.parametrize(
+    ("term", "content"),
+    [
+        # Short numbers are versions and counts: they are everywhere.
+        ("topic-41", "41 of them"),
+        ("gpt-6-astra", "trying 6"),
+        # A tag made only of numbers (a date) is named by no number in the text.
+        ("2026-11-27", "the 2026 plan"),
+        ("2026", "the 2026 plan"),
+        # Another number.
+        ("206-burger", "2060 people"),
+    ],
+)
+def test_a_short_number_or_a_tag_of_numbers_alone_is_named_by_no_number(term: str, content: str) -> None:
+    assert match_tag_term_in_normalized_content(
+        term=term, normalized_content=normalize_tag_match_text(content),
+    ) is None
+
+
 def _linear_first_phrase_index(context, segments: tuple[str, ...]) -> int:
     for index in range(len(context.tokens) - len(segments) + 1):
         if context.matches_phrase_at(segments, index):

@@ -1,6 +1,6 @@
 # Importing a folder of any files, and which files get previews
 
-**Status:** Agreed with the maintainer 2026-11-01. Ready to build, apart from the open points in §7. **Preview notes replaced (2026-11-03):** files are shown, not copied into notes, by `docs/ready-to-build/files-shown-not-copied.md`; it replaces §5's preview notes, "Which previews start ticked", "Dropped files preview every type" and the preview half of "Text and preview versions", and keeps and extends the searchable file text. Related: `virtual-folders` (folder tags ending in `/`, handed over the same day); this import doesn't depend on its folder tree.
+**Status:** Agreed with the maintainer 2026-11-01. **Built** ("any folder" as an import source, the size check, the file-type checklist: `app/services/obsidian_import/sources.py` and `file_groups.py`, `import-wizard-steps.js`; checked 2026-11-27). Two leftovers matter only for a hosted MetaList and are future plans, not open work (the maintainer, 2026-11-27; `docs/future-plans/resumable-uploads.md`, "From the folder import"): a Choose Folder… button that picks a folder from the browser without a drop, and resuming an interrupted upload. Kept as the design record: the code points here by section. Moved from `docs/ready-to-build/` on 2026-11-27. **Preview notes replaced (2026-11-03):** files are shown, not copied into notes, by `docs/ready-to-build/files-shown-not-copied.md`; it replaces §5's preview notes, "Which previews start ticked", "Dropped files preview every type" and the preview half of "Text and preview versions", and keeps and extends the searchable file text. Related: `virtual-folders` (folder tags ending in `/`, handed over the same day); this import doesn't depend on its folder tree.
 
 Written from a read-only look at the repo; filed from `docs/inbox/` on 2026-11-01, with the references checked (§9).
 
@@ -43,7 +43,7 @@ Before anything is copied, the walkthrough shows what the folder holds, grouped 
 
 ## 4. Choosing the folder on hosted
 
-The current dialog runs on the server's machine, which is the user's computer only in the personal deployment. **Hosted and self-hosted need the folder from the browser:** a folder picker or a folder dropped on the page. The browser can list names and sizes before uploading, so the checklist in §3 comes first; then the ticked files upload one by one. *Check* how browsers cope with very large folders. A folder dropped on the page (`docs/ready-to-build/desktop-drops-into-folders.md`) needs this browser upload on every deployment, the personal one too: a browser never gives the page a dropped folder's path.
+The current dialog runs on the server's machine, which is the user's computer only in the personal deployment. **Hosted and self-hosted need the folder from the browser:** a folder picker or a folder dropped on the page. The browser can list names and sizes before uploading, so the checklist in §3 comes first; then the ticked files upload one by one. *Check* how browsers cope with very large folders. A folder dropped on the page (`docs/design/desktop-drops-into-folders.md`) needs this browser upload on every deployment, the personal one too: a browser never gives the page a dropped folder's path.
 
 ## 5. Previews, in order
 

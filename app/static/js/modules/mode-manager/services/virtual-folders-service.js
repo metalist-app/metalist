@@ -11,15 +11,17 @@ import { initVirtualFoldersWidth } from './virtual-folders-width.js';
 import { FloatingMessages } from '../../floating-messages.js';
 import { TrimReminder } from '../../trim-reminder-service.js';
 import { CommandGate } from './command-gate-service.js';
+import { takesLinkDragAt } from './link-drag-service.js';
+import { linkDropEffect } from './link-drop-policy-service.js';
 
 export { isVirtualFoldersShown } from './virtual-folders-state.js';
 
-// Virtual folders, an experiment (docs/ready-to-build/virtual-folders.md): a tag ending in
+// Virtual folders, an experiment (docs/design/virtual-folders.md): a tag ending in
 // `/` is a folder. With the Virtual Folders toggle on, a tree in the left margin lists every
 // folder in the vault, each with its subfolders, and no notes (the maintainer, 2026-11-01:
 // the column shows them). The tree belongs to the view: the folders tab shows or hides it and
 // changes nothing else, and switching search contexts leaves it as it is
-// (docs/ready-to-build/folders-tab-and-multiple-folders.md §1). Clicking a folder makes it the search
+// (docs/design/folders-tab-and-multiple-folders.md §1). Clicking a folder makes it the search
 // of the context shown (`Projects/`, folder-tags-in-search.md), which finds the folders below it
 // too; ⌘-click (Ctrl-click off the Mac) adds or takes out one folder, keeping the rest of the
 // search, and several folders add results (§2, §3). The notes column moves right to make room.
@@ -174,7 +176,7 @@ async function readAndDrawVirtualFolders() {
 }
 
 /** The folders tab, or Show/Hide Virtual Folders: the tree shown or hidden, nothing else
- * (docs/ready-to-build/folders-tab-and-multiple-folders.md §1). */
+ * (docs/design/folders-tab-and-multiple-folders.md §1). */
 export function toggleVirtualFoldersTree() {
     void handlers.setTreeShown(!isVirtualFoldersShown());
 }
@@ -424,8 +426,10 @@ function clearDropTarget() {
 }
 
 function onDragOver(event) {
-    // Files or a folder from the desktop: the folder they would go into (the top over empty space).
-    if (moduleState.draggedPath === '' && event.dataTransfer.types.includes('Files')) {
+    // Files or a folder from the desktop, or a link from a browser: the folder they would go into
+    // (the top over empty space).
+    const hasFiles = event.dataTransfer.types.includes('Files');
+    if (moduleState.draggedPath === '' && (hasFiles || takesLinkDragAt(event))) {
         clearDropTarget();
         // While a note is being edited dropped files go into it, not into a folder: no folder is
         // marked (the maintainer, 2026-11-19). A dragged folder would still go into the folder
@@ -438,7 +442,7 @@ function onDragOver(event) {
             row.classList.add(DROP_CLASS);
         }
         event.preventDefault();
-        event.dataTransfer.dropEffect = 'copy';
+        event.dataTransfer.dropEffect = hasFiles ? 'copy' : linkDropEffect(event.dataTransfer.effectAllowed);
         return;
     }
     const target = dropTargetOf(event);
@@ -464,7 +468,7 @@ async function onDrop(event) {
 }
 
 // --- Dragging a note from the column onto a folder ------------------------------------------
-// (docs/ready-to-build/virtual-folders.md §4). The column's own drag (mouse-events.js)
+// (docs/design/virtual-folders.md §4). The column's own drag (mouse-events.js)
 // asks here once the pointer is over the tree: there it is a drop into the folder under the
 // pointer, or the top for no folder.
 

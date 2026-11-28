@@ -71,3 +71,10 @@ Hosted, and self-hosted over the internet. A personal install on the same comput
 - **Correction:** the 30-minute deadline is the HTTPS proxy's only (`app/https_proxy.py`); plain HTTP has none.
 - **Overlaps with two ready-to-build notes:** `folder-import-and-file-previews.md` already has a file-level resume rule for imports (pick the same folder again; files already in are skipped), and `desktop-drops-into-folders.md` (point C) leaves interrupted dropped-folder uploads starting over until that rule is built. This note adds resuming inside one file. Both now point here.
 - **Decided with the maintainer 2026-11-06 (the conflict with the holding folder):** a dropped folder's files are unfinished uploads like any other: encrypted pieces in this note's store, held apart from the vault until Import, the Summary reading them by decrypting as it streams. One upload path; invariant 3 holds for imports too. The browser queues a folder's files a few at a time (the server's four-transfer limit goes, `docs/design/file-storage.md` §8). Combined with `folder-import-and-file-previews.md`'s file-level rule, an interrupted folder resumes at the file and the piece it stopped at.
+
+## From the folder import (added 2026-11-27)
+
+Two things the folder import and the desktop drops left for a hosted MetaList (`docs/design/folder-import-and-file-previews.md`, `docs/design/desktop-drops-into-folders.md`; on a personal install neither is missed):
+
+- **Resuming an interrupted folder upload.** Today an interrupted upload of a dropped folder starts over (decided 2026-11-02); with uploads in pieces, the files already whole are kept and the rest go on.
+- **A Choose Folder… button in the walkthrough** that picks a folder from the browser (`<input type="file" webkitdirectory>`, read as a dropped folder is, `dropped-folders.js`), so the Folder step works on a server that cannot open a folder dialog on the user's computer. Not built: no `webkitdirectory` in the page.

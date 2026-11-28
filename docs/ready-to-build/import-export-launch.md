@@ -2,7 +2,7 @@
 
 **Goal changed 2026-10-30 (the maintainer):** the export is **standard Markdown** that reads well in any app, not an Obsidian vault. For Obsidian and Logseq we do our best on the import and make no promise that the export preserves everything; nothing has to round-trip. People keep Markdown so their notes outlive the app, and Obsidian-only syntax breaks that promise anyway.
 
-**Status:** Agreed with the maintainer 2026-10-27. Ready to build except the items in §9, which are open: ask before deciding them. Large: two importers, one exporter, an import report.
+**Status:** Agreed with the maintainer 2026-10-27. Ready to build except the items in §9, which are open: ask before deciding them. Large: two importers, one exporter, an import report. **Built so far:** the Obsidian import with its walkthrough (build order steps 1 to 4), and, on 2026-11-27, **the Markdown export with its walkthrough** (steps 3 and 5 for Markdown: `docs/design/markdown-export.md`, which is the reference for what was built; §6 here keeps the reasons). **Not built:** the HTML export's additions (§6.7), the tag rules written with an export (§6.4), a check on a large vault (§6.1 item 3), and the Logseq import (§3, steps 6 and 7).
 
 **Principles** (agreed 2026-10-30, filed from `docs/inbox/2026-10-30-import-export-philosophy.md`):
 1. **Best-effort imports.** Obsidian and Logseq first, others maybe later. Some loss is accepted; the import report says exactly what.
@@ -81,12 +81,12 @@ Filed from `docs/inbox/2026-10-27-import-export-launch.md`.
 ### 2.1 Files and folders
 
 - **Each file becomes a root note,** wherever it sat in the vault. The title comes from the file name.
-- **Folders become folder tags, never notes.** A file in `Projects/Client A/` gets the tag `Projects/Client-A` (agreed 2026-11-01 to gain a trailing slash, `Projects/Client-A/`, marking it a folder: `docs/ready-to-build/virtual-folders.md` §1):
+- **Folders become folder tags, never notes.** A file in `Projects/Client A/` gets the tag `Projects/Client-A` (agreed 2026-11-01 to gain a trailing slash, `Projects/Client-A/`, marking it a folder: `docs/design/virtual-folders.md` §1):
   - the full folder path, with `/` between levels
   - made valid the way the tag bar makes a new tag: capitalization kept, spaces become dashes, disallowed characters removed (`docs/ui/tag-bar.md`, new-tag rule)
   - the path is only the tag's name; **no ontology rules are added**
   - files at the top of the vault get no folder tag
-  - **planned (agreed 2026-11-01):** a prefix folder the user picks, the vault's name by default, that every folder tag starts with, top-level files included: `docs/ready-to-build/import-prefix-folder.md`
+  - **planned (agreed 2026-11-01):** a prefix folder the user picks, the vault's name by default, that every folder tag starts with, top-level files included: `docs/design/import-prefix-folder.md`
 - **No container note.** The vault is never gathered under one "Imported from Obsidian" note.
 - ~~Remember which tags came from folders and their original names~~ **Dropped 2026-10-30:** the export no longer rebuilds folders (§6.1), so nothing needs it. Folder tags stay as tags.
 
@@ -171,9 +171,9 @@ Shown at the end of every import, and also saved as a note in the vault ("Import
 
 Be specific. This report is where a new user's trust starts.
 
-**Importing the same vault twice** should be noticed ("this vault was already imported on …") and offered as "import as a copy" or "cancel," never silently duplicated (proposed: record a fingerprint of each import). **Decided 2026-11-02, neither:** an import only adds (the maintainer, 2026-11-02). Importing the same vault, folder or bookmarks file again brings all of it in again beside the earlier import: nothing is matched, skipped, overwritten, marked or deleted. Each import's notes carry their own import tag (`imported:source=…:at=…`), so an earlier import is found, and deleted by hand if wanted, by searching its tag. Why: it is a rule anyone can understand; every matching scheme has edge cases (a renamed file, a note deleted on purpose, an edited copy) that would surprise someone. Browser bookmarks follow the same rule (`docs/ready-to-build/bookmark-import.md`). A fuller design (skip unchanged items, bring changed ones in as copies, mark the old versions `replaced` and items gone from the source `removed`, with a hidden record of where each note came from) was filed the same day as `importing-again.md` and dropped; it is in git history (commit 6e36c981).
+**Importing the same vault twice** should be noticed ("this vault was already imported on …") and offered as "import as a copy" or "cancel," never silently duplicated (proposed: record a fingerprint of each import). **Decided 2026-11-02, neither:** an import only adds (the maintainer, 2026-11-02). Importing the same vault, folder or bookmarks file again brings all of it in again beside the earlier import: nothing is matched, skipped, overwritten, marked or deleted. Each import's notes carry their own import tag (`imported:source=…:at=…`), so an earlier import is found, and deleted by hand if wanted, by searching its tag. Why: it is a rule anyone can understand; every matching scheme has edge cases (a renamed file, a note deleted on purpose, an edited copy) that would surprise someone. Browser bookmarks follow the same rule (`docs/design/bookmark-import.md`). A fuller design (skip unchanged items, bring changed ones in as copies, mark the old versions `replaced` and items gone from the source `removed`, with a hidden record of where each note came from) was filed the same day as `importing-again.md` and dropped; it is in git history (commit 6e36c981).
 
-**Importing again (reversed 2026-11-20 by the maintainer: "I don't think an import should necessarily always add"; built the same day).** Bookmarks still only add. For an Obsidian vault, a Markdown folder and Any folder:
+**Importing again (reversed 2026-11-20 by the maintainer: "I don't think an import should necessarily always add"; built the same day).** Bookmarks: the same file imported again skips the bookmarks already in the folder and says so (changed 2026-11-27, `docs/design/bookmark-import.md`). For an Obsidian vault, a Markdown folder and Any folder:
 
 - **Recorded.** Each import keeps where its notes came from, a row per import in the vault's `import_origins` table (database version 21, encrypted like the notes: `app/services/import_origins.py`): each file's path in the folder, a fingerprint of the file, its root note, and a fingerprint of its notes as written. Imports made before version 21 have no record, so importing their folder again only adds, as it did.
 - **The same import** is the same folder name coming into the same folder in MetaList, a file the same path in it. A renamed folder or file counts as new. A file whose root note was deleted no longer counts.
@@ -273,6 +273,8 @@ Chosen by the user for an export whose first lines make usable titles (for examp
 - **Image size:** standard Markdown has none; images are written at their natural size, and a size is listed in the summary.
 - Anything that can't be converted goes in the export summary, never silently dropped.
 
+- **A search link** (`[[search:…]]`, `docs/design/search-links.md` §6, decided 2026-11-11): Markdown writes the link's text, then its search: `Current work (search: `work -archive -journal`)`, and `recipes (search: `recipes`)` for a link with no text. Other apps have no MetaList searches; the markup would read as a link to a note named `search:…` (Obsidian makes an empty one on click), and the text alone loses what was searched. The HTML export keeps the markup.
+
 ### 6.7 The HTML export beside it
 
 It offers the same scope, the one-file-per-root-note option (§6.2) and the two tag and metadata choices (§6.4) as the Markdown export. The HTML export exists (`app/services/html_export.py`; `docs/ui/controls.md`, Export ▸ and `View as HTML…`) and is faithful to how MetaList looks. Offer it beside the Markdown export, in the same walkthrough (agreed 2026-10-30), with these cases settled, each a choice only where it applies:
@@ -321,7 +323,7 @@ It offers the same scope, the one-file-per-root-note option (§6.2) and the two 
 - ~~A Logseq export~~ **Dropped 2026-10-30:** the standard Markdown export is the one export.
 - ~~AI-suggested folders~~ **Replaced 2026-10-30:** no AI folder feature in MetaList. Instead **the user's AI agent can do an export following the user's own instructions** ("set this up as an Obsidian vault with folders", "one file per month"), with nothing codified by MetaList. It sees only what the AI privacy settings allow (hidden notes stay in the flat list), and needs an export it can drive (which note goes in which folder, which choices) without rewriting notes. Design it when it's built.
 - **Imports from Evernote (ENEX), then Notion**, both one-way.
-- **A folder of any files** (agreed 2026-11-01, ready to build): every file a note, with its folder tag, after a size check and file-type checklist, and previews for code, PDF, RTF/.docx, HTML, audio and video: `docs/ready-to-build/folder-import-and-file-previews.md`.
+- **A folder of any files** (agreed 2026-11-01, ready to build): every file a note, with its folder tag, after a size check and file-type checklist, and previews for code, PDF, RTF/.docx, HTML, audio and video: `docs/design/folder-import-and-file-previews.md`.
 - **Links into part of a note** (considered 2026-10-30, not ruled out; design open): MetaList links point at whole notes, so with no splitting an Obsidian heading or block link (`[[Plan#Budget]]`, `[[Plan#^abc123]]`) can only point at the whole note. Links could later be extended to point at a heading or block inside a note.
 
 ## 9. Open (ask the maintainer; don't decide)
@@ -334,7 +336,7 @@ It offers the same scope, the one-file-per-root-note option (§6.2) and the two 
 6. **Image sizes:** Obsidian sets a width per image; MetaList sets a size factor on the note. How close counts as close enough on import, and what does export write? (Already open in `docs/future-plans/obsidian-import-export.md`.)
 7. ~~Children that aren't a list~~ **Decided 2026-10-31** (§6.3.1): a walkthrough choice of Outline (the default), Document or Plain paragraphs, the complete set; indentation, markers and escaping as written there. (Replaces the two-folder-tags question, dropped with folders.)
 8. ~~Logseq's label at launch~~ **Decided 2026-10-30:** one-way, like Obsidian (§4); the exact wording is still to write.
-9. ~~Finding a folder's notes~~ **Decided 2026-10-30: nothing new** (changed 2026-11-10 for folder tags: `docs/ready-to-build/folder-tags-in-search.md`). The main search matches tags exactly, but typing `Projects` in the search suggests every subfolder tag (`Projects/Client-A`, ...), so it is easy to find what to type. No prefix search and no added rules.
+9. ~~Finding a folder's notes~~ **Decided 2026-10-30: nothing new** (changed 2026-11-10 for folder tags: `docs/design/folder-tags-in-search.md`). The main search matches tags exactly, but typing `Projects` in the search suggests every subfolder tag (`Projects/Client-A`, ...), so it is easy to find what to type. No prefix search and no added rules.
 10. **Visible `#tags` that common apps don't read as tags** (§6.4): how to write tags with `=`, `:`, `.`, `@` or a leading digit; list the cases found. (Replaces super tags as frontmatter properties, dropped 2026-10-30: there is no per-note frontmatter; values go in the hidden metadata.)
 11. ~~Embeds in the export~~ **Decided 2026-10-30:** a walkthrough choice, default a link (§6.3).
 

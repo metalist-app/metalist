@@ -223,6 +223,8 @@ function buildNoteContextItems(context, handlers) {
     const onOpenImageInNewTab = handlers.onOpenImageInNewTab;
     const onExportNoteHtml = handlers.onExportNoteHtml;
     const onExportViewHtml = handlers.onExportViewHtml;
+    const onExportNoteMarkdown = handlers.onExportNoteMarkdown;
+    const onExportViewMarkdown = handlers.onExportViewMarkdown;
     const onViewNoteFullscreen = handlers.onViewNoteFullscreen;
     const onFullyExpandNote = handlers.onFullyExpandNote;
     const onFullyCollapseNote = handlers.onFullyCollapseNote;
@@ -262,6 +264,9 @@ function buildNoteContextItems(context, handlers) {
     }
     if (typeof onExportViewHtml !== 'function') {
         throw new Error('Note context missing onExportViewHtml handler');
+    }
+    if (typeof onExportNoteMarkdown !== 'function' || typeof onExportViewMarkdown !== 'function') {
+        throw new Error('Note context missing its Markdown export handlers');
     }
     if (typeof onFullyExpandNote !== 'function') {
         throw new Error('Note context missing onFullyExpandNote handler');
@@ -492,6 +497,8 @@ function buildNoteContextItems(context, handlers) {
         submenu: [
             { id: 'export-note-html', label: 'Note as HTML…', icon: 'download', enabled: true, onSelect: () => onExportNoteHtml(noteId) },
             { id: 'export-view-html', label: 'View as HTML…', icon: 'download', enabled: true, onSelect: () => onExportViewHtml() },
+            { id: 'export-note-markdown', label: 'Note as Markdown…', icon: 'download', enabled: true, onSelect: () => onExportNoteMarkdown(noteId) },
+            { id: 'export-view-markdown', label: 'View as Markdown…', icon: 'download', enabled: true, onSelect: () => onExportViewMarkdown() },
         ],
     });
     // Print: the browser's print dialog (Save as PDF too), after a title step.
@@ -1073,6 +1080,7 @@ function buildViewContextItems(context, handlers) {
     const onOpenNamespace = requireViewHandler(handlers, 'onOpenNamespace');
     const onOpenReminders = requireViewHandler(handlers, 'onOpenReminders');
     const onExportViewHtml = requireViewHandler(handlers, 'onExportViewHtml');
+    const onExportViewMarkdown = requireViewHandler(handlers, 'onExportViewMarkdown');
     const onPrintView = requireViewHandler(handlers, 'onPrintView');
     const onLogOut = requireViewHandler(handlers, 'onLogOut');
     items.push(
@@ -1088,6 +1096,7 @@ function buildViewContextItems(context, handlers) {
             id: 'export-print', label: 'Export & Print', icon: 'download', enabled: true,
             submenu: [
                 { id: 'export-view-html', label: 'View as HTML…', icon: 'download', enabled: true, onSelect: () => onExportViewHtml() },
+                { id: 'export-view-markdown', label: 'View as Markdown…', icon: 'download', enabled: true, onSelect: () => onExportViewMarkdown() },
                 { id: 'print-view', label: 'Print View…', icon: 'print', enabled: true, onSelect: () => onPrintView() },
             ],
         },

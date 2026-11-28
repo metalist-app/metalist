@@ -34,6 +34,9 @@ import {checkEditLocks} from './browser-edit-locks-regressions.mjs';
 import {SHARED_AI_CHAT_SCRIPT, SHARED_AI_CHAT_SUITE, checkSharedAiChat} from './browser-shared-ai-chat-regressions.mjs';
 import {checkListEdges} from './browser-list-edge-regressions.mjs';
 import {checkClickWhileEditing} from './browser-click-while-editing-regressions.mjs';
+import {checkLeaving} from './browser-leaving-regressions.mjs';
+import {checkLinkDrop} from './browser-link-drop-regressions.mjs';
+import {checkMarkdownExport} from './browser-markdown-export-regressions.mjs';
 import {checkSortedTabs} from './browser-sorted-tab-regressions.mjs';
 import {checkDateRange, checkFileFilter, checkOpenQuoteSearch, checkSearchBarMenu, checkSearchInputRejected} from './browser-search-input-regressions.mjs';
 import {checkDictationPaste} from './browser-dictation-paste-regressions.mjs';
@@ -307,6 +310,18 @@ try {
     await checkClickWhileEditing(page);
     assert.deepEqual(errors, []);
     console.log(`PASS click while editing regressions in ${await browser.version()}`);
+  } else if (process.env.BROWSER_TEST_SUITE === 'markdown-export') {
+    await checkMarkdownExport(page);
+    assert.deepEqual(errors, []);
+    console.log(`PASS markdown export regressions in ${await browser.version()}`);
+  } else if (process.env.BROWSER_TEST_SUITE === 'link-drop') {
+    await checkLinkDrop(page);
+    assert.deepEqual(errors, []);
+    console.log(`PASS link drop regressions in ${await browser.version()}`);
+  } else if (process.env.BROWSER_TEST_SUITE === 'leaving') {
+    await checkLeaving(page);
+    assert.deepEqual(errors, []);
+    console.log(`PASS leaving the page regressions in ${await browser.version()}`);
   } else if (process.env.BROWSER_TEST_SUITE === 'list-edges') {
     await checkListEdges(page);
     assert.deepEqual(errors, []);

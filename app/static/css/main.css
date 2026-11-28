@@ -2930,6 +2930,24 @@ body.ai-chat-resizing * {
     color: #0369a1;
 }
 
+/* How much text this chat has sent (ai-chat-text-sent.js): quiet, under the header. */
+.ai-chat-text-sent {
+    padding: 5px 14px 6px 18px;
+    border-bottom: 1px solid #e2e8f0;
+    color: #64748b;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ai-chat-text-sent[hidden] {
+    display: none;
+}
+
+.ai-chat-text-sent-link {
+    color: inherit;
+    text-decoration: underline;
+}
+
 .ai-chat-openai-cost {
     padding: 10px 14px 11px 18px;
     border-bottom: 1px solid #bfdbfe;
@@ -4141,6 +4159,11 @@ html[data-theme="dark"] .ai-agent-debug-event {
     color: #e5e5e5;
 }
 
+html[data-theme="dark"] .ai-chat-text-sent {
+    border-bottom-color: #2a2a2a;
+    color: #a3a3a3;
+}
+
 html[data-theme="dark"] .ai-chat-openai-cost {
     border-bottom-color: #24364f;
     background: #141414;
@@ -5017,7 +5040,7 @@ img.link-title-icon,
 
 /* A link that opens a search (search_links.py): drawn as a note link is, its colour and its icon
    after the text, with a magnifier in place of the reference icon, so it never reads as a link to a
-   note (docs/ready-to-build/search-links.md §5). */
+   note (docs/design/search-links.md §5). */
 .note-search-link {
     display: inline-flex;
     align-items: baseline;
@@ -5223,7 +5246,7 @@ html[data-theme="dark"] .note-search-embed-line .meta-status-toggle:hover {
 }
 
 /* A search's phrase in the file's text: a line or two of it under the card, the phrase marked
-   by the search highlight (docs/ready-to-build/folder-import-and-file-previews.md, "Searchable
+   by the search highlight (docs/design/folder-import-and-file-previews.md, "Searchable
    file text"). Part of the card, so a click on it does what a click on the card does. */
 .note-file-text-snippet {
     display: block;
@@ -8030,7 +8053,7 @@ body:not(.pref-show-search-results-count) .controls .search-results-count {
     outline: none;
 }
 
-/* A reference page (docs/ready-to-build/reference-cards.md): its arrows, centred in the bar,
+/* A reference page (docs/design/reference-cards.md): its arrows, centred in the bar,
    take the search input's place. The change animates only while a reference navigation plays
    it (.is-chip-animating, reference-view-transition-service.js): never on a reload or a tab
    switch. */
@@ -13397,6 +13420,39 @@ suggestions as pills. */
     background: var(--bg-color);
 }
 
+/* The Markdown export's walkthrough (markdown-export-steps.js): beside each choice, a few of
+   the export's own notes as the file would have them. */
+.wizard-export-sample {
+    min-width: 0;
+}
+
+.wizard-export-preview {
+    max-height: 46vh;
+    margin: 8px 0 0;
+    overflow: auto;
+    color: var(--text-color);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.wizard-export-saved {
+    margin: 0 0 12px;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.wizard-export-left-out {
+    margin: 6px 0 0;
+    padding-left: 20px;
+}
+
+.wizard-export-left-out li {
+    margin: 4px 0;
+}
+
 .wizard-sample-note {
     margin: 4px 0;
     padding: 6px 10px;
@@ -13701,7 +13757,7 @@ html[data-theme="dark"] .modal.wizard-modal .modal-content .wizard-kind button.w
 }
 
 /* A bookmarks import's Summary: what is left out, under the note-sized arrow the Files step's
-   kinds have (docs/ready-to-build/bookmark-import.md). */
+   kinds have (docs/design/bookmark-import.md). */
 .wizard-left-out summary {
     display: flex;
     align-items: center;
@@ -14154,7 +14210,7 @@ body.pref-animated-transitions .wizard-write-tag {
     }
 }
 
-/* Virtual folders, an experiment (docs/ready-to-build/virtual-folders.md;
+/* Virtual folders, an experiment (docs/design/virtual-folders.md;
    virtual-folders-service.js): a folder tree in the left margin, and the notes column moved
    right to make room while the toggle is on. Desktop only. */
 :root {

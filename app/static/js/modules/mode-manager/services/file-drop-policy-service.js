@@ -46,7 +46,7 @@ export const FILE_DROP = Object.freeze({
 });
 
 /**
- * What a drop of files from the desktop does (docs/ready-to-build/desktop-drops-into-folders.md).
+ * What a drop of files from the desktop does (docs/design/desktop-drops-into-folders.md).
  * `goesIntoTreeFolder`: what is dropped goes into the folder of the tree it was let go on. Files,
  * while a note is being edited, go into that note instead (`hasEditingTarget`); a folder cannot
  * go inside a note.

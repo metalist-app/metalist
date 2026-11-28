@@ -2,7 +2,7 @@ import { ApplicationState } from '../../application-state.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { actionRowHtml } from '../../modals/action-row.js';
 
-// A dropped bookmarks export (docs/ready-to-build/bookmark-import.md §5; the maintainer,
+// A dropped bookmarks export (docs/design/bookmark-import.md §5; the maintainer,
 // 2026-11-02): import the bookmarks (the default) or keep the file as a file, wherever it is
 // dropped. As the image drop's choice (image-file-insert-choice-modal-service.js) asks.
 

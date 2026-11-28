@@ -1,6 +1,6 @@
-# Virtual folders from tags (experiment)
+# Virtual folders from tags
 
-**Status:** Agreed with the maintainer 2026-11-01. **An experiment:** the maintainer will try it for a few hours and may drop it. Ready to build behind a menu toggle, **Virtual Folders**: off by default, turned on by an import (decided 2026-11-01). The folder-tag convention in §1 is worth keeping even if the tree is dropped.
+**Status:** Agreed with the maintainer 2026-11-01 as an experiment he might drop. **Kept (the maintainer, 2026-11-27):** folder tags in search, the folders tab, desktop drops, the import's prefix folder and the bookmark import were built on it. **Built**, but for two items dropped that day: a folder listing its notes inside the tree (§2), and so dragging a note from one folder in the tree to another (§4, first row). Since a click on a folder became the search (`folder-tags-in-search.md`, 2026-11-11), the notes column shows a folder's notes, and a note is filed by dragging it from the column onto a folder. Kept as the design record: the code points here by section. Moved from `docs/ready-to-build/` on 2026-11-27.
 
 Written from a read-only look at the repo; filed from `docs/inbox/` on 2026-11-01, with the references checked (§10).
 
@@ -14,11 +14,11 @@ an import turns it on), and dragging a root note from the column onto a folder (
 `folderFilters`), so a server restart keeps it (the maintainer, 2026-11-07: "my selections of
 folders or other things that affect the view need to persist across server resets"; before, it
 lived in the server's memory and a restart dropped it). The tree belongs to folder contexts (below, built 2026-11-07). The filter narrows the view, find and the current-view commands; exports and the AI read the
-search alone. Not built yet: §4's other drags, §5 renames, §6 New Folder, the new search-context icon.
+search alone. Built since (checked 2026-11-27): folder drags and the merge question (§4), renames and moves (§5, `/virtual-folders/rename` and `/move`), New Folder and Delete (§6, the tree's right-click menu), the search contexts' new icon (§2).
 
 ## Folder contexts (built 2026-11-07)
 
-(Changed 2026-11-11: the folder chosen in the tree is the context's search, `Projects/`, not a separate folder with a chip; the context is named by its search, and the chip, `folderFilters` and the `/virtual-folders/filter` route are gone: `docs/ready-to-build/folder-tags-in-search.md`. Agreed 2026-11-11, ready to build: folder contexts stop being a kind, the folders tab only shows or hides the tree, several folders in a search add results, and a folder tag implies its parent folders, rules included, replacing "no rules are added" in §1: `docs/ready-to-build/folders-tab-and-multiple-folders.md`.)
+(Changed 2026-11-11: the folder chosen in the tree is the context's search, `Projects/`, not a separate folder with a chip; the context is named by its search, and the chip, `folderFilters` and the `/virtual-folders/filter` route are gone: `docs/design/folder-tags-in-search.md`. Agreed 2026-11-11, ready to build: folder contexts stop being a kind, the folders tab only shows or hides the tree, several folders in a search add results, and a folder tag implies its parent folders, rules included, replacing "no rules are added" in §1: `docs/design/folders-tab-and-multiple-folders.md`.)
 
 Agreed with the maintainer 2026-11-07, cases 1-8, replacing §2's toggle and §3's "clicking a folder
 narrows the current search context". **A search context is a folder context or a plain search.**
@@ -67,7 +67,7 @@ narrows the current search context". **A search context is a folder context or a
 
 - Tags may contain `/` and end with one; only a leading `/` is refused, since it opens a regex in rules (`tag-token.js` `isValidTagToken`; `app/services/tag_ontology.py` `_is_valid_tag_token`). *Check* that a trailing `/` survives the tag bar, search and suggestions.
 - The Obsidian import gives each file its folder as a tag, `Projects/Client-A`, with no trailing slash (`app/services/obsidian_import/notes.py`, `folder_tag_for`). Obsidian's nested tags (`#a/b`) come in as `a/b`, so the two look identical.
-- Search matches tags exactly, never by prefix (`docs/ui/search-semantics.md`, Tag Terms; `docs/ready-to-build/import-export-launch.md` §9 item 9). This stays. (Changed 2026-11-10 for folder tags: `docs/ready-to-build/folder-tags-in-search.md` makes a term ending in `/` include the folders below it, and puts the folder in the search text instead of a chip.)
+- Search matches tags exactly, never by prefix (`docs/ui/search-semantics.md`, Tag Terms; `docs/ready-to-build/import-export-launch.md` §9 item 9). This stays. (Changed 2026-11-10 for folder tags: `docs/design/folder-tags-in-search.md` makes a term ending in `/` include the folders below it, and puts the folder in the search text instead of a chip.)
 - Tag rename exists in Edit Tag Relationships and updates rules mentioning the tag (`docs/design/ontology-rules-v1.md`).
 - View-indicator chips (date range, Notes with files, Untagged, sort) sit in the search box with an `×` (`docs/ui/controls.md`).
 - Clicking a link opens its note in the temporary reference-source context (`docs/ui/references.md`).
@@ -87,14 +87,14 @@ narrows the current search context". **A search context is a folder context or a
 - **Always visible in the left margin** while the setting is on and the current results contain folder tags. Desktop only: the side margins already hide on narrow windows. Nothing on the phone.
 - **The notes column moves right to make room** (the maintainer, 2026-11-01): with Virtual Folders on, the column sits right of center instead of centered, giving the tree more width. It moves whenever the toggle is on, whether or not the current results have folders, so a search never shifts the column (`docs/ui/interaction-principles.md`: only the person's action changes the screen; turning the toggle on is that action). How far right, and what happens on windows too narrow for both, are agreed with the other on-screen cases before code.
 - **Which folders:** those found among the current search's results; with an empty search, every folder.
-- **Expands and collapses like a file explorer:** a folder lists its subfolders first, then its notes.
-- **A folder's notes:** those carrying that folder tag themselves, each one line, drawn the way a link draws a note's first line (cut with `…`). Children that inherit the tag aren't listed; they come with their parent.
-- **Clicking a note** opens it exactly as clicking a link to it does.
+- **Expands and collapses like a file explorer:** a folder lists its subfolders. (Dropped 2026-11-27, never built: its notes listed after them. A click on the folder shows them in the notes column.)
+- ~~**A folder's notes:** those carrying that folder tag themselves, each one line, drawn the way a link draws a note's first line (cut with `…`). Children that inherit the tag aren't listed; they come with their parent.~~ Dropped 2026-11-27, never built.
+- ~~**Clicking a note** opens it exactly as clicking a link to it does.~~ Dropped with the line above.
 - An ordinary folder icon. The search-context trigger's stacked-folder icon changes, so the two don't read as one thing: **two stacked cards with a small magnifying glass on the front one** (saved searches you flip between; decided 2026-11-01 as a first try, to change later if it doesn't read). **Built 2026-11-02:** the search contexts have the cards and magnifier; the stacked folders are the virtual folders' (Show → Virtual Folders, and the pull tab that shows and hides the tree, a full-height panel whose width drags: `docs/ui/controls.md`, Pull tabs). The tree's heading reads Virtual Folders. **Folder counts under a search** (built 2026-11-02; the maintainer: a `(0)` read as an empty folder): a folder the search narrows shows the notes clicking it would show out of all it holds with no search, `(3/17)`, folders below it included; one whose notes all match shows plain `(17)`, as every folder does with no search. The top, `/`, does the same (`(54/1,240)`). A folder holding notes none of which match is dimmed (as a new folder is, without its italics) but stays in the tree, still clickable and a drop target: the search never adds or removes a folder. The count's tooltip says it in words ("3 of 17 notes match this search", "17 notes"). The server sends each folder's total beside its count (`noteTotals`, `folder_note_totals` in `app/services/virtual_folders.py`, cached apart from the search's counts so neither evicts the other); `countHtml` and `.is-unmatched` in `virtual-folders-service.js` and `main.css`. Tests: `tests/unit/test_virtual_folders.py` (the totals).
 
 ## 3. Clicking a folder filters
 
-(Replaced: since 2026-11-11 a folder clicked becomes the folder context's search, `Projects/`, with no chip: `docs/ready-to-build/folder-tags-in-search.md`. What follows is history.)
+(Replaced: since 2026-11-11 a folder clicked becomes the folder context's search, `Projects/`, with no chip: `docs/design/folder-tags-in-search.md`. What follows is history.)
 
 - **It narrows the current results to notes in exactly that folder,** shown as a view-indicator chip in the search box (`Projects/ ×`). The search text and the search context don't change; `×` removes the filter. In the list of search contexts the context is named by its search, then its folder (`journal Projects/`), or by the folder alone with no search (`Projects/`, never `(empty)`; built 2026-11-07: the server lists every tab's folder, `tabFolders`, and `search-context-label.js` names it).
 - **Exact folder only:** `Projects/` shows notes filed directly in it, not those in `Projects/Client-A/`. Subfolders are a click away in the tree.
@@ -103,7 +103,7 @@ narrows the current search context". **A search context is a folder context or a
 
 | Drag | Result |
 |---|---|
-| A note **from a folder in the tree** onto another folder | It leaves the folder it was dragged out of and joins the target; any other folder it is in stays |
+| ~~A note **from a folder in the tree** onto another folder~~ | Dropped 2026-11-27, never built: the tree lists no notes (§2) |
 | A note **from the notes column** onto a folder | "Put it in exactly this folder": all its folder tags are replaced by the target |
 | A **folder** onto another folder | Every tag starting with its path is renamed under the target: `Projects/Client-A/` into `Archive/` turns `Projects/Client-A/…` into `Archive/Client-A/…`, subfolders included, on every note |
 
@@ -113,7 +113,7 @@ narrows the current search context". **A search context is a folder context or a
 - From the notes column, only a root note can be dropped on a folder: a child inherits its parent's folder tag, so a new one would put it in two folders, not move it. A child dragged over the tree highlights no folder and says why (the maintainer, 2026-11-02).
 - **A note from the column (built 2026-11-02, decided with the maintainer the same day).** The column's own note drag (up and down reorder, sideways indent or outdent) becomes, once the pointer is over the tree, a drop into the folder under the pointer: that folder highlights (dashed outline) and the column's ghost and drop line go; back over the column it is a note drag again. No conflict: a root note can't be outdented, so dragging one left changed nothing before. The tree's top `/` (or its empty space) means no folder. The folder the note is in already, alone, doesn't highlight (nor the top for a note in no folder). Released, the note's folder tags are replaced by the target (`file_note_in_folder`, `POST /virtual-folders/file-note`), one undo step; its place in the one global list stays (not chosen: moving it above the folder's first note, which would make it jump in views that still show it, breaking the global list's logic). The target's count updates at once. Under a folder filter the note leaves the column, the note above still, the note below closing the gap; in a view that still shows it, nothing moves. A floating message says "Moved to `Projects/Client-A/`" (or "Moved out of every folder") with **Undo**, until the next key or click (`docs/ui/floating-messages.md`); ⌘Z undoes it too. Code: `noteDropAt` / `dropNoteOnFolder` in `virtual-folders-service.js`, called from the note drag in `mouse-events.js`; tests: `tests/unit/test_virtual_folders.py`, `scripts/browser-folder-note-drag-regressions.mjs` (suite `folder-note-drag`).
 - A folder tag typed on a child note in the tag bar is allowed (the maintainer, 2026-11-02): an ordinary tag, the child then in both folders, its parent's and the typed one (§7). Only drags are limited to root notes.
-- Files and folders dropped from the desktop onto a folder (files tagged with it, a folder through the import walkthrough under it): `docs/ready-to-build/desktop-drops-into-folders.md`.
+- Files and folders dropped from the desktop onto a folder (files tagged with it, a folder through the import walkthrough under it): `docs/design/desktop-drops-into-folders.md`.
 - A locked root note (multi-view) follows the existing rules: tag changes to it are refused like any other edit to it.
 
 ## 5. Renaming folders

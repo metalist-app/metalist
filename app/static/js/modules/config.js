@@ -75,6 +75,9 @@ export const CONFIG = {
             FLOATING: (noteId) => `${API_NOTES_BASE}/${encodeURIComponent(noteId)}/floating`,
             PREVIEW: (noteId) => `${API_NOTES_BASE}/${encodeURIComponent(noteId)}/preview`,
             EXPORT_HTML: `${API_NOTES_BASE}/export-html`,
+            EXPORT_MARKDOWN: `${API_NOTES_BASE}/export-markdown`,
+            EXPORT_MARKDOWN_FACTS: `${API_NOTES_BASE}/export-markdown-facts`,
+            EXPORT_MARKDOWN_PREVIEW: `${API_NOTES_BASE}/export-markdown-preview`,
             PASTE_SIBLING: (targetNoteId) => `${API_NOTES_BASE}/paste-sibling/${targetNoteId}`,
             PASTE_CHILD: (targetNoteId) => `${API_NOTES_BASE}/paste-child/${targetNoteId}`,
             UNDO: `${API_NOTES_BASE}/undo`,
@@ -262,6 +265,7 @@ export const CONFIG = {
             CHAT: `${API_AI_BASE}/chat`,
             SUMMARIZE: `${API_AI_BASE}/chat/summarize`,
             HISTORY_METER: `${API_AI_BASE}/history-meter`,
+            TEXT_COUNTS: `${API_AI_BASE}/chat/text-counts`,
             MENU_RESULT: `${API_AI_BASE}/menu-result`,
             COPY_MESSAGE: (messageId) => `${API_AI_BASE}/messages/${messageId}/copy`,
         }

@@ -1,10 +1,10 @@
 # The folders tab only shows the tree, and several folders add results
 
-**Status:** Agreed with the maintainer 2026-11-11. Built 2026-11-11: tests `tests/unit/test_folders_tab.py`, `test_multiple_folders.py`, `scripts/browser-folder-context-regressions.mjs`. Folded into `docs/ui/search-semantics.md` (folder terms), `docs/ui/state-handling.md` (the tree belongs to the view), `docs/design/ontology-rules-v1.md` (parent folders) and the search and notes help; it stays here beside `virtual-folders.md`, the experiment it changes.
+**Status:** Agreed with the maintainer 2026-11-11. Built 2026-11-11: tests `tests/unit/test_folders_tab.py`, `test_multiple_folders.py`, `scripts/browser-folder-context-regressions.mjs`. Folded into `docs/ui/search-semantics.md` (folder terms), `docs/ui/state-handling.md` (the tree belongs to the view), `docs/design/ontology-rules-v1.md` (parent folders) and the search and notes help. Kept as the design record: the code points here by section. Moved from `docs/ready-to-build/` on 2026-11-27; `virtual-folders.md`, the experiment it changes, is still there.
 
 Written from a read-only look at the repo. Check the code references before relying on them.
 
-Changes: `docs/ready-to-build/virtual-folders.md`, "Folder contexts" (folder contexts as a kind, and what the folders tab does) and "no rules are added"; and `docs/ready-to-build/folder-tags-in-search.md` §3 (two folders mark none).
+Changes: `docs/design/virtual-folders.md`, "Folder contexts" (folder contexts as a kind, and what the folders tab does) and "no rules are added"; and `docs/design/folder-tags-in-search.md` §3 (two folders mark none).
 
 ---
 
@@ -70,7 +70,7 @@ Changes: `docs/ready-to-build/virtual-folders.md`, "Folder contexts" (folder con
 
 ## 8. Update the docs
 
-`docs/ready-to-build/virtual-folders.md` ("Folder contexts"), `folder-tags-in-search.md` §3, `docs/ui/search-semantics.md` (folder terms), `docs/design/ontology-rules-v1.md` (folders imply their parents), `docs/ui/state-handling.md` (the exception goes), the search help, and the browser suites written for folder contexts.
+`docs/design/virtual-folders.md` ("Folder contexts"), `folder-tags-in-search.md` §3, `docs/ui/search-semantics.md` (folder terms), `docs/design/ontology-rules-v1.md` (folders imply their parents), `docs/ui/state-handling.md` (the exception goes), the search help, and the browser suites written for folder contexts.
 
 ## 9. Checked against the code (2026-11-11, when filed)
 

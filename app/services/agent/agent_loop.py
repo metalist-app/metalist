@@ -332,6 +332,7 @@ class AgentLoopMixin:
             on_request=lambda wire_request: self._record_wire_request(
                 run=run, purpose=InferencePurpose.AGENT_TURN, attempt=1, max_attempts=1,
                 wire_request=wire_request),
+            text_meter=run.text_meter,
         ):
             if is_waiting_for_provider:
                 is_waiting_for_provider = False

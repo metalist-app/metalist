@@ -13,6 +13,8 @@ import sysconfig
 import threading
 from uuid import UUID, uuid4
 
+import psutil
+
 from app.data_directory import resolve_data_directory
 from app.server_runtime import CHOSEN_BIND_HOST_ENV_NAME
 from app.services.exception_capture import CapturedExceptionContext
@@ -98,8 +100,14 @@ def write_job(record: dict[str, object]) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _this_process_started_at() -> float:
+    """When this MetaList started, on the clock a file's modification time is on."""
+    return psutil.Process(os.getpid()).create_time()
+
+
 def read_job(job_id: str) -> dict[str, object]:
-    record = json.loads(job_path(job_id).read_text(encoding='utf-8'))
+    record_path = job_path(job_id)
+    record = json.loads(record_path.read_text(encoding='utf-8'))
     if not (isinstance(record, dict) and record['job_id'] == job_id):
         raise RuntimeError(f'Update job record {job_id} is not a job record for this id')
     if record['status'] not in {'queued', 'preparing', 'installing', 'complete', 'failed'}:
@@ -109,6 +117,15 @@ def read_job(job_id: str) -> dict[str, object]:
     _release_version_key(record['target_version'])
     if record['status'] == 'installing' and _release_version_key(__version__) >= _release_version_key(record['target_version']):
         record = dict(record, status='complete', message=f'MetaList {__version__} is ready. Reload to continue.')
+    elif record['status'] == 'installing' and _this_process_started_at() > record_path.stat().st_mtime:
+        # The installer runs detached once every vault has stopped, and starts MetaList again
+        # only after it installed. This MetaList started after the install began and is still
+        # below its version: the install failed, and nothing else would ever say so. The job
+        # stayed `installing` and refused every later update as "already in progress" until its
+        # file was deleted by hand (found 2026-11-11).
+        record = dict(record, status='failed',
+                      message=f"Version {record['target_version']} was not installed: MetaList started again at "
+                              f'{__version__}. See the update log, then try again.')
     elif record['status'] in {'queued', 'preparing'} and not _is_process_running(pid=record['pid']):
         record = dict(record, status='failed', message='The update process stopped unexpectedly. See the update log.')
     return record

@@ -351,7 +351,7 @@ def test_a_refused_deletion_in_a_view_deletes_no_file(vault_with_files: NoteStor
 
 
 # A root note dragged from the column onto a folder ends up in exactly that folder; dropped
-# on the top, in none (docs/ready-to-build/virtual-folders.md §4).
+# on the top, in none (docs/design/virtual-folders.md §4).
 @pytest.mark.parametrize(("tags", "folder", "refiled"), [
     ("work", "Projects/", "work Projects/"),
     ("work Archive/", "Projects/", "work Projects/"),

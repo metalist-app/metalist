@@ -13,6 +13,8 @@ from app.api.routes.app_updates import router
 from app.services import app_updates, app_update_worker, self_update
 from app.services.client_state_service import _validate_client_preferences, ClientStateValidationError
 
+_STARTED_LATER_SECONDS = 60.0
+
 
 @pytest.fixture
 def installation(monkeypatch, tmp_path):
@@ -155,3 +157,47 @@ def test_notification_preference_requires_a_release_version():
     assert _validate_client_preferences({'pref.update_notice_version': '0.6.3'}) == {'pref.update_notice_version': '0.6.3'}
     with pytest.raises(ClientStateValidationError):
         _validate_client_preferences({'pref.update_notice_version': 'garbage'})
+
+
+def _job_left_installing(monkeypatch) -> dict:
+    record = app_updates.create_update_job('0.6.3')
+    monkeypatch.setattr(app_update_worker, 'schedule_self_update',
+                        Mock(return_value=SimpleNamespace(update_scheduled=True, message='Restarting')))
+    app_update_worker.run_update(record['job_id'])
+    return record
+
+
+def test_an_install_that_failed_no_longer_blocks_every_later_update(installation, monkeypatch):
+    """The installer runs detached after every vault has stopped. When it fails it starts nothing
+    again, and the job stayed `installing` for good: MetaList, started again by hand at the version
+    it had, refused every update as "already in progress" until a file was deleted by hand (found
+    2026-11-11, unbounded-growth audit). A MetaList started after the install began, still below
+    the version it was to install, shows that the install did not happen."""
+    record = _job_left_installing(monkeypatch)
+    written_at = app_updates.job_path(record['job_id']).stat().st_mtime
+    monkeypatch.setattr(app_updates, '_this_process_started_at', lambda: written_at + _STARTED_LATER_SECONDS)
+
+    failed = app_updates.read_job(record['job_id'])
+
+    assert failed['status'] == 'failed'
+    assert 'was not installed' in failed['message']
+    assert app_updates.create_update_job('0.6.3')['job_id'] != record['job_id']
+
+
+def test_an_install_under_way_still_holds_later_updates_back(installation, monkeypatch):
+    record = _job_left_installing(monkeypatch)
+    written_at = app_updates.job_path(record['job_id']).stat().st_mtime
+    monkeypatch.setattr(app_updates, '_this_process_started_at', lambda: written_at - _STARTED_LATER_SECONDS)
+
+    assert app_updates.read_job(record['job_id'])['status'] == 'installing'
+    with pytest.raises(app_updates.AppUpdateRejected, match='already'):
+        app_updates.create_update_job('0.6.3')
+
+
+def test_an_install_that_succeeded_is_complete_whenever_metalist_started(installation, monkeypatch):
+    record = _job_left_installing(monkeypatch)
+    written_at = app_updates.job_path(record['job_id']).stat().st_mtime
+    monkeypatch.setattr(app_updates, '_this_process_started_at', lambda: written_at + _STARTED_LATER_SECONDS)
+    monkeypatch.setattr(app_updates, '__version__', '0.6.3')
+
+    assert app_updates.read_job(record['job_id'])['status'] == 'complete'

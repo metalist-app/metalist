@@ -1,8 +1,10 @@
-import { ApplicationState } from '../application-state.js';
+import { ApplicationState, stateValuesEqual } from '../application-state.js';
 import { NotesAPI } from '../api-client.js';
 import { WizardModal } from './wizard-modal.js';
 import { importChoices, importSteps } from './import-wizard-steps.js';
 import { forgetTypedSecrets, newVaultChoices, newVaultSteps } from './new-vault-steps.js';
+import { markdownExportChoices } from './markdown-export-choices.js';
+import { markdownExportSteps } from './markdown-export-steps.js';
 
 // The two wizards (PLAN.md, phase 2): Import, and Create Vault with the new vault's setup.
 
@@ -40,8 +42,9 @@ export class ImportWizard extends WizardModal {
         if (presetChoices !== null && typeof presetChoices !== 'object') {
             throw new Error('ImportWizard.setPresetChoices requires choices or null');
         }
-        // Owned state refuses a change to the value it has.
-        if (this._presetChoices !== presetChoices) {
+        // Owned state refuses a change to the value it has, by value: the same bookmarks file
+        // dropped twice brings equal choices in a new object (2026-11-27, a fatal error).
+        if (!stateValuesEqual(this._presetChoices, presetChoices)) {
             this._presetChoices = presetChoices;
         }
     }
@@ -52,7 +55,7 @@ export class ImportWizard extends WizardModal {
     }
 
     // A dropped folder's files copied to the server's holding folder go with the walkthrough,
-    // cancelled or imported (docs/ready-to-build/desktop-drops-into-folders.md).
+    // cancelled or imported (docs/design/desktop-drops-into-folders.md).
     onClose() {
         super.onClose();
         const uploadId = this.choices.uploadId;
@@ -100,5 +103,34 @@ export class NewVaultWizard extends WizardModal {
     onClose() {
         super.onClose();
         forgetTypedSecrets();
+    }
+}
+
+// Export as Markdown (docs/design/markdown-export.md, "The walkthrough"): of a note with its
+// children, or of the view, whichever it was opened for.
+export class MarkdownExportWizard extends WizardModal {
+    constructor(services) {
+        super('markdownExportWizard', 'markdown-export-wizard', {
+            title: 'Export as Markdown', steps: markdownExportSteps(), commitLabel: 'Export', services,
+        });
+        // What this opening exports, with every question at its default; null until it is set.
+        this._startChoices = null;
+        ApplicationState.own(this, 'MarkdownExportWizard', new.target === MarkdownExportWizard);
+    }
+
+    /** What the next opening exports: noteId (null: the view) and what it holds (facts). */
+    setExport(noteId, facts) {
+        const choices = markdownExportChoices(noteId, facts);
+        // The same export opened again has equal choices, which owned state refuses to set.
+        if (!stateValuesEqual(this._startChoices, choices)) {
+            this._startChoices = choices;
+        }
+    }
+
+    initialChoices() {
+        if (this._startChoices === null) {
+            throw new Error('MarkdownExportWizard.setExport comes before it opens');
+        }
+        return this._startChoices;
     }
 }

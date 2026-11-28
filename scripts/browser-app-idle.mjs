@@ -7,6 +7,7 @@
 // every load of the page. Times are Date.now(), so the suite's clock compares.
 export async function installRequestMonitor(page) {
   inputsWaitUntilFree(page);
+  answerLeaveBoxes(page);
   await page.evaluateOnNewDocument(() => {
     // lastActivityAt: when a request last started or ended, or a wait last
     // saw MetaList busy.
@@ -424,6 +425,32 @@ function inputsWaitUntilFree(page) {
     if (clicksUnderWay === 0) await untilFreeForInput(page, 'mouse.down');
     return mouseDown(...given);
   };
+}
+
+// A page closed or reloaded with unsaved typing asks "Leave site?" first (leaving-events.js),
+// and the navigation waits for the answer. A suite that reloads means to leave, so the box is
+// answered Leave, and counted, so the leaving suite can say whether it appeared
+// (leaveBoxesAnswered); that suite also answers one Stay (answerNextLeaveBoxStay).
+const leaveBoxes = new WeakMap();
+
+function answerLeaveBoxes(page) {
+  const boxes = {answered: 0, staysNext: false};
+  leaveBoxes.set(page, boxes);
+  page.on('dialog', dialog => {
+    if (dialog.type() !== 'beforeunload') return;
+    const stays = boxes.staysNext;
+    boxes.staysNext = false;
+    boxes.answered += 1;
+    void (stays ? dialog.dismiss() : dialog.accept());
+  });
+}
+
+export function leaveBoxesAnswered(page) {
+  return leaveBoxes.get(page).answered;
+}
+
+export function answerNextLeaveBoxStay(page) {
+  leaveBoxes.get(page).staysNext = true;
 }
 
 // For a step that clicks on purpose while MetaList is busy (a second click during a command, a

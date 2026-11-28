@@ -428,6 +428,11 @@ def _first_line_title(note_id: str) -> str:
     return ""
 
 
+def note_first_line_title(note_id: str) -> str:
+    """A note's first line as plain text, never a password (''): what names it in an export."""
+    return _first_line_title(note_id)
+
+
 def _shows_heading(*, title: str, root_ids: list[str]) -> bool:
     """A title heads the page unless blank, or the first note says it already."""
     heading = " ".join(title.split())

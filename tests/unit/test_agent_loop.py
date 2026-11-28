@@ -21,6 +21,7 @@ from app.services.agent.web_actions import NoteTextGuard
 from app.services.agent.web_evidence import web_evidence_store
 from app.services.agent.web_fetch import WebPageFetchResult
 from app.services.agent.web_settings import AgentWebSettings
+from app.services.agent.text_meter import NOT_COUNTED, pieces_sent
 from app.services.bulk_operation import bulk_operation_guard
 from test_agent_scoped_runtime import _runtime, _snapshot
 
@@ -79,7 +80,7 @@ class _StubTagging:
 def _run_agent(model: _ScriptedModel, *, web_mode: str, message: str, tagging, on_event) -> list[dict[str, object]]:
     async def collect() -> list[dict[str, object]]:
         events = []
-        async for event in _runtime(model).stream_agent(earlier_actions=[], 
+        async for event in _runtime(model).stream_agent(text_meter=NOT_COUNTED, earlier_actions=[], 
             session_key="session-1", base_url="https://api.openai.com/v1", selected_model="gpt-5.6-sol",
             thinking_level="low", canonical_messages=[{"role": "user", "content": message}],
             prompts=DEFAULT_AGENT_PROMPTS, skills=DEFAULT_AGENT_SKILLS,
@@ -128,6 +129,59 @@ def test_a_help_question_looks_up_help_then_answers_from_it() -> None:
     assert "open_web_pages" not in model.tool_names[0]
     assert model.conversations[0][0]["content"].startswith("You are MetaList's assistant")
     assert model.conversations[0][-1] == {"role": "user", "content": "What's new in 0.26.1?"}
+
+
+class _RecordingMeter:
+    """Counts as a conversation does (text_meter.py): each piece of text once."""
+
+    def __init__(self) -> None:
+        self.requests = 0
+        self.sent_by_digest: dict[str, int] = {}
+        self.text_received = ""
+
+    def sent(self, messages) -> None:
+        self.requests += 1
+        for piece in pieces_sent(messages):
+            self.sent_by_digest[piece.digest] = piece.size_bytes
+
+    def received(self, text: str) -> None:
+        self.text_received += text
+
+
+def test_an_answer_in_two_steps_counts_its_question_and_what_it_read_once() -> None:
+    """docs/ui/ai-chat.md, "How much text a chat has sent": the second request sends the
+    question again with the help that was read; each counts once, the instructions never."""
+    model = _ScriptedModel([
+        _turn("", [("lookup_metalist_help", {"topics": ["releases"]})]),
+        _turn("0.26.1 made |large vaults faster.", []),
+    ])
+    meter = _RecordingMeter()
+
+    async def collect() -> None:
+        async for _event in _runtime(model).stream_agent(
+            text_meter=meter, earlier_actions=[],
+            session_key="session-1", base_url="https://api.openai.com/v1", selected_model="gpt-5.6-sol",
+            thinking_level="low", canonical_messages=[{"role": "user", "content": "What's new in 0.26.1?"}],
+            prompts=DEFAULT_AGENT_PROMPTS, skills=DEFAULT_AGENT_SKILLS,
+            retrieval_settings=AgentRetrievalSettings(max_page_approximate_tokens=50_000),
+            web_settings=AgentWebSettings(mode="none"), frozen_scope=_snapshot(large_tail=False),
+            tagging_run=None,
+        ):
+            pass
+
+    asyncio.run(collect())
+
+    assert meter.requests == len(model.conversations) == 2
+    last = model.conversations[1]
+    question = [message for message in last if message["role"] == "user"]
+    read = [message for message in last if message["role"] == "tool"]
+    assert len(read) == 1 and question[-1]["content"] == "What's new in 0.26.1?"
+    expected = sum(len(str(message["content"]).encode("utf-8")) for message in question + read)
+    assert sum(meter.sent_by_digest.values()) == expected
+    assert last[0]["role"] == "system"
+    assert pieces_sent([{**last[0], "role": "user"}])[0].digest not in meter.sent_by_digest
+    # Received: the tool it asked for, then its answer.
+    assert meter.text_received == 'lookup_metalist_help{"topics": ["releases"]}0.26.1 made large vaults faster.'
 
 
 def test_notes_found_by_tools_become_citable_and_references_only_grow() -> None:
@@ -355,7 +409,7 @@ def test_a_selected_note_tree_over_the_evidence_limit_is_never_sent() -> None:
             SelectedTreeNote("child-a", "parent", "LARGE " * 1000, "")), unavailable_reason=""))
 
     async def collect() -> None:
-        async for _event in _runtime(model).stream_agent(earlier_actions=[], 
+        async for _event in _runtime(model).stream_agent(text_meter=NOT_COUNTED, earlier_actions=[], 
             session_key="session-1", base_url="https://api.openai.com/v1", selected_model="gpt-5.6-sol",
             thinking_level="low", canonical_messages=[{"role": "user", "content": "Explain"}],
             prompts=DEFAULT_AGENT_PROMPTS, skills=DEFAULT_AGENT_SKILLS,
@@ -406,7 +460,7 @@ def test_summarizing_an_empty_view_asks_nothing_and_says_so(monkeypatch) -> None
     model = _ScriptedModel([_turn("", [("summarize_view", {"continues_failed_summary": False})]), _turn("This view has no notes to summarize.", [])])
 
     async def collect():
-        return [event async for event in _runtime(model).stream_agent(earlier_actions=[], 
+        return [event async for event in _runtime(model).stream_agent(text_meter=NOT_COUNTED, earlier_actions=[], 
             session_key="session-1", base_url="https://api.openai.com/v1", selected_model="gpt-5.6-sol",
             thinking_level="low", canonical_messages=[{"role": "user", "content": "Summarize my notes."}],
             prompts=DEFAULT_AGENT_PROMPTS, skills=DEFAULT_AGENT_SKILLS,
@@ -427,7 +481,7 @@ def test_contextual_mode_tells_the_model_which_note_addresses_it_may_now_open(mo
     model = _ScriptedModel([_turn("", [("read_view_notes", {"note_ids": ["child-a"]})]), _turn("Done.", [])])
 
     async def collect():
-        return [event async for event in _runtime(model).stream_agent(earlier_actions=[], 
+        return [event async for event in _runtime(model).stream_agent(text_meter=NOT_COUNTED, earlier_actions=[], 
             session_key="session-1", base_url="https://api.openai.com/v1", selected_model="gpt-5.6-luna",
             thinking_level="low", canonical_messages=[{"role": "user", "content": "Open my report link"}],
             prompts=DEFAULT_AGENT_PROMPTS, skills=DEFAULT_AGENT_SKILLS,
@@ -470,6 +524,7 @@ def test_the_model_sees_its_record_of_earlier_answers() -> None:
 
     async def collect(earlier_actions):
         return [event async for event in _runtime(model).stream_agent(
+            text_meter=NOT_COUNTED,
             earlier_actions=earlier_actions,
             session_key="session-1", base_url="https://api.openai.com/v1", selected_model="gpt-5.6-sol",
             thinking_level="low", canonical_messages=[
@@ -540,7 +595,7 @@ def test_a_tool_that_extracts_note_text_says_how_much_on_its_line() -> None:
     ])
 
     async def collect():
-        return [event async for event in _runtime(model).stream_agent(earlier_actions=[],
+        return [event async for event in _runtime(model).stream_agent(text_meter=NOT_COUNTED, earlier_actions=[],
             session_key="session-1", base_url="https://api.openai.com/v1", selected_model="gpt-5.6-luna",
             thinking_level="low", canonical_messages=[{"role": "user", "content": "Find child alpha"}],
             prompts=DEFAULT_AGENT_PROMPTS, skills=DEFAULT_AGENT_SKILLS,

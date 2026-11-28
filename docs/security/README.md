@@ -41,7 +41,7 @@ in `app/encryption_audit.py`.
 A folder dropped on the page for import is encrypted while it waits, with or
 without a vault password: its ticked files are kept under random names, with
 their keys and real paths only in the server's memory, in a holding folder in the data
-directory (`import-uploads/`, `app/services/import_uploads.py`) until the
+directory (`import-uploads-by-vault/<vault>/`, each vault's own since 2026-11-27, `app/services/import_uploads.py`) until the
 import walkthrough closes (cancelled or imported), the vault locks or the server restarts.
 
 Structural and operational metadata remain readable: note IDs, hierarchy/order,

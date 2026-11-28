@@ -1069,7 +1069,7 @@ function measureDragGhostRect(noteElement) {
 
 function renderMoveDragIndicators(context, pointerTarget) {
     // Over the virtual folders' tree the drag is a drop into the folder under the pointer: the
-    // folder highlights and the column shows no drop (docs/ready-to-build/virtual-folders.md §4).
+    // folder highlights and the column shows no drop (docs/design/virtual-folders.md §4).
     const folderDrop = noteDropAt(pointerTarget, DOMUtils.getNoteById(context.noteId));
     showNoteDropTarget(folderDrop === null ? null : folderDrop.row);
     if (folderDrop !== null) {
@@ -2240,7 +2240,7 @@ function handleBacklinksLinkClick(event) {
 }
 
 // A link that opens a search (search_links.py): the search context with the same terms, or a new
-// one; the context you were in is left as it was (docs/ready-to-build/search-links.md §3).
+// one; the context you were in is left as it was (docs/design/search-links.md §3).
 function handleSearchLinkClick(event) {
     const link = event.target instanceof Element ? event.target.closest('.note-search-link') : null;
     if (link === null) {

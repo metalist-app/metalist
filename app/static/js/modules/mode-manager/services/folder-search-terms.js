@@ -1,4 +1,4 @@
-// The folders a search chooses, as the tree marks them (docs/ready-to-build/folders-tab-and-multiple-folders.md
+// The folders a search chooses, as the tree marks them (docs/design/folders-tab-and-multiple-folders.md
 // §5; the server's virtual_folders.chosen_folders_of): every positive folder term (a term ending in /),
 // in every OR clause, once each by case, A to Z; none for the top (`/`). Quoted text is text.
 

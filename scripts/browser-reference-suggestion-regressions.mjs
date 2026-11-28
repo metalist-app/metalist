@@ -247,9 +247,12 @@ async function isEditing(page) {
   });
 }
 
-// Puts the holder back to its one word, editing it with the caret at the end.
+// Puts the holder back to its one word, editing it with the caret at the end. Edit mode is
+// left first, every Escape it takes (the first may only close the suggestions): a page left
+// with typing not yet saved sends it as it goes (leaving-events.js), and that typing would
+// land on the holder after the reset (GitHub, 2026-11-27).
 async function resetHolder(page, ids) {
-  if (await isEditing(page)) await leaveEditing(page);
+  while (await isEditing(page)) await leaveEditing(page);
   await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     await NotesAPI.saveNote(id, '<div>Holder</div>', '');

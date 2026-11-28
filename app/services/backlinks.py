@@ -49,7 +49,7 @@ def list_backlinks_for_note(target_note_id: str, source_note_ids: Optional[Set[s
 
 def _most_recently_edited_first(record: NoteRecord) -> Tuple[bool, float]:
     """The Backlinks page lists the notes most recently edited first (decided with the maintainer
-    2026-11-13; docs/ready-to-build/reference-cards.md §3). A note never edited since edit times
+    2026-11-13; docs/design/reference-cards.md §3). A note never edited since edit times
     were kept comes after them; the sort is stable, so ties keep the notes' order in the tree."""
     if record.updated_at is None:
         return (True, 0.0)

@@ -1,6 +1,6 @@
 # Dropping files and folders from the desktop
 
-**Status:** Agreed with the maintainer 2026-11-02. Ready to build. Builds on the folder tree (`docs/ready-to-build/virtual-folders.md`), the folder-of-files import (`docs/ready-to-build/folder-import-and-file-previews.md`), the import prefix folder, and dragging a note into a folder (`drag-note-into-folder`, handed over the same day). Links dragged from a browser join these drops: `docs/ready-to-build/dropped-links.md` (2026-11-02).
+**Status:** Agreed with the maintainer 2026-11-02. **Built 2026-11-02** (below). Two leftovers matter only for a hosted MetaList and are future plans, not open work (the maintainer, 2026-11-27; `docs/future-plans/resumable-uploads.md`, "From the folder import"): a Choose Folder… button that picks a folder from the browser without a drop, and resuming an interrupted upload. Kept as the design record: the code points here by section. Moved from `docs/ready-to-build/` on 2026-11-27. Builds on the folder tree (`docs/design/virtual-folders.md`), the folder-of-files import (`docs/design/folder-import-and-file-previews.md`), the import prefix folder, and dragging a note into a folder (`drag-note-into-folder`, handed over the same day). Links dragged from a browser join these drops: `docs/ui/paste-sanitization.md, "A link dropped from a browser"` (2026-11-02).
 
 Written from a read-only look at the repo. Check the code references before relying on them.
 
@@ -61,7 +61,7 @@ Written from a read-only look at the repo. Check the code references before rely
 1. Files dropped on a tree folder come in as a column drop does, tagged with that folder.
 2. A folder dropped on a tree folder or the column opens the walkthrough on Any folder with the right prefix, and imports through it.
 3. On hosted, the walkthrough can take its folder from a drop or a browser folder picker.
-4. `docs/ready-to-build/virtual-folders.md` and `folder-import-and-file-previews.md` describe it; tests cover files on a folder, a folder on a folder, a folder on the column, and an empty folder.
+4. `docs/design/virtual-folders.md` and `folder-import-and-file-previews.md` describe it; tests cover files on a folder, a folder on a folder, a folder on the column, and an empty folder.
 
 ## 7. Still open
 

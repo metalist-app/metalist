@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from http import HTTPStatus
+import json
 import urllib.parse
 from collections.abc import Mapping
 from datetime import date, datetime, timezone
@@ -9,7 +10,7 @@ from typing import Annotated, Dict
 import httpx
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from app.api.note_requests import (
@@ -165,6 +166,7 @@ from app.usecases.redo import CmdRedo
 from app.services.sync import get_current_sync_uuid
 from app.config import MAX_SEARCH_SUGGESTIONS
 from app.config import MAX_TAG_SUGGESTIONS
+from app.config import ACTIVE_NAMESPACE
 from app.config import VERSION
 from app.services.view_cache import view_cache
 from app.services.view_diff import generate_diff_ops
@@ -196,6 +198,10 @@ from app.services.html_export import build_notes_export_document
 from app.services.html_export import default_export_title
 from app.services.html_export import exported_credential_counts
 from app.services.html_export import build_notes_export_filename
+from app.services.markdown_export.document import LAYOUTS, METADATA_CHOICES, ExportOptions
+from app.services.markdown_export.vault_export import (
+    PREVIEW_FOCUSES, ExportScope, build_markdown_export, export_facts, preview_markdown,
+)
 from app.services.note_fullscreen import build_file_preview_markup, build_note_fullscreen_markup, build_note_preview_markup
 from app.services.link_titles import link_title_store
 from app.services.search_index import search_index
@@ -676,7 +682,7 @@ def update_tab_untagged_view(payload: UpdateTabUntaggedViewRequest, view_id: Vie
 @transactional_route
 def search_context_for_search(payload: SearchContextForSearchRequest, view_id: ViewId) -> Dict[str, object]:
     """The search context a search link switches to: the one with the same terms, else none
-    (found false), and the browser opens a new one (docs/ready-to-build/search-links.md §3)."""
+    (found false), and the browser opens a new one (docs/design/search-links.md §3)."""
     tab_id = tab_state_store.search_context_with_search(view_id=view_id, search=payload["search"])
     return {"tabId": tab_id, "found": tab_id != ""}
 
@@ -1295,6 +1301,124 @@ def export_notes_html(request: Request) -> Response:
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quoted_filename}",
             "X-MetaList-Export": "notes-html-v1",
+        },
+    )
+
+
+# --- The Markdown export (docs/design/markdown-export.md) --------------------------------------
+
+_TRUE_OR_FALSE = {"true": True, "false": False}
+
+
+def _flag_param(request: Request, name: str) -> bool:
+    value = _required_query_param(request, name)
+    if value not in _TRUE_OR_FALSE:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=f"{name} query parameter must be 'true' or 'false'")
+    return _TRUE_OR_FALSE[value]
+
+
+def _choice_param(request: Request, name: str, choices: tuple[str, ...]) -> str:
+    value = _required_query_param(request, name)
+    if value not in choices:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=f"{name} query parameter must be one of {list(choices)}")
+    return value
+
+
+def _markdown_export_scope(request: Request, *, context: str) -> ExportScope:
+    """The note with its children, or the view as its tab shows it (search, sort order, kind)."""
+    search_query = _required_query_param(request, "search_query")
+    tab_id = _required_query_param(request, "tab_id")
+    if tab_id == "":
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="tab_id query parameter is required")
+    note_id = _optional_note_id_param(request)
+    if note_id is not None:
+        _require_note_present(note_id, context=context)
+    normalized_search: str | None = search_query
+    if search_query == "":
+        normalized_search = None
+    return ExportScope(
+        search=normalized_search, sort_mode=_resolve_tab_sort_mode(tab_id),
+        date_filter=_resolve_tab_date_filter(tab_id), file_filter=_resolve_tab_file_filter(tab_id),
+        is_untagged_view=_flag_param(request, "is_untagged_view"), root_note_id=note_id,
+    )
+
+
+def _markdown_export_options(request: Request) -> ExportOptions:
+    return ExportOptions(
+        layout=_choice_param(request, "layout", LAYOUTS),
+        shows_tags=_flag_param(request, "shows_tags"),
+        hidden_metadata=_choice_param(request, "hidden_metadata", METADATA_CHOICES),
+        copies_embeds=_flag_param(request, "copies_embeds"),
+        one_file_per_root=_flag_param(request, "one_file_per_root"),
+    )
+
+
+@router.get("/notes/export-markdown-facts")
+@serialized_read_route
+def export_markdown_facts(request: Request) -> Dict[str, object]:
+    """What a Markdown export of a note or of the view would hold, so its walkthrough asks
+    only what applies: no embeds, no question about embeds."""
+    token = _require_bearer_token(request)
+    scope = _markdown_export_scope(request, context="notes.export-markdown-facts")
+    facts = export_facts(scope, token=token)
+    search_text = ""
+    if scope.search is not None:
+        search_text = scope.search
+    return {
+        "title": default_export_title(search=search_text, is_untagged_view=scope.is_untagged_view,
+                                      root_note_id=scope.root_note_id),
+        "root_count": facts.root_count, "note_count": facts.note_count,
+        "notes_with_children": facts.notes_with_children, "tagged_notes": facts.tagged_notes,
+        "embed_count": facts.embed_count, "password_count": facts.password_count,
+        "file_count": facts.file_count, "file_bytes": facts.file_bytes,
+        "inline_image_count": facts.inline_image_count,
+    }
+
+
+@router.get("/notes/export-markdown-preview")
+@serialized_read_route
+def export_markdown_preview(request: Request) -> Dict[str, object]:
+    """A few of the export's own notes as the chosen options would write them, beside a
+    choice of the walkthrough."""
+    token = _require_bearer_token(request)
+    scope = _markdown_export_scope(request, context="notes.export-markdown-preview")
+    markdown = preview_markdown(
+        scope=scope, options=_markdown_export_options(request),
+        focus=_choice_param(request, "focus", PREVIEW_FOCUSES),
+        includes_files=_flag_param(request, "includes_files"),
+        includes_passwords=_flag_param(request, "includes_passwords"),
+        token=token, exported_at=datetime.now().astimezone(),
+    )
+    return {"markdown": markdown}
+
+
+@router.get("/notes/export-markdown")
+@serialized_read_route
+def export_notes_markdown(request: Request) -> StreamingResponse:
+    """The export: one `.md` file, or a `.zip` when it has files beside it or one file per root
+    note. Its summary (what it holds and what it left out) rides in a header, for the
+    walkthrough's last screen."""
+    token = _require_bearer_token(request)
+    scope = _markdown_export_scope(request, context="notes.export-markdown")
+    # A MetaList run without a named vault says nothing about one in the file.
+    vault_name = ""
+    if ACTIVE_NAMESPACE is not None:
+        vault_name = ACTIVE_NAMESPACE
+    export = build_markdown_export(
+        scope=scope, options=_markdown_export_options(request), title=_required_query_param(request, "title"),
+        vault=vault_name, exported_at=datetime.now().astimezone(),
+        includes_files=_flag_param(request, "includes_files"),
+        includes_passwords=_flag_param(request, "includes_passwords"), token=token,
+    )
+    return StreamingResponse(
+        export.chunks,
+        media_type=export.media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(export.file_name)}",
+            "X-MetaList-Export": "notes-markdown-v1",
+            # ASCII only: a header cannot hold a tag's own letters.
+            "X-MetaList-Export-Summary": json.dumps(export.summary, ensure_ascii=True),
+            "Cache-Control": "no-store",
         },
     )
 

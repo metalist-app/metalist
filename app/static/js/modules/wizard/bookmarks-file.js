@@ -1,6 +1,6 @@
 import { NotesAPI } from '../api-client.js';
 
-// A browser's bookmarks export (docs/ready-to-build/bookmark-import.md): recognized by its
+// A browser's bookmarks export (docs/design/bookmark-import.md): recognized by its
 // first line, never by its name (bookmark_import.py's BOOKMARKS_DOCTYPE), and read into the
 // import walkthrough's choices, whether chosen on its File screen or dropped on MetaList.
 

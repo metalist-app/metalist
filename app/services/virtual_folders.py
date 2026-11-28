@@ -1,8 +1,8 @@
-"""Virtual folders (docs/ready-to-build/virtual-folders.md): a tag ending in `/` is a folder
+"""Virtual folders (docs/design/virtual-folders.md): a tag ending in `/` is a folder
 (`Projects/Client-A/`), shown as a tree of folders beside the notes column. A folder chosen in the
-tree is a term in the search (docs/ready-to-build/folder-tags-in-search.md); several folders in a
+tree is a term in the search (docs/design/folder-tags-in-search.md); several folders in a
 clause add results, and a folder tag implies the folders above it
-(docs/ready-to-build/folders-tab-and-multiple-folders.md)."""
+(docs/design/folders-tab-and-multiple-folders.md)."""
 
 from __future__ import annotations
 

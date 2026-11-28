@@ -3,7 +3,7 @@ import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
-// Reference pages (docs/ready-to-build/reference-cards.md, §1, §2 and §10). Following a reference,
+// Reference pages (docs/design/reference-cards.md, §1, §2 and §10). Following a reference,
 // an embed's reference icon or an AI answer's references turns to a page: the column slides as one
 // piece, left going deeper and right coming back; the search box fades out and the black bar shows
 // arrows in its middle, only those that can act (◀ always, ⏮ from the second page, ▶ after going

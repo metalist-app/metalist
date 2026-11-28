@@ -35,6 +35,16 @@ const VIEW_WIDE_CHANGE_URLS = new Set([
 const FILE_REVISION_HEADER = 'X-MetaList-File-Revision';
 const FILE_PREVIEW_VARIANTS = ['light', 'dark'];
 const MIN_SPLIT_NOTE_SEGMENTS = 2;
+// A browser cancels a request when its page closes unless the request is marked keepalive,
+// and refuses a keepalive request whose body is over 64 KiB (Fetch standard, "keepalive").
+const KEEPALIVE_BODY_LIMIT_BYTES = 65536;
+
+export function fitsKeepalive(requestBody) {
+    if (typeof requestBody !== 'string') {
+        throw new Error('fitsKeepalive requires the request body as text');
+    }
+    return new TextEncoder().encode(requestBody).length <= KEEPALIVE_BODY_LIMIT_BYTES;
+}
 
 function readFileRevision(response) {
     const revision = Number(response.headers.get(FILE_REVISION_HEADER));
@@ -157,9 +167,11 @@ export const NotesAPI = {
         try {
             const isUserChange = Boolean(options.isUserChange);
             const hasTakenOver = options.hasTakenOver === true;
+            const outlivesPage = options.outlivesPage === true;
             const fetchOptions = { ...options };
             delete fetchOptions.isUserChange;
             delete fetchOptions.hasTakenOver;
+            delete fetchOptions.outlivesPage;
 
             // Add sync context to request body for non-GET requests
             let requestBody = fetchOptions.body;
@@ -207,7 +219,8 @@ export const NotesAPI = {
             const response = await fetch(url, {
                 ...fetchOptions,
                 body: requestBody,
-                headers: headers
+                headers: headers,
+                keepalive: outlivesPage && fitsKeepalive(requestBody),
             });
 
             if (response.status === HTTP_STATUS.BAD_REQUEST && response.headers.get('content-type')?.includes('application/json')) {
@@ -324,6 +337,8 @@ export const NotesAPI = {
         return this._apiCall(CONFIG.API.NOTES.SAVE(noteId), {
             method: 'PUT',
             isUserChange: true,
+            // Still arrives when the page is closed while it is on its way (leaving-events.js).
+            outlivesPage: true,
             body: JSON.stringify({ content: sanitizedContent, tags })
         }); 
     },
@@ -725,7 +740,7 @@ export const NotesAPI = {
         return this._apiCall(CONFIG.API.IMPORT.FOLDER, { method: 'POST', body: this._importBody(choices, 'importFolder') });
     },
 
-    // A browser's bookmarks export (docs/ready-to-build/bookmark-import.md): what importing it
+    // A browser's bookmarks export (docs/design/bookmark-import.md): what importing it
     // would do ({ prefixFolder, bookmarkCount, folderCount, folderTagCount, leftOut: [[title, why]] }),
     // and the import itself ({ noteCount, sourceTag }). fileText: the file as the browser read it.
     async previewBookmarkImport({ fileText, prefixFolder }) {
@@ -1626,6 +1641,71 @@ export const NotesAPI = {
             throw new Error('HTML export response included app shell markup');
         }
         return { htmlText, filename };
+    },
+
+    // --- The Markdown export (docs/design/markdown-export.md) ---------------------------------
+
+    // The note with its children, or the view as its tab shows it, as query parameters.
+    _markdownExportScope(noteId) {
+        if (noteId !== null && (typeof noteId !== 'string' || noteId.length === 0)) {
+            throw new Error('A Markdown export is of a note or, with null, of the view');
+        }
+        const { tabId, searchQuery } = this._exportViewScope();
+        const params = new URLSearchParams();
+        params.set('search_query', searchQuery);
+        params.set('tab_id', tabId);
+        params.set('is_untagged_view', ModeContext.isUntaggedView ? 'true' : 'false');
+        if (noteId !== null) params.set('note_id', noteId);
+        return params;
+    },
+
+    // What an export would hold, so its walkthrough asks only what applies.
+    async fetchMarkdownExportFacts(noteId) {
+        const params = this._markdownExportScope(noteId);
+        return this._apiCall(`${CONFIG.API.NOTES.EXPORT_MARKDOWN_FACTS}?${params.toString()}`, { method: 'GET' });
+    },
+
+    // A few of the export's own notes as the chosen options would write them. focus: what
+    // the choice beside it is about (the preview starts at the first note that has it).
+    async fetchMarkdownExportPreview(noteId, options, focus) {
+        const params = this._markdownExportScope(noteId);
+        for (const [name, value] of Object.entries(options)) params.set(name, value);
+        params.set('focus', focus);
+        const payload = await this._apiCall(`${CONFIG.API.NOTES.EXPORT_MARKDOWN_PREVIEW}?${params.toString()}`, { method: 'GET' });
+        if (!payload || typeof payload.markdown !== 'string') {
+            throw new Error('Markdown export preview response missing its text');
+        }
+        return payload.markdown;
+    },
+
+    // The export itself: its file (a .md, or a .zip with the files beside it), the name to
+    // save it under, and its summary.
+    async fetchMarkdownExport(noteId, options, title) {
+        if (typeof title !== 'string') {
+            throw new Error('A Markdown export has a title, which may be empty');
+        }
+        const params = this._markdownExportScope(noteId);
+        for (const [name, value] of Object.entries(options)) params.set(name, value);
+        params.set('title', title);
+        const response = await fetch(`${CONFIG.API.NOTES.EXPORT_MARKDOWN}?${params.toString()}`, {
+            method: 'GET',
+            headers: buildAuthHeaders(false),
+        });
+        if (!response.ok) {
+            ErrorHandler.handleApiError(null, response);
+            throw new HttpRequestError(`Markdown export failed: ${response.status} ${response.statusText}`);
+        }
+        if (response.headers.get('x-metalist-export') !== 'notes-markdown-v1') {
+            throw new Error('Markdown export response missing export marker');
+        }
+        const filename = extractFilenameFromContentDisposition(response.headers.get('content-disposition'));
+        if (typeof filename !== 'string' || filename.length === 0) {
+            throw new Error('Markdown export response missing filename');
+        }
+        return {
+            blob: await response.blob(), filename,
+            summary: JSON.parse(response.headers.get('x-metalist-export-summary')),
+        };
     },
 
     async pasteNoteSibling(targetNoteId) {

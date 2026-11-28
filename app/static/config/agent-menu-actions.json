@@ -437,6 +437,12 @@
     "presentation": "palette"
   },
   {
+    "id": "action.export_markdown",
+    "label": "Export View as Markdown…",
+    "selector": "#command-palette-modal",
+    "presentation": "palette"
+  },
+  {
     "id": "action.report_problem",
     "label": "Report a Problem…",
     "selector": "#command-palette-modal",

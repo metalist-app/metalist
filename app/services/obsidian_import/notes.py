@@ -184,7 +184,7 @@ _TYPED_FOLDER_SEPARATORS_RE = re.compile(r"[\\/]+")
 
 
 def import_folder_prefix(name: str) -> str:
-    """The folder an import goes into (docs/ready-to-build/import-prefix-folder.md), from the
+    """The folder an import goes into (docs/design/import-prefix-folder.md), from the
     name the user typed: each part of a path made a tag part as a folder's name is (spaces as
     dashes), ending in `/`; '' for a blank name (no prefix). A name with nothing a tag can
     hold is refused."""
@@ -286,7 +286,7 @@ def _folder_tag(
     path: PurePosixPath, folder_prefix: str, *, renamed_tags: List[Tuple[str, str]], dropped_tags: List[str],
 ) -> str:
     """The folder path as one tag ending in `/`, which makes it a folder
-    (`Projects/Client A/` → `Projects/Client-A/`: docs/ready-to-build/virtual-folders.md §1;
+    (`Projects/Client A/` → `Projects/Client-A/`: docs/design/virtual-folders.md §1;
     nested tags stay `a/b`), under folder_prefix (import_folder_prefix); at the vault's top,
     folder_prefix itself ("" without one). Each folder's name is made a tag part as a tag is."""
     assert folder_prefix == "" or folder_prefix.endswith(_FOLDER_SEPARATOR), folder_prefix
@@ -304,7 +304,7 @@ def _folder_tag(
 
 def folder_tag_of_names(names: Tuple[str, ...], folder_prefix: str) -> str:
     """The folder tag of a folder given by its names from the top (a browser's bookmark
-    folders: docs/ready-to-build/bookmark-import.md §2), under folder_prefix, each name made
+    folders: docs/design/bookmark-import.md §2), under folder_prefix, each name made
     a tag part as a vault folder's is; a `/` inside a name keeps it one folder."""
     assert folder_prefix == "" or folder_prefix.endswith(_FOLDER_SEPARATOR), folder_prefix
     parts = [_tag_text(name.replace(_FOLDER_SEPARATOR, _TAG_WORD_JOINER)) for name in names]

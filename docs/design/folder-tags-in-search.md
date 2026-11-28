@@ -1,17 +1,17 @@
 # A folder tag in the search includes the folders below it, and the folder is search text
 
-**Status:** Agreed with the maintainer 2026-11-10. **Built 2026-11-11:** search (§1, `search_index._search_term_posting_locked`), the folder as search text with no chip (§2, `tab_state.choose_folder`; stored folders converted in `_apply_snapshot_locked`), the tree reading it (§3, `virtual_folders.chosen_folder_of` and `without_folder_terms`; `folder-search-terms.js` in the browser), renames and moves (§4, `rename_folder_in_search` through `rename_tag.rewrite_searches_everywhere`, which rewrites search links too), and folder contexts in `[[` suggestions and as search links' targets (§5). The browser suites written for the chip (`browser-folder-context-regressions.mjs`, `browser-view-change-top-regressions.mjs`, `browser-folder-note-drag-regressions.mjs`, `browser-tab-switch-regressions.mjs`, `browser-folder-drop-regressions.mjs`) still need updating to it.
+**Status:** Agreed with the maintainer 2026-11-10. **Built 2026-11-11:** search (§1, `search_index._search_term_posting_locked`), the folder as search text with no chip (§2, `tab_state.choose_folder`; stored folders converted in `_apply_snapshot_locked`), the tree reading it (§3, `virtual_folders.chosen_folder_of` and `without_folder_terms`; `folder-search-terms.js` in the browser), renames and moves (§4, `rename_folder_in_search` through `rename_tag.rewrite_searches_everywhere`, which rewrites search links too), and folder contexts in `[[` suggestions and as search links' targets (§5). The browser suites written for the chip were updated with it (checked 2026-11-27: none looks for the chip). Kept as the design record: the code points here by section. Moved from `docs/ready-to-build/` on 2026-11-27.
 
 Written from a read-only look at the repo; filed from `docs/inbox/` on 2026-11-11, with the references checked (§8).
 
-Changes: the 2026-10-30 ruling that search never matches by prefix (`docs/ready-to-build/import-export-launch.md` §9 item 9), for folder tags only; `docs/ready-to-build/virtual-folders.md` §0 ("This stays") and §3 (the chip, exact folder only); and §4 of `docs/ready-to-build/search-links.md`, which left folder contexts out of `[[` suggestions.
+Changes: the 2026-10-30 ruling that search never matches by prefix (`docs/ready-to-build/import-export-launch.md` §9 item 9), for folder tags only; `docs/design/virtual-folders.md` §0 ("This stays") and §3 (the chip, exact folder only); and §4 of `docs/design/search-links.md`, which left folder contexts out of `[[` suggestions.
 
 ---
 
 ## 0. Today (from the code)
 
 - **Search matches tags exactly, "never a shorter prefix"** (`docs/ui/search-semantics.md`, Tag Terms).
-- **Clicking a folder narrows the folder context to it and the folders below it,** its search emptied (`docs/ready-to-build/virtual-folders.md`). The tree already includes subfolders; the search box doesn't.
+- **Clicking a folder narrows the folder context to it and the folders below it,** its search emptied (`docs/design/virtual-folders.md`). The tree already includes subfolders; the search box doesn't.
 - **The folder is kept apart from the search,** per search context: `folderFilters` in `app/services/tab_state.py` (`set_folder_filter`, `move_folder_filters`, `drop_folder_filters_under`), shown as a chip (`Projects/ ×`).
 - **A search context is a folder context (tree shown) or a plain search;** several folder contexts may exist (`folderContexts`). A folder context is named by its folder, then what is typed (`Projects/ @todo`), `/` with none.
 - **Folder counts** (`(3/17)`) and dimming: `app/services/virtual_folders.py` (`folder_note_totals`). The search never adds or removes a folder from the tree.
@@ -38,7 +38,7 @@ Changes: the 2026-10-30 ruling that search never matches by prefix (`docs/ready-
 
 ## 3. What the tree reads from the search
 
-(To change, agreed 2026-11-11: every positive folder term is marked, and several folders add results instead of narrowing: `docs/ready-to-build/folders-tab-and-multiple-folders.md` §3, §5.)
+(To change, agreed 2026-11-11: every positive folder term is marked, and several folders add results instead of narrowing: `docs/design/folders-tab-and-multiple-folders.md` §3, §5.)
 
 - **The chosen folder comes from the search:** one positive folder term marks that folder; none marks `/`. Two (`A/ B/`, notes in both), or folders joined by `OR`, mark none.
 - **Counts and dimming ignore the search's folder terms** and read the rest. Otherwise searching `Projects/` would dim every other folder to `(0/17)`. This matches today, where the chip isn't part of the search.
@@ -63,7 +63,7 @@ Changes: the 2026-10-30 ruling that search never matches by prefix (`docs/ready-
 
 ## 7. Update the docs
 
-`docs/ui/search-semantics.md` (Tag Terms), `docs/ready-to-build/virtual-folders.md` (§0 and §3), and the folder chip in `docs/ui/controls.md` if it is described there.
+`docs/ui/search-semantics.md` (Tag Terms), `docs/design/virtual-folders.md` (§0 and §3), and the folder chip in `docs/ui/controls.md` if it is described there.
 
 ## 8. Checked against the code (2026-11-11, when filed)
 

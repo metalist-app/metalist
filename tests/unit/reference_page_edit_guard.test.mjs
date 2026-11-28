@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 // A reference page keeps every note added there inside a linked note
-// (docs/ready-to-build/reference-cards.md, §4). The guard and the actions run with their
+// (docs/design/reference-cards.md, §4). The guard and the actions run with their
 // view and transport replaced: the guard reads the page's nested notes from the DOM. The page
 // shows the linked note BAZ as a root (its parent bar is not on the page).
 

@@ -4,7 +4,7 @@ import { ApplicationState } from '../../application-state.js';
 // palette's labels and the import walkthrough can read it without the tree's dependencies. It
 // belongs to the view, not a search context: the folders tab shows or hides it, switching contexts
 // leaves it as it is, and the server keeps it with the tabs so a reload does too
-// (docs/ready-to-build/folders-tab-and-multiple-folders.md §1; tab_state.py: treeShown). Every
+// (docs/design/folders-tab-and-multiple-folders.md §1; tab_state.py: treeShown). Every
 // tab-state answer carries it.
 
 const moduleState = ApplicationState.createFields('virtual-folders-state', {

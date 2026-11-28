@@ -363,6 +363,13 @@ class AiHistoryMeterResponse(BaseModel):
     last_request: AiLastRequest
 
 
+class AiTextCountsResponse(BaseModel):
+    """How much text the conversation has sent and received, each piece once
+    (text_meter.py); zero before anything is sent."""
+    sent_bytes: int = Field(..., ge=0)
+    received_bytes: int = Field(..., ge=0)
+
+
 class AiSummarizeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -934,6 +941,17 @@ def get_ai_history_meter(
         **ai_chat_store.last_request()))
 
 
+@router.get("/chat/text-counts", response_model=AiTextCountsResponse)
+@one_step_read_route
+def get_ai_text_counts(
+    response: Response,
+    token: Annotated[str, Depends(require_request_auth_token)],
+) -> AiTextCountsResponse:
+    """The line under the chat header: how much text this chat has sent and received."""
+    response.headers["Cache-Control"] = "no-store"
+    return AiTextCountsResponse(**ai_chat_store.text_counts())
+
+
 @router.post("/chat/summarize")
 @transactional_route
 def summarize_ai_chat(
@@ -1306,7 +1324,8 @@ async def _stream_runtime_events(
             selected_model=payload.model, thinking_level=payload.thinking_level,
             canonical_messages=provider_messages, prompts=prompts, skills=skills,
             retrieval_settings=retrieval_settings, web_settings=web_settings,
-            frozen_scope=frozen_scope, tagging_run=tagging_run, earlier_actions=earlier_actions)
+            frozen_scope=frozen_scope, tagging_run=tagging_run, earlier_actions=earlier_actions,
+            text_meter=ai_chat_store.text_meter())
     try:
         async for event in events:
             yield event
