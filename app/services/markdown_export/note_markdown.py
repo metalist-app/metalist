@@ -322,8 +322,11 @@ def _longest_backtick_run(text: str) -> int:
 
 
 def link_destination(address: str) -> str:
-    return "".join(_LINK_DESTINATION_ESCAPES[character] if character in _LINK_DESTINATION_ESCAPES else character
-                   for character in address)
+    """An address as a link writes it: the characters that would end it, escaped."""
+    written = address
+    for character, escape in _LINK_DESTINATION_ESCAPES.items():
+        written = written.replace(character, escape)
+    return written
 
 
 def markdown_link(text: str, address: str) -> str:
@@ -589,9 +592,12 @@ def _list(element: Element, writer: _Writer, conversion: Conversion, state: _Not
             box = "[ ]"
             if toggle.attrs["aria-checked"] == "true":
                 box = "[x]"
-            blocks = [Block(text=box, kind=KIND_TEXT), *blocks]
-            if len(blocks) > 1 and not blocks[1].is_list:
-                blocks = [Block(text=f"{box} {blocks[1].text}", kind=KIND_TEXT), *blocks[2:]]
+            if blocks and not blocks[0].is_list:
+                # The box goes on the task's first line.
+                first, *rest = blocks
+                blocks = [Block(text=f"{box} {first.text}", kind=KIND_TEXT), *rest]
+            else:
+                blocks = [Block(text=box, kind=KIND_TEXT), *blocks]
         items.append(list_item(marker, [(block.text, block.is_list) for block in blocks]))
     writer.block("\n".join(items), KIND_LIST)
 

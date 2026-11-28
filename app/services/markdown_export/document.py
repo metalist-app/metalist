@@ -57,6 +57,8 @@ _STANDARD_TAG_RE = re.compile(r"^(?!\d+$)[\w/-]+$")
 _COMMENT_END = "-->"
 _COMMENT_END_WRITTEN = "--&gt;"
 _FOOTNOTE_INDENT = " " * LIST_INDENT
+# The backslash that ends a line broken inside a paragraph.
+_LINE_BREAK_MARK = HARD_BREAK.rstrip("\n")
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,7 +445,7 @@ def _as_section(blocks: list[Block], *, level: int, task: str) -> list[str]:
         box = "[ ] "
         if task == TASK_DONE:
             box = "[x] "
-    written = [f"{'#' * level} {box}{first_line.removesuffix(chr(92))}"]
+    written = [f"{'#' * level} {box}{first_line.removesuffix(_LINE_BREAK_MARK)}"]
     if rest != "":
         written.append(rest)
     written.extend(block.text for block in blocks[1:])

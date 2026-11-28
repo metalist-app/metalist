@@ -38,6 +38,7 @@ ATTACHMENTS_FOLDER = "attachments"
 _MARKDOWN_MEDIA_TYPE = "text/markdown; charset=utf-8"
 _ZIP_MEDIA_TYPE = "application/zip"
 _MARKDOWN_EXTENSION = ".md"
+_HEADER_FENCE = "---\n"
 _ZIP_EXTENSION = ".zip"
 _DEFAULT_NAME = "MetaList"
 _FIRST_COPY_NUMBER = 2
@@ -449,7 +450,9 @@ def _one_file(options: ExportOptions) -> ExportOptions:
 
 
 def _without_header(text: str) -> str:
-    _opening, _fields, body = text.split("---\n", 2)
+    """The document after its YAML header (between its first two `---` lines)."""
+    _opening, _separator, after_opening = text.partition(_HEADER_FENCE)
+    _fields, _separator, body = after_opening.partition(_HEADER_FENCE)
     return body
 
 
