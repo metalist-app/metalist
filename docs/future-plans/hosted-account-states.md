@@ -1,6 +1,6 @@
 # Hosted account states
 
-**Status:** Future plan. Written 2026-11-06 at the maintainer's request: read-only mode is app work, so the states are written down here, while the control plane that decides them gets its own private repository (`free-accounts.md` §8). Periods marked *proposed* are for the maintainer to set.
+**Status:** Future plan. Written 2026-11-06 at the maintainer's request: read-only mode is app work, so the states are written down here, while the control plane that decides them gets a repository of its own, public and separate from MetaList (`free-accounts.md` §8, changed 2026-11-28 from private). Periods marked *proposed* are for the maintainer to set.
 
 Vocabulary as in `docs/AI-SUMMARY.md`: users see **vault**; code, APIs and backup archives say **namespace**. Names match `hosted-own-copy.md` ("trial, active, lapsed, cancelled during the grace period").
 

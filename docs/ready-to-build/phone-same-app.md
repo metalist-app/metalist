@@ -1,6 +1,6 @@
 # Phone: the same app on a smaller screen
 
-**Status:** Agreed with the maintainer 2026-10-24 to 2026-10-27. Ready to build. **Replaces "read-only plus capture"** (`docs/ui/phone.md`) and most of `docs/future-plans/phone-later.md`. Build it **with or after** `docs/design/multi-view-editing.md`: the phone edits, so it needs every view signed in and one editor per root note. Please propose a build order before starting.
+**Status:** Agreed with the maintainer 2026-10-24 to 2026-10-27. Ready to build. **Replaces "read-only plus capture"** (`docs/ui/phone.md`) and most of `docs/future-plans/phone-later.md`. Build it **with or after** `docs/design/multi-view-editing.md`: the phone edits, so it needs every view signed in and one editor per root note. Please propose a build order before starting. **The bottom bar and the way back settled 2026-11-28** (§5b; the maintainer): it replaces §5's bar and its "no close button", and closes §5a's open point.
 **Scope:** the phone web app (home-screen install, under 640 px) becomes the desktop app on a smaller screen: it edits, it has search contexts and the AI chat. Update `docs/ui/phone.md`, `docs/future-plans/phone-later.md`, `docs/ui/interaction-principles.md` (one exception, §5) and the tests.
 
 Written without running the code. Every reference below came from reading it and must be checked before relying on it; build only what's missing.
@@ -32,7 +32,7 @@ From `docs/ui/phone.md`: read-only; a tap on a note shows its own tags as blue p
 
 ## 4. Search bar and search contexts
 
-- **Top: the search bar, full width,** with the **search-context icon (folder) at its left end;** the list drops down over the notes when opened. The set of search contexts is shared with the desktop; which one the phone shows is its own (multi-view note).
+- **Top: the search bar, full width,** with the **search-contexts icon at its left end** (the white outline cards-and-magnifier of `docs/ui/controls.md`, since 2026-11-02; no longer a folder, which would clash with the real folders of §5a); the list drops down over the notes when opened. The set of search contexts is shared with the desktop; which one the phone shows is its own (multi-view note).
 - **Tags in the search bar and in a note's tags are plain text, not pills.** **Tapping a tag selects the whole tag,** so one press of delete removes it; typing replaces it. Why: everyone knows how to edit text in a box; pills usually can't be edited directly.
 - **View options (sort, date range, files, untagged) stay pills** inside the search box, each with ×, as now, so tags and view options never look alike.
 - **Tapping a tag never runs a search.** Remove the tag-pill search and its developer switch. Searching is done in the search bar, with tag suggestions as on the desktop.
@@ -41,23 +41,43 @@ From `docs/ui/phone.md`: read-only; a tap on a note shows its own tags as blue p
 
 ## 5. The AI chat: a full screen that trades places with the notes
 
-- **Bottom bar: ☰ (left) · AI (middle) · ＋ (right),** on every screen, in thumb reach. "Read-only" goes.
-- **The AI button opens the chat as a full screen:** the notes slide off to the left and the chat slides in from the right, filling everything above the bottom bar. The AI button again, or a horizontal swipe, slides back. They never share the screen. (From the right because on the desktop the chat is the column to the right of the notes.)
+- **Bottom bar:** `folders · ☰ · ＋ · AI` (§5b, settled 2026-11-28; it replaced ☰ · AI · ＋), on every screen, in thumb reach. "Read-only" goes.
+- **The AI button opens the chat as a full screen:** the notes slide off to the left and the chat slides in from the right, filling everything above the bottom bar. The way back is the arrow that takes the AI button's place (§5b), or a horizontal swipe. They never share the screen. (From the right because on the desktop the chat is the column to the right of the notes.)
 - **The slide is animated, a deliberate exception** to MetaList's no-added-motion rule: it shows where the chat went, it's always caused by the user's tap or swipe, it's short, and **Reduce Motion makes it an instant switch.** Write it into `docs/ui/interaction-principles.md` as an exception, not a precedent.
 - **Scope:** as on the desktop, the AI sees the search context the phone is showing. The phone shows the vault's one conversation, the desktop's too, live (multi-view note §5, decided 2026-11-14: one per vault, replacing one per view); a question asked on the phone uses what the phone shows.
-- **Controls on the phone:** the conversation; the composer with Send/Stop and the model and thinking picker; Clear Chat. **Desktop only:** the developer eye toggle, Agent Debug, and AI settings (provider keys). No close button: the AI button or a swipe goes back.
+- **Controls on the phone:** the conversation; the composer with Send/Stop and the model and thinking picker; Clear Chat. **Desktop only:** the developer eye toggle, Agent Debug, and AI settings (provider keys). No close button: the arrow in the AI button's place, or a swipe, goes back (§5b).
 - **Tapping an answer opens a small menu at the finger:** **Copy Response** and **Save as Note** (the answer as a new note at the top, with the current search's tags and `@markdown @ai`: what copying and pasting an answer does on the desktop, in one step). It's the phone's version of the desktop's right-click on an answer. A menu, not a dialog: no dimming; it closes on a tap elsewhere or on picking an action. A tap on a link inside an answer opens the link. No selection state, no checkboxes. *Why not long-press:* nothing on screen hints that it exists.
 
 ## 5a. The folders: a full screen from the left (the maintainer, 2026-11-14)
 
 - **The phone gets every major feature of the desktop, the folders included** (`docs/design/folders-tab-and-multiple-folders.md`, `virtual-folders.md`).
-- **The folders open as a full screen, the mirror of the AI:** the notes slide off to the right and the folders slide in from the left, filling everything above the bottom bar. From the left because on the desktop the folders are the column to the left of the notes. Picking a folder, the same button again, or a horizontal swipe, slides back to the notes. Same exception to the no-added-motion rule as the AI's slide (confirmed 2026-11-21, and written into `docs/ui/interaction-principles.md`, principle 2), and Reduce Motion makes it an instant switch.
+- **The folders open as a full screen, the mirror of the AI:** the notes slide off to the right and the folders slide in from the left, filling everything above the bottom bar. From the left because on the desktop the folders are the column to the left of the notes. Picking a folder, the arrow that takes the folders button's place (§5b), or a horizontal swipe, slides back to the notes, showing the folder picked. Same exception to the no-added-motion rule as the AI's slide (confirmed 2026-11-21, and written into `docs/ui/interaction-principles.md`, principle 2), and Reduce Motion makes it an instant switch.
 - **The phone never opens on the folders:** whether the tree shows is each view's own (multi-view note §2), and a phone view starts on the notes.
-- **Open, to decide when the phone is built:** where the button that opens them sits (the bottom bar holds ☰ · AI · ＋).
+- ~~**Open, to decide when the phone is built:** where the button that opens them sits.~~ **Settled 2026-11-28:** bottom left, the side the folders come from (§5b).
+
+## 5b. One spatial model: the bar and the way back (settled 2026-11-28)
+
+The maintainer's rule: a "spatially consistent mental model for the user". Folders are on the left, notes in the middle, the AI and reference pages on the right, as the desktop's columns are. Every slide, arrow, chevron and button position agrees with that map, on every device.
+
+- **One full screen at a time,** in the desktop's column order: **folders · notes · AI chat.** Switching slides in that direction (the exception of §5, Reduce Motion making it instant). The phone always opens on the notes.
+- **The bottom bar has four buttons:** `folders · ☰ · ＋ · AI`. Folders bottom left and AI bottom right: each button sits on the side its screen slides in from. ☰ and ＋ in the middle; ＋ keeps its own button because adding a note is the most common thing done on a phone (tap the home-screen icon, tap ＋). Rejected: ＋ at the top left (out of thumb reach, and the search-contexts icon is there), and ＋ inside ☰ (two taps).
+- **Getting back: the button you came in with becomes an arrow pointing back to the notes,** the way the screen will slide. The way back is the place you just tapped.
+
+| Screen | Bottom bar |
+|---|---|
+| Notes | `folders · ☰ · ＋ · AI` |
+| Folders | `▶ · ☰ · ＋ · AI` |
+| AI chat | `folders · ☰ · ＋ · ◀` |
+
+- **The arrows are drawn like the reference pages' arrows:** white outlines, the same shapes. On reference pages `▶` means forward; the folders screen has no forward, so there it only means "back to the notes, this way" (accepted). A horizontal swipe still works.
+- **Folders to AI, or back:** the other screen's button is still in the bar; one tap slides straight across, past the notes.
+- **＋ on the folders or AI screen slides back to the notes and opens the new note at the top,** in edit mode with the current search's tags, as on the notes. ＋ always means "new note", so nobody is surprised by it.
+- **☰ keeps its view options on every screen;** its note actions apply to a note on the notes screen.
+- **Icons are the desktop's own:** the folders button is the stacked-folders icon of the desktop's folders tab; the AI button is the icon of the desktop's chat tab; the search-contexts icon is the cards-and-magnifier (§4). The desktop's folders tab already shows `›` on its left edge and the chat tab `‹` on its right, pointing the same way as the phone's slides.
 
 ## 6. Passwords, as on the desktop
 
-- An `@password` value shows blurred; **a tap copies it** (as a click does on the desktop, with the same green flash); **to see it, edit the note.** No new reveal gesture.
+- **An `@password` value is the desktop's credential row** (`docs/ui/content-formatting.md`, `@password`; the maintainer, 2026-11-28: everything is eight dots, nothing blurred): the lock icon, `••••••••` whatever its length, and the eye right after it. **A tap on the dots copies it** (with the desktop's green flash); **the eye shows it** in a monospaced font until the next tap anywhere, a key or leaving the app, with no timer. The eye is always there, faint, as on the desktop, so nothing depends on hover. Editing the note shows the real text.
 - **No clipboard clearing in the web app:** the password is pasted in another app, by which time MetaList is in the background and can't clear the clipboard (verify). It comes with the native app.
 
 ## 7. Coming later (don't build now; don't block)
@@ -75,8 +95,11 @@ From `docs/ui/phone.md`: read-only; a tap on a note shows its own tags as blue p
 1. The phone is the desktop app on a smaller screen: same rules, trimmed menu, nothing phone-specific where a desktop piece does the job.
 2. Tap a note to edit it; ☰ acts on the selected note; ＋ is Enter.
 3. A note added on the phone is an ordinary note with the current search's tags.
-4. One screen of search and notes, and one AI screen that trades places with it.
+4. One screen at a time, in desktop column order: folders, notes, AI (§5b).
 5. The trimmed menu's exclusions are enforced by the server.
+6. A button's place in the bar is the side its screen comes from; the way back is an arrow in the place of the button that went in, pointing the way the screen slides.
+7. ＋ is one tap from every screen and always makes a note on the notes screen.
+8. One spatial model everywhere: folders left, notes middle, AI and reference pages right.
 
 ## 9. Tests (at least)
 
@@ -85,8 +108,9 @@ From `docs/ui/phone.md`: read-only; a tap on a note shows its own tags as blue p
 - A phone client calling an excluded route (ontology edit, rule creation, vault creation, reminder creation, AI settings) is refused by the server.
 - Tags in the search bar are plain text; tapping one selects it whole; delete removes it; tapping a tag in a note never searches.
 - The search-context icon lists the desktop's contexts; switching on the phone doesn't switch the desktop.
-- AI button and swipe slide the chat in and out; with Reduce Motion the switch is instant; tapping an answer shows Copy Response and Save as Note, and Save as Note makes the expected note.
-- A password taps to copy and stays blurred.
+- The bar reads `folders · ☰ · ＋ · AI` on the notes, `▶ · ☰ · ＋ · AI` on the folders and `folders · ☰ · ＋ · ◀` on the AI; each arrow slides back to the notes; folders to AI in one tap; ＋ on the folders or AI screen lands on the notes with a new note at the top in edit mode.
+- AI button, arrow and swipe slide the chat in and out; with Reduce Motion the switch is instant; tapping an answer shows Copy Response and Save as Note, and Save as Note makes the expected note.
+- A password shows `••••••••` and its eye; a tap on the dots copies it and the dots stay; the eye shows it until the next tap.
 - Attaching a photo from the camera or library attaches it as a file, as on the desktop.
 
 ## 10. Checked 2026-10-27 (filed from the inbox)

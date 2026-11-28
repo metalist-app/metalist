@@ -20,7 +20,10 @@ from them, not decided case by case. When a new case comes up, reason from these
    instant with Reduce Motion. There are two such panels, mirrored as their columns are on
    the desktop: the AI chat from the right (2026-10-27) and the folders from the left
    (2026-11-21: the rule was written before folders existed, and one sliding while the other
-   snapped would be inconsistent). `docs/ready-to-build/phone-same-app.md`, §5.
+   snapped would be inconsistent). `docs/ready-to-build/phone-same-app.md`, §5. Both follow
+   one spatial model on every device (2026-11-28, §5b there): folders left, notes in the
+   middle, the AI and reference pages right; every slide, arrow, chevron and button position
+   agrees with it.
 
 3. **Never lose sight of what was just acted on.** This is the only reason MetaList
    may move things itself. If keeping the point still would leave it out of sight,

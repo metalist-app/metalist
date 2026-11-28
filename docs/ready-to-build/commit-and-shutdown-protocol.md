@@ -75,6 +75,8 @@ A process told to stop enters **draining**: new mutations get `503` with `{"rest
 ### 3.3 Change IDs: exactly once
 - Every mutation carries a **`change_id`** (random UUID from the client) and, for edits to an existing note, the **`base_revision`** this view last had acknowledged.
 - The server stores each applied `change_id` with its result, in the change's transaction. A repeat returns the stored result without applying again. Keep them `CHANGE_ID_RETENTION_DAYS` (7). They carry no content, so no encryption.
+- **They live in a table of their own** in the vault's database (decided 2026-11-28): the change ID, when it was applied, and the result a repeat is answered with, content-free (a new note's ID, a revision), never note text. A schema change, so a version bump and a migration, with the encryption audit and `docs/security/README.md` listing the table as readable structural metadata; a one-time migration is enough, as there are no outside users yet. The 7-day trim is a bound with an owner and a test, as `unbounded-growth-audit.md` requires. *Not with the undo records:* undo lives only in server memory, per view (`app/services/undo_state.py`), capped and reset on a context change, and gone after a restart, the moment a retry most needs it.
+- **`base_revision` needs a revision on each note:** notes have only `updated_at` today. Proposed (2026-11-28, the default unless the maintainer says otherwise): an integer revision column on notes, raised by every change, added in the same version bump; a timestamp could match two saves or disagree between clocks.
 - They matter most for creates, pastes, moves, deletes and tag operations, where applying twice does damage. Full-content saves are nearly idempotent already.
 - A save whose `base_revision` isn't current is refused with `409` and handled as in §3.4.
 
@@ -134,7 +136,7 @@ It must finish within `DRAIN_TIMEOUT_SECONDS`, below the container's stop timeou
 
 - WAL on the hosted storage (§2.2), decided by the host-loss test.
 - `DRAIN_TIMEOUT_SECONDS`, by measuring the largest vault's snapshot.
-- Where change IDs live (their own table, or with the undo records).
+- ~~Where change IDs live (their own table, or with the undo records).~~ **Decided 2026-11-28: their own table** (§3.3).
 - Offline editing on the phone is not part of launch; this protocol assumes a connection, with the pending list covering short drops.
 
 ## 9. Done when (client part, buildable now)

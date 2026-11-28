@@ -126,6 +126,8 @@ that adds the first second way to unlock a namespace**: a recovery key (planned
 for the hosted version, issued at signup), a passkey, or a second password.
 Do not ship any of those on top of the current single-wrapper columns.
 
+Plan this with the hosted sign-in, where the browser derives the key and the password never leaves the device (`docs/future-plans/browser-derives-vault-key.md`, 2026-11-28).
+
 ### Today
 
 Each namespace is its own SQLite file with one `app_settings` row (`WHERE id = 1`),
