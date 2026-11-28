@@ -3,7 +3,9 @@ import { formatByteSize } from '../byte-sizes.js';
 import { NotesAPI } from '../api-client.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
 import { bookmarksFileChoices } from './bookmarks-file.js';
-import { heldDroppedFolder } from '../mode-manager/services/dropped-folders.js';
+import { heldDroppedFolder, holdDroppedFolder, readChosenFolder } from '../mode-manager/services/dropped-folders.js';
+import { hasNativeFolderDialog, pageDeployment } from '../deployment-profile.js';
+import { FloatingMessages } from '../floating-messages.js';
 import { checkBackgroundWork, setShownElsewhere } from '../mode-manager/services/background-work-cards.js';
 import { workProgressText } from '../mode-manager/services/background-work-text.js';
 import { importFinishedMessage } from './import-finished-message.js';
@@ -617,7 +619,19 @@ function folderName(folderPath) {
     return parts[parts.length - 1];
 }
 
-async function chooseFolder(wizard) {
+// On a server, Choose Folder… opens the browser's own folder chooser: the server's folder dialog
+// would open on nobody's screen (docs/ready-to-build/deployment-profiles.md §2).
+const FOLDER_CHOOSER_HTML = '<input type="file" class="wizard-folder-chooser" webkitdirectory hidden>';
+const COPYING_FOLDER_KEY = 'copyingChosenFolder';
+const COPYING_FOLDER_TEXT = 'Copying your folder…';
+// A vault's or a Markdown folder's hidden files and folders (.obsidian, .git): its import reads none.
+const HIDDEN_PATH_RE = /(^|\/)\./;
+
+async function chooseFolder(wizard, screen) {
+    if (!hasNativeFolderDialog(pageDeployment())) {
+        screen.querySelector('.wizard-folder-chooser').click();
+        return;
+    }
     const picked = await NotesAPI.pickImportFolder(wizard.choices.source);
     if (typeof picked.selected !== 'boolean' || typeof picked.folderPath !== 'string'
         || !Number.isInteger(picked.fileCount) || !Number.isInteger(picked.imageCount)) {
@@ -635,6 +649,57 @@ async function chooseFolder(wizard) {
         scan: null,
     });
     wizard.redrawScreen();
+}
+
+/** The folder chosen in the browser's folder chooser. Any folder goes as a folder dropped on the
+ * page does: its checklist first, then its ticked files copied. A vault or a Markdown folder is
+ * copied up at once, every file it reads, and the rest reads the copy as a folder chosen on this
+ * computer. */
+async function chooseFolderInBrowser(wizard, fileList) {
+    const folder = readChosenFolder(fileList);
+    if (folder === null) return;
+    // A folder chosen here replaces one chosen or dropped before, and its files copied so far.
+    await discardDroppedUpload(wizard);
+    if (wizard.choices.source === FILES_SOURCE) {
+        wizard.chooseMany({ ...droppedFolderChoices(holdDroppedFolder(folder), folder, ''), folderPath: '', scan: null });
+        wizard.redrawScreen();
+        return;
+    }
+    const run = wizard.openGeneration;
+    const started = await NotesAPI.startImportUpload();
+    if (typeof started.uploadId !== 'string' || typeof started.folderPath !== 'string') {
+        throw new Error('The import upload answered malformed');
+    }
+    // Closed meanwhile: its holding folder is not the walkthrough's yet, so it goes here.
+    if (!wizard.isCurrentOpen(run)) {
+        await NotesAPI.discardImportUpload(started.uploadId);
+        return;
+    }
+    // The walkthrough's from now on: closing it discards the holding folder (ImportWizard.onClose).
+    wizard.chooseMany({ uploadId: started.uploadId, folderPath: '', droppedFolderId: '', scan: null });
+    FloatingMessages.showProgress(COPYING_FOLDER_KEY, COPYING_FOLDER_TEXT);
+    const read = folder.files.filter(({ path }) => !HIDDEN_PATH_RE.test(path));
+    await copyChosenFiles(wizard, run, started.uploadId, read).finally(() => FloatingMessages.end(COPYING_FOLDER_KEY));
+    if (!wizard.isCurrentOpen(run) || wizard.choices.uploadId !== started.uploadId) return;
+    const counts = await NotesAPI.countImportUpload(started.uploadId, wizard.choices.source);
+    if (!Number.isInteger(counts.fileCount) || !Number.isInteger(counts.imageCount)) {
+        throw new Error('The import upload\'s counts answered malformed');
+    }
+    if (!wizard.isCurrentOpen(run) || wizard.choices.uploadId !== started.uploadId) return;
+    // The folder the notes go into starts as the vault's name (import-prefix-folder.md §2).
+    wizard.chooseMany({
+        folderPath: started.folderPath, folderName: folder.name, fileCount: counts.fileCount, imageCount: counts.imageCount,
+        prefixText: folder.name,
+    });
+    wizard.redrawScreen();
+}
+
+// One by one, until done or the walkthrough closes or moves to another folder.
+async function copyChosenFiles(wizard, run, uploadId, files) {
+    for (const { path, file } of files) {
+        if (!wizard.isCurrentOpen(run) || wizard.choices.uploadId !== uploadId) return;
+        await NotesAPI.uploadImportFile(uploadId, path, file);
+    }
 }
 
 // --- A browser's bookmarks export (docs/design/bookmark-import.md) ---------------
@@ -1301,7 +1366,8 @@ export function importSteps({ withSourceStep, withSummaryAndRun }) {
                 let into = '';
                 if (hasFolder(choices)) {
                     // Chosen: drawn as a chosen card is, with its check (the maintainer, 2026-11-01).
-                    const where = choices.droppedFolderId === '' ? choices.folderPath : choices.folderName;
+                    // A folder copied up from the browser is known by its name, not the copy's path.
+                    const where = [choices.droppedFolderId, choices.uploadId].every((id) => id === '') ? choices.folderPath : choices.folderName;
                     chosen = `<div class="wizard-folder-chosen is-chosen" role="button" tabindex="0" title="${escapeHtml(where)}">
                         <span class="wizard-choice-check" aria-hidden="true">✓</span>
                         <span class="wizard-folder-name">${escapeHtml(choices.folderName)}</span>
@@ -1309,16 +1375,18 @@ export function importSteps({ withSourceStep, withSummaryAndRun }) {
                     into = `${prefixFieldHtml(choices)}${changedSinceFieldHtml(choices)}`;
                 }
                 return `<p class="wizard-intro">${escapeHtml(source.folderIntro)}</p>
-                    ${chosen}<button type="button" class="secondary-btn wizard-choose-folder" data-wizard-focus>Choose Folder…</button>${into}`;
+                    ${chosen}<button type="button" class="secondary-btn wizard-choose-folder" data-wizard-focus>Choose Folder…</button>${FOLDER_CHOOSER_HTML}${into}`;
             },
             wire: (screen, wizard) => {
-                screen.querySelector('.wizard-choose-folder').onclick = async () => chooseFolder(wizard);
+                screen.querySelector('.wizard-choose-folder').onclick = async () => chooseFolder(wizard, screen);
+                const chooser = screen.querySelector('.wizard-folder-chooser');
+                chooser.onchange = async () => chooseFolderInBrowser(wizard, chooser.files);
                 const card = screen.querySelector('.wizard-folder-chosen');
-                card.onclick = async () => chooseFolder(wizard);
+                card.onclick = async () => chooseFolder(wizard, screen);
                 card.onkeydown = (event) => {
                     if (event.key !== 'Enter' && event.key !== ' ') return;
                     event.preventDefault();
-                    void chooseFolder(wizard);
+                    void chooseFolder(wizard, screen);
                 };
                 wirePrefixField(screen, wizard);
                 wireChangedSinceField(screen, wizard);

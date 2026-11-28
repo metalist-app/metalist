@@ -723,6 +723,14 @@ export const NotesAPI = {
         return this._apiCall(CONFIG.API.IMPORT.BACKGROUND_WORK, { method: 'GET' });
     },
 
+    // What a folder copied up from the browser holds for the source: { fileCount, imageCount }.
+    async countImportUpload(uploadId, source) {
+        if (typeof uploadId !== 'string' || typeof source !== 'string') {
+            throw new Error('NotesAPI.countImportUpload requires the upload and the source');
+        }
+        return this._apiCall(CONFIG.API.IMPORT.UPLOAD_COUNTS(uploadId), { method: 'POST', body: JSON.stringify({ source }) });
+    },
+
     async discardImportUpload(uploadId) {
         return this._apiCall(CONFIG.API.IMPORT.DISCARD_UPLOAD(uploadId), { method: 'POST', body: JSON.stringify({}) });
     },

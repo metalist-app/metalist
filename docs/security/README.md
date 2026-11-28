@@ -813,10 +813,13 @@ Nothing else decides it, and nothing overrides it.
   elsewhere, and the suggestion stays in the browser until the form is submitted. 10,000
   random five-word phrases all scored 4 on both zxcvbns (measured 2026-10-29); the tests
   score 1,000 each (`tests/unit/passphrase.test.mjs`, `tests/unit/test_passphrase_strength.py`).
-- Agreed, not built (2026-10-27): a deployment profile (`personal`, `self-hosted`,
-  `hosted`) set by whoever installs the server, with what each allows (`@shell`, backup
-  folders) and what must change before a self-hosted server faces the internet
-  (`docs/ready-to-build/deployment-profiles.md`).
+- Deployment profile (built 2026-11-28, `app/deployment_profile.py`): `METALIST_DEPLOYMENT`
+  is `personal` (unset), `self-hosted` or `hosted`, set by whoever installs the server and
+  never by a user; an unknown value stops startup. `hosted` never runs `@shell` (the flag stops
+  startup, the routes refuse) and refuses every backup folder route, so the server never writes
+  to or reads from a path a user gives; outside `personal` the server refuses to open the
+  operating system's folder and file dialogs. What must still change before a self-hosted
+  server faces the internet: `docs/ready-to-build/deployment-profiles.md` §3.
 - The random-password generator uses browser `crypto.getRandomValues()` and scores
   results locally with the official JavaScript zxcvbn build. The browser scorer is
   lazy-loaded only when the generator opens; generated passwords are not submitted

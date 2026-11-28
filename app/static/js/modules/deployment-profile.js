@@ -1,0 +1,47 @@
+// Where this server runs, as the server says (app/deployment_profile.py,
+// docs/ready-to-build/deployment-profiles.md): the person's own computer, their own server
+// on the internet, or the hosted service. The page carries it; nothing here can change it.
+
+export const DEPLOYMENTS = Object.freeze({
+    PERSONAL: 'personal',
+    SELF_HOSTED: 'self-hosted',
+    HOSTED: 'hosted',
+});
+const KNOWN_DEPLOYMENTS = Object.freeze(Object.values(DEPLOYMENTS));
+const REMINDER_DEFAULTS = Object.freeze(['weekly', 'off']);
+const ELEMENT_ID = 'deployment-profile';
+
+function profileElement() {
+    const element = document.getElementById(ELEMENT_ID);
+    if (element === null) {
+        throw new Error(`The page has no #${ELEMENT_ID}`);
+    }
+    return element;
+}
+
+export function pageDeployment() {
+    const deployment = profileElement().dataset.deployment;
+    if (!KNOWN_DEPLOYMENTS.includes(deployment)) {
+        throw new Error(`Unknown deployment profile on the page: ${deployment}`);
+    }
+    return deployment;
+}
+
+/** The Backup Reminder's default, which the server supplies: Off on the hosted service. */
+export function serverBackupReminderDefault() {
+    const reminderDefault = profileElement().dataset.backupReminderDefault;
+    if (!REMINDER_DEFAULTS.includes(reminderDefault)) {
+        throw new Error(`Unknown Backup Reminder default on the page: ${reminderDefault}`);
+    }
+    return reminderDefault;
+}
+
+/** Only a server on the person's own computer can open its folder dialog for them. */
+export function hasNativeFolderDialog(deployment) {
+    return deployment === DEPLOYMENTS.PERSONAL;
+}
+
+/** The hosted service backs up to no folder (docs/future-plans/hosted-own-copy.md). */
+export function hasFolderBackups(deployment) {
+    return deployment !== DEPLOYMENTS.HOSTED;
+}

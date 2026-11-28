@@ -42,6 +42,7 @@ from app.startup_console import make_startup_console
 from app.startup_console import print_audit_namespaces
 from app.startup_console import print_check_passed
 from app.startup_console import print_environment
+from app.deployment_profile import resolve_deployment_profile
 from app.startup_console import print_namespace_table
 from app.startup_console import print_ready_in
 from app.startup_console import print_report
@@ -152,7 +153,10 @@ def _run_startup_sanity_gates(*, repo_root: Path) -> None:
         environ=os.environ,
     )
     console = make_startup_console(environ=os.environ)
-    print_environment(console, version=__version__, environment=startup_environment)
+    print_environment(
+        console, version=__version__, environment=startup_environment,
+        deployment=resolve_deployment_profile(environ=os.environ),
+    )
     if startup_environment != DEVELOPMENT_ENVIRONMENT:
         return
 

@@ -218,7 +218,7 @@ def test_run_startup_sanity_gates_runs_python_then_js_in_development(
         f"shockharness:{tmp_path}",
     ]
     assert capsys.readouterr().out == (
-        f"MetaList {main_entrypoint.__version__} · development\n"
+        f"MetaList {main_entrypoint.__version__} · development · personal\n"
         " ✓ Python sanity checks       2 Python files\n"
         " ✓ JS sanity checks           1 JS/JSX files\n"
         " ▸ ShockHarness report        3 files · 2 errors · 0 review · 1 warnings · 0.1s · logs/shockharness/latest.json\n"
@@ -259,7 +259,7 @@ def test_run_startup_sanity_gates_skips_checks_in_production(
 
     main_entrypoint._run_startup_sanity_gates(repo_root=tmp_path)
 
-    assert capsys.readouterr().out == f"MetaList {main_entrypoint.__version__} · production\n"
+    assert capsys.readouterr().out == f"MetaList {main_entrypoint.__version__} · production · personal\n"
 
 
 def test_startup_encryption_audit_crashes_for_fatal_findings(

@@ -189,6 +189,7 @@ export const CONFIG = {
             UPLOADS: `${API_BASE}/import/uploads`,
             UPLOAD_FILE: (uploadId) => `${API_BASE}/import/uploads/${encodeURIComponent(uploadId)}/file`,
             DISCARD_UPLOAD: (uploadId) => `${API_BASE}/import/uploads/${encodeURIComponent(uploadId)}/discard`,
+            UPLOAD_COUNTS: (uploadId) => `${API_BASE}/import/uploads/${encodeURIComponent(uploadId)}/counts`,
             IMAGES: `${API_BASE}/import/images`,
             BOOKMARKS_PREVIEW: `${API_BASE}/import/bookmarks/preview`,
             BOOKMARKS: `${API_BASE}/import/bookmarks`,

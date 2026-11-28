@@ -6,8 +6,6 @@ import { DAYS_PER_WEEK, MS_PER_DAY } from './time-units.js';
 export const BACKUP_REMINDER_PREFERENCE = 'pref.backup_reminder';
 export const BACKUP_REMINDER_HIDDEN_UNTIL_PREFERENCE = 'pref.backup_reminder_hidden_until';
 export const BACKUP_REMINDER_OFF = 'off';
-// Until the user picks another frequency, the reminder runs weekly.
-export const BACKUP_REMINDER_DEFAULT = 'weekly';
 
 const WEEKS_IN_A_FORTNIGHT = 2;
 const DAYS_IN_A_MONTH = 30;

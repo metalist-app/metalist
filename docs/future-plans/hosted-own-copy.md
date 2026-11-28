@@ -17,7 +17,7 @@ The self-hosted backup feature assumes the server runs on the user's machine. In
 - **A backup** is a `<namespace>-<timestamp>.metalist-backup.tar.gz` with the notes, files and search-history databases plus `manifest.json` (`app/services/backup_service.py:694`). Encrypted vaults stay encrypted inside it, and the manifest records `encryption_enabled` (`backup_service.py:449`).
 - **Destination:** a folder on the machine running the server, chosen with a native picker run on that machine (`POST /api2/backup/folder/pick`, `backups.py:840`) or typed as an absolute path (`PUT /api2/backup/settings`, `backups.py:819`; `POST /api2/backup/run`, `backups.py:893`).
 - **Browser downloads** exist only for the notes HTML export (`GET /api2/notes/export-html`, `app/api/routes/notes.py:915`). Nothing downloads a backup archive to the browser.
-- **No hosted-mode flag** exists in `app/`.
+- **The hosted-mode flag exists** (2026-11-28): `METALIST_DEPLOYMENT=hosted` (`app/deployment_profile.py`). It refuses the folder routes, hides Back Up Now…, Backup Reminder and Restore from Backup…, and makes the reminder's default Off, supplied by the server. The own-copy download and the hosted reminder below are not built.
 
 ## Problems in a hosted deployment
 

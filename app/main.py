@@ -93,6 +93,8 @@ from app.api.transactions import one_step_read_route, transactional_route
 from app.config import API_PREFIX, TEST_MODE, V1_API_PREFIX
 from app.services.agent.scripted_inference import scripted_ai_script_path
 from app.services.native_folder_picker import answered_file_pick, answered_folder_pick
+from app.deployment_profile import backup_reminder_default, deployment_profile
+from app.security.shell_execution import refuse_shell_on_hosted
 from .models.database import SafeSession
 from loguru import logger
 import io
@@ -172,6 +174,10 @@ def _resolve_diagnostics_namespace(*, namespace: str | None) -> str:
 scripted_ai_script_path(environ=os.environ)
 answered_folder_pick(environ=os.environ)
 answered_file_pick(environ=os.environ)
+# An unknown deployment profile, and @shell on the hosted service, refuse to start
+# (docs/ready-to-build/deployment-profiles.md §1 and §2).
+deployment_profile()
+refuse_shell_on_hosted(environ=os.environ)
 
 # Link titles and icons no note links to go, each time the notes have been loaded.
 auth_cache_state.after_page_ready(start_link_row_pruning)
@@ -618,6 +624,8 @@ async def home(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
             shows_login_at_once=login_is_certainly_needed(request),
             shows_ai_cost_estimate=is_development_environment(),
             vault_name=ACTIVE_NAMESPACE,
+            deployment=deployment_profile(),
+            backup_reminder_default=backup_reminder_default(),
         )
     return template.render(
         request=request,
@@ -629,6 +637,8 @@ async def home(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
         shows_login_at_once=False,
         shows_ai_cost_estimate=is_development_environment(),
         vault_name=ACTIVE_NAMESPACE,
+        deployment=deployment_profile(),
+        backup_reminder_default=backup_reminder_default(),
     )
 
 

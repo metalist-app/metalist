@@ -8,7 +8,7 @@ Written from a read-only look at the repo. Adds to `docs/ready-to-build/deployme
 
 Filed from `docs/inbox/2026-10-27-self-hosting-community-only.md`.
 
-- **Not there yet:** `METALIST_DEPLOYMENT` (proposed in `deployment-profiles` §1) and the public base URL setting (§3 item 8). Leave both off the page until they exist.
+- **Not there yet:** the public base URL setting (§3 item 8). Leave it off the page until it exists. `METALIST_DEPLOYMENT` was built 2026-11-28 (`deployment-profiles` Status).
 - **There:** `METALIST_DATA_DIRECTORY`, `METALIST_ALLOWED_HOSTS`, `METALIST_FORWARDED_ALLOW_IPS` and `METALIST_AUTO_GENERATE_TLS` (`app/server_runtime.py`). `METALIST_HOST` and `network-settings.json` are retired (2026-11-13): each vault's Shared box decides where it listens; behind a proxy on the same machine, leave it not shared. A container is open: see `deployment-profiles` §3 item 10.
 - **`@shell` is already off by default:** it runs only when MetaList is started with `--enable-shell` (which sets `METALIST_SHELL_ENABLED=1`, `app/security/shell_execution.py`). The page can say "don't start it with `--enable-shell`."
 - **No Docker or installer files exist,** and the README doesn't mention self-hosting.

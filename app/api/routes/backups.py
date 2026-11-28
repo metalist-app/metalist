@@ -46,6 +46,7 @@ from app.server_runtime import validate_namespace
 from app.services.chosen_backup_file import chosen_backup_file
 from app.services.native_folder_picker import pick_file, pick_folder
 from app.services.synced_folders import provider_syncing, suggested_backup_folders
+from app.deployment_profile import refuse_backup_folders_when_hosted, runs_on_the_persons_computer
 from app.services.backup_settings_service import (
     acknowledged_unprotected_namespaces,
     list_available_namespaces,
@@ -63,7 +64,9 @@ from app.api.routes.auth import namespaces_shown_to_requester, require_vaults_sh
 from app.services.encryption import EncryptionService
 
 
-router = APIRouter(prefix="/backup", tags=["backup2"])
+# Every route here backs up to, or restores from, a folder or file on the server: the hosted
+# service refuses them all (docs/future-plans/hosted-own-copy.md, invariant 1).
+router = APIRouter(prefix="/backup", tags=["backup2"], dependencies=[Depends(refuse_backup_folders_when_hosted)])
 _FOLDER_PATH_REQUIRED_MESSAGE = "Folder backups require an absolute folder path."
 # A folder backup id is "folder::<namespace>::<filename>".
 _FOLDER_BACKUP_ID_SEPARATOR = "::"
@@ -238,6 +241,17 @@ def _require_auth(token: Annotated[str | None, Depends(_verify_token)]) -> str:
     return token
 
 
+def _suggested_folders() -> list[SuggestedFolderResponse]:
+    """Downloads and the synced folders: the person's only when the server runs on their own
+    computer (docs/ready-to-build/deployment-profiles.md §2); a server offers none."""
+    if not runs_on_the_persons_computer():
+        return []
+    return [
+        SuggestedFolderResponse(label=folder.label, path=str(folder.path))
+        for folder in suggested_backup_folders(Path.home())
+    ]
+
+
 def _serialize_settings_response(settings: dict[str, object]) -> BackupSettingsResponse:
     folder_path = settings["folder_path"]
     if not isinstance(folder_path, str):
@@ -249,10 +263,7 @@ def _serialize_settings_response(settings: dict[str, object]) -> BackupSettingsR
     assert ACTIVE_NAMESPACE in available_namespaces, "the vault in use has a database"
     return BackupSettingsResponse(
         folder_path=folder_path,
-        suggested_folders=[
-            SuggestedFolderResponse(label=folder.label, path=str(folder.path))
-            for folder in suggested_backup_folders(Path.home())
-        ],
+        suggested_folders=_suggested_folders(),
         selected_namespaces=[namespace for namespace in available_namespaces if namespace not in unchecked_namespaces],
         available_namespaces=available_namespaces,
         current_namespace=ACTIVE_NAMESPACE,
@@ -913,7 +924,9 @@ def list_backups(request: Request, token: Annotated[str, Depends(_require_auth)]
     if shown is not None:
         backups = [backup for backup in backups if backup.namespace in shown]
     return BackupListResponse(
-        backups=backups, can_choose_file=_is_from_this_computer(request), current_namespace=ACTIVE_NAMESPACE,
+        # The file dialog opens on the server's screen: only the person's own computer has one of theirs.
+        backups=backups, can_choose_file=_is_from_this_computer(request) and runs_on_the_persons_computer(),
+        current_namespace=ACTIVE_NAMESPACE,
     )
 
 

@@ -78,6 +78,31 @@ export async function readDroppedFolder(folderEntry) {
     return { name: folderEntry.name, files };
 }
 
+/**
+ * A folder chosen in the browser's own folder chooser (`<input type="file" webkitdirectory>`),
+ * in readDroppedFolder's shape: each file's path is its webkitRelativePath less the folder's
+ * own name. Null when nothing was chosen.
+ */
+export function readChosenFolder(fileList) {
+    const files = Array.from(fileList);
+    if (files.length === 0) return null;
+    const name = files[0].webkitRelativePath.split('/')[0];
+    if (name === '') {
+        throw new Error('A chosen folder\'s files must carry their path in it');
+    }
+    const prefix = `${name}/`;
+    return {
+        name,
+        files: files.map((file) => {
+            if (!file.webkitRelativePath.startsWith(prefix)) {
+                throw new Error(`A chosen file is outside the chosen folder: ${file.webkitRelativePath}`);
+            }
+            // As the server writes paths (macOS gives names decomposed): the checklist's paths match.
+            return { path: file.webkitRelativePath.slice(prefix.length).normalize('NFC'), size: file.size, file };
+        }),
+    };
+}
+
 // The folder the import walkthrough was opened with, kept here (its files can't be one of the
 // walkthrough's choices): { id, name, files }, or null.
 const droppedState = ApplicationState.createFields('dropped-folders', { folder: null, lastId: 0 });

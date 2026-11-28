@@ -31,8 +31,10 @@ def make_startup_console(*, environ: Mapping[str, str]) -> Console:
     return Console(highlight=False, soft_wrap=True, _environ=environ)
 
 
-def print_environment(console: Console, *, version: str, environment: str) -> None:
-    console.print(Text.assemble(("MetaList", "bold"), " ", (version, "bold"), " · ", (environment, "cyan")))
+def print_environment(console: Console, *, version: str, environment: str, deployment: str) -> None:
+    console.print(Text.assemble(
+        ("MetaList", "bold"), " ", (version, "bold"), " · ", (environment, "cyan"), " · ", (deployment, "cyan"),
+    ))
 
 
 def print_ready_in(console: Console, *, seconds: float) -> None:

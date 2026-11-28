@@ -103,6 +103,7 @@ def test_the_page_loads_its_scripts_from_the_version_and_maps_static_js_there() 
     page = TEMPLATES.get_template("index.html").render(
         request=request, version="0", asset_version="abc", page_title="MetaList", needs_auth=True,
         shows_login_at_once=True, shows_ai_cost_estimate=False, vault_name="thomas",
+        deployment="personal", backup_reminder_default="weekly",
     )
     importmap = f'<script type="importmap" nonce="{"n" * 32}">{{"imports": {{"/static/js/": "/static/v/abc/js/"}}}}</script>'
     assert importmap in page

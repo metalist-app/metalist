@@ -180,6 +180,7 @@ import {
 import { formatMenuShortcut } from '../context-menu/context-menu-registry.js';
 import { contextMenuIconMarkup } from '../context-menu/context-menu-service.js';
 import { Auth } from '../auth.js';
+import { hasFolderBackups, pageDeployment } from '../deployment-profile.js';
 import { PreferencesStore } from './preferences-store.js';
 import {
     collectCommandPaletteTags,
@@ -1383,6 +1384,7 @@ class CommandPaletteController {
             isRootReorderLocked: isRootReorderLocked(this.getSortMode()),
             hasFileFilter: this.getFileFilterKind() !== FILE_FILTER_KINDS.NONE,
             hasProblemReports: this._hasProblemReports,
+            hasFolderBackups: hasFolderBackups(pageDeployment()),
         };
         return this._endpoints.filter((endpoint) => isCommandAvailable(endpoint.id, state));
     }
@@ -3085,11 +3087,22 @@ class CommandPaletteController {
     }
 
     async startBackupReminder() {
+        // The hosted service has no backup folder for the reminder's clock to read.
+        if (hasFolderBackups(pageDeployment())) {
+            await this._startFolderBackupReminder();
+        }
+        await this._startOtherReminders();
+    }
+
+    async _startFolderBackupReminder() {
         await BackupReminder.start({
             preferences: this._preferences,
             fetchBackupTimes: () => this._authRequest(CONFIG.API.BACKUP.TIMES, 'GET', null),
             openBackup: () => this.createBackup(),
         });
+    }
+
+    async _startOtherReminders() {
         await TrimReminder.start({
             preferences: this._preferences,
             fetchUnusedFiles: () => FilesAPI.fetchUnusedFiles(),

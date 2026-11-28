@@ -54,7 +54,8 @@ def test_an_empty_session_cookie_shows_the_login_screen_at_once() -> None:
 
 def test_the_page_renders_each_way() -> None:
     template = TEMPLATES.get_template("index.html")
-    shared = {"version": "0", "asset_version": "0", "page_title": "MetaList", "needs_auth": True, "vault_name": "thomas"}
+    shared = {"version": "0", "asset_version": "0", "page_title": "MetaList", "needs_auth": True, "vault_name": "thomas",
+              "deployment": "personal", "backup_reminder_default": "weekly"}
 
     request = _request(query="", cookie="")
     request.state.csp_nonce = "n" * 32
@@ -73,7 +74,8 @@ def test_the_login_form_names_the_vault_so_a_phone_can_save_its_password() -> No
     request = _request(query="", cookie="")
     request.state.csp_nonce = "n" * 32
     page = template.render(request=request, version="0", asset_version="0", page_title="MetaList", needs_auth=True,
-                           shows_login_at_once=True, vault_name="thomas&co")
+                           shows_login_at_once=True, vault_name="thomas&co",
+                           deployment="personal", backup_reminder_default="weekly")
     username = page.index('autocomplete="username"')
     assert page.index('id="login-form"') < username < page.index('id="login-password"')
     field = page[page.rindex("<input", 0, username):page.index(">", username)]

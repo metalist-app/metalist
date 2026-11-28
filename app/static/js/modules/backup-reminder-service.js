@@ -6,7 +6,6 @@
 import { ApplicationState } from './application-state.js';
 import { appNoticeStack } from './app-notice-stack.js';
 import {
-    BACKUP_REMINDER_DEFAULT,
     BACKUP_REMINDER_HIDDEN_UNTIL_PREFERENCE,
     BACKUP_REMINDER_HIDE_MS,
     BACKUP_REMINDER_OFF,
@@ -15,6 +14,7 @@ import {
     isBackupReminderDue,
 } from './backup-reminder-schedule.js';
 import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
+import { serverBackupReminderDefault } from './deployment-profile.js';
 
 const NOTICE_ID = 'backup-reminder-notice';
 const INTERACTION_CHECK_THROTTLE_MS = 30_000;
@@ -109,7 +109,7 @@ class BackupReminderService {
 
     _frequency() {
         const stored = this._preferences.getRaw(BACKUP_REMINDER_PREFERENCE);
-        return stored === null ? BACKUP_REMINDER_DEFAULT : stored;  // shockharness: ignore[DEF004] reason="an unset preference means the reminder's default, Weekly"
+        return stored === null ? serverBackupReminderDefault() : stored;  // shockharness: ignore[DEF004] reason="an unset preference means the reminder's default, which the server supplies (Off on the hosted service)"
     }
 
     _hiddenUntil() {

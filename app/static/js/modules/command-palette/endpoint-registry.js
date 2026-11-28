@@ -6,10 +6,10 @@ import {
     rootSortModeWithDirection,
 } from '../mode-manager/services/root-sort-service.js';
 import {
-    BACKUP_REMINDER_DEFAULT,
     BACKUP_REMINDER_OPTIONS,
     BACKUP_REMINDER_PREFERENCE,
 } from '../backup-reminder-schedule.js';
+import { serverBackupReminderDefault } from '../deployment-profile.js';
 import {
     TRIM_REMINDER_DEFAULT,
     TRIM_REMINDER_OPTIONS,
@@ -77,6 +77,8 @@ export const COMMAND_ICONS = Object.freeze({
 });
 
 const PASSWORD_COMMANDS_WITHOUT_ONE = new Set(['form.add_password']);
+// Backing up to a folder and restoring from one: not on the hosted service (deployment-profile.js).
+const FOLDER_BACKUP_COMMANDS = new Set(['action.create_backup', 'pref.backup_reminder', 'form.restore_backup']);
 const PASSWORD_COMMANDS_WITH_ONE = new Set(['form.change_password', 'form.remove_password']);
 const ROOT_REORDER_COMMANDS = new Set([
     'action.prioritize_tag_front',
@@ -87,17 +89,21 @@ const ROOT_REORDER_COMMANDS = new Set([
 
 /**
  * Whether a command can apply now; one that cannot is left out of the palette (rule 5).
- * `state` is { hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports } (a sorted
- * tab orders its root notes itself; the File size order needs a Files filter on; Export Problem
- * Reports… needs a kept report).
+ * `state` is { hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups }
+ * (a sorted tab orders its root notes itself; the File size order needs a Files filter on; Export
+ * Problem Reports… needs a kept report; the hosted service has no folder backups).
  */
 export function isCommandAvailable(commandId, state) {
     if (typeof commandId !== 'string' || commandId === '') {
         throw new Error('isCommandAvailable requires a command id');
     }
     if (typeof state.hasPassword !== 'boolean' || typeof state.isRootReorderLocked !== 'boolean'
-        || typeof state.hasFileFilter !== 'boolean' || typeof state.hasProblemReports !== 'boolean') {
-        throw new Error('isCommandAvailable requires boolean hasPassword, isRootReorderLocked, hasFileFilter and hasProblemReports');
+        || typeof state.hasFileFilter !== 'boolean' || typeof state.hasProblemReports !== 'boolean'
+        || typeof state.hasFolderBackups !== 'boolean') {
+        throw new Error('isCommandAvailable requires boolean hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports and hasFolderBackups');
+    }
+    if (FOLDER_BACKUP_COMMANDS.has(commandId)) {
+        return state.hasFolderBackups;
     }
     if (commandId === EXPORT_PROBLEM_REPORTS_ID) {
         return state.hasProblemReports;
@@ -640,7 +646,10 @@ export function buildCommandPaletteEndpoints(deps) {
             kind: 'select',
             label: 'Backup Reminder',
             persistenceKey: BACKUP_REMINDER_PREFERENCE,
-            defaultValue: BACKUP_REMINDER_DEFAULT,
+            // The server supplies it: Weekly, or Off on the hosted service (deployment-profile.js).
+            get defaultValue() {
+                return serverBackupReminderDefault();
+            },
             options: BACKUP_REMINDER_OPTIONS,
             apply: (next) => applyPreference(BACKUP_REMINDER_PREFERENCE, next),
         },

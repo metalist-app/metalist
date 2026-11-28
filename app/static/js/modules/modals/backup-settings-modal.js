@@ -8,6 +8,7 @@ import { escapeHtml } from '../html-escape.js';
 import { formatByteSize } from '../byte-sizes.js';
 import { actionRowHtml } from './action-row.js';
 import { failureFieldId, showErrorDialog, showErrorDialogFor, showOpenFailure } from './error-dialog.js';
+import { hasNativeFolderDialog, pageDeployment } from '../deployment-profile.js';
 
 
 // The id of a vault's checkbox.
@@ -213,6 +214,14 @@ export class BackupSettingsModal extends BaseModal {
             effectiveStatusMessage = 'Loading backup settings...';
         }
 
+        // On a server (self-hosted) the folder dialog would open on nobody's screen: the path is
+        // typed instead (docs/ready-to-build/deployment-profiles.md §2).
+        const picksFolder = hasNativeFolderDialog(pageDeployment());
+        const folderPathAttributes = picksFolder
+            ? 'placeholder="/Users/you/Backups/MetaList" title="Choose a folder" readonly'
+            : 'placeholder="/srv/metalist-backups" title="The folder on the server" spellcheck="false" autocomplete="off"';
+        const pickButtonHtml = !picksFolder ? '' : `<button type="button" class="secondary-btn" id="backup-settings-folder-pick-btn" ${loading || saving || pickingFolder ? 'disabled' : ''}>${pickingFolder ? 'Choosing...' : 'Choose Folder...'}</button>`;
+
         modalElement.innerHTML = `
             <div class="modal-content backup-retention-modal-content">
                 <h3 class="backup-settings-modal-title">Backup Settings</h3>
@@ -221,9 +230,9 @@ export class BackupSettingsModal extends BaseModal {
                 ${syncedFoldersHtml}
                 <div class="form-group">
                     <label for="backup-settings-folder-path">Folder path</label>
-                    <input type="text" id="backup-settings-folder-path" value="${escapeHtml(folderPath)}" placeholder="/Users/you/Backups/MetaList" title="Choose a folder" readonly ${loading || saving || pickingFolder ? 'disabled' : ''}>
+                    <input type="text" id="backup-settings-folder-path" value="${escapeHtml(folderPath)}" ${folderPathAttributes} ${loading || saving || pickingFolder ? 'disabled' : ''}>
                     <div class="form-actions">
-                        <button type="button" class="secondary-btn" id="backup-settings-folder-pick-btn" ${loading || saving || pickingFolder ? 'disabled' : ''}>${pickingFolder ? 'Choosing...' : 'Choose Folder...'}</button>
+                        ${pickButtonHtml}
                         <button type="button" class="secondary-btn" id="backup-settings-folder-clear-btn" ${loading || saving || pickingFolder || folderPath.length === 0 ? 'disabled' : ''}>Clear</button>
                     </div>
                     <p>Use an absolute path. MetaList will create the folder if needed.</p>
@@ -298,9 +307,18 @@ export class BackupSettingsModal extends BaseModal {
             };
         }
 
-        // The path field only shows the folder: clicking it opens the folder picker too.
+        // The path field only shows the folder: clicking it opens the folder picker too. On a
+        // server it is typed into instead.
         const folderPathInput = document.getElementById('backup-settings-folder-path');
-        if (folderPathInput instanceof HTMLInputElement) {
+        if (folderPathInput instanceof HTMLInputElement && !hasNativeFolderDialog(pageDeployment())) {
+            folderPathInput.oninput = () => {
+                this.updateModalState({ folderPath: folderPathInput.value });
+                const clearButton = document.getElementById('backup-settings-folder-clear-btn');
+                if (clearButton instanceof HTMLButtonElement) {
+                    clearButton.disabled = folderPathInput.value.length === 0;
+                }
+            };
+        } else if (folderPathInput instanceof HTMLInputElement) {
             folderPathInput.onclick = async () => {
                 if (this.getModalState().pickingFolder) {
                     return;

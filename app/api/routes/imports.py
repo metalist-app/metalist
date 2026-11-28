@@ -24,7 +24,7 @@ from app.data_directory import resolve_data_directory
 from app.services.input_errors import InputRejected
 from app.services.native_folder_picker import pick_folder
 from app.services.obsidian_import.file_groups import FolderFile, file_groups, folder_files
-from app.services.obsidian_import.import_folder import DiskFolder
+from app.services.obsidian_import.import_folder import DiskFolder, ImportFolder
 from app.services.obsidian_import.notes import import_folder_prefix
 from app.services.obsidian_import.sources import FILES, IMPORT_SOURCES
 from app.services.image_compression import COMPRESSIBLE_SUFFIXES, IMAGE_LONGEST_SIDES, ImageChoice
@@ -146,16 +146,27 @@ def pick_import_folder(request: Request, body: PickImportFolderRequest) -> dict[
     folder_path = pick_folder(prompt=IMPORT_SOURCES[body["source"]].folder_prompt)
     if folder_path is None:
         return {"selected": False, "folderPath": "", "fileCount": 0, "imageCount": 0}
-    folder = Path(folder_path)
-    if body["source"] == FILES.key:
-        found = folder_files(DiskFolder(folder))
+    return {"selected": True, "folderPath": folder_path, **_folder_counts(body["source"], DiskFolder(Path(folder_path)))}
+
+
+def _folder_counts(source: str, folder: ImportFolder) -> dict[str, int]:
+    """How many files the source reads in folder (Markdown files for a vault or a Markdown
+    folder; every file for a folder of files), and how many images compression shrinks: the
+    wizard asks about them only when there are some."""
+    if source == FILES.key:
+        found = folder_files(folder)
         image_count = sum(1 for folder_file in found if folder_file.path.suffix.casefold() in COMPRESSIBLE_SUFFIXES)
-        return {"selected": True, "folderPath": folder_path, "fileCount": len(found), "imageCount": image_count}
-    return {
-        "selected": True, "folderPath": folder_path, "fileCount": count_markdown_files(DiskFolder(folder)),
-        # Images compression shrinks: the wizard asks about them only when there are some.
-        "imageCount": count_compressible_images(DiskFolder(folder)),
-    }
+        return {"fileCount": len(found), "imageCount": image_count}
+    return {"fileCount": count_markdown_files(folder), "imageCount": count_compressible_images(folder)}
+
+
+@router.post("/uploads/{upload_id}/counts")
+@transactional_route
+def count_import_upload(request: Request, upload_id: str, body: PickImportFolderRequest) -> dict[str, object]:
+    """The counts a folder chosen on this computer gets, for a folder copied up from the
+    browser: a server's MetaList opens no folder dialog (deployment-profiles.md §2)."""
+    require_request_auth_token(request)
+    return _folder_counts(body["source"], import_uploads.held_folder(upload_id))
 
 
 @router.post("/scan")

@@ -2,6 +2,11 @@
 
 **Status:** Agreed with the maintainer 2026-10-27.
 - **Ready to build:** §1, §2 and §3.
+- **Built 2026-11-28: §1 and §2, but not §2.1** (`app/deployment_profile.py`, `app/static/js/modules/deployment-profile.js`). `METALIST_DEPLOYMENT` is read from the process environment only (not `.env`), unset is `personal`, an unknown value stops startup, and the startup line reads `MetaList <version> · <environment> · <profile>`. The page carries the profile and the server's Backup Reminder default (`#deployment-profile`, rendered by `app/main.py`).
+  - `hosted`: `--enable-shell` stops startup, and the shell routes refuse even if the variable is set (`app/security/shell_execution.py`). Every `/backup` route refuses (a router dependency in `app/api/routes/backups.py`). The menu leaves out Back Up Now…, Backup Reminder and Restore from Backup…, and the reminder doesn't start. The reminder's default is Off, supplied by the server; the hosted reminder with the own-copy download is still `hosted-own-copy.md`'s.
+  - `self-hosted` and `hosted`: the folder and file dialogs are refused by the server (`native_folder_picker.py`); Backup Settings has no Choose Folder…, its path field takes typing, and there are no suggested folders; Restore from Backup has no Choose File… or Choose Backup Folder….
+  - **The import's Choose Folder… on a server** opens the browser's own folder chooser (the maintainer, 2026-11-28, instead of §2's "type a path", which would import from the server's disk rather than the person's computer): `docs/future-plans/resumable-uploads.md`, "From the folder import". The server still refuses its own folder dialog there.
+  - §2.1 (`@shell` on self-hosted) stays proposed: `self-hosted` keeps today's opt-in.
 - **Direction only:** §4, the hosted list, which belongs with the hosted build.
 - **Self-hosting is community-only (agreed 2026-10-27):** one short page, no Docker image or installer; the §3 fixes still happen. The page: `self-hosting-page.md`.
 

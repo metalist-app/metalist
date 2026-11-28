@@ -18,6 +18,8 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from app.deployment_profile import refuse_native_dialog_off_the_persons_computer
+
 TEST_FOLDER_PICK_ENVIRONMENT_VARIABLE = "METALIST_TEST_PICK_FOLDER"
 # The file a test server's file dialog answers with, on the same terms as the folder's.
 TEST_FILE_PICK_ENVIRONMENT_VARIABLE = "METALIST_TEST_PICK_FILE"
@@ -83,6 +85,7 @@ def pick_folder(*, prompt: str) -> str | None:
     prompt (a plain sentence, no quotes), or None when they cancel."""
     if not isinstance(prompt, str) or prompt == "" or "'" in prompt or '"' in prompt:
         raise ValueError(f"prompt must be a plain sentence without quotes, got {prompt!r}")
+    refuse_native_dialog_off_the_persons_computer()
     answered_for_test = answered_folder_pick(environ=os.environ)
     if answered_for_test is not None:
         return answered_for_test
@@ -149,6 +152,7 @@ def pick_file(*, prompt: str) -> str | None:
     plain sentence, no quotes), or None when they cancel."""
     if not isinstance(prompt, str) or prompt == "" or "'" in prompt or '"' in prompt:
         raise ValueError(f"prompt must be a plain sentence without quotes, got {prompt!r}")
+    refuse_native_dialog_off_the_persons_computer()
     answered_for_test = answered_file_pick(environ=os.environ)
     if answered_for_test is not None:
         return answered_for_test

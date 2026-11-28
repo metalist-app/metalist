@@ -14,6 +14,7 @@ import { actionRowHtml } from './action-row.js';
 import { failureFieldId, showErrorDialogFor } from './error-dialog.js';
 import { FloatingMessages } from '../floating-messages.js';
 import { setRestoringOpenVault } from '../restore-session-end.js';
+import { hasNativeFolderDialog, pageDeployment } from '../deployment-profile.js';
 
 const PROGRESS_CARD_KEY = 'backup-restore-progress';
 
@@ -322,14 +323,19 @@ export class BackupRestoreModal extends BaseModal {
         const chooseFileButtonHtml = state.canChooseFile === true
             ? `<button type="button" class="secondary-btn backup-restore-choose-file" id="backup-restore-choose-file-btn" title="Restore a backup kept anywhere on this computer" ${[loading, restoring, choosingFile].includes(true) ? 'disabled' : ''}>Choose File…</button>`
             : '';
-        const emptyBackupsHtml = !loading && backups.length === 0 ? `
-            <div class="backup-restore-empty-state">
-                <p>No backups are available from this vault's configured backup folder.</p>
+        // On a server (self-hosted) the folder dialog would open on nobody's screen: the folder is
+        // the one typed in Back Up Now… (docs/ready-to-build/deployment-profiles.md §2).
+        const picksFolder = hasNativeFolderDialog(pageDeployment());
+        const emptyChoicesHtml = !picksFolder ? '<p>Type the backup folder\'s path in Back Up Now… first.</p>' : `
                 <p>Choose the folder containing your MetaList backup archives${state.canChooseFile === true ? ', or one backup file' : ''}.</p>
                 <div class="backup-restore-empty-choices">
                     <button type="button" class="secondary-btn" id="backup-restore-choose-folder-btn" ${choosingFolder ? 'disabled' : ''}>${choosingFolder ? 'Choosing...' : 'Choose Backup Folder...'}</button>
                     ${chooseFileButtonHtml}
-                </div>
+                </div>`;
+        const emptyBackupsHtml = !loading && backups.length === 0 ? `
+            <div class="backup-restore-empty-state">
+                <p>No backups are available from this vault's configured backup folder.</p>
+                ${emptyChoicesHtml}
             </div>
         ` : '';
         // With no backups there is no list to show: the empty state holds both choices.

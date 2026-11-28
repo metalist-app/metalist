@@ -252,6 +252,11 @@ class HeldFolder:
         return modified_at, modified_at
 
 
+def held_folder(upload_id: str) -> ImportFolder:
+    """The holding folder upload_id names, as an import reads it."""
+    return HeldFolder(upload_id)
+
+
 def open_import_folder(folder: Path) -> ImportFolder:
     """What an import reads at folder: a dropped folder's held files, or the folder on disk."""
     if folder.parent == _holding_root():
