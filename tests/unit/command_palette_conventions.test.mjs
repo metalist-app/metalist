@@ -100,6 +100,7 @@ const LABELS = {
     'action.find_in_list': 'Find in List',
     'action.edit_tag_relationships': 'Edit Tag Relationships…',
     'action.export_html': 'Export View as HTML…',
+    'action.export_markdown': 'Export View as Markdown…',
     'action.report_problem': 'Report a Problem…',
     'action.export_problem_reports': 'Export Problem Reports…',
     'action.print_view': 'Print View…',

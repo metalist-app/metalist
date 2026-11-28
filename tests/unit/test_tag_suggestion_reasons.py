@@ -68,6 +68,15 @@ def test_a_tag_whose_number_is_not_in_the_note_is_only_partly_named(monkeypatch:
     assert reasons["topic-41"] == ('Partly named in this note: "topic"', "You've tagged 1 note with it")
 
 
+def test_a_note_that_is_a_number_is_offered_the_tag_named_with_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Reported 2026-11-27: a note reading "206" listed cold-brew and chicken, and 206-burger
+    # only once "206" was typed in the tag bar.
+    _use(monkeypatch, rows=[("b", "206-burger"), ("c", "cold-brew"), ("d", "2026-11-27")], ontology=_EmptyOntology())
+    reasons = _reasons(anchors=[], prefix="", content="206")
+    assert list(reasons)[0] == "206-burger"
+    assert reasons["206-burger"][0] == 'Partly named in this note: "206"'
+
+
 def test_typing_keeps_the_empty_bar_reason_of_a_partly_named_tag(monkeypatch: pytest.MonkeyPatch) -> None:
     # Typing narrows the empty-bar list, so its evidence is the reason given while typing.
     _use(monkeypatch, rows=[("g4", "GPT-4"), ("g56", "GPT-5.6-sol")], ontology=_EmptyOntology())

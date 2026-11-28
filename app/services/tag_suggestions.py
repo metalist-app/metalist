@@ -785,7 +785,8 @@ def _collect_exact_synonym_content_hits(
 def _term_has_required_content_overlap(*, term: str, content_token_set: FrozenSet[str]) -> bool:
     """Whether the note's text holds one of the tag's meaningful words: one is enough, whatever
     the tag's length (the maintainer, 2026-11-26: a note reading "cosmic" is offered
-    cosmic-breakfast-burrito). Small words (of, the) and numbers are not meaningful words."""
+    cosmic-breakfast-burrito). Small words (of, the) and short numbers are not meaningful words; a
+    number of three digits or more is one, beside a word (tag_term_matching.py)."""
     return any(segment in content_token_set for segment in list_significant_content_match_segments(term))
 
 

@@ -13420,6 +13420,39 @@ suggestions as pills. */
     background: var(--bg-color);
 }
 
+/* The Markdown export's walkthrough (markdown-export-steps.js): beside each choice, a few of
+   the export's own notes as the file would have them. */
+.wizard-export-sample {
+    min-width: 0;
+}
+
+.wizard-export-preview {
+    max-height: 46vh;
+    margin: 8px 0 0;
+    overflow: auto;
+    color: var(--text-color);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.wizard-export-saved {
+    margin: 0 0 12px;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.wizard-export-left-out {
+    margin: 6px 0 0;
+    padding-left: 20px;
+}
+
+.wizard-export-left-out li {
+    margin: 4px 0;
+}
+
 .wizard-sample-note {
     margin: 4px 0;
     padding: 6px 10px;

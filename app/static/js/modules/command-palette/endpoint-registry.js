@@ -157,6 +157,7 @@ export function buildCommandPaletteEndpoints(deps) {
     const trimUnusedFiles = requireAction(actions, 'trimUnusedFiles');
     const retryFailedLinkTitles = requireAction(actions, 'retryFailedLinkTitles');
     const exportCurrentViewAsHtml = requireAction(actions, 'exportCurrentViewAsHtml');
+    const exportCurrentViewAsMarkdown = requireAction(actions, 'exportCurrentViewAsMarkdown');
     const reportProblem = requireAction(actions, 'reportProblem');
     const exportProblemReports = requireAction(actions, 'exportProblemReports');
     const printView = requireAction(actions, 'printView');
@@ -702,6 +703,12 @@ export function buildCommandPaletteEndpoints(deps) {
             kind: 'action',
             label: 'Export View as HTML…',
             execute: async () => exportCurrentViewAsHtml(),
+        },
+        {
+            id: 'action.export_markdown',
+            kind: 'action',
+            label: 'Export View as Markdown…',
+            execute: async () => exportCurrentViewAsMarkdown(),
         },
         // Problem reports (docs/ready-to-build/error-reports.md): one made on demand, with a
         // sentence about what went wrong, and the kept ones saved as one file.

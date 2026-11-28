@@ -1,6 +1,6 @@
 # Links that open a search
 
-**Status:** Agreed with the maintainer 2026-11-10. **Built 2026-11-11** (`app/services/search_links.py`; `docs/ui/references.md`, "Search Links"), but for the Markdown export, which doesn't exist yet: its rule for search links (§6, "Exports") is copied into `docs/ready-to-build/import-export-launch.md` §6.6, where the export will be built from. Kept as the design record: the code points here by section. Moved from `docs/ready-to-build/` on 2026-11-27.
+**Status:** Agreed with the maintainer 2026-11-10. **Built 2026-11-11** (`app/services/search_links.py`; `docs/ui/references.md`, "Search Links"), and, since 2026-11-27, in the Markdown export (`docs/design/markdown-export.md`). It first said: but for the Markdown export, which doesn't exist yet: its rule for search links (§6, "Exports") is copied into `docs/ready-to-build/import-export-launch.md` §6.6, where the export will be built from. Kept as the design record: the code points here by section. Moved from `docs/ready-to-build/` on 2026-11-27.
 
 Written from a read-only look at the repo; filed from `docs/inbox/` on 2026-11-11, with the references checked (§9). `docs/design/folder-tags-in-search.md` changes §4: folder contexts' searches are offered too.
 

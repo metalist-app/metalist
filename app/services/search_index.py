@@ -456,6 +456,23 @@ def extract_ordered_tags_for_search(tags: str) -> tuple[str, ...]:
     return tuple(ordered_terms)
 
 
+def own_tag_tokens(tags: str) -> tuple[tuple[str, str], ...]:
+    """A tag bar's own tags in the order written, each as (its name, the tag as written):
+    `jogging:miles=3` is ("jogging", "jogging:miles=3") and `calories=700` is ("calories",
+    "calories=700"). No meta tags and nothing inside a scope: those say how the note looks."""
+    if not isinstance(tags, str):
+        raise TypeError(f"tags must be a string, got {type(tags)}")
+    own: list[tuple[str, str]] = []
+    for token in _tokenize_tag_bar(tags):
+        base, wrapper = _unwrap_tag_token(token)
+        if wrapper is not None or base.startswith("@") or base == "OR":
+            continue
+        name = tag_part_of_token(base).partition(PROPERTY_ASSIGNMENT)[0]
+        if name != "":
+            own.append((name, base))
+    return tuple(own)
+
+
 def tag_bar_values(tags: str) -> Tuple[FrozenSet[str], Dict[Tuple[str, str], PropertyValue]]:
     """A tag bar's written tag names (casefolded, without values) and its super tag values
     by casefolded (tag, property). Meta tags and tags inside scopes have none."""

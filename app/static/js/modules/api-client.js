@@ -1643,6 +1643,71 @@ export const NotesAPI = {
         return { htmlText, filename };
     },
 
+    // --- The Markdown export (docs/design/markdown-export.md) ---------------------------------
+
+    // The note with its children, or the view as its tab shows it, as query parameters.
+    _markdownExportScope(noteId) {
+        if (noteId !== null && (typeof noteId !== 'string' || noteId.length === 0)) {
+            throw new Error('A Markdown export is of a note or, with null, of the view');
+        }
+        const { tabId, searchQuery } = this._exportViewScope();
+        const params = new URLSearchParams();
+        params.set('search_query', searchQuery);
+        params.set('tab_id', tabId);
+        params.set('is_untagged_view', ModeContext.isUntaggedView ? 'true' : 'false');
+        if (noteId !== null) params.set('note_id', noteId);
+        return params;
+    },
+
+    // What an export would hold, so its walkthrough asks only what applies.
+    async fetchMarkdownExportFacts(noteId) {
+        const params = this._markdownExportScope(noteId);
+        return this._apiCall(`${CONFIG.API.NOTES.EXPORT_MARKDOWN_FACTS}?${params.toString()}`, { method: 'GET' });
+    },
+
+    // A few of the export's own notes as the chosen options would write them. focus: what
+    // the choice beside it is about (the preview starts at the first note that has it).
+    async fetchMarkdownExportPreview(noteId, options, focus) {
+        const params = this._markdownExportScope(noteId);
+        for (const [name, value] of Object.entries(options)) params.set(name, value);
+        params.set('focus', focus);
+        const payload = await this._apiCall(`${CONFIG.API.NOTES.EXPORT_MARKDOWN_PREVIEW}?${params.toString()}`, { method: 'GET' });
+        if (!payload || typeof payload.markdown !== 'string') {
+            throw new Error('Markdown export preview response missing its text');
+        }
+        return payload.markdown;
+    },
+
+    // The export itself: its file (a .md, or a .zip with the files beside it), the name to
+    // save it under, and its summary.
+    async fetchMarkdownExport(noteId, options, title) {
+        if (typeof title !== 'string') {
+            throw new Error('A Markdown export has a title, which may be empty');
+        }
+        const params = this._markdownExportScope(noteId);
+        for (const [name, value] of Object.entries(options)) params.set(name, value);
+        params.set('title', title);
+        const response = await fetch(`${CONFIG.API.NOTES.EXPORT_MARKDOWN}?${params.toString()}`, {
+            method: 'GET',
+            headers: buildAuthHeaders(false),
+        });
+        if (!response.ok) {
+            ErrorHandler.handleApiError(null, response);
+            throw new HttpRequestError(`Markdown export failed: ${response.status} ${response.statusText}`);
+        }
+        if (response.headers.get('x-metalist-export') !== 'notes-markdown-v1') {
+            throw new Error('Markdown export response missing export marker');
+        }
+        const filename = extractFilenameFromContentDisposition(response.headers.get('content-disposition'));
+        if (typeof filename !== 'string' || filename.length === 0) {
+            throw new Error('Markdown export response missing filename');
+        }
+        return {
+            blob: await response.blob(), filename,
+            summary: JSON.parse(response.headers.get('x-metalist-export-summary')),
+        };
+    },
+
     async pasteNoteSibling(targetNoteId) {
         const body = {
             search_query: ModeContext.searchQuery,

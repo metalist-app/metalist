@@ -3,6 +3,8 @@ import { NotesAPI } from '../api-client.js';
 import { WizardModal } from './wizard-modal.js';
 import { importChoices, importSteps } from './import-wizard-steps.js';
 import { forgetTypedSecrets, newVaultChoices, newVaultSteps } from './new-vault-steps.js';
+import { markdownExportChoices } from './markdown-export-choices.js';
+import { markdownExportSteps } from './markdown-export-steps.js';
 
 // The two wizards (PLAN.md, phase 2): Import, and Create Vault with the new vault's setup.
 
@@ -100,5 +102,30 @@ export class NewVaultWizard extends WizardModal {
     onClose() {
         super.onClose();
         forgetTypedSecrets();
+    }
+}
+
+// Export as Markdown (docs/design/markdown-export.md, "The walkthrough"): of a note with its
+// children, or of the view, whichever it was opened for.
+export class MarkdownExportWizard extends WizardModal {
+    constructor(services) {
+        super('markdownExportWizard', 'markdown-export-wizard', {
+            title: 'Export as Markdown', steps: markdownExportSteps(), commitLabel: 'Export', services,
+        });
+        // What this opening exports, with every question at its default; null until it is set.
+        this._startChoices = null;
+        ApplicationState.own(this, 'MarkdownExportWizard', new.target === MarkdownExportWizard);
+    }
+
+    /** What the next opening exports: noteId (null: the view) and what it holds (facts). */
+    setExport(noteId, facts) {
+        this._startChoices = markdownExportChoices(noteId, facts);
+    }
+
+    initialChoices() {
+        if (this._startChoices === null) {
+            throw new Error('MarkdownExportWizard.setExport comes before it opens');
+        }
+        return this._startChoices;
     }
 }

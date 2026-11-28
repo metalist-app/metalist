@@ -1185,6 +1185,12 @@ function showNoteContextMenu(event, noteId, imageContext, selectedTextRange, ref
             onExportViewHtml: () => {
                 void exportNotes(null, CommandPalette.getAiSettings());
             },
+            onExportNoteMarkdown: (targetNoteId) => {
+                void CommandPalette.openMarkdownExport(targetNoteId);
+            },
+            onExportViewMarkdown: () => {
+                void CommandPalette.openMarkdownExport(null);
+            },
             onPrintNote: (targetNoteId) => {
                 void printNotes(targetNoteId, CommandPalette.getAiSettings());
             },
@@ -1510,6 +1516,9 @@ async function showViewContextMenu(event) {
         },
         onExportViewHtml: () => {
             void exportNotes(null, CommandPalette.getAiSettings());
+        },
+        onExportViewMarkdown: () => {
+            void CommandPalette.openMarkdownExport(null);
         },
         onPrintView: () => {
             void printNotes(null, CommandPalette.getAiSettings());

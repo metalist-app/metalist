@@ -285,6 +285,10 @@
       "tags": ["export", "html", "download", "share", "notes", "current", "view"]
     },
     {
+      "id": "action.export_markdown",
+      "tags": ["export", "markdown", "md", "download", "obsidian", "text", "notes", "current", "view", "zip", "leave"]
+    },
+    {
       "id": "action.report_problem",
       "tags": ["report", "problem", "bug", "slow", "error", "support", "help", "feedback"]
     },

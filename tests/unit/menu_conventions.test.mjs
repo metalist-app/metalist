@@ -13,7 +13,7 @@ const VIEW_HANDLER_NAMES = [
     'onAddNoteAtTop', 'onPasteNoteAtTop', 'onUndo', 'onRedo', 'onGoToTop', 'onGoToBottom', 'onExpandAll', 'onCollapseAll', 'onFullyExpandAll',
     'onFullyCollapseAll', 'onSetUntaggedView', 'onSetSortMode', 'onSetDateRangeField', 'onSetDateRangePreset',
     'onOpenCustomDateRange', 'onSetFileFilter', 'onSetTheme', 'onNewTab', 'onOpenNamespace', 'onOpenReminders',
-    'onExportViewHtml', 'onPrintView', 'onLogOut', 'onTagNotesInView',
+    'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut', 'onTagNotesInView',
 ];
 
 function viewHandlers(calls) {
@@ -32,7 +32,7 @@ function viewMenu(overrides, calls) {
 const NOTE_HANDLER_NAMES = [
     'onCopySelection', 'onAddSelectionAsTag', 'onAddStyle', 'onRemoveFormatting', 'onCopyNote', 'onPasteNote',
     'onPasteNoteChild', 'onLinkTo', 'onEmbed', 'onOpenReferenceSource',
-    'onMakeImageBigger', 'onMakeImageSmaller', 'onResetImageSize', 'onExportNoteHtml', 'onExportViewHtml',
+    'onMakeImageBigger', 'onMakeImageSmaller', 'onResetImageSize', 'onExportNoteHtml', 'onExportViewHtml', 'onExportNoteMarkdown', 'onExportViewMarkdown',
     'onPrintNote', 'onPrintView', 'onViewNoteFullscreen', 'onFullyExpandNote', 'onFullyCollapseNote', 'onAddNoteAtTop',
     'onAddSiblingNote', 'onAddChildNote', 'onAddNoteOneLevelOut', 'onDeleteNote', 'onMoveNoteToTop', 'onMoveNoteToBottom', 'onMoveNoteUp',
     'onMoveNoteDown', 'onIndentNote', 'onOutdentNote', 'onDownloadFile',
@@ -63,7 +63,7 @@ function labels(items) {
 
 test('export and print in the note menu say they ask first', () => {
     const items = noteMenu();
-    assert.deepEqual(labels(find(items, 'export').submenu), ['Note as HTML…', 'View as HTML…']);
+    assert.deepEqual(labels(find(items, 'export').submenu), ['Note as HTML…', 'View as HTML…', 'Note as Markdown…', 'View as Markdown…']);
     assert.deepEqual(labels(find(items, 'print').submenu), ['Note…', 'View…']);
 });
 

@@ -73,7 +73,8 @@ import { ProblemReportsExportModal } from '../modals/problem-reports-export-moda
 import { exportKeptReports, exportUserReport, exportedReportsFileName, keptReports, saveAsFile } from '../problem-reports/report-maker.js';
 
 import { VersionInfoModal } from '../modals/version-info-modal.js';
-import { ImportWizard, NewVaultWizard } from '../wizard/setup-wizards.js';
+import { ImportWizard, MarkdownExportWizard, NewVaultWizard } from '../wizard/setup-wizards.js';
+import { validateExportFacts } from '../wizard/markdown-export-choices.js';
 import { bookmarksFileChoices } from '../wizard/bookmarks-file.js';
 import { droppedFilesChoices, droppedFilesStartStep, droppedFolderChoices } from '../wizard/import-wizard-steps.js';
 import { holdDroppedFolder } from '../mode-manager/services/dropped-folders.js';
@@ -488,6 +489,7 @@ class CommandPaletteController {
 
         this._versionInfoModal = null;
         this._importWizard = null;
+        this._markdownExportWizard = null;
         this._newVaultWizard = null;
         this._folderNameModal = null;
         this._deleteFolderModal = null;
@@ -578,6 +580,7 @@ class CommandPaletteController {
                 openSearchSuggestionStatistics: this.openSearchSuggestionStatistics.bind(this),
                 openKeyboardShortcutsHelp: this.openKeyboardShortcutsHelp.bind(this),
                 exportCurrentViewAsHtml: this.exportCurrentViewAsHtml.bind(this),
+                exportCurrentViewAsMarkdown: this.exportCurrentViewAsMarkdown.bind(this),
                 reportProblem: this.reportProblem.bind(this),
                 exportProblemReports: this.exportProblemReports.bind(this),
                 printView: this.printView.bind(this),
@@ -1944,6 +1947,30 @@ class CommandPaletteController {
             this.close();
         }
         await exportNotes(null, this.getAiSettings());
+    }
+
+    // Export the view as Markdown: the palette closes first, then the walkthrough opens.
+    async exportCurrentViewAsMarkdown() {
+        if (this.isOpen()) {
+            this.close();
+        }
+        await this.openMarkdownExport(null);
+    }
+
+    // The Markdown export's walkthrough (docs/design/markdown-export.md), for a note with its
+    // children or, with null, for the view. What the export holds is asked first, so the
+    // walkthrough opens with only the questions that apply.
+    async openMarkdownExport(noteId) {
+        const isReady = await this._prepareForModalOpen('commandPalette.openMarkdownExport');
+        if (!isReady) {
+            return;
+        }
+        const facts = validateExportFacts(await NotesAPI.fetchMarkdownExportFacts(noteId));
+        if (this._markdownExportWizard === null) {
+            this._markdownExportWizard = new MarkdownExportWizard(this._wizardServices());
+        }
+        this._markdownExportWizard.setExport(noteId, facts);
+        await this._markdownExportWizard.open();
     }
 
     // Report a Problem… (docs/ready-to-build/error-reports.md §1): the sentence typed goes into

@@ -124,6 +124,8 @@ _LOW_SIGNAL_UPPERCASE_SINGLE_LETTER_SEGMENTS = frozenset({"a", "i"})
 _WORD_JOINER_RE = re.compile(r"[-_]+")
 # Shorter segments count only as a lone capital letter ("C", "R").
 _MIN_SIGNIFICANT_SEGMENT_CHARS = 2
+# A number names a tag from this many digits on: shorter ones are versions and counts.
+_MIN_NAMING_NUMBER_DIGITS = 3
 _POSSESSIVE_SUFFIX = "'s"
 # A partial phrase match (all but one of a tag's words) needs at least this many words.
 _MIN_PARTIAL_PHRASE_SEGMENTS = 2
@@ -256,7 +258,18 @@ def _split_tag_term_segments_preserving_case_cached(term: str) -> tuple[str, ...
     return tuple(segment for segment in normalized_whitespace.split(" ") if segment)
 
 
-def _is_significant_content_match_segment(*, segment: str, raw_segment: str) -> bool:
+def _names_with_numbers(raw_segments: tuple[str, ...]) -> bool:
+    """Whether a number in a tag's name can name the tag: only beside a word. A tag made of
+    numbers alone (a date, a year) is named by no number in a note's text."""
+    return any(_NUMERIC_SEGMENT_RE.fullmatch(segment) is None for segment in raw_segments)
+
+
+def _is_significant_content_match_segment(*, segment: str, raw_segment: str, names_with_numbers: bool) -> bool:
+    """Whether a word of a tag's name can name the tag in a note's text. Small words (of, the)
+    cannot. A number can when it has three digits or more and the tag also has a word
+    (206-burger, taxes-2024; the maintainer, 2026-11-27: a note reading "206" was not offered
+    206-burger); shorter numbers are versions and counts (topic-41, gpt-6-astra), found
+    everywhere."""
     if not isinstance(segment, str):
         raise TypeError("segment must be a string")
     if not isinstance(raw_segment, str):
@@ -270,7 +283,7 @@ def _is_significant_content_match_segment(*, segment: str, raw_segment: str) -> 
             and segment not in _LOW_SIGNAL_UPPERCASE_SINGLE_LETTER_SEGMENTS
         )
     if _NUMERIC_SEGMENT_RE.fullmatch(segment):
-        return False
+        return names_with_numbers and len(segment) >= _MIN_NAMING_NUMBER_DIGITS
     if segment in _LOW_SIGNAL_CONTENT_MATCH_SEGMENTS:
         return False
     return True
@@ -286,12 +299,14 @@ def list_significant_content_match_segments(term: str) -> tuple[str, ...]:
 @sensitive_lru_cache(name="tag_meaningful_segments", maxsize=_TERM_SEGMENTS_MEMO_ENTRIES, max_bytes=SENSITIVE_MEMO_BYTES)
 def _list_significant_content_match_segments_cached(term: str) -> tuple[str, ...]:
     raw_segments = split_tag_term_segments_preserving_case(term)
+    names_with_numbers = _names_with_numbers(raw_segments)
     return tuple(
         raw_segment.casefold()
         for raw_segment in raw_segments
         if _is_significant_content_match_segment(
             segment=raw_segment.casefold(),
             raw_segment=raw_segment,
+            names_with_numbers=names_with_numbers,
         )
     )
 
@@ -310,6 +325,7 @@ def _list_significant_content_match_segments_with_raw_indexes_cached(
     term: str,
 ) -> tuple[tuple[str, ...], tuple[int, ...], int]:
     raw_segments = split_tag_term_segments_preserving_case(term)
+    names_with_numbers = _names_with_numbers(raw_segments)
     significant_segments: list[str] = []
     significant_raw_indexes: list[int] = []
     for raw_index, raw_segment in enumerate(raw_segments):
@@ -317,6 +333,7 @@ def _list_significant_content_match_segments_with_raw_indexes_cached(
         if not _is_significant_content_match_segment(
             segment=normalized_segment,
             raw_segment=raw_segment,
+            names_with_numbers=names_with_numbers,
         ):
             continue
         significant_segments.append(normalized_segment)
