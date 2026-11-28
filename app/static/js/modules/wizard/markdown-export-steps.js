@@ -30,7 +30,7 @@ const TAGS = [
     { value: TAGS_LEFT_OUT, title: 'No tags', badge: '', text: '' },
 ];
 const HIDDEN = [
-    { value: METADATA_NONE, title: 'Nothing hidden', badge: '', text: 'Only what you see.' },
+    { value: METADATA_NONE, title: 'Nothing extra', badge: '', text: 'The file holds only what you see.' },
     { value: 'dates', title: 'Dates', badge: '', text: 'When each note was made and last changed.' },
     { value: 'dates_and_tags', title: 'Dates and tags', badge: '', text: 'Also every tag with its values, as MetaList writes them.' },
 ];
@@ -147,10 +147,10 @@ export function markdownExportSteps() {
         }),
         questionStep({
             key: 'tags', label: 'Tags', title: 'What about tags and dates?',
-            intro: 'Hidden things are comments in the file: a Markdown app does not show them, a plain text editor does.',
+            intro: 'What is stored out of sight goes in comments: a Markdown app does not show them, a plain text editor does.',
             focus: 'tags',
             body: (choices) => `${choiceCardsHtml('tags', choices.tags, TAGS, 'pair')}
-                <div class="wizard-caption">Hidden in the file, for MetaList</div>
+                <div class="wizard-caption">Also store, out of sight in the file</div>
                 ${choiceCardsHtml('hiddenMetadata', choices.hiddenMetadata, HIDDEN, 'compact')}`,
         }),
         questionStep({

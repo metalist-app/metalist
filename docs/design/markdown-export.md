@@ -19,7 +19,7 @@ One question to a screen, each with a default, and beside it **a few of the expo
 | Screen | Asked when | Choices (the first is where it starts) |
 |---|---|---|
 | Layout | always | **Outline**: every note a list item, nested as in MetaList. **Document**: a note with notes under it a heading for its depth, the others paragraphs. **Plain paragraphs**: one note after another, nesting not shown |
-| Tags | the export has a note | **Tags after each note**, or **No tags**. And, hidden in the file for MetaList: **Nothing hidden**, **Dates**, or **Dates and tags** |
+| Tags | the export has a note | **Tags after each note**, or **No tags**. And, under "Also store, out of sight in the file": **Nothing extra**, **Dates**, or **Dates and tags** ("Nothing hidden" until 2026-11-27, which read as "hide nothing") |
 | Embeds | a note embeds another | **A link** where the note was embedded, or **A copy** of it in each place |
 | Files | a note links or shows a file, or holds a picture | **With the files** (a `.zip`), or **Notes only**. The screen says how many files and how large |
 | Passwords | a note holds a password | **Hidden** (dots, as MetaList shows them), or **Included**. Included shows the warning and asks once more; Next waits for **Yes, write my passwords into the file** |
