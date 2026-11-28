@@ -54,6 +54,14 @@ An empty inbox is the sign that every note has been looked at and dealt with. So
 - Record in the filed note what you found while checking it: wrong code references, conflicts with the code or docs, decisions still open. Then ask the maintainer about those instead of guessing; an open question does not keep a note in the inbox.
 - Never treat a note as already built because it was filed.
 
+## CRITICAL: Read the Relevant Docs and Code Before Every Judgement
+
+Decided 2026-11-27, after an agent asked the maintainer how paying customers would get MetaList (already decided in `docs/ready-to-build/deployment-profiles.md` and `docs/future-plans/hosted-account-states.md`) and filed the bookmark import as built without trying a second import (which silently duplicated every bookmark).
+
+- Before any recommendation, question to the maintainer, order of work, filing of a note, or claim that something is built or works: open and read the docs (`docs/README.md`'s index, `docs/design/`, `docs/ready-to-build/`, `docs/future-plans/`, `docs/ui/`) and the code it concerns. Never answer from memory or from a summary of earlier in the session: a summary points at files, it does not replace them.
+- Ask the maintainer only what the docs leave open, and quote the doc that leaves it open.
+- End every such message with a line naming what was read for it, for example: *Read: `deployment-profiles.md` §1–3, `wizard/import-wizard-steps.js` (folder step).* A missing or irrelevant Read line means the judgement is a guess.
+
 ## CRITICAL: Never Work in a Git Worktree
 
 Work only in the repository's main checkout (`/Users/thomaslahore/Desktop/MetaList3`), never in a git worktree. The user tries every change in their own running MetaList, which serves the main checkout's files live; a worktree hides the change from them until it is copied or merged.
