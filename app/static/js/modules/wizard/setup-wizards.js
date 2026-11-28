@@ -1,4 +1,4 @@
-import { ApplicationState } from '../application-state.js';
+import { ApplicationState, stateValuesEqual } from '../application-state.js';
 import { NotesAPI } from '../api-client.js';
 import { WizardModal } from './wizard-modal.js';
 import { importChoices, importSteps } from './import-wizard-steps.js';
@@ -42,8 +42,9 @@ export class ImportWizard extends WizardModal {
         if (presetChoices !== null && typeof presetChoices !== 'object') {
             throw new Error('ImportWizard.setPresetChoices requires choices or null');
         }
-        // Owned state refuses a change to the value it has.
-        if (this._presetChoices !== presetChoices) {
+        // Owned state refuses a change to the value it has, by value: the same bookmarks file
+        // dropped twice brings equal choices in a new object (2026-11-27, a fatal error).
+        if (!stateValuesEqual(this._presetChoices, presetChoices)) {
             this._presetChoices = presetChoices;
         }
     }
@@ -119,7 +120,11 @@ export class MarkdownExportWizard extends WizardModal {
 
     /** What the next opening exports: noteId (null: the view) and what it holds (facts). */
     setExport(noteId, facts) {
-        this._startChoices = markdownExportChoices(noteId, facts);
+        const choices = markdownExportChoices(noteId, facts);
+        // The same export opened again has equal choices, which owned state refuses to set.
+        if (!stateValuesEqual(this._startChoices, choices)) {
+            this._startChoices = choices;
+        }
     }
 
     initialChoices() {

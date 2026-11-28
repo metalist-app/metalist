@@ -189,8 +189,9 @@ Most of what MetaList does on screen after an action follows from these.
   MetaList alone unless you tick their box, for the same reason.
 - **A replaced file's notes take the old notes' place.** Why: links to the note keep working,
   and it stays where you put it.
-- **Importing bookmarks again only adds.** Why: a rule anyone can predict; every way of
-  matching bookmarks would surprise someone.
+- **Importing the same bookmarks again adds only the new ones, and says so.** Why: copies of
+  bookmarks already in the folder are never what anyone wants, so they are skipped, and the
+  walkthrough says how many before anything is imported.
 - **Export is one ordered document shaped like the outline, not a file per note.** Why: files
   sort by name, so a file per note loses your order and scatters the outline.
 

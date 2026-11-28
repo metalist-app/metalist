@@ -73,3 +73,29 @@ test('a dropped file opens the walkthrough with it chosen; the menu opens it wit
     wizard.setPresetChoices(null);
     assert.equal(wizard.initialChoices().source, '');
 });
+
+// Reported 2026-11-27: dropping the same bookmarks file a second time (the walkthrough opened
+// again with equal choices) was a fatal "Redundant state change: BaseModal._presetChoices".
+test('the same file dropped twice opens the walkthrough both times', async (t) => {
+    withPageGlobals(t);
+    const { ImportWizard } = await import('../../app/static/js/modules/wizard/setup-wizards.js');
+    const wizard = new ImportWizard(SERVICES);
+    const dropped = () => ({ source: 'bookmarks', bookmarksFileName: 'bookmarks.html', bookmarkCount: 5, prefixText: 'Bookmarks' });
+    wizard.setPresetChoices(dropped());
+    wizard.setPresetChoices(dropped());
+    assert.equal(wizard.initialChoices().bookmarksFileName, 'bookmarks.html');
+    wizard.setPresetChoices(null);
+    wizard.setPresetChoices(null);
+    assert.equal(wizard.initialChoices().source, '');
+});
+
+test('the same Markdown export opened twice opens both times', async (t) => {
+    withPageGlobals(t);
+    const { MarkdownExportWizard } = await import('../../app/static/js/modules/wizard/setup-wizards.js');
+    const wizard = new MarkdownExportWizard(SERVICES);
+    const facts = () => ({ title: 'MetaList', root_count: 1, note_count: 1, notes_with_children: 0, tagged_notes: 0,
+        embed_count: 0, password_count: 0, file_count: 0, file_bytes: 0, inline_image_count: 0 });
+    wizard.setExport(null, facts());
+    wizard.setExport(null, facts());
+    assert.equal(wizard.initialChoices().title, 'MetaList');
+});

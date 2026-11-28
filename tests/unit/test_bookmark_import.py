@@ -164,23 +164,60 @@ def test_an_existing_folder_is_added_to_only_when_ticked(live_database) -> None:
 
 
 def test_bookmarks_say_whether_they_made_a_new_folder(live_database) -> None:  # noqa: F811
+    # The second brings one bookmark the first did not have.
     results = [
         CmdImportBookmarks(
-            file_text=_FIREFOX_LIKE, folder_prefix="Bookmarks", add_to_existing=True, token="", imported_at=_IMPORTED_AT,
+            file_text=file_text, folder_prefix="Bookmarks", add_to_existing=True, token="", imported_at=_IMPORTED_AT,
         ).execute()
-        for _ in range(2)
+        for file_text in (_FIREFOX_LIKE, _with_one_more(_FIREFOX_LIKE))
     ]
 
     assert [result["isNewFolder"] for result in results] == [True, False]
 
 
-def test_importing_again_only_adds(live_database) -> None:  # noqa: F811
-    for _ in range(2):
-        CmdImportBookmarks(
-            file_text=_FIREFOX_LIKE, folder_prefix="Bookmarks", add_to_existing=True, token="", imported_at=_IMPORTED_AT,
-        ).execute()
+# Reported 2026-11-27: importing the same file again silently added every bookmark again.
+_LATER = datetime(2026, 11, 27, 15, 40, tzinfo=timezone.utc)
+def _import(file_text: str, *, folder: str, at: datetime) -> dict:
+    return CmdImportBookmarks(
+        file_text=file_text, folder_prefix=folder, add_to_existing=True, token="", imported_at=at,
+    ).execute()
 
-    assert len(tree.children(None)) == 12
+
+def _with_one_more(file_text: str) -> str:
+    """The export with a bookmark added since, at its end."""
+    closing = "</DL><p>\n"
+    assert file_text.endswith(closing)
+    return file_text[:-len(closing)] + '    <DT><A HREF="https://example.com/new-since" ADD_DATE="1577923200">New since</A>\n' + closing
+
+
+def test_importing_again_says_what_is_already_there_and_adds_only_the_new_ones(live_database) -> None:  # noqa: F811
+    _import(_FIREFOX_LIKE, folder="Bookmarks", at=_IMPORTED_AT)
+    assert len(tree.children(None)) == 6
+
+    again = _with_one_more(_FIREFOX_LIKE)
+    preview = CmdPreviewBookmarkImport(file_text=again, folder_prefix="Bookmarks", imported_at=_LATER).execute()
+    assert (preview["bookmarkCount"], preview["alreadyThereCount"]) == (7, 6)
+    assert preview["importedBefore"] == _IMPORTED_AT.astimezone().strftime("%Y-%m-%dT%H:%M")
+
+    result = _import(again, folder="Bookmarks", at=_LATER)
+    assert (result["noteCount"], result["skippedCount"]) == (1, 6)
+    assert len(tree.children(None)) == 7
+    assert "new-since" in store.get_note(result["firstRootId"]).content
+
+
+def test_nothing_new_is_refused_with_a_sentence(live_database) -> None:  # noqa: F811
+    _import(_FIREFOX_LIKE, folder="Bookmarks", at=_IMPORTED_AT)
+    with pytest.raises(InputRejected, match="Every bookmark in this file is already in Bookmarks/: there is nothing new to import"):
+        _import(_FIREFOX_LIKE, folder="Bookmarks", at=_LATER)
+    assert len(tree.children(None)) == 6
+
+
+def test_bookmarks_in_another_folder_are_not_already_there(live_database) -> None:  # noqa: F811
+    _import(_FIREFOX_LIKE, folder="Bookmarks", at=_IMPORTED_AT)
+    preview = CmdPreviewBookmarkImport(file_text=_FIREFOX_LIKE, folder_prefix="Work-bookmarks", imported_at=_LATER).execute()
+    assert (preview["alreadyThereCount"], preview["importedBefore"]) == (0, "")
+    first = CmdPreviewBookmarkImport(file_text=_FIREFOX_LIKE, folder_prefix="Elsewhere", imported_at=_IMPORTED_AT).execute()
+    assert first["alreadyThereCount"] == 0
 
 
 # Bookmarks dropped while the `journal` search was showing came in tagged `journal`, among the

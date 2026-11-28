@@ -125,10 +125,10 @@ function notesWord(count) {
 /** The server's preview for the choices so far, drawn into the summary (summarySelector). */
 export async function fillImportPreview(screen, wizard, summarySelector) {
     if (wizard.choices.source === BOOKMARKS_SOURCE) {
-        const html = bookmarksPreviewHtml(await NotesAPI.previewBookmarkImport(bookmarksRequest(wizard.choices)));
+        const preview = await NotesAPI.previewBookmarkImport(bookmarksRequest(wizard.choices));
         const bookmarksSummary = screen.querySelector(summarySelector);
         if (bookmarksSummary === null || !bookmarksSummary.isConnected) return;
-        bookmarksSummary.innerHTML = html;
+        showBookmarksPreview(screen, wizard, bookmarksSummary, preview);
         return;
     }
     const preview = await NotesAPI.previewImport(importRequest(wizard.choices));
@@ -147,6 +147,7 @@ const KEEP_BOTH = 'keep';
 const REPLACE = 'replace';
 const REPLACE_EDITED = 'replace-edited';
 const NOTHING_TO_BRING_IN = 'Every file is as it was when you imported it.';
+const NO_NEW_BOOKMARKS = 'Every bookmark in this file is already there: nothing new to add.';
 
 // What the server is asked: Replace with its box ticked also replaces the notes edited in MetaList.
 function earlierNotesChoice(choices) {
@@ -282,7 +283,8 @@ export async function runImport(wizard, progress) {
     await CommandGate.runWhenFree('importWizard.import', async () => {
         if (isBookmarks) {
             result = await NotesAPI.importBookmarks({
-                ...bookmarksRequest(wizard.choices), addToExisting: wizard.choices.addToExisting,
+                // Bookmarks go into a folder that exists: there is no box to untick for that.
+                ...bookmarksRequest(wizard.choices), addToExisting: true,
             });
         } else {
             // The bar follows the files stored, as the server counts them (the maintainer,
@@ -298,7 +300,13 @@ export async function runImport(wizard, progress) {
             || typeof result.prefixFolder !== 'string' || typeof result.isNewFolder !== 'boolean') {
             throw new Error('The import answered without its notes');
         }
-        wizard.services.announceImport(importFinishedMessage(result.noteCount, result.prefixFolder));
+        // Bookmarks already there and left out are said too: an import never adds or skips silently.
+        let skipped = 0;
+        if (isBookmarks) {
+            if (!Number.isInteger(result.skippedCount)) throw new Error('The bookmarks import answered without what it skipped');
+            skipped = result.skippedCount;
+        }
+        wizard.services.announceImport(importFinishedMessage(result.noteCount, result.prefixFolder, skipped));
         await showFinishedImport(wizard, result, isBookmarks);
     }, { disableWatchdog: true });
 }
@@ -676,15 +684,50 @@ function bookmarksRequest(choices) {
     return { fileText: choices.bookmarksText, prefixFolder: choices.prefixText };
 }
 
+function validateBookmarksPreview(preview) {
+    if (!Number.isInteger(preview.bookmarkCount) || !Number.isInteger(preview.alreadyThereCount)
+        || typeof preview.importedBefore !== 'string' || typeof preview.prefixFolder !== 'string') {
+        throw new Error('Bookmarks preview answered without what is already there');
+    }
+    return preview;
+}
+
+// Those already in the folder from an earlier import are skipped.
+function bookmarksComingIn(preview) {
+    return preview.bookmarkCount - preview.alreadyThereCount;
+}
+
+// Bookmarks an earlier import put in the folder, said again on the Summary: skipped.
+function bookmarksAgainHtml(preview) {
+    if (preview.alreadyThereCount === NONE) return '';
+    const where = preview.prefixFolder === '' ? 'MetaList' : preview.prefixFolder;
+    return `<p class="wizard-note"><strong>${escapeHtml(countedWord(preview.alreadyThereCount, 'bookmark is', 'bookmarks are'))} skipped:</strong> ${preview.alreadyThereCount === SINGLE ? 'it is' : 'they are'} already in ${escapeHtml(where)} (imported ${escapeHtml(dayText(preview.importedBefore))}).</p>`;
+}
+
+// The bookmarks Summary: the File step's choice said again, then the counts; with nothing new
+// to add Next waits and says why.
+function showBookmarksPreview(screen, wizard, summary, preview) {
+    validateBookmarksPreview(preview);
+    summary.innerHTML = `<div class="wizard-again">${bookmarksAgainHtml(preview)}</div>
+        <div class="wizard-preview-counts">${bookmarksPreviewHtml(preview, wizard.choices)}</div>`;
+    const isNothing = bookmarksComingIn(preview) === NONE;
+    wizard.choose('nothingToBringIn', isNothing);
+    if (isNothing) {
+        summary.querySelector('.wizard-preview-counts').innerHTML = `<p class="wizard-note">${escapeHtml(NO_NEW_BOOKMARKS)}</p>`;
+    }
+    // Next follows the answer (the wizard listens for input).
+    screen.dispatchEvent(new Event('input'));
+}
+
 // The Summary: how many bookmarks come in, the folder tags, the folder it all goes into, and
 // what is left out (not a website address), listed under an arrow.
-function bookmarksPreviewHtml(preview) {
+function bookmarksPreviewHtml(preview, choices) {
     let into = '';
     if (preview.prefixFolder !== '') {
         into = `<p class="wizard-note">Everything goes into the folder <code>${escapeHtml(preview.prefixFolder)}</code>.</p>`;
     }
     const counts = [
-        [preview.bookmarkCount, 'bookmarks will become notes, each its title linked to its page'],
+        [bookmarksComingIn(preview), 'bookmarks will become notes, each its title linked to its page'],
         [preview.folderTagCount, 'tags will be added based on the bookmark folders'],
     ].filter(([count]) => count > NONE);
     let leftOut = '';
@@ -760,9 +803,29 @@ function prefixStatusHtml(choices) {
     if (choices.prefixProblem !== '') return `<p class="wizard-note is-problem">${escapeHtml(choices.prefixProblem)}</p>`;
     const folder = `<code>${escapeHtml(choices.prefixFolder)}</code>`;
     if (!choices.prefixExists) return `<p class="wizard-note">The notes go into ${folder}.</p>`;
+    if (choices.source === BOOKMARKS_SOURCE) return bookmarksIntoExistingHtml(choices, folder);
     return `
         <p class="wizard-note">${folder} already exists.</p>
         <label class="wizard-toggle"><input type="checkbox" data-wizard-add-existing${choices.addToExisting ? ' checked' : ''}> Add the notes to it</label>`;
+}
+
+// Bookmarks into a folder that exists: they go into it, beside what is there, and the ones an
+// earlier import already put there are skipped, said here where the folder is chosen (the
+// maintainer, 2026-11-27: a box "Add the notes to it" said nothing of what ticking it did, a
+// choice to "add all again" only made duplicates, and nothing said what was already there).
+function bookmarksIntoExistingHtml(choices, folder) {
+    const already = choices.bookmarksAlreadyThere;
+    if (already === NONE) {
+        return `<p class="wizard-note">${folder} already exists: the bookmarks go into it, beside what is there. Nothing in it is overwritten.</p>`;
+    }
+    const total = choices.bookmarkCount;
+    const newCount = total - already;
+    const when = escapeHtml(dayText(choices.bookmarksImportedBefore));
+    if (newCount === NONE) {
+        return `<p class="wizard-note is-problem"><strong>All ${escapeHtml(countedWord(total, 'bookmark', 'bookmarks'))} in this file ${total === SINGLE ? 'is' : 'are'} already in ${folder}</strong> (imported ${when}): there is nothing new to import.</p>`;
+    }
+    return `
+        <p class="wizard-note"><strong>${already} of the ${escapeHtml(countedWord(total, 'bookmark', 'bookmarks'))} in this file ${already === SINGLE ? 'is' : 'are'} already in ${folder}</strong> (imported ${when}), so ${already === SINGLE ? 'it is' : 'they are'} skipped: only the ${escapeHtml(countedWord(newCount, 'new one comes', 'new ones come'))} in. Nothing already there is overwritten.</p>`;
 }
 
 async function checkPrefix(screen, wizard) {
@@ -773,8 +836,16 @@ async function checkPrefix(screen, wizard) {
     }
     // Typed on since: the answer is for older text.
     if (wizard.choices.prefixText !== typed) return;
+    let alreadyThere = { bookmarksAlreadyThere: NONE, bookmarksImportedBefore: '' };
+    if (wizard.choices.source === BOOKMARKS_SOURCE && answer.exists && wizard.choices.bookmarksText !== '') {
+        const preview = validateBookmarksPreview(await NotesAPI.previewBookmarkImport(bookmarksRequest(wizard.choices)));
+        // Typed on since: the answer is for older text.
+        if (wizard.choices.prefixText !== typed) return;
+        alreadyThere = { bookmarksAlreadyThere: preview.alreadyThereCount, bookmarksImportedBefore: preview.importedBefore };
+    }
     wizard.chooseMany({
         prefixCheckedFor: typed, prefixFolder: answer.folder, prefixExists: answer.exists, prefixProblem: answer.problem,
+        ...alreadyThere,
     });
     const status = screen.querySelector('.wizard-prefix-status');
     if (status === null || !status.isConnected) return;
@@ -1185,6 +1256,14 @@ function prefixProblem(choices) {
     if (choices.prefixText.trim() === '') return '';
     if (choices.prefixCheckedFor !== choices.prefixText) return 'Checking the folder name…';
     if (choices.prefixProblem !== '') return choices.prefixProblem;
+    if (choices.source === BOOKMARKS_SOURCE) {
+        // Bookmarks go into a folder that exists; with every one already there there is
+        // nothing to import.
+        if (choices.bookmarkCount > NONE && choices.bookmarksAlreadyThere === choices.bookmarkCount) {
+            return 'Every bookmark in this file is already in that folder: there is nothing new to import.';
+        }
+        return '';
+    }
     if (choices.prefixExists && !choices.addToExisting) return 'That folder already exists: tick Add the notes to it, or choose another name.';
     return '';
 }
@@ -1407,6 +1486,8 @@ export function importChoices() {
         // A bookmarks export (bookmarks-file.js): its name, its text, its counts, and the
         // sentence saying it isn't one ('' when it is).
         bookmarksFileName: '', bookmarksText: '', bookmarkCount: 0, bookmarkFolderCount: 0, bookmarksProblem: '',
+        // How many of them an earlier import put in the folder, and when (the File step says so).
+        bookmarksAlreadyThere: 0, bookmarksImportedBefore: '',
         // A folder dropped on the page (dropped-folders.js holds its files under this id; '' for
         // none), its holding folder on the server once the ticked files are copied, and which
         // files they were.

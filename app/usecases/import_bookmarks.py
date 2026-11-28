@@ -1,11 +1,17 @@
 """Importing a browser's bookmarks export (docs/design/bookmark-import.md): each
 website bookmark one root note after the list's last one, in the file's order, one line, its
 title linked to its address; its folders as folder tags under the import's folder; created
-when it was bookmarked. An import only adds (import-export-launch.md §5)."""
+when it was bookmarked.
+
+Importing the same bookmarks again (the maintainer, 2026-11-27: a second import silently added
+every bookmark again): bookmarks an earlier bookmarks import put in the import's folder, by
+their address, are skipped, and the walkthrough says so before and after. Nothing earlier is
+changed or removed, and no bookmark is added to a folder a second time."""
 
 from __future__ import annotations
 
 import html
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -13,7 +19,10 @@ from typing import Dict, List, Tuple
 
 from app.services.bookmark_import import Bookmark, BookmarksFile, read_bookmarks
 from app.services.input_errors import InputRejected
-from app.services.obsidian_import.notes import folder_tag_of_names, import_folder_prefix, source_tag_for, tag_of_name
+from app.services.note_store import store as note_store
+from app.services.obsidian_import.notes import (
+    SOURCE_TAG_FORMAT, folder_tag_of_names, import_folder_prefix, source_tag_for, tag_of_name,
+)
 from app.services.obsidian_import.tree import NoteNode
 from app.usecases.base import QueryCommand
 from app.usecases.delete_subtree import apply_restore_records
@@ -22,6 +31,51 @@ from app.usecases.import_obsidian_vault import WrittenRoot, first_root_id, impor
 # The source tag's value: `imported:source=bookmarks:at=…`.
 BOOKMARKS_SOURCE = "bookmarks"
 _LINK_FORMAT = '<a href="{address}">{title}</a>'
+# The tag every note of a bookmarks import carries, up to its time: `imported:source=bookmarks:at=`.
+_BOOKMARKS_TAG_START = SOURCE_TAG_FORMAT.format(source=BOOKMARKS_SOURCE, at="")
+# A note's link, as the import wrote it (or the person kept it).
+_LINK_ADDRESS_RE = re.compile(r'<a\s[^>]*href="([^"]*)"', re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+@dataclass(frozen=True)
+class _EarlierBookmarks:
+    """The bookmarks already imported into a folder: their addresses, and when the latest of
+    those imports was made ('' for none)."""
+
+    addresses: frozenset[str]
+    latest_import: str
+
+
+def _note_address(content: str) -> str:
+    """The address a bookmark's note holds: its link's, or its text when it is a bare address."""
+    linked = _LINK_ADDRESS_RE.search(content)
+    if linked is not None:
+        return html.unescape(linked.group(1)).strip()
+    return html.unescape(_TAG_RE.sub("", content)).strip()
+
+
+def _earlier_bookmarks(folder_prefix: str) -> _EarlierBookmarks:
+    """The notes of earlier bookmarks imports in the folder (or in none, for no folder)."""
+    prefix = folder_prefix.casefold()
+    addresses: set[str] = set()
+    moments: list[str] = []
+    for note_id in note_store.list_note_ids():
+        tags = note_store.get_note(note_id).tags.split()
+        imports = [tag for tag in tags if tag.casefold().startswith(_BOOKMARKS_TAG_START)]
+        if not imports:
+            continue
+        if prefix != "" and not any(tag.casefold().startswith(prefix) for tag in tags):
+            continue
+        addresses.add(_note_address(note_store.get_note(note_id).content))
+        moments.extend(tag[len(_BOOKMARKS_TAG_START):] for tag in imports)
+    latest = ""
+    if moments:
+        latest = max(moments)
+    return _EarlierBookmarks(addresses=frozenset(addresses), latest_import=latest)
+
+
+_ALL_ALREADY_THERE = "Every bookmark in this file is already in {folder}: there is nothing new to import."
 
 
 @dataclass(frozen=True)
@@ -96,9 +150,14 @@ class CmdPreviewBookmarkImport(QueryCommand):
         # Folders as the browser has them (the top, and its own folders, are none).
         folders = {folder for bookmark in bookmarks for folder in bookmark.folders if len(folder) > 0}
         folder_tags = {tag for bookmark in bookmarks for tag in _folder_tags(bookmark, plan.folder_prefix)}
+        earlier = _earlier_bookmarks(plan.folder_prefix)
         return {
             "prefixFolder": plan.folder_prefix,
             "bookmarkCount": len(bookmarks),
+            # How many of them an earlier import brought into this folder already, and when the
+            # latest such import was made ('' when none was).
+            "alreadyThereCount": sum(bookmark.address in earlier.addresses for bookmark in bookmarks),
+            "importedBefore": earlier.latest_import,
             "folderCount": len(folders),
             "folderTagCount": len(folder_tags - {plan.folder_prefix}),
             # The ones that aren't website addresses, in the file's order: [title, why].
@@ -109,7 +168,7 @@ class CmdPreviewBookmarkImport(QueryCommand):
 @dataclass
 class CmdImportBookmarks(QueryCommand):
     """Import the bookmarks: every website bookmark a note after the list's last one, in the
-    file's order."""
+    file's order, but for those already in the folder from an earlier import."""
 
     file_text: str
     folder_prefix: str
@@ -122,7 +181,15 @@ class CmdImportBookmarks(QueryCommand):
         if import_folder_exists(plan.folder_prefix) and not self.add_to_existing:
             raise InputRejected(f"{plan.folder_prefix} already exists. Tick Add to it, or choose another name.")
         is_new_folder = is_new_import_folder(plan.folder_prefix)
-        roots = [_written(bookmark, plan=plan, imported_at=self.imported_at) for bookmark in plan.bookmarks_file.bookmarks]
+        earlier = _earlier_bookmarks(plan.folder_prefix).addresses
+        bookmarks = tuple(bookmark for bookmark in plan.bookmarks_file.bookmarks if bookmark.address not in earlier)
+        skipped = len(plan.bookmarks_file.bookmarks) - len(bookmarks)
+        if not bookmarks:
+            where = plan.folder_prefix
+            if where == "":
+                where = "MetaList"
+            raise InputRejected(_ALL_ALREADY_THERE.format(folder=where))
+        roots = [_written(bookmark, plan=plan, imported_at=self.imported_at) for bookmark in bookmarks]
         apply_restore_records(root_records(roots), self.token)
-        return {"status": "success", "noteCount": len(roots), "sourceTag": plan.source_tag,
+        return {"status": "success", "noteCount": len(roots), "skippedCount": skipped, "sourceTag": plan.source_tag,
                 "firstRootId": first_root_id(roots), "prefixFolder": plan.folder_prefix, "isNewFolder": is_new_folder}
