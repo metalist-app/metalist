@@ -15,7 +15,7 @@ from them, not decided case by case. When a new case comes up, reason from these
 2. **Only the user's action changes the screen.** Anything the user did not directly
    cause (scrolling, flashing, expanding, collapsing, extra spacing) is noise that
    costs attention. MetaList adds no motion, emphasis or state change of its own.
-   One exception is agreed, not built, and is not a precedent: on the phone a full-screen
+   One exception is agreed (built 2026-11-28: `docs/ui/phone.md`, "Screens"), and is not a precedent: on the phone a full-screen
    panel slides in over the notes and back, always on the user's tap or swipe, short, and
    instant with Reduce Motion. There are two such panels, mirrored as their columns are on
    the desktop: the AI chat from the right (2026-10-27) and the folders from the left

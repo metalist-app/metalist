@@ -12753,7 +12753,6 @@ iframe.print-frame {
 
     .global-controls,
     #tab-indicator,
-    .ai-chat-panel,
     .note-tags {
         display: none !important;
     }
@@ -14556,4 +14555,114 @@ html[data-theme="dark"] .note > .note-edited-in-window {
 
 .is-question-locked {
     cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------------------------
+   Phone screens (docs/ready-to-build/phone-same-app.md §5, §5a, §5b; agreed 2026-11-28): one
+   screen at a time, in the desktop's column order, folders · notes · AI. The folders slide in
+   from the left and the chat from the right, filling the page above the bar; the notes slide the
+   other way. The slide is the one added motion (docs/ui/interaction-principles.md, principle 2);
+   Reduce Motion makes it instant. Last in the file: the narrow-window rules above hide both panels.
+   --------------------------------------------------------------------------------------- */
+@media (max-width: 640px) and (pointer: coarse) {
+    /* The notes moved aside leave no room to scroll sideways into, and do not widen the page
+       (a phone would zoom out to show them). */
+    html,
+    body {
+        overflow-x: hidden;
+    }
+
+    body {
+        --phone-slide: transform 0.25s ease;
+    }
+
+    #app,
+    .virtual-folders,
+    .ai-chat-panel {
+        transition: var(--phone-slide);
+    }
+
+    body.phone-screen-folders #app {
+        transform: translateX(100%);
+    }
+
+    body.phone-screen-ai #app {
+        transform: translateX(-100%);
+    }
+
+    body.virtual-folders-on #app {
+        margin: 0;
+        width: 100%;
+    }
+
+    .virtual-folders,
+    .ai-chat-panel,
+    body.pref-show-ai-chat .ai-chat-panel,
+    body:not(.pref-show-ai-chat) .ai-chat-panel {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        /* Above the bar and its 1px top border. */
+        bottom: calc(var(--phone-bar-height) + 1px + env(safe-area-inset-bottom));
+        width: 100%;
+        height: auto;
+        z-index: 12000;
+        border: none;
+        box-shadow: none;
+    }
+
+    .virtual-folders:not([hidden]) {
+        display: block;
+        padding: 16px;
+        transform: translateX(-100%);
+    }
+
+    .ai-chat-panel,
+    body.pref-show-ai-chat .ai-chat-panel,
+    body:not(.pref-show-ai-chat) .ai-chat-panel {
+        display: flex;
+        transform: translateX(100%);
+    }
+
+    body.phone-screen-folders .virtual-folders:not([hidden]),
+    body.phone-screen-ai .ai-chat-panel {
+        transform: none;
+    }
+
+    .ai-chat-resizer,
+    .virtual-folders-resizer {
+        display: none;
+    }
+
+    /* On the phone the chat keeps the conversation, the composer and Clear Chat (§5): the
+       developer's eye and spend, the history export, Agent Debug and AI settings stay on the
+       desktop, and the arrow in the bar is the way back, not a ×. */
+    #ai-chat-diagnostics-toggle,
+    #ai-chat-spend-toggle,
+    #ai-chat-export-history,
+    #ai-chat-debug,
+    #ai-chat-settings,
+    #ai-chat-close {
+        display: none !important;
+    }
+
+    /* Folders bottom left, AI bottom right: each where its screen comes from. */
+    .phone-bar-screen svg {
+        width: 30px;
+        height: 24px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+}
+
+@media (max-width: 640px) and (pointer: coarse) and (prefers-reduced-motion: reduce) {
+    #app,
+    .virtual-folders,
+    .ai-chat-panel {
+        transition: none;
+    }
 }

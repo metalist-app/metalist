@@ -1,7 +1,7 @@
 # Phone
 
 On a touch screen under 640 px wide (a phone; a narrow window on a computer keeps the desktop layout, since 2026-11-19) MetaList becomes the notes on a smaller screen: a phone on the
-local Wi-Fi, opened from its home screen. **Being built (2026-11-28) step by step from** [phone-same-app.md](../ready-to-build/phone-same-app.md): steps 1 (editing), 2 (＋) and 3 (the search bar) are built; the rest below is still the prototype's. Desktop is unchanged. Built 2026-10-24 as a prototype,
+local Wi-Fi, opened from its home screen. **Being built (2026-11-28) step by step from** [phone-same-app.md](../ready-to-build/phone-same-app.md): steps 1 (editing), 2 (＋), 3 (the search bar) and 4 (the bar and the screens) are built; the rest below is still the prototype's. Desktop is unchanged. Built 2026-10-24 as a prototype,
 "blocked in": what is left is in [phone-later.md](../future-plans/phone-later.md). The decided
 mock: [phone-mocks.html](phone-mocks.html). Agreed, not built (2026-10-27): the phone becomes the desktop app on a smaller screen. It edits (tap a note to edit it, ☰ acts on it, ＋ is Enter), has search contexts, the folders and the AI chat each on a screen of its own (folders · notes · AI, sliding as the desktop's columns sit; bottom bar `folders · ☰ · ＋ · AI`, the button you came in with turning into an arrow back, settled 2026-11-28, §5b) ([phone-same-app.md](../ready-to-build/phone-same-app.md)). It stays signed in beside the desktop, each with its own screen, locked per root note like any view ([multi-view-editing.md](../design/multi-view-editing.md)).
 
@@ -15,9 +15,20 @@ view options) does the job.
   (`PhoneMode.init`, started by both `main.js` and the login path in `auth.js`).
 - **Top** (built 2026-11-28, phone-same-app.md §4, step 3): on the black header, the search-contexts icon (the desktop's cards and magnifier) and, right of it, the white search field. The search is plain text, with the usual suggestions; the view chips (sort, date range, files, untagged) stay grey pills with ×; the count is at the right. **A tap on a tag selects it whole,** in the search field and in a note's tag bar, so delete removes it and typing replaces it (`phone-search-terms.js`, `termBoundsAt`). A tap on the icon lists the search contexts (the desktop's list, which a tap opens as hovering does); a tap elsewhere closes it. Which context the phone shows is its own, as for any view.
 - **Rows:** notes as on the desktop, without tag chips; the expand arrow sits inside the row.
-- **Hidden:** the floating buttons (≡, ↑, ↓), the pull tabs (virtual folders, chat) and the AI chat.
-- **Bottom bar:** ☰ at the left opens the menu sheet; a black ＋ at the right adds a note.
-  Floating notices and reminders sit above it.
+- **Hidden:** the floating buttons (≡, ↑, ↓) and the pull tabs (virtual folders, chat): the bar's buttons replace them.
+- **Bottom bar:** `folders · ☰ · ＋ · AI` (step 4): the folders button at the left and the AI button at the right, each where its screen comes from, with the desktop's own icons; ☰ opens the menu sheet; the black ＋ adds a note. Floating notices and reminders sit above it.
+
+## Screens
+Built 2026-11-28 (phone-same-app.md §5, §5a, §5b, step 4; cases agreed 2026-11-28).
+- **One screen at a time, in the desktop's column order: folders · notes · AI.** The phone always opens on the notes.
+- **Folders:** the folders button slides the notes off to the right and the desktop's folder tree in from the left, filling the page above the bar; the button becomes ▶, which slides back. A folder tapped slides back too, showing it. The tree is this view's to show (`setFoldersTreeShown`), shown from the first visit and kept off screen.
+- **AI chat:** the mirror image, from the right; the AI button becomes ◀. The chat keeps the conversation, the composer and Clear Chat; the developer's eye and spend, the history export, Agent Debug, AI settings and × stay on the desktop. It shows on the phone whatever the desktop's Show Chat setting is.
+- **From the folders to the AI, or back,** one tap slides straight across. **＋** on either slides to the notes and adds a note there. **☰** off the notes offers the view options alone.
+- **Leaving the notes while editing** saves the note and leaves edit mode, as Escape does (decided 2026-11-28).
+- **Swipes** go the way the screens sit: a finger moving right brings the screen on the left. One that starts in a text field, in the menu sheet, or in something that scrolls sideways (a wide table) belongs to it.
+- **The slide** (0.25 s) is the one added motion (`docs/ui/interaction-principles.md`, principle 2); Reduce Motion makes it instant. The notes moved aside never widen the page.
+- Code: `phone-mode.js` (`showScreen`, the swipes), main.css's last block.
+
 
 ## Tapping
 Built 2026-11-28 (phone-same-app.md §2, step 1).
@@ -50,5 +61,5 @@ Built 2026-11-28 (phone-same-app.md §3, step 2). ＋ does what Enter does on th
 ## Tests
 `BROWSER_TEST_SUITE=phone npm run test:browser` (`scripts/browser-phone-regressions.mjs`) at
 iPhone size with touch: first paint, layout, the search as text, a tap selecting a tag whole, the search contexts, tapping edits (switching, leaving), ☰'s note actions, the refused routes, the
-sheet, ＋ adding a note, no long-press menu, Lock and Sign Out. Unit: `phone_search_terms`,
+bar and the screens (folders, AI, the arrows, a folder tapped, ＋ and ☰ off the notes, leaving while editing, swipes, Reduce Motion), the sheet, ＋ adding a note, no long-press menu, Lock and Sign Out. Unit: `phone_search_terms`,
 `phone_startup`, and the login form's username (`test_login_page_first_paint.py`).

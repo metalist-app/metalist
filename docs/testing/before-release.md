@@ -89,3 +89,18 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 2. **Search contexts:** tap the icon left of the search, pick another context, and check the desktop.
 
    Expected: the desktop's own context doesn't change.
+
+## Phone, step 4: the bar and the screens
+
+1. **On an iPhone:** tap folders, then ▶; tap AI, then ◀; swipe both ways; tap a folder.
+
+   Expected: each slide is smooth and goes the way the screens sit, and the notes come back where they were.
+2. **Reduce Motion on** (Settings → Accessibility → Motion).
+
+   Expected: the switches are instant.
+3. **While editing:** tap folders.
+
+   Expected: the note is saved and you leave it.
+4. **Swiping on a wide table or code block:**
+
+   Expected: it scrolls the table and doesn't switch screens.

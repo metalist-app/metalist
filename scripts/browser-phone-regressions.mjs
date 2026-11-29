@@ -11,6 +11,11 @@ const EDGE_PX = 1;
 // A tap this far above the bottom bar lands below the notes, outside them.
 const OUTSIDE_TAP_ABOVE_BAR_PX = 40;
 const FORBIDDEN = 403;
+const SLIDE_SETTLE_MS = 400;
+// A swipe across most of the screen, in a few moves.
+const SWIPE_FROM = 0.15;
+const SWIPE_TO = 0.85;
+const SWIPE_STEPS = [0.25, 0.5, 0.75, 1];
 // Escape presses and a reload that clear whatever a failed case left behind.
 const ESCAPES_AFTER_A_FAILURE = 2;
 
@@ -89,6 +94,7 @@ async function seedNotes(page) {
       return note.id;
     };
     await add('Phone noodle machine', 'phonetest kitchen');
+    await add('Phone folder note', 'phonefolder/');
     const parent = await add('Phone ramen experiments', 'phonetest recipes japanese');
     const child = await NotesAPI.createChild(parent, '');
     await NotesAPI.saveNoteAtCurrentRevision(child.id, '<p>Phone tare ratio</p>', '');
@@ -231,6 +237,11 @@ async function sheetNoteActionsCase(page) {
   assert.equal(await editedNoteId(page), idOf(noodle), 'opening ☰ keeps the note edited');
   await page.tap('#phone-sheet [data-phone-note-action="add-child"]');
   await waitQuiet(page);
+  // The new child is drawn once its refresh has run.
+  await page.waitForFunction(async () => {
+    const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return state.isEditing && document.querySelector(`.note[data-note-id="${state.currentNoteId}"]`) !== null;
+  });
   const child = await page.evaluate(async () => {
     const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
     return document.querySelector(`.note[data-note-id="${state.currentNoteId}"]`).dataset.parentId;
@@ -357,6 +368,156 @@ async function addNoteCase(page) {
   await search(page, '');
 }
 
+// --- Step 4: one screen at a time, folders · notes · AI (phone-same-app.md §5, §5a, §5b; cases
+// agreed 2026-11-28) -----------------------------------------------------------------------------
+
+async function screenShown(page) {
+  return page.evaluate(() => {
+    for (const screen of ['folders', 'ai']) {
+      if (document.body.classList.contains(`phone-screen-${screen}`)) return screen;
+    }
+    return 'notes';
+  });
+}
+
+async function waitForScreen(page, screen) {
+  await page.waitForFunction(wanted => {
+    const others = ['folders', 'ai'].filter(name => name !== wanted);
+    const isOtherShown = others.some(name => document.body.classList.contains(`phone-screen-${name}`));
+    return !isOtherShown && (wanted === 'notes' || document.body.classList.contains(`phone-screen-${wanted}`));
+  }, {}, screen);
+  await waitQuiet(page);
+  // The slide's end (250 ms, or at once with Reduce Motion).
+  await new Promise(resolve => setTimeout(resolve, SLIDE_SETTLE_MS));
+}
+
+function barLabels(page) {
+  return page.$$eval('#phone-bar button', buttons => buttons.map(button => button.getAttribute('aria-label')));
+}
+
+// The screen fills the page above the bar, edge to edge: its edges, and the ones it should have.
+async function edgesAboveBar(page, selector) {
+  const screen = await box(page, selector);
+  const bar = await box(page, '#phone-bar');
+  const width = page.viewport().width;
+  return {actual: [screen.left, screen.right, screen.top, screen.bottom].map(Math.round), expected: [0, width, 0, Math.round(bar.top)]};
+}
+
+async function swipe(page, fromX, toX) {
+  const y = page.viewport().height / 2;
+  await page.touchscreen.touchStart(fromX, y);
+  for (const step of SWIPE_STEPS) await page.touchscreen.touchMove(fromX + (toX - fromX) * step, y);
+  await page.touchscreen.touchEnd();
+}
+
+async function barAndScreensCase(page) {
+  await search(page, 'phonetest');
+  assert.deepEqual(await barLabels(page), ['Folders', 'Menu', 'Add Note', 'AI Chat'], 'the bar on the notes: folders · ☰ · ＋ · AI');
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  await page.tap('#phone-folders-button');
+  await waitForScreen(page, 'folders');
+  const folders = await edgesAboveBar(page, '#virtual-folders');
+  assert.deepEqual(folders.actual, folders.expected, 'the folders fill the screen above the bar');
+  assert.deepEqual(await barLabels(page), ['Back to Notes', 'Menu', 'Add Note', 'AI Chat'], 'on the folders the folders button is the arrow back');
+  await page.tap('#phone-folders-button');
+  await waitForScreen(page, 'notes');
+  assert.equal(await page.evaluate(() => window.scrollY), scrollBefore, 'back on the notes, they are where they were');
+  await page.tap('#phone-ai-button');
+  await waitForScreen(page, 'ai');
+  const chat = await edgesAboveBar(page, '.ai-chat-panel');
+  assert.deepEqual(chat.actual, chat.expected, 'the chat fills the screen above the bar');
+  assert.deepEqual(await barLabels(page), ['Folders', 'Menu', 'Add Note', 'Back to Notes'], 'on the chat the AI button is the arrow back');
+  const chatButtons = await page.$$eval('.ai-chat-panel button[id^="ai-chat-"]', buttons => buttons
+    .filter(button => ['ai-chat-diagnostics-toggle', 'ai-chat-spend-toggle', 'ai-chat-export-history', 'ai-chat-debug', 'ai-chat-clear', 'ai-chat-settings', 'ai-chat-close'].includes(button.id))
+    .filter(button => button.getClientRects().length > 0).map(button => button.id));
+  assert.deepEqual(chatButtons, ['ai-chat-clear'], 'the chat on the phone keeps Clear Chat alone of its header buttons');
+  await page.tap('#phone-folders-button');
+  await waitForScreen(page, 'folders');
+  await page.tap('#phone-ai-button');
+  await waitForScreen(page, 'ai');
+  await page.tap('#phone-ai-button');
+  await waitForScreen(page, 'notes');
+}
+
+// A folder tapped slides back to the notes, showing it.
+async function folderPickCase(page) {
+  await search(page, '');
+  await page.tap('#phone-folders-button');
+  await waitForScreen(page, 'folders');
+  await page.tap('#virtual-folders [data-virtual-folder="phonefolder/"] .virtual-folder-name');
+  await waitForScreen(page, 'notes');
+  assert.equal(await searchQuery(page), 'phonefolder/', 'the folder tapped is the search');
+  await search(page, '');
+}
+
+// ＋ from the folders or the chat lands on the notes with a new note at the top, edited.
+async function addFromScreensCase(page) {
+  await search(page, 'phonetest');
+  await page.tap('#phone-ai-button');
+  await waitForScreen(page, 'ai');
+  await page.tap('#phone-add-button');
+  await waitForScreen(page, 'notes');
+  const added = await page.evaluate(async () => {
+    const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return {edited: state.currentNoteId, first: document.querySelector('#notes-container .note').dataset.noteId};
+  });
+  assert.equal(added.edited, added.first, '＋ from the chat edits a new note at the top of the notes');
+  await page.keyboard.press('Escape');
+  await waitQuiet(page);
+}
+
+// Leaving the notes while editing saves the note and leaves edit mode, as Escape does; ☰ off the
+// notes offers the view options alone.
+async function leaveWhileEditingCase(page) {
+  await search(page, 'phonetest');
+  await tapNote(page, 'Phone noodle machine');
+  await page.tap('#phone-folders-button');
+  await waitForScreen(page, 'folders');
+  assert.equal(await editedNoteId(page), null, 'leaving the notes leaves edit mode');
+  assert.deepEqual(await sheetActions(page), [], '☰ on the folders offers no note actions');
+  await page.tap('#phone-sheet-backdrop');
+  await page.tap('#phone-folders-button');
+  await waitForScreen(page, 'notes');
+}
+
+// Swipes go the way the screens sit; one inside something that scrolls sideways scrolls it.
+async function swipeCase(page) {
+  const width = page.viewport().width;
+  await swipe(page, width * SWIPE_FROM, width * SWIPE_TO);
+  await waitForScreen(page, 'folders');
+  await swipe(page, width * SWIPE_TO, width * SWIPE_FROM);
+  await waitForScreen(page, 'notes');
+  await swipe(page, width * SWIPE_TO, width * SWIPE_FROM);
+  await waitForScreen(page, 'ai');
+  await swipe(page, width * SWIPE_FROM, width * SWIPE_TO);
+  await waitForScreen(page, 'notes');
+  await page.evaluate(() => {
+    const wide = document.createElement('div');
+    wide.id = 'phone-wide-test';
+    wide.style.cssText = 'position:fixed;left:0;right:0;top:40%;height:20%;overflow-x:auto;z-index:5;background:#eee';
+    wide.innerHTML = '<div style="width:300vw;height:10px"></div>';
+    document.body.appendChild(wide);
+  });
+  await swipe(page, width * SWIPE_TO, width * SWIPE_FROM);
+  await new Promise(resolve => setTimeout(resolve, SLIDE_SETTLE_MS));
+  assert.equal(await screenShown(page), 'notes', 'a swipe in something that scrolls sideways switches nothing');
+  await page.evaluate(() => document.getElementById('phone-wide-test').remove());
+}
+
+// Reduce Motion: every switch is instant. The phone always opens on the notes.
+async function reduceMotionAndStartCase(page) {
+  await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]);
+  const duration = await page.$eval('#app', element => getComputedStyle(element).transitionDuration);
+  assert.equal(duration, '0s', 'with Reduce Motion the screens switch at once');
+  await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'no-preference'}]);
+  await page.tap('#phone-folders-button');
+  await waitForScreen(page, 'folders');
+  await page.reload();
+  await page.waitForSelector('[data-app-ready="true"]');
+  await waitQuiet(page);
+  assert.equal(await screenShown(page), 'notes', 'the phone opens on the notes');
+}
+
 async function noMenuCase(page) {
   const selector = await noteSelector(page, 'Phone noodle machine');
   await page.$eval(`${selector} > .note-content`, element => {
@@ -462,6 +623,8 @@ export async function checkPhone(browser, page, origin) {
       ['search contexts', searchContextsCase], ['tapping edits', tapEditsCase],
       ['☰ acts on the note', sheetNoteActionsCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
+      ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
+      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['Reduce Motion and start', reduceMotionAndStartCase],
       ['no long-press menu', noMenuCase],
       // Last: it reloads the page.
       ['lock and sign out', signOutCase],

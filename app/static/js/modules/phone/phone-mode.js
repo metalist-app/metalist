@@ -4,6 +4,9 @@ import { escapeHtml } from '../html-escape.js';
 import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
 import { createNoteAtTop } from '../mode-manager/actions/note-actions.js';
+import { actionDeselectNote } from '../mode-manager/actions/selection-actions.js';
+import { setFoldersTreeShown } from '../mode-manager/events/keyboard-events.js';
+import { isVirtualFoldersShown } from '../mode-manager/services/virtual-folders-service.js';
 import { actionExitSearchMode } from '../mode-manager/actions/search-actions.js';
 import {
     ROOT_SORT_MODES,
@@ -52,6 +55,10 @@ function valueLabel(labels, value) {
 
 const phoneState = ApplicationState.createFields('phone-mode', {
     isInstalled: false,
+    // The screen shown; the phone always opens on the notes (§5a).
+    screen: 'notes',
+    // Where a swipe began, or none.
+    swipeStart: null,
 });
 
 function isPhone() {
@@ -239,19 +246,138 @@ function onSheetTap(event) {
     });
 }
 
+// --- One screen at a time: folders · notes · AI (phone-same-app.md §5, §5a, §5b) ------------
+
+const SCREEN = Object.freeze({ FOLDERS: 'folders', NOTES: 'notes', AI: 'ai' });
+const SCREEN_CLASSES = Object.freeze({ [SCREEN.FOLDERS]: 'phone-screen-folders', [SCREEN.AI]: 'phone-screen-ai' });
+// The desktop's own icons (its folders and chat tabs, index.html) and the reference pages'
+// arrows, outlined: the way back is an arrow in the place of the button that went in, pointing the
+// way the screen slides.
+const FOLDERS_ICON = '<svg viewBox="0 0 40 30" aria-hidden="true"><path d="M9.5 9.5V6h8l3-3H32a2.5 2.5 0 0 1 2.5 2.5V20a2.5 2.5 0 0 1-2.5 2.5H30" /><path d="M4 9.5h9l3-3h11.5a2.5 2.5 0 0 1 2.5 2.5v14.5a2.5 2.5 0 0 1-2.5 2.5h-21A2.5 2.5 0 0 1 4 23.5z" /></svg>';
+const CHAT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>';
+const RIGHT_ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12l9-6z" /></svg>';
+const LEFT_ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6v12L7 12z" /></svg>';
+const BACK_TO_NOTES = 'Back to Notes';
+// A swipe: this far sideways, and mostly sideways.
+const SWIPE_MIN_PX = 60;
+const SWIPE_SIDEWAYS_RATIO = 2;
+const NO_SWIPE = null;
+
+function drawBarButton(id, label, icon) {
+    const button = requireElement(id);
+    if (button.getAttribute('aria-label') === label) return;
+    button.setAttribute('aria-label', label);
+    button.innerHTML = icon;
+}
+
+function drawScreen() {
+    for (const [screen, className] of Object.entries(SCREEN_CLASSES)) {
+        const isShown = phoneState.screen === screen;
+        if (document.body.classList.contains(className) !== isShown) document.body.classList.toggle(className, isShown);
+    }
+    const onFolders = phoneState.screen === SCREEN.FOLDERS;
+    const onAi = phoneState.screen === SCREEN.AI;
+    drawBarButton('phone-folders-button', onFolders ? BACK_TO_NOTES : 'Folders', onFolders ? RIGHT_ARROW : FOLDERS_ICON);
+    drawBarButton('phone-ai-button', onAi ? BACK_TO_NOTES : 'AI Chat', onAi ? LEFT_ARROW : CHAT_ICON);
+}
+
+function nextFrame() {
+    return new Promise((resolve) => { window.requestAnimationFrame(() => resolve()); });
+}
+
+// Leaving the notes while a note is edited saves it and leaves edit mode, as Escape does (case 8,
+// agreed 2026-11-28). The folders' tree is this view's to show (it stays shown, off screen).
+async function showScreen(target) {
+    if (!Object.values(SCREEN).includes(target)) {
+        throw new Error(`Unknown phone screen: ${target}`);
+    }
+    if (phoneState.screen === target) return;
+    if (phoneState.screen === SCREEN.NOTES && ModeContext.isEditing) {
+        await CommandGate.runWhenFree('phone.leave_note', () => actionDeselectNote());
+    }
+    if (target === SCREEN.FOLDERS && !isVirtualFoldersShown()) {
+        await CommandGate.runWhenFree('phone.show_folders', () => setFoldersTreeShown(true));
+        // Drawn off screen first, so it slides in.
+        await nextFrame();
+        await nextFrame();
+    }
+    phoneState.screen = target;
+    drawScreen();
+}
+
+function onFoldersButton() {
+    const target = phoneState.screen === SCREEN.FOLDERS ? SCREEN.NOTES : SCREEN.FOLDERS;
+    void showScreen(target);
+}
+
+function onAiButton() {
+    const target = phoneState.screen === SCREEN.AI ? SCREEN.NOTES : SCREEN.AI;
+    void showScreen(target);
+}
+
+// A folder tapped slides back to the notes, showing it (the tree's own click chooses it).
+function onFolderTap(event) {
+    if (!isPhone() || phoneState.screen !== SCREEN.FOLDERS || !(event.target instanceof Element)) return;
+    if (event.target.closest('#virtual-folders') === null || event.target.closest('[data-virtual-folder-arrow]') !== null) return;
+    if (event.target.closest('[data-virtual-folder], [data-virtual-folder-root]') === null) return;
+    void showScreen(SCREEN.NOTES);
+}
+
+// Whether a swipe starting here belongs to what is under the finger: typing, or something that
+// scrolls sideways (a wide table), which it scrolls instead (case 11).
+function swipeBelongsHere(target) {
+    if (target.closest('input, textarea, [contenteditable="true"], #phone-sheet') !== null) return true;
+    for (let element = target; element instanceof HTMLElement; element = element.parentElement) {
+        const overflow = getComputedStyle(element).overflowX;
+        if (['auto', 'scroll'].includes(overflow) && element.scrollWidth > element.clientWidth) return true;
+    }
+    return false;
+}
+
+function onSwipeStart(event) {
+    if (!isPhone() || event.touches.length !== 1 || !(event.target instanceof Element)) return;
+    if (ModeContext.modalStack.length > 0 || swipeBelongsHere(event.target)) {
+        if (phoneState.swipeStart !== NO_SWIPE) phoneState.swipeStart = NO_SWIPE;
+        return;
+    }
+    const start = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    const previous = phoneState.swipeStart;
+    if (previous === NO_SWIPE || previous.x !== start.x || previous.y !== start.y) phoneState.swipeStart = start;
+}
+
+function onSwipeCancel() {
+    if (phoneState.swipeStart !== NO_SWIPE) phoneState.swipeStart = NO_SWIPE;
+}
+
+// The screens sit folders · notes · AI: a finger moving right brings the one on the left.
+function onSwipeEnd(event) {
+    const start = phoneState.swipeStart;
+    if (start === NO_SWIPE || event.changedTouches.length !== 1) return;
+    phoneState.swipeStart = NO_SWIPE;
+    const dx = event.changedTouches[0].clientX - start.x;
+    const dy = event.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < SWIPE_SIDEWAYS_RATIO * Math.abs(dy)) return;
+    const order = [SCREEN.FOLDERS, SCREEN.NOTES, SCREEN.AI];
+    const next = order.indexOf(phoneState.screen) + (dx > 0 ? -1 : 1);
+    if (next < 0 || next >= order.length) return;
+    void showScreen(order[next]);
+}
+
 // --- Adding a note ---------------------------------------------------------------------
 
 // ＋ does what Enter does on the desktop with no note edited (phone-same-app.md §3): a blank
 // note at the top, in edit mode, with the current search's tags. From a note being edited too: it
 // is saved first. Refused while disconnected, as the desktop's + is.
-function addNote() {
+// From the folders or the chat it slides to the notes first.
+async function addNote() {
     if (!ModeContext.isConnected) {
         return;
     }
+    await showScreen(SCREEN.NOTES);
     if (ModeContext.isSearching) {
         actionExitSearchMode();
     }
-    void CommandGate.run('phone.add_note', async () => {
+    await CommandGate.runWhenFree('phone.add_note', async () => {
         await createNoteAtTop();
     });
 }
@@ -261,13 +387,22 @@ function addNote() {
 function installPhoneElements() {
     document.body.insertAdjacentHTML('beforeend', `
         <nav id="phone-bar" class="phone-bar" aria-label="Phone">
+            <button type="button" id="phone-folders-button" class="phone-bar-button phone-bar-screen" aria-label="Folders">${FOLDERS_ICON}</button>
             <button type="button" id="phone-menu-button" class="phone-bar-button" aria-label="Menu">☰</button>
             <button type="button" id="phone-add-button" class="phone-bar-capture" aria-label="Add Note">+</button>
+            <button type="button" id="phone-ai-button" class="phone-bar-button phone-bar-screen" aria-label="AI Chat">${CHAT_ICON}</button>
         </nav>
         <div id="phone-sheet-backdrop" class="phone-sheet-backdrop" hidden></div>
         <div id="phone-sheet" class="phone-sheet" role="menu" aria-label="View" hidden></div>`);
     requireElement('phone-menu-button').addEventListener('click', openSheet);
-    requireElement('phone-add-button').addEventListener('click', addNote);
+    requireElement('phone-add-button').addEventListener('click', () => { void addNote(); });
+    requireElement('phone-folders-button').addEventListener('click', onFoldersButton);
+    requireElement('phone-ai-button').addEventListener('click', onAiButton);
+    // Before the tree's own click, which draws the tree again (the row tapped is gone after it).
+    document.addEventListener('click', onFolderTap, { capture: true });
+    document.addEventListener('touchstart', onSwipeStart, { passive: true });
+    document.addEventListener('touchend', onSwipeEnd, { passive: true });
+    document.addEventListener('touchcancel', onSwipeCancel, { passive: true });
     requireElement('phone-sheet-backdrop').addEventListener('click', closeSheet);
     requireElement('phone-sheet').addEventListener('click', onSheetTap);
 
