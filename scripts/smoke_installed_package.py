@@ -54,6 +54,11 @@ BROWSER_STARTUP_TIMEOUT_SECONDS = 240
 # Any port works for the route probe: connecting a UDP socket sends nothing.
 ROUTE_PROBE_PORT = 80
 CLI_RUN_TIMEOUT_SECONDS = 180
+# A restore of a small vault: the backup made, restored, and the server started again.
+RESTORE_REQUEST_TIMEOUT_SECONDS = 60
+RESTART_POLL_SECONDS = 0.3
+# Printed by a vault's server each time it starts, into its own log.
+SERVER_START_LINE = "MetaList resolved config:"
 NAMESPACE_STARTUP_TIMEOUT_SECONDS = 120
 
 
@@ -70,6 +75,59 @@ def _request(port: int, path: str, *, host: str, use_https: bool, tls_context: s
         return body
     finally:
         connection.close()
+
+
+def _post(port: int, path: str, *, body: dict[str, str] | None, cookie: str) -> tuple[dict[str, object], str]:
+    """A change sent as the page sends one (its own origin, its view's id, its sign-in cookie):
+    the answer and the cookies it set."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=RESTORE_REQUEST_TIMEOUT_SECONDS)
+    headers = {"X-Metalist-Tab-Id": "00000000-0000-4000-8000-000000000001", "Origin": f"http://127.0.0.1:{port}"}
+    if cookie != "":
+        headers["Cookie"] = cookie
+    payload = None
+    if body is not None:
+        payload = json.dumps(body)
+        headers["Content-Type"] = "application/json"
+    try:
+        connection.request("POST", path, body=payload, headers=headers)
+        response = connection.getresponse()
+        text = response.read()
+        assert response.status == HTTPStatus.OK, f"{path}: HTTP {response.status}: {text[:ERROR_BODY_PREVIEW_BYTES]!r}"
+        cookies = "; ".join(value.split(";")[0] for name, value in response.getheaders() if name.lower() == "set-cookie")
+        return json.loads(text), cookies
+    finally:
+        connection.close()
+
+
+def _verify_restart_after_restore(*, namespace: str, http_port: int, https_port: int, data_directory: Path,
+                                  version: str, tls_context: ssl.SSLContext) -> None:
+    """Restore from Backup starts the vault's server again by itself (reported from Windows,
+    2026-11-29: installed there, the server never came back and had to be started by hand; no
+    check restarted a server in place). The vault's log gains a start line and the vault answers."""
+    vault_log = data_directory / "logs" / f"namespace-{namespace}.log"
+
+    def starts() -> int:
+        return vault_log.read_text(encoding="utf-8", errors="replace").count(SERVER_START_LINE)
+
+    _, cookie = _post(http_port, "/api2/auth/session", body=None, cookie="")
+    assert cookie != "", "Signing in to a vault with no password set no cookie"
+    created, _ = _post(http_port, "/api2/auth/backup/create", body=None, cookie=cookie)
+    starts_before = starts()
+    if starts_before < 1:
+        raise RuntimeError(f"{vault_log} has no start line")
+    _post(http_port, "/api2/auth/backup/restore", body={"filename": created["backup"]["filename"]}, cookie=cookie)
+    deadline = time.monotonic() + NAMESPACE_STARTUP_TIMEOUT_SECONDS
+    while starts() == starts_before or not _answers_on(host="127.0.0.1", port=http_port):
+        if time.monotonic() > deadline:
+            raise RuntimeError(
+                f"Vault {namespace} did not start again after a restore "
+                f"({starts()} start lines, {starts_before} before); the end of its log:\n"
+                + vault_log.read_text(encoding="utf-8", errors="replace")[-ERROR_BODY_PREVIEW_BYTES * JSON_INDENT:]
+            )
+        time.sleep(RESTART_POLL_SECONDS)
+    _verify_namespace(host="127.0.0.1", namespace=namespace, http_port=http_port, https_port=https_port,
+                      version=version, tls_context=tls_context)
+    print(f'PASS vault {namespace} started again by itself after Restore from Backup')
 
 
 def _profiles_with_free_ports() -> list[tuple[str, int, int]]:
@@ -507,6 +565,10 @@ def smoke_installed_package(*, browsers: list[str], https_browsers: list[str],
                                       version=distribution.version, tls_context=tls_context)
                     _verify_installed_assets(static_directory=installed_app.parent / 'static', http_port=http_port,
                                              https_port=https_port, tls_context=tls_context)
+                restored_namespace, restored_http_port, restored_https_port = profiles[0]
+                _verify_restart_after_restore(
+                    namespace=restored_namespace, http_port=restored_http_port, https_port=restored_https_port,
+                    data_directory=data_directory, version=distribution.version, tls_context=tls_context)
                 browser_host = _verify_shared_vaults_on_network(
                     executable=executable, python=Path(sys.executable), environment=environment,
                     directory=launch_directory, profiles=profiles, version=distribution.version,

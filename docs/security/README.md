@@ -710,7 +710,8 @@ Nothing else decides it, and nothing overrides it.
   existing vault keeps that vault's choice: it belongs to this computer, not to the backup.
 - **Right away.** Saving Manage Vault Ports restarts each vault whose ports or sharing changed:
   another running vault is stopped and started again on its saved profile; the vault the page is
-  in re-executes itself half a second after its answer, on its saved ports, and the page goes to
+  in re-executes itself (`app/services/server_restart.py`: the command it was started with; the
+  installed `metalist.exe` itself on Windows) half a second after its answer, on its saved ports, and the page goes to
   its new address once it answers there (`app/static/js/modules/server-restart.js`). To ask the
   new address, a page's `connect-src` names its own host on any port (`own_host_on_any_port`,
   `app/security/http_headers.py`); no other host. A page opened by an IPv6 literal cannot name

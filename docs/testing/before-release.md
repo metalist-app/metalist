@@ -146,3 +146,9 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 4. **The warning:** in a view with more than 1 MB of text, ask the AI a question about the notes.
 
    Expected: "This is a very large request. It will send about N MB of text to …" with Go Ahead and Cancel; Cancel sends nothing. Untick the setting (Reading tab) and it doesn't ask.
+
+## Restore from Backup restarts by itself (Windows too)
+
+1. **On a Windows computer with MetaList installed:** Back Up Now, then Restore from Backup… and pick that backup.
+
+   Expected: "Restore Complete", then the page comes back by itself within a few seconds. No "MetaList can't reach its server", and nothing to start by hand.

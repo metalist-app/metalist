@@ -8,7 +8,6 @@ from typing import Annotated, Optional
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 import os
-import sys
 import threading
 import time
 
@@ -54,6 +53,7 @@ from app.server_runtime import resolve_namespaced_database_path
 from app.server_runtime import validate_namespace
 from app.services import safe_log
 from app.services.encryption import EncryptionService
+from app.services.server_restart import restart_in_place
 from app.services.tokens import environ_for_restart, token_service
 from app.services.ai_chat import ai_chat_store
 from app.services.agent.web_evidence import web_evidence_store
@@ -263,8 +263,9 @@ def _active_diagnostics_namespace() -> str:
 
 
 def _reexec_server_process(*, extra_arguments: list[str], keeps_run: str | None) -> None:
-    argv = [sys.executable, *sys.argv, *extra_arguments]
-    os.execve(sys.executable, argv, environ_for_restart(environ=os.environ, keeps_run=keeps_run))
+    restart_in_place(
+        extra_arguments=extra_arguments, environ=environ_for_restart(environ=os.environ, keeps_run=keeps_run),
+    )
 
 
 def _restart_arguments_for_ports(*, profile: NamespaceLaunchProfile) -> list[str]:
