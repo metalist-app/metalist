@@ -7,6 +7,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.services import applied_changes
 from app.services.edit_locks import edit_locks
 from app.api.request_auth import read_request_auth_token
 from app.services.tokens import token_service
@@ -137,10 +138,18 @@ class AuthMiddleware(BaseHTTPMiddleware):
         user_agent = ""
         if "user-agent" in request.headers:
             user_agent = request.headers["user-agent"]
+        # A change sent again after its answer was lost applies once (applied_changes.py).
+        change_id = applied_changes.NO_CHANGE_ID
+        if applied_changes.CHANGE_ID_HEADER in request.headers:
+            change_id = request.headers[applied_changes.CHANGE_ID_HEADER]
+            if not applied_changes.is_change_id(change_id):
+                return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": "X-Metalist-Change-Id must be a random UUID"})
         view_token = edit_locks.enter_request(
             view_id=request.headers["x-metalist-tab-id"], token=token, user_agent=user_agent,
         )
+        change_token = applied_changes.enter_request(change_id)
         try:
             return await call_next(request)
         finally:
+            applied_changes.leave_request(change_token)
             edit_locks.leave_request(view_token)

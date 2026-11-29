@@ -16,6 +16,7 @@ from app.db.move_files_to_blobs import move_files_to_blobs
 from app.db.retire_sounds import retire_sounds
 from app.db.schema import AI_CHAT_COLUMNS, AI_CHAT_TABLE, create_ai_chat_table
 from app.db.schema import IMPORT_ORIGINS_COLUMNS, IMPORT_ORIGINS_TABLE, create_import_origins_table
+from app.db.schema import APPLIED_CHANGES_COLUMNS, APPLIED_CHANGES_TABLE, create_applied_changes_table
 from app.db.schema import NAMESPACE_LAUNCH_PROFILE_TABLE, SHARED_ON_NETWORK_COLUMN, add_shared_on_network_column
 from app.db.schema import create_namespace_launch_profile_table
 from app.db.schema import LINK_ICONS_COLUMNS, LINK_ICONS_TABLE, create_link_icons_table, create_namespace_content_migrations_table
@@ -541,6 +542,25 @@ def add_import_origins_table(
     return 0
 
 
+def add_applied_changes_table(
+    *,
+    connection: sqlite3.Connection,
+    encryption_enabled: bool,  # noqa: ARG001
+    encryption_service: EncryptionService | None,  # noqa: ARG001
+) -> int:
+    """Version 21→22: the change IDs of the changes applied, so a change sent again after its
+    answer was lost applies once (app/services/applied_changes.py;
+    docs/ready-to-build/commit-and-shutdown-protocol.md §3.3). The on-open schema helper may have
+    created the table already; then its shape is checked. It starts empty."""
+    create_applied_changes_table(connection)
+    columns = _table_columns(connection, table=APPLIED_CHANGES_TABLE)
+    if columns != set(APPLIED_CHANGES_COLUMNS):
+        raise RuntimeError(
+            f"Database migration 21→22 found an {APPLIED_CHANGES_TABLE} table with other columns: {sorted(columns)}"
+        )
+    return 0
+
+
 # One step per database version, in order: the step at position N upgrades version N to N + 1.
 _MIGRATION_STEPS: tuple[Callable[..., int], ...] = (
     _migration_0_to_1,
@@ -564,6 +584,7 @@ _MIGRATION_STEPS: tuple[Callable[..., int], ...] = (
     add_ai_chat_table,
     add_network_sharing_column,
     add_import_origins_table,
+    add_applied_changes_table,
 )
 _MIGRATIONS: dict[int, Callable[..., int]] = dict(enumerate(_MIGRATION_STEPS))
 assert len(_MIGRATION_STEPS) == CURRENT_DATABASE_VERSION, "every database version below the current one needs a step"

@@ -1,7 +1,8 @@
 import { findNoteElement, isEditingInWindow } from './editing-surface.js';
 import { localDateText, twoDigits, utcOffsetText } from './local-date-text.js';
 import { HTTP_STATUS } from './http-status.js';
-import { FileEditSessionExpiredError, FileRevisionConflictError, HttpRequestError, NoteLockedElsewhereError, ServerInputRejectedError, rethrowUnexpectedError } from './expected-errors.js';
+import { ChangeAlreadyApplied, FileEditSessionExpiredError, FileRevisionConflictError, HttpRequestError, NoteLockedElsewhereError, ServerInputRejectedError, rethrowUnexpectedError } from './expected-errors.js';
+import { isNetworkTransportError } from './api-failure-classification-service.js';
 import { CONFIG } from './config.js';
 import { DOMUtils } from './dom-utils.js';
 import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
@@ -38,6 +39,32 @@ const MIN_SPLIT_NOTE_SEGMENTS = 2;
 // A browser cancels a request when its page closes unless the request is marked keepalive,
 // and refuses a keepalive request whose body is over 64 KiB (Fetch standard, "keepalive").
 const KEEPALIVE_BODY_LIMIT_BYTES = 65536;
+// Saves that survive a bad connection, step 3 (docs/ready-to-build/commit-and-shutdown-protocol.md
+// §3.2–3.3): each change carries a random ID. One whose request fails on its way, or whose answer
+// is lost, is sent again with the same ID after these pauses; the server applies it once
+// (app/services/applied_changes.py). The pauses end within the command gate's watchdog (15 s).
+const CHANGE_ID_HEADER = 'X-Metalist-Change-Id';
+const FIRST_CHANGE_RETRY_PAUSE_MS = 1000;
+const SECOND_CHANGE_RETRY_PAUSE_MS = 2000;
+const LAST_CHANGE_RETRY_PAUSE_MS = 5000;
+const CHANGE_RETRY_PAUSES_MS = Object.freeze([FIRST_CHANGE_RETRY_PAUSE_MS, SECOND_CHANGE_RETRY_PAUSE_MS, LAST_CHANGE_RETRY_PAUSE_MS]);
+
+function pause(ms) {
+    return new Promise((resolve) => { setTimeout(resolve, ms); });
+}
+
+// A change's request, sent again with its change ID while the server can't be reached. A request
+// the caller cancelled (AbortError) is not sent again.
+async function fetchChange(url, init) {
+    for (const pauseMs of [...CHANGE_RETRY_PAUSES_MS, null]) {
+        const [outcome] = await Promise.allSettled([fetch(url, init)]);
+        if (outcome.status === 'fulfilled') return outcome.value;
+        const isLostOnTheWay = isNetworkTransportError(outcome.reason) && outcome.reason.name !== 'AbortError';
+        if (!isLostOnTheWay || pauseMs === null) throw outcome.reason;
+        await pause(pauseMs);
+    }
+    throw new Error('fetchChange returns or throws on its last attempt');
+}
 
 export function fitsKeepalive(requestBody) {
     if (typeof requestBody !== 'string') {
@@ -211,17 +238,20 @@ export const NotesAPI = {
                 });
             }
 
+            const isChange = typeof fetchOptions.method === 'string' && fetchOptions.method !== 'GET';
             const headers = {
                 ...buildSessionHeaders(true),
                 ...fetchOptions.headers
             };
+            if (isChange) headers[CHANGE_ID_HEADER] = crypto.randomUUID();
 
-            const response = await fetch(url, {
+            const init = {
                 ...fetchOptions,
                 body: requestBody,
                 headers: headers,
                 keepalive: outlivesPage && fitsKeepalive(requestBody),
-            });
+            };
+            const response = isChange ? await fetchChange(url, init) : await fetch(url, init);
 
             if (response.status === HTTP_STATUS.BAD_REQUEST && response.headers.get('content-type')?.includes('application/json')) {
                 const rejection = await response.clone().json();
@@ -251,6 +281,10 @@ export const NotesAPI = {
             }
 
             const data = await response.json();
+            // Sent again after its answer was lost: the server had applied it (fetchChange).
+            if (isChange && data !== null && data.alreadyApplied === true) {
+                throw new ChangeAlreadyApplied(url);
+            }
 
             if (CONFIG.DEBUG.LOG_API_CALLS) {
                 console.log(' [API] Response:', {
@@ -278,6 +312,9 @@ export const NotesAPI = {
         } catch (error) {
             rethrowUnexpectedError(error);
             if (error && error.name === 'AbortError') {
+                throw error;
+            }
+            if (error instanceof ChangeAlreadyApplied) {
                 throw error;
             }
             console.error(' [API] request failed');

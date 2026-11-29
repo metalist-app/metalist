@@ -60,6 +60,7 @@ Verdicts: **stop** = can stop MetaList or a feature; **grows** = no bound; **gap
 | D10 | Diagram previews, file texts, first pages (`files/catalog.db`) | per diagram save, per readable file | one row per file and variant, upserted; the old blob is retired at once (`replace_file_content` → `_retire_blobs`, `file_storage.py:580`); rows cascade with their file (`app/db/file_schema.py:46`, `:66`, `:88`). No revision history is kept on disk | ok |
 | D11 | Blobs no catalog row names (crash leftovers) | a crash mid-write | swept at every start if older than 1 h (`sweep_blob_leftovers`, `app/main.py:334`; `file_storage.py:83`). Measured: 584 blobs = 584 catalog references, none orphaned | ok |
 | D12 | Free pages, `-wal` files | deletes; big transactions | no `VACUUM` outside migrations (`purge_migration_residue`, `app/db/migrations.py:564`); free pages are reused, so the file stays at its high-water size (1.8 MB free on `thomas`). WAL uses SQLite's default auto-checkpoint | ok (does not grow) |
+| D13 | `applied_changes` (added 2026-11-28, database version 22) | one row per change a page sends (a change ID and its time, no content) | rows older than `CHANGE_ID_RETENTION_DAYS` (7) are deleted in each change's own transaction (`record_applied`, `app/services/applied_changes.py`; tested in `tests/unit/test_applied_changes.py`) | ok |
 
 ### Backups
 

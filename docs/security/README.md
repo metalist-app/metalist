@@ -443,6 +443,10 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   development, it reports only request/response structure; shared mode logging
   discards caller-provided state and payload objects, and direct console calls do
   not serialize raw `Error` objects.
+- `applied_changes` (database version 22) holds the change ID of each change a page sent (a
+  random UUID from the browser, `X-Metalist-Change-Id`) and when it was applied: readable
+  structural metadata, no content, kept 7 days (`app/services/applied_changes.py`). A malformed
+  change ID is refused with 400 before any route runs (`app/api/middleware/auth.py`).
 - `/auth/status` names the server process's run (`server_run_id`, 128 random bits made
   at start, `app/services/tokens.py`), before sign-in. It says only whether the process
   restarted. A page signed out under a new run (a restart) signs back in where it

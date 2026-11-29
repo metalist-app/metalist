@@ -14,7 +14,7 @@ from app.db.file_schema import initialize_file_schema as initialize_catalog_sche
 from app.db.legacy_file_schema import initialize_file_schema
 from app.db.move_files_to_blobs import move_files_to_blobs
 from app.db.blob_store import resolve_legacy_file_database_path as resolve_file_database_path
-from app.db.schema import AI_CHAT_TABLE, IMPORT_ORIGINS_TABLE, LINK_ICONS_TABLE, initialize_schema
+from app.db.schema import AI_CHAT_TABLE, APPLIED_CHANGES_TABLE, IMPORT_ORIGINS_TABLE, LINK_ICONS_TABLE, initialize_schema
 from app.encryption_audit import audit_all_namespaces, main
 from app.services.encryption import EncryptionService
 
@@ -1195,6 +1195,29 @@ def test_version_21_requires_the_import_origins_table(tmp_path: Path, version: i
     assert report.startup_allowed is allowed, report.render_text()
     if not allowed:
         assert {(finding.table, finding.field) for finding in report.fatal_findings} == {(IMPORT_ORIGINS_TABLE, "*")}
+
+
+# Version 22 adds applied_changes (the change IDs of the changes applied: readable structural
+# metadata, no payload). Before 22 the table may be missing or already added on open; from 22 it is required.
+@pytest.mark.parametrize(("version", "has_table", "allowed"), [(21, False, True), (21, True, True), (22, True, True), (22, False, False)])
+def test_version_22_requires_the_applied_changes_table(tmp_path: Path, version: int, has_table: bool, allowed: bool) -> None:
+    namespaces_directory = tmp_path / "namespaces"
+    database_path = _create_namespace_database(namespaces_directory, namespace="private", encryption_enabled=True)
+    with sqlite3.connect(database_path) as connection:
+        if not has_table:
+            connection.execute(f"DROP TABLE {APPLIED_CHANGES_TABLE}")
+        else:
+            connection.execute(
+                f"INSERT INTO {APPLIED_CHANGES_TABLE} (change_id, applied_at) "
+                "VALUES ('6f1c2a7e-4b1d-4c8a-9e2f-0a1b2c3d4e5f', '2026-11-28T10:00:00.000000+00:00')"
+            )
+        connection.execute(f"PRAGMA user_version = {version}")
+
+    report = audit_all_namespaces(namespaces_directory=namespaces_directory)
+
+    assert report.startup_allowed is allowed, report.render_text()
+    if not allowed:
+        assert {(finding.table, finding.field) for finding in report.fatal_findings} == {(APPLIED_CHANGES_TABLE, "*")}
 
 
 _ENCRYPTED_IMPORT_RECORD = ("Y2lwaGVydGV4dA==", b"n" * 12, b"t" * 16)

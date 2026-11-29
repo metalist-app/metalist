@@ -202,6 +202,57 @@ async function reconnectSendsTheText(page, ids) {
   assert.ok((await saved(page, ids.shopping)).includes('milk eggs bread'), 'reconnect: typing and leaving work as before');
 }
 
+// A child added to Shopping with its first request or its first answer lost (step 3: change IDs).
+// Returns the change IDs each request carried, how the call ended, and Shopping's children after.
+function addChildLosing(page, ids, lost) {
+  return page.evaluate(async ({noteId, lost}) => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const childrenOf = async () => {
+      const answer = await NotesAPI.getFloatingNote(noteId, '');
+      return Object.keys(answer.notes).filter(id => id !== noteId);
+    };
+    const before = await childrenOf();
+    const pageFetch = window.fetch;
+    const sent = [];
+    let isLost = false;
+    window.fetch = async (resource, options) => {
+      const url = String(resource instanceof Request ? resource.url : resource);
+      if (!url.includes('/new-child/')) return pageFetch(resource, options);
+      sent.push(options.headers['X-Metalist-Change-Id']);
+      if (isLost) return pageFetch(resource, options);
+      isLost = true;
+      if (lost === 'request') throw new TypeError('Failed to fetch');
+      await pageFetch(resource, options);
+      throw new TypeError('Failed to fetch');
+    };
+    const [outcome] = await Promise.allSettled([NotesAPI.createChild(noteId, '')]);
+    window.fetch = pageFetch;
+    const ended = outcome.status === 'fulfilled' ? 'answered' : outcome.reason.name;
+    const after = await childrenOf();
+    const added = after.filter(id => !before.includes(id));
+    for (const id of added) await NotesAPI.deleteNote(id);
+    return {sent, ended, added: added.length};
+  }, {noteId: ids.shopping, lost});
+}
+
+// Step 3: a change whose request is lost on its way is sent again with the same change ID.
+async function lostRequestIsSentAgain(page, ids) {
+  const outcome = await addChildLosing(page, ids, 'request');
+  assert.equal(outcome.sent.length, 2, 'lost request: the change is sent again');
+  assert.equal(outcome.sent[0], outcome.sent[1], 'lost request: sent again with the same change ID');
+  assert.equal(outcome.ended, 'answered', 'lost request: the second sending is answered');
+  assert.equal(outcome.added, 1, 'lost request: one child is added');
+}
+
+// Step 3: a change whose answer is lost on its way back is sent again, and applies once.
+async function lostAnswerAppliesOnce(page, ids) {
+  const outcome = await addChildLosing(page, ids, 'answer');
+  assert.equal(outcome.sent.length, 2, 'lost answer: the change is sent again');
+  assert.equal(outcome.sent[0], outcome.sent[1], 'lost answer: sent again with the same change ID');
+  assert.equal(outcome.ended, 'ChangeAlreadyApplied', 'lost answer: the server says it was applied already');
+  assert.equal(outcome.added, 1, 'lost answer: one child is added, not two');
+}
+
 // Once the page is signed in and connected again and the note being edited holds nothing unsaved.
 async function waitUntilSent(page) {
   await page.waitForFunction(async () => {
@@ -272,6 +323,8 @@ export async function checkConnectionDrop(page, restartServer) {
     await dropWhileTyping(page, ids);
     await escapeWhileDisconnected(page, ids);
     await reconnectSendsTheText(page, ids);
+    await lostRequestIsSentAgain(page, ids);
+    await lostAnswerAppliesOnce(page, ids);
     await restartWithoutPassword(page, ids, restartServer);
     // Last: the vault keeps its password.
     await restartWithPassword(page, ids, restartServer);

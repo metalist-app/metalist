@@ -14,6 +14,10 @@ TAB_STATE_TABLE = "tab_state"
 AI_CHAT_TABLE = "ai_chat"
 # Where each import's notes came from, a row per import (docs/ready-to-build/import-export-launch.md §5, "Importing again").
 IMPORT_ORIGINS_TABLE = "import_origins"
+# The change IDs of the changes applied, kept CHANGE_ID_RETENTION_DAYS, so a change sent again
+# after its answer was lost applies once (docs/ready-to-build/commit-and-shutdown-protocol.md §3.3).
+APPLIED_CHANGES_TABLE = "applied_changes"
+APPLIED_CHANGES_COLUMNS = ("change_id", "applied_at")
 LINK_TITLES_TABLE = "link_titles"
 LINK_ICONS_TABLE = "link_icons"
 REMINDERS_TABLE = "reminders"
@@ -172,6 +176,18 @@ def create_import_origins_table(connection: Connection) -> None:
     connection.execute(_CREATE_IMPORT_ORIGINS_TABLE)
 
 
+_CREATE_APPLIED_CHANGES_TABLE = f"""
+CREATE TABLE IF NOT EXISTS {APPLIED_CHANGES_TABLE} (
+    change_id TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+"""
+
+
+def create_applied_changes_table(connection: Connection) -> None:
+    connection.execute(_CREATE_APPLIED_CHANGES_TABLE)
+
+
 _CREATE_LINK_TITLES_TABLE = f"""
 CREATE TABLE IF NOT EXISTS {LINK_TITLES_TABLE} (
     id INTEGER PRIMARY KEY,
@@ -317,6 +333,7 @@ def initialize_schema(connection: Connection) -> None:
     connection.execute(_CREATE_TAB_STATE_TABLE)
     create_ai_chat_table(connection)
     create_import_origins_table(connection)
+    create_applied_changes_table(connection)
     connection.execute(_CREATE_LINK_TITLES_TABLE)
     create_link_icons_table(connection)
     connection.execute(_CREATE_REMINDERS_TABLE)

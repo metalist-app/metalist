@@ -71,11 +71,22 @@ export class KeptWhileDisconnected extends Error {
     }
 }
 
+// A change sent again after its answer was lost, which the server had applied already
+// (api-client.js; app/services/applied_changes.py). The command that sent it ends here; the view
+// shows the change as it shows one made elsewhere (live-changes-service.js).
+export class ChangeAlreadyApplied extends Error {
+    constructor(url) {
+        super(`The change sent to ${url} was applied already; its answer was lost`);
+        this.name = 'ChangeAlreadyApplied';
+        ApplicationState.own(this, 'ChangeAlreadyApplied', new.target === ChangeAlreadyApplied);
+    }
+}
+
 // This whitelist covers expected platform failures, not arbitrary Error,
 // TypeError, or errors whose message merely happens to mention fetch.
 export function rethrowUnexpectedError(error) {
     if (error instanceof UserInputRejected || error instanceof HttpRequestError || isNetworkTransportError(error)) return;
-    if (error instanceof KeptWhileDisconnected) return;
+    if (error instanceof KeptWhileDisconnected || error instanceof ChangeAlreadyApplied) return;
     if (error instanceof DOMException && ['NotAllowedError', 'AbortError', 'NotSupportedError'].includes(error.name)) return;
     throw error;
 }

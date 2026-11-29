@@ -27,3 +27,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 5. **An update:** update MetaList while a note is open with unsaved typing.
 
    Expected: as in 2 (or 3 with a password).
+
+## Change IDs (step 3, database version 22)
+
+1. **The upgrade:** start the new MetaList on a real vault on a Mac and on Windows, with and without a password.
+
+   Expected: it opens as usual, and the startup audit passes (database version 22).
+2. **A shaky connection:** on a phone or laptop with a weak signal, add, move and delete notes.
+
+   Expected: each change happens once. No note is doubled, and none goes missing.

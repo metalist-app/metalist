@@ -4,6 +4,7 @@ from http import HTTPStatus
 from functools import wraps
 from contextlib import asynccontextmanager, nullcontext, contextmanager
 import inspect
+from datetime import datetime, timezone
 import time
 from typing import Any, Awaitable, Callable, ParamSpec, TypeVar, cast, get_type_hints, overload
 
@@ -13,6 +14,7 @@ from app.services.bulk_operation import bulk_operation_guard
 from fastapi.routing import APIRoute, iter_route_contexts
 
 from app.db.session import begin_request_transaction
+from app.services import applied_changes
 from app.services.request_recovery import register_runtime_recovery
 from app.services.maintenance_mode import maintenance_service
 from app.services.request_history import add_wait
@@ -97,7 +99,12 @@ def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
                 _check_bulk_guard(func.__name__)
                 with begin_request_transaction():
                     register_runtime_recovery()
-                    return await async_func(*args, **kwargs)
+                    # A change sent again after its answer was lost applies once (applied_changes.py).
+                    if applied_changes.has_been_applied():
+                        return applied_changes.already_applied_answer()
+                    result = await async_func(*args, **kwargs)
+                    applied_changes.record_applied(now=datetime.now(timezone.utc))
+                    return result
 
         setattr(async_wrapper, "__signature__", resolved_signature)
         setattr(async_wrapper, _TRANSACTIONAL_ROUTE_MARKER, True)
@@ -120,7 +127,12 @@ def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
                 with maintenance:
                     with begin_request_transaction():
                         register_runtime_recovery()
-                        return sync_func(*args, **kwargs)
+                        # A change sent again after its answer was lost applies once (applied_changes.py).
+                        if applied_changes.has_been_applied():
+                            return applied_changes.already_applied_answer()
+                        result = sync_func(*args, **kwargs)
+                        applied_changes.record_applied(now=datetime.now(timezone.utc))
+                        return result
 
     setattr(sync_wrapper, "__signature__", resolved_signature)
     setattr(sync_wrapper, _TRANSACTIONAL_ROUTE_MARKER, True)

@@ -294,6 +294,11 @@ _SHARED_ON_NETWORK_DATABASE_VERSION = 20
 # present because opening a database creates it ahead of the migration.
 _IMPORT_ORIGINS_TABLE = "import_origins"
 _IMPORT_ORIGINS_DATABASE_VERSION = 21
+# Migration 21→22 added the applied_changes table (the change IDs of the changes applied and when:
+# readable structural metadata, no payload). Before version 22 it may be missing, or already
+# present because opening a database creates it ahead of the migration.
+_APPLIED_CHANGES_TABLE = "applied_changes"
+_APPLIED_CHANGES_DATABASE_VERSION = 22
 
 _PROPOSED_TAG_COLUMNS = frozenset(
     {
@@ -355,6 +360,8 @@ _MAIN_SCHEMA_BEFORE_CONTENT_MIGRATIONS = {
     _IMPORT_ORIGINS_TABLE: frozenset(
         {"id", "state_json", "state_encryption_nonce", "state_encryption_tag", "created_at"}
     ),
+    # The change IDs of the changes applied, from database version 22: structural metadata.
+    _APPLIED_CHANGES_TABLE: frozenset({"change_id", "applied_at"}),
     "link_titles": frozenset(
         {
             "id", "url", "url_encryption_nonce", "url_encryption_tag", "title",
@@ -675,6 +682,8 @@ _MIGRATION_DEFERRED_PLAINTEXT_FIELDS_BY_DATABASE_VERSION = dict(enumerate((
     frozenset(),
     # version 20
     frozenset(),
+    # version 21
+    frozenset(),
 )))
 
 
@@ -759,6 +768,8 @@ def _main_schema_for_database_version(
         resolved_schema = {table: columns for table, columns in resolved_schema.items() if table != _AI_CHAT_TABLE}
     if database_version < _IMPORT_ORIGINS_DATABASE_VERSION and _IMPORT_ORIGINS_TABLE not in actual_tables:
         resolved_schema = {table: columns for table, columns in resolved_schema.items() if table != _IMPORT_ORIGINS_TABLE}
+    if database_version < _APPLIED_CHANGES_DATABASE_VERSION and _APPLIED_CHANGES_TABLE not in actual_tables:
+        resolved_schema = {table: columns for table, columns in resolved_schema.items() if table != _APPLIED_CHANGES_TABLE}
     # Before version 20 the network-sharing choice may be absent, or already added by the on-open
     # schema helper.
     if database_version < _SHARED_ON_NETWORK_DATABASE_VERSION and _SHARED_ON_NETWORK_COLUMNS.isdisjoint(
