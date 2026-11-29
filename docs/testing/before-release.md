@@ -61,3 +61,13 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 1. **A long edit:** type in a note for a minute, pausing past 10 s a few times so it autosaves, switch to another app and back, then press Escape and ⌘Z.
 
    Expected: one ⌘Z takes back the whole pass.
+
+## Phone, step 1: tap to edit, ☰ on the note
+
+1. **On a real iPhone, from the home screen:**
+   1. Tap a note: it opens for editing where you tapped, with its tags under it, and the keyboard doesn't push the note out of sight.
+   2. Type, tap another note, then tap below the notes.
+
+   Expected: the typing is saved each time.
+2. **☰ while editing:** add a child, move the note up, delete a note (with references: the warning shows).
+3. **A link in a note:** tapping it opens it; tapping beside it edits the note.

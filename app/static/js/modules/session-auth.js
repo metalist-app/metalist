@@ -1,7 +1,16 @@
 import { ApplicationState } from './application-state.js';
 import { createUuid } from './uuid.js';
 
-const sessionIdentity = ApplicationState.createFields('session-auth', {tabId: null});
+// isPhone: this page shows the phone layout (phone-mode.js says so as it lays the page out).
+const sessionIdentity = ApplicationState.createFields('session-auth', {tabId: null, isPhone: false});
+
+// The phone layout on or off (phone-mode.js): its requests then say they come from a phone.
+export function declarePhoneLayout(isPhone) {
+    if (typeof isPhone !== 'boolean') {
+        throw new Error('declarePhoneLayout requires a boolean');
+    }
+    if (sessionIdentity.isPhone !== isPhone) sessionIdentity.isPhone = isPhone;
+}
 
 // A browser tab keeps its view (its id names it to the server: its place, its undo) in
 // sessionStorage, as closing a tab is deliberate; the installed phone app (added to the home
@@ -51,6 +60,10 @@ export function buildSessionHeaders(includeContentType) {
     };
     if (includeContentType) {
         headers['Content-Type'] = 'application/json';
+    }
+    // The phone says it is one: the server refuses it what it is not offered (phone_client.py).
+    if (sessionIdentity.isPhone) {
+        headers['X-Metalist-Phone'] = '1';
     }
     return headers;
 }

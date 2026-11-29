@@ -3,7 +3,6 @@ import test from 'node:test';
 
 import {
     searchTermsOf,
-    withSearchTerm,
     withoutSearchTerm,
 } from '../../app/static/js/modules/phone/phone-search-terms.js';
 
@@ -27,8 +26,3 @@ test('removing a term leaves the others as they were', () => {
     assert.throws(() => withoutSearchTerm('ramen', 1), /no term 1/);
 });
 
-test('narrowing by a tag adds it once', () => {
-    assert.equal(withSearchTerm('upcoming', 'recipes'), 'upcoming recipes');
-    assert.equal(withSearchTerm('upcoming recipes', 'recipes'), 'upcoming recipes');
-    assert.equal(withSearchTerm('', 'recipes'), 'recipes');
-});

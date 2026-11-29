@@ -4,11 +4,9 @@ import { NotesAPI } from '../api-client.js';
 import { escapeHtml } from '../html-escape.js';
 import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
-import { expandNote } from '../mode-manager/actions/note-actions.js';
 import { actionRefreshAndMaybeSelect } from '../mode-manager/actions/ui-actions.js';
 import { syncSearchInputValue } from '../mode-manager/services/search-input-service.js';
 import { getSearchSuggestionWindowDays } from '../mode-manager/services/search-suggestion-windows-service.js';
-import { splitTagsForDisplay } from '../mode-manager/services/tag-syntax-service.js';
 import { sanitizeTags } from '../mode-manager/services/tag-bar-service.js';
 import { tokenEnd } from '../quoted-values.js';
 import {
@@ -21,23 +19,17 @@ import { DATE_RANGE_KINDS, DATE_RANGE_PRESETS } from '../mode-manager/services/d
 import {
     FILE_FILTER_CHOICES, FILE_FILTER_KINDS, LINK_FILTER_CHOICES, fileFilterMenuLabel, isLinkFilterKind,
 } from '../mode-manager/services/file-filter-kinds.js';
-import { searchTermsOf, withSearchTerm, withoutSearchTerm } from './phone-search-terms.js';
+import { searchTermsOf, withoutSearchTerm } from './phone-search-terms.js';
 import { actionRowHtml } from '../modals/action-row.js';
+import { PHONE_MEDIA_QUERY } from '../phone-screen.js';
+import { declarePhoneLayout } from '../session-auth.js';
+import { phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/context-menu-events.js';
 
-// The phone prototype (docs/ui/phone.md, docs/ui/phone-mocks.html):
-// on a phone the body gets .phone-layout and the page becomes a read-only view of the notes
-// plus capture. A tap never edits; it shows a note's own tags as pills. Desktop is unchanged.
+// The phone (docs/ui/phone.md; docs/ready-to-build/phone-same-app.md): on a phone the body gets
+// .phone-layout and the page is the desktop app on a smaller screen. A tap edits a note as a click
+// does on the desktop; ☰ acts on the note being edited, with the desktop menu's own actions.
 
-// A phone: a screen under 640 px wide whose main pointer is a finger. Width alone made any
-// narrow desktop window the read-only phone view (the maintainer, 2026-11-18: "we don't ever
-// want a browser on a desktop to do that"); a desktop's main pointer is a mouse or trackpad,
-// also on a laptop with a touch screen. The same query as main.css's phone layout.
-const PHONE_MEDIA_QUERY = '(max-width: 640px) and (pointer: coarse)';
 const PHONE_CLASS = 'phone-layout';
-const PHONE_FILE_CONTROLS = '.note-file-action, button.note-file-reference-link, .note-file-media-play, .note-file-media-player';
-// Temporary developer switch (not a user setting): what tapping a tag pill does.
-const TAG_PILL_SWITCH = 'metalist.dev.phoneTagPills';
-const NARROW_TAG_PILLS = 'narrow';
 // A capture with no tags is tagged @inbox: a reserved meta tag (the maintainer, 2026-10-24),
 // not inherited by children (docs/ui/search-semantics.md), so search @inbox for what to sort.
 const EMPTY_CAPTURE_REASON = 'Write the note first.';
@@ -72,8 +64,6 @@ function valueLabel(labels, value) {
 
 const phoneState = ApplicationState.createFields('phone-mode', {
     isInstalled: false,
-    // Notes whose own tags show as pills under them.
-    tagNoteIds: [],
     // The search the history entry on top records.
     historyQuery: null,
     settleTimer: null,
@@ -175,107 +165,7 @@ function onSearchPillsTap(event) {
 
 // --- Tapping notes ---------------------------------------------------------------------
 
-function updateReadOnlyLabel() {
-    const isHidden = phoneState.tagNoteIds.length === 0;
-    const label = requireElement('phone-readonly');
-    if (label.hidden !== isHidden) {
-        label.hidden = isHidden;
-    }
-}
-
-function noteTagsHtml(tags) {
-    const pieces = splitTagsForDisplay(tags).filter((piece) => piece.kind !== 'comment');
-    if (pieces.length === 0) {
-        return '<span class="phone-no-tags">No tags</span>';
-    }
-    return pieces.map((piece) => `<button type="button" class="phone-tag-pill" data-tag="${escapeHtml(piece.text)}">${escapeHtml(piece.text)}</button>`).join('');
-}
-
-function showNoteTags(note) {
-    const content = note.querySelector(':scope > .note-content');
-    if (content === null || note.querySelector(':scope > .phone-note-tags') !== null) {
-        return;
-    }
-    const pills = document.createElement('div');
-    pills.className = 'phone-note-tags';
-    pills.innerHTML = noteTagsHtml(note.dataset.noteTags);
-    content.after(pills);
-}
-
-function toggleNoteTags(note) {
-    const noteId = note.dataset.noteId;
-    if (phoneState.tagNoteIds.includes(noteId)) {
-        phoneState.tagNoteIds = phoneState.tagNoteIds.filter((id) => id !== noteId);
-        note.querySelector(':scope > .phone-note-tags')?.remove();
-        updateReadOnlyLabel();
-        return;
-    }
-    phoneState.tagNoteIds = [...phoneState.tagNoteIds, noteId];
-    showNoteTags(note);
-    updateReadOnlyLabel();
-    if (note.dataset.hasChildren === 'true' && note.dataset.isCollapsed === 'true') {
-        void CommandGate.run('phone.expand_note', async () => {
-            await expandNote(noteId);
-        });
-    }
-}
-
-// Redrawing the list replaces notes; the tags shown stay shown.
-function keepNoteTagsShown() {
-    const notes = phoneState.tagNoteIds
-        .map((noteId) => document.querySelector(`#notes-container .note[data-note-id="${CSS.escape(noteId)}"]`))
-        .filter((note) => note !== null);
-    if (notes.length !== phoneState.tagNoteIds.length) {
-        phoneState.tagNoteIds = notes.map((note) => note.dataset.noteId);
-    }
-    for (const note of notes) {
-        showNoteTags(note);
-    }
-    updateReadOnlyLabel();
-}
-
-function searchFromTagPill(tag) {
-    const isNarrowing = window.localStorage.getItem(TAG_PILL_SWITCH) === NARROW_TAG_PILLS;
-    const current = requireElement('search-input').value;
-    if (phoneState.tagNoteIds.length > 0) {
-        phoneState.tagNoteIds = [];
-    }
-    updateReadOnlyLabel();
-    searchFromPhone(isNarrowing ? withSearchTerm(current, tag) : tag);
-}
-
-// Runs before the app's own handlers (window, capture phase): on the phone a tap on a note
-// shows its tags and never selects or edits it.
-function onNoteInteraction(event) {
-    if (!isPhone() || !(event.target instanceof Element)) {
-        return;
-    }
-    const note = event.target.closest('#notes-container .note');
-    if (note === null || event.target.closest('.note-collapse-toggle') !== null) {
-        return;
-    }
-    // A file's Open, Download and Play, a file linked in text and a player's own controls do
-    // what they say: none edits (files-shown-not-copied.md §3).
-    if (event.target.closest(PHONE_FILE_CONTROLS) !== null) {
-        return;
-    }
-    event.stopImmediatePropagation();
-    if (event.target.closest('a[href]') !== null) {
-        return;
-    }
-    event.preventDefault();
-    if (event.type !== 'click') {
-        return;
-    }
-    const tagPill = event.target.closest('.phone-tag-pill');
-    if (tagPill !== null) {
-        searchFromTagPill(tagPill.dataset.tag);
-        return;
-    }
-    toggleNoteTags(note);
-}
-
-// No menus on the phone: they offer editing, which the phone never does.
+// No long-press menu on the phone: ☰ is the menu (phone-same-app.md §2).
 function onContextMenu(event) {
     if (!isPhone()) {
         return;
@@ -296,6 +186,14 @@ function disclosureHtml(group, label, value) {
         + `<span>${escapeHtml(label)}</span><span class="phone-sheet-value">${escapeHtml(value)} ›</span></button>`;
 }
 
+// The note being edited: the desktop note menu's actions that the phone keeps (context-menu-events.js).
+function noteActionsHtml() {
+    if (!ModeContext.isEditing) return '';
+    const rows = phoneNoteMenuRows(ModeContext.currentNoteId).map(({ action, label }) =>
+        `<button type="button" class="phone-sheet-row" data-phone-note-action="${escapeHtml(action)}"><span>${escapeHtml(label)}</span></button>`);
+    return `<div class="phone-sheet-note-actions">${rows.join('')}</div>`;
+}
+
 function sheetHtml() {
     const sortMode = CommandPalette.getSortMode();
     const currentSort = baseRootSortMode(sortMode);
@@ -307,6 +205,7 @@ function sheetHtml() {
     const moreLabels = moreRows.map(([, label]) => label).join(' · ');
     return `
         <div class="phone-sheet-handle" aria-hidden="true"></div>
+        ${noteActionsHtml()}
         <p class="phone-sheet-heading">Sort order</p>
         ${SORT_ROWS.map(([mode, label]) => choiceHtml(`sort:${mode}`, label, mode === currentSort)).join('')}
         ${disclosureHtml('sort-more', moreLabels, '')}
@@ -376,6 +275,13 @@ function applyChoice(choice) {
 }
 
 function onSheetTap(event) {
+    const noteAction = event.target.closest('[data-phone-note-action]');
+    if (noteAction !== null) {
+        const noteId = ModeContext.currentNoteId;
+        closeSheet();
+        runNoteMenuAction(noteAction.dataset.phoneNoteAction, noteId);
+        return;
+    }
     const group = event.target.closest('[data-phone-group]');
     if (group !== null) {
         const items = requireElement('phone-sheet').querySelector(`[data-phone-group-items="${group.dataset.phoneGroup}"]`);
@@ -574,7 +480,6 @@ function installPhoneElements() {
     document.body.insertAdjacentHTML('beforeend', `
         <nav id="phone-bar" class="phone-bar" aria-label="Phone">
             <button type="button" id="phone-menu-button" class="phone-bar-button" aria-label="Menu">☰</button>
-            <span id="phone-readonly" class="phone-readonly" hidden>👁 Read-only</span>
             <button type="button" id="phone-capture-button" class="phone-bar-capture" aria-label="Capture">+</button>
         </nav>
         <div id="phone-sheet-backdrop" class="phone-sheet-backdrop" hidden></div>
@@ -586,12 +491,8 @@ function installPhoneElements() {
     requireElement('phone-sheet').addEventListener('click', onSheetTap);
     requireElement('phone-capture').addEventListener('click', onCaptureTap);
 
-    for (const type of ['mousedown', 'click', 'dblclick']) {
-        window.addEventListener(type, onNoteInteraction, { capture: true });
-    }
     window.addEventListener('contextmenu', onContextMenu, { capture: true });
     window.addEventListener('popstate', onHistoryBack);
-    new MutationObserver(keepNoteTagsShown).observe(requireElement('notes-container'), { childList: true, subtree: true });
     ModeContext.addListener((property) => {
         if (property === 'searchQuery') {
             onSearchQueryChanged();
@@ -606,6 +507,7 @@ function applyPhoneLayout(isPhoneWidth) {
     if (document.body.classList.contains(PHONE_CLASS) !== isPhoneWidth) {
         document.body.classList.toggle(PHONE_CLASS, isPhoneWidth);
     }
+    declarePhoneLayout(isPhoneWidth);
     renderSearchPills();
 }
 

@@ -52,14 +52,3 @@ export function withoutSearchTerm(query, termIndex) {
     }
     return terms.filter((_, index) => index !== termIndex).join(' ');
 }
-
-export function withSearchTerm(query, tag) {
-    if (typeof tag !== 'string' || tag.trim() === '') {
-        throw new Error('A search term must be non-empty text');
-    }
-    const terms = termTexts(query);
-    if (terms.includes(tag)) {
-        return terms.join(' ');
-    }
-    return [...terms, tag].join(' ');
-}

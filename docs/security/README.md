@@ -443,6 +443,10 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   development, it reports only request/response structure; shared mode logging
   discards caller-provided state and payload objects, and direct console calls do
   not serialize raw `Error` objects.
+- A page in the phone layout sends `X-Metalist-Phone`, and the server refuses it editing tag
+  relationships and rules, managing vaults, creating reminders and AI keys with 403
+  (`app/api/phone_client.py`). A guard against the phone app's own mistakes, not a security
+  boundary: the page says it is a phone itself, and a desktop may use those routes.
 - `notes.revision` (database version 23) is an integer raised by every change the user makes to a
   note's text or tags: readable structural metadata. It says how often a note changed, not what
   changed. `GET /notes/{id}/revision` returns it to a signed-in view.

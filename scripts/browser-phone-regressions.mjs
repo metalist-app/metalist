@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 
-// The phone prototype (docs/ui/phone.md and docs/ui/phone-mocks.html;
-// agreed case by case 2026-10-24): under 640 px the search bar alone on top with term and view
-// pills, rows below without tag chips, a bottom bar with the menu sheet and capture; a tapped
-// note never edits, it shows its own tags; a tag pill searches; back restores the search.
+// The phone (docs/ui/phone.md; docs/ready-to-build/phone-same-app.md): under 640 px with touch,
+// the search bar on top with term and view pills, rows below without tag chips, a bottom bar with
+// the menu sheet and capture; a tap edits a note and ☰ acts on it.
 
 const PHONE = {width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 3};
 const FRAMES_TO_SETTLE = 3;
 const EDGE_PX = 1;
-// The developer switch for what a tag pill does (phone-mode.js).
-const TAG_PILL_SWITCH = 'metalist.dev.phoneTagPills';
+// A tap this far above the bottom bar lands below the notes, outside them.
+const OUTSIDE_TAP_ABOVE_BAR_PX = 40;
+const FORBIDDEN = 403;
 // Escape presses and a reload that clear whatever a failed case left behind.
 const ESCAPES_AFTER_A_FAILURE = 2;
 
@@ -78,12 +78,6 @@ async function tapNote(page, text) {
   return selector;
 }
 
-async function isEditing(page) {
-  return page.evaluate(async () => {
-    const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
-    return state.isEditing;
-  });
-}
 
 async function seedNotes(page) {
   await page.evaluate(async () => {
@@ -142,55 +136,78 @@ async function searchPillsCase(page) {
   await waitQuiet(page);
 }
 
-async function tapCase(page) {
+async function editedNoteId(page) {
+  return page.evaluate(async () => {
+    const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return state.isEditing ? state.currentNoteId : null;
+  });
+}
+
+function idOf(selector) {
+  return selector.match(/data-note-id="([^"]+)"/)[1];
+}
+
+// Step 1 (phone-same-app.md §2, cases agreed 2026-11-28): a tap edits the note, with its tags
+// showing, and nothing moves; a tap on another note switches to it; a tap outside the notes leaves.
+async function tapEditsCase(page) {
   await search(page, 'phonetest');
-  const selector = await tapNote(page, 'Phone noodle machine');
-  assert.equal(await isEditing(page), false, 'a tap must never edit on the phone');
-  const pills = await page.$$eval(`${selector} > .phone-note-tags .phone-tag-pill`, elements => elements.map(element => element.textContent.trim()));
-  assert.deepEqual(pills, ['phonetest', 'kitchen'], "the note's own tags must show as pills");
-  assert.equal((await box(page, '#phone-readonly')).shown, true, 'the bar must say Read-only');
+  const noodle = await noteSelector(page, 'Phone noodle machine');
+  const before = (await box(page, noodle)).top;
   await tapNote(page, 'Phone noodle machine');
-  assert.equal(await page.$(`${selector} > .phone-note-tags`), null, 'a second tap must hide the pills');
-  assert.equal((await box(page, '#phone-readonly')).shown, false, 'Read-only must go with the pills');
-  const parent = await tapNote(page, 'Phone ramen experiments');
-  await page.waitForFunction(target => document.querySelector(target)?.dataset.isCollapsed === 'false', {}, parent);
-  assert.equal(await isEditing(page), false, 'expanding must not edit');
-  await page.waitForSelector(`${parent} > .phone-note-tags .phone-tag-pill`);
+  assert.equal(await editedNoteId(page), idOf(noodle), 'a tap edits the note');
+  assert.equal((await box(page, noodle)).top, before, 'the tapped note stays where it was');
+  const tags = await page.$eval(`${noodle} .note-tag-bar-input`, input => input.value);
+  assert.equal(tags.trim(), 'phonetest kitchen', "the note's tags show while it is edited");
+  const ramen = await noteSelector(page, 'Phone ramen experiments');
   await tapNote(page, 'Phone ramen experiments');
-  assert.equal(await page.evaluate(target => document.querySelector(target).dataset.isCollapsed, parent), 'false',
-    'a second tap hides the pills and leaves the note expanded');
+  assert.equal(await editedNoteId(page), idOf(ramen), 'a tap on another note edits that one');
+  const viewport = page.viewport();
+  const bar = await box(page, '#phone-bar');
+  await page.touchscreen.tap(viewport.width / 2, bar.top - OUTSIDE_TAP_ABOVE_BAR_PX);
+  await waitQuiet(page);
+  assert.equal(await editedNoteId(page), null, 'a tap outside the notes leaves edit mode');
 }
 
-async function tagPillCase(page) {
-  for (const [mode, expected] of [['replace', 'recipes'], ['narrow', 'phonetest recipes']]) {
-    await page.evaluate((key, value) => localStorage.setItem(key, value), TAG_PILL_SWITCH, mode);
-    await search(page, 'phonetest');
-    const parent = await tapNote(page, 'Phone ramen experiments');
-    await page.tap(`${parent} > .phone-note-tags .phone-tag-pill[data-tag="recipes"]`);
-    await page.waitForFunction(async text => {
-      const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
-      return state.searchQuery === text && !state.isLoading;
-    }, {}, expected);
-    await waitQuiet(page);
-  }
-  await page.evaluate(key => localStorage.removeItem(key), TAG_PILL_SWITCH);
+async function sheetActions(page) {
+  await page.tap('#phone-menu-button');
+  await page.waitForSelector('#phone-sheet', {visible: true});
+  return page.$$eval('#phone-sheet [data-phone-note-action]', rows => rows.map(row => row.textContent.trim()));
 }
 
-async function backCase(page) {
+// ☰ acts on the note being edited, with the desktop note menu's actions, then the view options;
+// with no note edited it offers the view options alone.
+async function sheetNoteActionsCase(page) {
   await search(page, 'phonetest');
-  const parent = await tapNote(page, 'Phone ramen experiments');
-  await page.tap(`${parent} > .phone-note-tags .phone-tag-pill[data-tag="japanese"]`);
-  await page.waitForFunction(async () => {
-    const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
-    return state.searchQuery === 'japanese' && !state.isLoading;
-  });
+  const noodle = await noteSelector(page, 'Phone noodle machine');
+  await tapNote(page, 'Phone noodle machine');
+  const actions = await sheetActions(page);
+  for (const label of ['Add Sibling Note', 'Add Child Note', 'Copy Note', 'Delete Note']) {
+    assert.ok(actions.includes(label), `☰ offers ${label} for the edited note`);
+  }
+  assert.equal(await page.$eval('#phone-sheet', sheet => sheet.textContent.includes('Sort order')), true, '☰ still offers the view options');
+  assert.equal(await editedNoteId(page), idOf(noodle), 'opening ☰ keeps the note edited');
+  await page.tap('#phone-sheet [data-phone-note-action="add-child"]');
   await waitQuiet(page);
-  await page.goBack();
-  await page.waitForFunction(async () => {
+  const child = await page.evaluate(async () => {
     const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
-    return state.searchQuery === 'phonetest' && !state.isLoading;
+    return document.querySelector(`.note[data-note-id="${state.currentNoteId}"]`).dataset.parentId;
   });
+  assert.equal(child, idOf(noodle), 'Add Child Note edits a new note under it');
+  await page.keyboard.press('Escape');
   await waitQuiet(page);
+  assert.deepEqual(await sheetActions(page), [], 'with no note edited, ☰ offers no note actions');
+  await page.tap('#phone-sheet-backdrop');
+  await waitQuiet(page);
+}
+
+// What the phone is not offered, the server refuses it (phone_client.py).
+async function refusedRoutesCase(page) {
+  const status = await page.evaluate(async () => {
+    const {buildSessionHeaders} = await import('/static/js/modules/session-auth.js');
+    const response = await fetch('/api2/reminders', {method: 'POST', headers: buildSessionHeaders(true), body: '{}'});
+    return response.status;
+  });
+  assert.equal(status, FORBIDDEN, 'a phone creating a reminder is refused');
 }
 
 const LOOK_AGAIN_MS = 50;
@@ -423,8 +440,9 @@ export async function checkPhone(browser, page, origin) {
     await phone.waitForSelector('[data-app-ready="true"]');
     await waitQuiet(phone);
     const cases = [
-      ['layout', layoutCase], ['search pills', searchPillsCase], ['tapping a note', tapCase],
-      ['tag pills', tagPillCase], ['back', backCase], ['menu sheet', sheetCase], ['capture', captureCase],
+      ['layout', layoutCase], ['search pills', searchPillsCase], ['tapping edits', tapEditsCase],
+      ['☰ acts on the note', sheetNoteActionsCase], ['refused routes', refusedRoutesCase],
+      ['menu sheet', sheetCase], ['capture', captureCase],
       ['no long-press menu', noMenuCase],
       // Last: it reloads the page.
       ['lock and sign out', signOutCase],

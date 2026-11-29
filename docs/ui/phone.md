@@ -1,7 +1,7 @@
 # Phone
 
-On a touch screen under 640 px wide (a phone; a narrow window on a computer keeps the desktop layout, since 2026-11-19) MetaList becomes a read-only view of the notes plus capture: a phone on the
-local Wi-Fi, opened from its home screen. Desktop is unchanged. Built 2026-10-24 as a prototype,
+On a touch screen under 640 px wide (a phone; a narrow window on a computer keeps the desktop layout, since 2026-11-19) MetaList becomes the notes on a smaller screen: a phone on the
+local Wi-Fi, opened from its home screen. **Being built (2026-11-28) step by step from** [phone-same-app.md](../ready-to-build/phone-same-app.md): step 1, editing, is built; the rest below is still the prototype's. Desktop is unchanged. Built 2026-10-24 as a prototype,
 "blocked in": what is left is in [phone-later.md](../future-plans/phone-later.md). The decided
 mock: [phone-mocks.html](phone-mocks.html). Agreed, not built (2026-10-27): the phone becomes the desktop app on a smaller screen. It edits (tap a note to edit it, ☰ acts on it, ＋ is Enter), has search contexts, the folders and the AI chat each on a screen of its own (folders · notes · AI, sliding as the desktop's columns sit; bottom bar `folders · ☰ · ＋ · AI`, the button you came in with turning into an arrow back, settled 2026-11-28, §5b) ([phone-same-app.md](../ready-to-build/phone-same-app.md)). It stays signed in beside the desktop, each with its own screen, locked per root note like any view ([multi-view-editing.md](../design/multi-view-editing.md)).
 
@@ -20,21 +20,19 @@ view options) does the job.
   again (`phone-search-terms.js` splits a search into terms).
 - **Rows:** notes as on the desktop, without tag chips; the expand arrow sits inside the row.
 - **Hidden:** search contexts, the floating buttons (≡, ↑, ↓), the pull tabs (virtual folders, chat) and the AI chat.
-- **Bottom bar:** ☰ at the left opens the menu sheet; a black ＋ at the right opens capture;
-  between them "Read-only" while a note shows its tags. Floating notices and reminders sit above it.
+- **Bottom bar:** ☰ at the left opens the menu sheet; a black ＋ at the right opens capture.
+  Floating notices and reminders sit above it.
 
 ## Tapping
-- A tap on a note never selects or edits it. It shows the note's **own** tags as pills under it
-  (not inherited ones) and expands it if it has children; a second tap hides the pills and leaves
-  it expanded (the arrow collapses it).
-- Tapping a tag pill searches for it. A temporary developer switch picks what it does: replace the
-  search (default) or narrow it (`localStorage` key `metalist.dev.phoneTagPills` = `narrow`).
-- A long press opens no menu: the menus offer editing, which the phone never does.
-- **Back:** a search becomes a history step once it has stopped changing for a second, or at once
-  before a pill starts a new search; back restores the previous search.
+Built 2026-11-28 (phone-same-app.md §2, step 1).
+- **A tap on a note edits it,** as a click does on the desktop (the desktop's own handlers: `mouse-events.js`), the caret where tapped and its tag bar showing; nothing moves. A tap on another note switches to it; a tap outside the notes leaves edit mode, saved. A tap on a link opens it and one on the Backlinks icon opens Backlinks, as a click does on the desktop (decided 2026-11-28).
+- The phone's bar and ☰ sheet are the page's own controls: pressing them keeps the note edited (`isMouseDownOutsideEditExclusion`, for the press and the click).
+- A long press opens no menu: ☰ is the menu.
+- **Back:** a typed search becomes a history step once it has stopped changing for a second; back restores the previous search (it goes with step 3, the search bar).
+- **Not on the phone** (the server refuses a phone them: `app/api/phone_client.py`, the page saying it is one with `X-Metalist-Phone`): editing tag relationships and rules, managing vaults, creating reminders, AI keys. A guard against the phone app's own mistakes, not a security boundary.
 
 ## Menu sheet (☰)
-Sort order (Normal, Created, then Updated · A–Z · Length, and File size while Notes with Files is on), Reverse, Date Range ›, Notes with
+While a note is edited, first the desktop note menu's actions the phone keeps, with the same words and offered when the desktop offers them: Add Sibling Note, Add Child Note, Copy Note, Paste Sibling Note, Move to Top / Up / Down / to Bottom, Fully Expand, Fully Collapse, Delete Note (`phoneNoteMenuRows` and `runNoteMenuAction`, `context-menu-events.js`, shared with the right-click menu). Then sort order (Normal, Created, then Updated · A–Z · Length, and File size while Notes with Files is on), Reverse, Date Range ›, Notes with
 Files ›, Untagged Notes, then **Lock** and **Sign Out**. Picking an option applies it and closes
 the sheet; tapping outside closes it. Lock and Sign Out both log out: each vault has its own
 address, so the vault stays picked and getting back in is just the password.
@@ -61,6 +59,6 @@ the top with the text and the tags; with no tags it is tagged **`@inbox`**, a re
 
 ## Tests
 `BROWSER_TEST_SUITE=phone npm run test:browser` (`scripts/browser-phone-regressions.mjs`) at
-iPhone size with touch: first paint, layout, search pills, tapping, tag pills both ways, back, the
+iPhone size with touch: first paint, layout, search pills, tapping edits (switching, leaving), ☰'s note actions, the refused routes, the
 sheet, capture and `@inbox`, no long-press menu, Lock and Sign Out. Unit: `phone_search_terms`,
 `phone_startup`, and the login form's username (`test_login_page_first_paint.py`).

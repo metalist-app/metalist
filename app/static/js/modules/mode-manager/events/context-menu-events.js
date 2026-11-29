@@ -793,6 +793,94 @@ function runOutlineMove(commandName, targetNoteId, moveFn) {
     });
 }
 
+// The note actions the phone's ☰ keeps from this menu, with this menu's words, offered when this
+// menu offers them (docs/ready-to-build/phone-same-app.md §2), and run as this menu runs them.
+export function phoneNoteMenuRows(noteId) {
+    const noteElement = findNoteElement(noteId);
+    if (!(noteElement instanceof HTMLElement)) {
+        throw new Error(`Phone menu note element missing: ${noteId}`);
+    }
+    const outline = describeOutlinePosition(noteElement);
+    const isWindowsOwnNote = isEditedWindowsOwnNote(noteId);
+    const rows = [
+        [!isWindowsOwnNote, 'add-sibling', 'Add Sibling Note'],
+        [true, 'add-child', 'Add Child Note'],
+        [true, 'copy', 'Copy Note'],
+        [ModeContext.clipboardMode === 'note', 'paste', 'Paste Sibling Note'],
+        [outline.canMoveToTop, 'move-top', 'Move to Top'],
+        [outline.canMoveUp, 'move-up', 'Move Up'],
+        [outline.canMoveDown, 'move-down', 'Move Down'],
+        [outline.canMoveToBottom, 'move-bottom', 'Move to Bottom'],
+        [outline.hasChildren, 'fully-expand', 'Fully Expand'],
+        [outline.hasChildren, 'fully-collapse', 'Fully Collapse'],
+        [!isWindowsOwnNote, 'delete', 'Delete Note'],
+    ];
+    return rows.filter(([isOffered]) => isOffered).map(([, action, label]) => ({ action, label }));
+}
+
+function deleteNoteFromMenu(targetNoteId) {
+    if (isEditedWindowsOwnNote(targetNoteId)) {
+        throw new Error('Delete Note is not offered for a floating window\'s own note');
+    }
+    // Other notes referencing it: asked first; the dialog leaves edit mode.
+    void confirmRemovingReferencedNote(targetNoteId, 'delete').then((decision) => {
+        if (decision === null || decision === 'cancelled') {
+            return;
+        }
+        void CommandGate.run('contextMenu.note.delete', async () => {
+            const deleteMode = await prepareDeleteNoteContextAction({
+                targetNoteId,
+                modeContext: ModeContext,
+                exitSearchModeFn: actionExitSearchMode,
+                saveAndExitEditingFn: actionSaveAndExitEditingWithoutRefreshing,
+            });
+            if (deleteMode === 'selected-edit') {
+                await deleteNote(targetNoteId);
+                return;
+            }
+            if (deleteMode !== 'outside-edit') {
+                throw new Error(`Unknown context-menu delete mode: ${deleteMode}`);
+            }
+            await deleteNoteOutsideEdit(targetNoteId);
+        });
+    });
+}
+
+export function runNoteMenuAction(action, targetNoteId) {
+    const actions = {
+        'add-sibling': () => void CommandGate.run('contextMenu.note.add_sibling', async () => {
+            await focusNoteForContextAction(targetNoteId);
+            await createNote();
+        }),
+        'add-child': () => void CommandGate.run('contextMenu.note.add_child', async () => {
+            await focusNoteForContextAction(targetNoteId);
+            await createChildNote();
+        }),
+        copy: () => void CommandGate.run('contextMenu.note.copy', async () => {
+            await copyNoteFromContextMenu(targetNoteId);
+        }),
+        paste: () => void CommandGate.run('contextMenu.note.paste', async () => {
+            await focusNoteForContextAction(targetNoteId);
+            await actionPasteNoteSibling();
+        }),
+        'move-top': () => runOutlineMove('move_to_top', targetNoteId, moveNoteToTop),
+        'move-up': () => runOutlineMove('move_up', targetNoteId, moveNoteUp),
+        'move-down': () => runOutlineMove('move_down', targetNoteId, moveNoteDown),
+        'move-bottom': () => runOutlineMove('move_to_bottom', targetNoteId, moveNoteToBottom),
+        'fully-expand': () => void CommandGate.run('contextMenu.note.fully_expand', async () => {
+            await setNoteSubtreeCollapsedFromContextMenu(targetNoteId, false);
+        }),
+        'fully-collapse': () => void CommandGate.run('contextMenu.note.fully_collapse', async () => {
+            await setNoteSubtreeCollapsedFromContextMenu(targetNoteId, true);
+        }),
+        delete: () => deleteNoteFromMenu(targetNoteId),
+    };
+    if (!Object.hasOwn(actions, action)) {
+        throw new Error(`Unknown note menu action: ${action}`);
+    }
+    actions[action]();
+}
+
 // Suggest Tags with AI applies while editing the note, when an AI is set up and
 // may see the note as edited (unsaved tags and text included), and no request
 // for it is still running.
@@ -1088,17 +1176,8 @@ function showNoteContextMenu(event, noteId, imageContext, selectedTextRange, ref
                     await unformatCurrentNoteContent(selectedTextRange);
                 });
             },
-            onCopyNote: (targetNoteId) => {
-                void CommandGate.run('contextMenu.note.copy', async () => {
-                    await copyNoteFromContextMenu(targetNoteId);
-                });
-            },
-            onPasteNote: (targetNoteId) => {
-                void CommandGate.run('contextMenu.note.paste', async () => {
-                    await focusNoteForContextAction(targetNoteId);
-                    await actionPasteNoteSibling();
-                });
-            },
+            onCopyNote: (targetNoteId) => runNoteMenuAction('copy', targetNoteId),
+            onPasteNote: (targetNoteId) => runNoteMenuAction('paste', targetNoteId),
             onPasteNoteChild: (targetNoteId) => {
                 void CommandGate.run('contextMenu.note.paste_child', async () => {
                     await focusNoteForContextAction(targetNoteId);
@@ -1211,28 +1290,10 @@ function showNoteContextMenu(event, noteId, imageContext, selectedTextRange, ref
                     await openFloatingNote(targetNoteId);
                 });
             },
-            onFullyExpandNote: (targetNoteId) => {
-                void CommandGate.run('contextMenu.note.fully_expand', async () => {
-                    await setNoteSubtreeCollapsedFromContextMenu(targetNoteId, false);
-                });
-            },
-            onFullyCollapseNote: (targetNoteId) => {
-                void CommandGate.run('contextMenu.note.fully_collapse', async () => {
-                    await setNoteSubtreeCollapsedFromContextMenu(targetNoteId, true);
-                });
-            },
-            onAddSiblingNote: (targetNoteId) => {
-                void CommandGate.run('contextMenu.note.add_sibling', async () => {
-                    await focusNoteForContextAction(targetNoteId);
-                    await createNote();
-                });
-            },
-            onAddChildNote: (targetNoteId) => {
-                void CommandGate.run('contextMenu.note.add_child', async () => {
-                    await focusNoteForContextAction(targetNoteId);
-                    await createChildNote();
-                });
-            },
+            onFullyExpandNote: (targetNoteId) => runNoteMenuAction('fully-expand', targetNoteId),
+            onFullyCollapseNote: (targetNoteId) => runNoteMenuAction('fully-collapse', targetNoteId),
+            onAddSiblingNote: (targetNoteId) => runNoteMenuAction('add-sibling', targetNoteId),
+            onAddChildNote: (targetNoteId) => runNoteMenuAction('add-child', targetNoteId),
             onAddNoteOneLevelOut: (targetNoteId) => {
                 void CommandGate.run('contextMenu.note.add_one_level_out', async () => {
                     await focusNoteForContextAction(targetNoteId);
@@ -1244,37 +1305,11 @@ function showNoteContextMenu(event, noteId, imageContext, selectedTextRange, ref
                     await addNoteAtTopFromContextMenu();
                 });
             },
-            onDeleteNote: (targetNoteId) => {
-                if (isEditedWindowsOwnNote(targetNoteId)) {
-                    throw new Error('Delete Note is not offered for a floating window\'s own note');
-                }
-                // Other notes referencing it: asked first; the dialog leaves edit mode.
-                void confirmRemovingReferencedNote(targetNoteId, 'delete').then((decision) => {
-                    if (decision === null || decision === 'cancelled') {
-                        return;
-                    }
-                    void CommandGate.run('contextMenu.note.delete', async () => {
-                        const deleteMode = await prepareDeleteNoteContextAction({
-                            targetNoteId,
-                            modeContext: ModeContext,
-                            exitSearchModeFn: actionExitSearchMode,
-                            saveAndExitEditingFn: actionSaveAndExitEditingWithoutRefreshing,
-                        });
-                        if (deleteMode === 'selected-edit') {
-                            await deleteNote(targetNoteId);
-                            return;
-                        }
-                        if (deleteMode !== 'outside-edit') {
-                            throw new Error(`Unknown context-menu delete mode: ${deleteMode}`);
-                        }
-                        await deleteNoteOutsideEdit(targetNoteId);
-                    });
-                });
-            },
-            onMoveNoteToTop: (targetNoteId) => runOutlineMove('move_to_top', targetNoteId, moveNoteToTop),
-            onMoveNoteToBottom: (targetNoteId) => runOutlineMove('move_to_bottom', targetNoteId, moveNoteToBottom),
-            onMoveNoteUp: (targetNoteId) => runOutlineMove('move_up', targetNoteId, moveNoteUp),
-            onMoveNoteDown: (targetNoteId) => runOutlineMove('move_down', targetNoteId, moveNoteDown),
+            onDeleteNote: (targetNoteId) => runNoteMenuAction('delete', targetNoteId),
+            onMoveNoteToTop: (targetNoteId) => runNoteMenuAction('move-top', targetNoteId),
+            onMoveNoteToBottom: (targetNoteId) => runNoteMenuAction('move-bottom', targetNoteId),
+            onMoveNoteUp: (targetNoteId) => runNoteMenuAction('move-up', targetNoteId),
+            onMoveNoteDown: (targetNoteId) => runNoteMenuAction('move-down', targetNoteId),
             onIndentNote: (targetNoteId) => runOutlineMove('indent', targetNoteId, indentNote),
             onOutdentNote: (targetNoteId) => runOutlineMove('outdent', targetNoteId, outdentNote),
         });

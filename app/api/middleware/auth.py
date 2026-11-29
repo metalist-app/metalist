@@ -7,6 +7,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api.phone_client import PHONE_HEADER, PHONE_REFUSAL, refuses_phone
 from app.services import applied_changes
 from app.services.edit_locks import edit_locks
 from app.api.request_auth import read_request_auth_token
@@ -138,6 +139,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
         user_agent = ""
         if "user-agent" in request.headers:
             user_agent = request.headers["user-agent"]
+        # What the phone is not offered (phone_client.py).
+        if PHONE_HEADER in request.headers and path.startswith(API_PREFIX) and refuses_phone(
+            method=request.method, route_path=path[len(API_PREFIX):],
+        ):
+            return JSONResponse(status_code=HTTPStatus.FORBIDDEN, content={"detail": PHONE_REFUSAL})
+
         # A change sent again after its answer was lost applies once (applied_changes.py).
         change_id = applied_changes.NO_CHANGE_ID
         if applied_changes.CHANGE_ID_HEADER in request.headers:

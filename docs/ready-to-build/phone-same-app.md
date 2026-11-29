@@ -1,6 +1,7 @@
 # Phone: the same app on a smaller screen
 
 **Status:** Agreed with the maintainer 2026-10-24 to 2026-10-27. Ready to build. **Replaces "read-only plus capture"** (`docs/ui/phone.md`) and most of `docs/future-plans/phone-later.md`. Build it **with or after** `docs/design/multi-view-editing.md`: the phone edits, so it needs every view signed in and one editor per root note. Please propose a build order before starting. **The bottom bar and the way back settled 2026-11-28** (§5b; the maintainer): it replaces §5's bar and its "no close button", and closes §5a's open point.
+**Build order (agreed 2026-11-28):** 1 tap to edit and ☰ on the note (**built 2026-11-28**: `docs/ui/phone.md`, "Tapping" and "Menu sheet"); 2 ＋ as Enter; 3 the search bar and search contexts; 4 the four-button bar with the folders and AI screens; 5 the AI answer menu; 6 passwords; 7 photos.
 **Scope:** the phone web app (home-screen install, under 640 px) becomes the desktop app on a smaller screen: it edits, it has search contexts and the AI chat. Update `docs/ui/phone.md`, `docs/future-plans/phone-later.md`, `docs/ui/interaction-principles.md` (one exception, §5) and the tests.
 
 Written without running the code. Every reference below came from reading it and must be checked before relying on it; build only what's missing.
@@ -22,7 +23,7 @@ From `docs/ui/phone.md`: read-only; a tap on a note shows its own tags as blue p
 - **Not on the phone:** editing tag relationships (the ontology editor), creating rules, creating or switching vaults, creating reminders, AI settings. The **server refuses these from phone clients** (by client type, not a different protocol; a guard against the phone app's own mistakes, not a security boundary, §10); today's client-only read-only rule goes.
 - **The menu always also shows the desktop's view options,** nothing new: sort (Normal, Created, Updated, A–Z, Size, Reverse), date range, notes with files, untagged notes; and Lock, Sign Out. They behave as on the desktop.
 - **No long-press menu.** The ☰ button is the menu.
-- **References on the phone:** today a tap on a note link or on the Referenced by badge (a note's count of the notes referencing it, `docs/ui/references.md`) only shows the note's tags; neither opens anything (decided 2026-10-28: the badge stays inert there until this redesign). Decide here what a tap on a link and on the badge does once a tap edits the note. Links now open reference pages, whose header replaces the search box with arrows (`docs/design/reference-cards.md` §8 lists what the phone layout needs for them).
+- **References on the phone (decided 2026-11-28):** a tap on a link or on the Backlinks icon does what a click does on the desktop: the link opens (a reference page, whose header replaces the search box with arrows: `docs/design/reference-cards.md` §8), the icon opens Backlinks; a tap anywhere else in the note edits it.
 
 ## 3. Adding a note: no "capture"
 

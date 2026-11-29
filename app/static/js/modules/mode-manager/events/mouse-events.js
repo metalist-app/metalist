@@ -358,6 +358,10 @@ function isMouseDownOutsideEditExclusion(target) {
             '#untagged-view-indicator',
             '#menu-button',
             '#chat-toggle-button',
+            // The phone's bar and its ☰ sheet act on the note being edited (phone-mode.js).
+            '#phone-bar',
+            '#phone-sheet',
+            '#phone-sheet-backdrop',
             // The arrows leave edit mode themselves before going to an end of the list.
             '#scroll-to-top-button',
             '#scroll-to-bottom-button',
@@ -2047,9 +2051,11 @@ function handleClick(event) {
 		});
     } else {
         // Decided in page-press-policy-service.js, where every case is tested.
+        // The page's own controls (the phone's ☰ among them) act on the note being edited, as for
+        // the press before this click.
         const { leavesEditing, leavesSearch } = decideOutsidePress({
             isOnNote: false,
-            isOnOwnControl: false,
+            isOnOwnControl: isMouseDownOutsideEditExclusion(event.target),
             isEditing: ModeContext.isEditing,
             isSearching: ModeContext.isSearching,
         });
