@@ -49,3 +49,9 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 2. **Everyday editing:** type, autosave, add tags, rename a tag, undo, and edit in a floating window and on the phone.
 
    Expected: nothing ever shows "Not saved: changed elsewhere".
+
+## "Saving…" (step 5)
+
+1. **A slow connection** (a hosted MetaList over a weak signal): type and leave a note.
+
+   Expected: "Saving…" shows only when a save takes more than a second. On a fast connection it never shows.

@@ -17,6 +17,9 @@ const TAG = 'connectiondropfixture';
 const CONNECTION_LOST_TEXT = 'Not saved, reconnecting…';
 const RECONNECTED_TEXT = 'Reconnected';
 const NOT_SAVED_TEXT = 'Not saved: changed elsewhere';
+const SAVING_TEXT = 'Saving…';
+// Longer than the second a save may take before "Saving…" shows.
+const SLOW_SAVE_HOLD_MS = 2500;
 // The status check runs every few seconds; a lost or restored connection shows by the next one.
 const CONNECTION_WAIT_MS = 12000;
 const POLL_MS = 50;
@@ -337,6 +340,32 @@ async function staleSaveIsRefused(page, ids) {
   assert.equal(hasCopy, true, 'stale save: the card offers the typing for copying');
 }
 
+// Step 5 (the maintainer, 2026-11-28): a quick save shows nothing; one over a second shows
+// "Saving…" until it ends.
+async function onlyASlowSaveShowsSaving(page, ids) {
+  await editNote(page, ids.shopping, ' oil');
+  await page.keyboard.press('Escape');
+  await idle(page);
+  assert.equal((await cardTexts(page)).includes(SAVING_TEXT), false, 'quick save: no "Saving…" card');
+  await editNote(page, ids.shopping, ' rice');
+  await page.evaluate(holdMs => {
+    const pageFetch = window.fetch;
+    window.connectionDropTest = {restore: () => { window.fetch = pageFetch; }};
+    window.fetch = async (resource, options) => {
+      const url = String(resource instanceof Request ? resource.url : resource);
+      if (url.endsWith('/save')) await new Promise(resolve => setTimeout(resolve, holdMs));
+      return pageFetch(resource, options);
+    };
+  }, SLOW_SAVE_HOLD_MS);
+  const typed = (await editor(page, ids.shopping)).text;
+  await page.keyboard.press('Escape');
+  assert.equal(await waitForCard(page, SAVING_TEXT), true, 'slow save: "Saving…" shows');
+  await idle(page);
+  await restoreConnection(page);
+  assert.equal((await cardTexts(page)).includes(SAVING_TEXT), false, 'slow save: "Saving…" leaves once saved');
+  assert.equal(await saved(page, ids.shopping), typed, 'slow save: the text is saved');
+}
+
 export async function checkConnectionDrop(page, restartServer) {
   if (typeof restartServer !== 'function') throw new Error('checkConnectionDrop needs the server restart');
   const ids = await createFixture(page);
@@ -354,6 +383,7 @@ export async function checkConnectionDrop(page, restartServer) {
     // Last: the vault keeps its password.
     await restartWithPassword(page, ids, restartServer);
     await staleSaveIsRefused(page, ids);
+    await onlyASlowSaveShowsSaving(page, ids);
   }, async () => {
     await page.evaluate(() => {
       if (window.connectionDropTest) window.connectionDropTest.restore();

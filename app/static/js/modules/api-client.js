@@ -14,6 +14,7 @@ import { sanitizeNoteHtmlForStorage } from './note-html-sanitizer.js';
 import { describeApiFailure } from './api-error-diagnostics.js';
 import { inTransferSlot } from './file-transfer-slots.js';
 import { notesMayHaveChanged } from './notes-change-signal.js';
+import { noticingSlowSave } from './slow-save-notice.js';
 import { askOtherTabsToCheckNow } from './views-in-this-browser.js';
 import { WEAK_THRESHOLDS } from './password-audit/weak-thresholds.js';
 
@@ -389,7 +390,8 @@ export const NotesAPI = {
             throw new Error('NotesAPI.saveNote requires the note revision it starts from');
         }
         const sanitizedContent = sanitizeNoteHtmlForStorage(content);
-        return this._apiCall(CONFIG.API.NOTES.SAVE(noteId), {
+        // Slow, it shows "Saving…" (slow-save-notice.js).
+        return noticingSlowSave(this._apiCall(CONFIG.API.NOTES.SAVE(noteId), {
             method: 'PUT',
             isUserChange: true,
             // Still arrives when the page is closed while it is on its way (leaving-events.js).
@@ -397,7 +399,7 @@ export const NotesAPI = {
             // The whole note: sent again, it changes nothing more (the server checks the revision).
             repeatsSafely: true,
             body: JSON.stringify({ content: sanitizedContent, tags, baseRevision })
-        }); 
+        }));
     },
 
     // A change made without an editor (the phone's capture, a script, the browser suites' fixtures):

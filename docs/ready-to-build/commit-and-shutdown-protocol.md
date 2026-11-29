@@ -68,6 +68,8 @@ A process told to stop enters **draining**: new mutations get `503` with `{"rest
 - **One editing pass is one undo step,** however many autosaves it took: the server groups saves of one note from one edit session into one undo entry (gap 5). *Check* whether the undo stack already coalesces.
 
 ### 3.2 Pending writes and retry
+**Decided 2026-11-28: no pending list.** While disconnected, changes other than typing in the note being edited are refused (`docs/ui/state-handling.md`, "A lost connection or a server restart"), and the change in flight when the connection goes is sent again with its change ID for 8 s (§3.3). A change that never got through was never shown as done, so nothing shown as saved is lost. The note being edited keeps its typing and sends it on reconnecting. The list below was the earlier plan.
+
 - Every mutation waits in an in-memory **pending list**, in order, until acknowledged.
 - On a network error, timeout or `503 restarting`: keep it, back off (`SAVE_RETRY_BACKOFF`: 1 s, 2 s, 5 s, then every 10 s), resend after reconnecting, oldest first, **same change ID**. A reconnect to a new process resends everything pending before any new edit.
 - **Nothing pending is written to the device.** Closing a tab with something unacknowledged loses it, which is why the window is kept small and the status is honest (§3.5).
@@ -85,6 +87,8 @@ A process told to stop enters **draining**: new mutations get `503` with `{"rest
 With multi-view editing, a view loses the right to edit a root note when another view takes it over. Its later writes to that root, late retries included, are **refused**, never applied over newer work and never silently dropped: its unsent text is shown for copying, as Take Over already specifies. With a 10-second autosave and save-on-hide this is rare.
 
 ### 3.5 What the user sees
+**Decided and built 2026-11-28:** the status shows only when a save is slow or fails (principle 5: the results of the user's own actions are not emphasized). A quick save shows nothing. One that takes over a second shows a "Saving…" floating card until it ends (`slow-save-notice.js`). A lost connection shows "Not saved, reconnecting…" as before. The earlier plan:
+
 - A status while editing or while something is pending: `Saving…`, `Saved`, `Not saved, reconnecting…` (text kept on screen).
 - **Closing or reloading with anything pending or dirty asks first** (`beforeunload`), as drawings do.
 - After `Not saved` lasts `NOT_SAVED_WARN_SECONDS` (30), the status gets error emphasis.
@@ -145,7 +149,7 @@ It must finish within `DRAIN_TIMEOUT_SECONDS`, below the container's stop timeou
 1. Notes autosave 10 s after typing stops and when the tab is hidden or closed; the 60-second idle save is gone. **Done 2026-11-27.**
 2. Typing during a save is never marked saved (a test reproduces the race and passes).
 3. A save that fails is retried with backoff and the same change ID, and survives a server restart; a repeated change ID applies once. **Built 2026-11-28, for the note being edited:** it stays open while disconnected and is sent on reconnecting, and a restart signs the page back in, keeping the text (`docs/ui/state-handling.md`, "A lost connection or a server restart"). **Also built 2026-11-28:** change IDs, and the same change sent again with its ID after 1 s, 2 s and 5 s (§3.3). Still to build: revisions, and a pending list across longer outages.
-4. `Saving… / Saved / Not saved, reconnecting…` and the close warning behave as in §3.5. **The close warning is done (2026-11-27), for the note being edited; the status is not built, and the warning does not yet cover a pending list, which does not exist (§3.2).**
+4. `Saving… / Saved / Not saved, reconnecting…` and the close warning behave as in §3.5. **Done 2026-11-28, as decided there:** "Saving…" only for a slow save, no pending list (§3.2). **The close warning is done (2026-11-27), for the note being edited; the status is not built, and the warning does not yet cover a pending list, which does not exist (§3.2).**
 5. One editing pass is one undo step.
 6. Saves no longer send the session claim.
 7. `docs/ui/state-handling.md` and `docs/ui/interaction-principles.md` describe the protocol.
