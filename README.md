@@ -131,7 +131,6 @@ Database selection:
 - Restoring `work` into `work` is the normal overwrite path; importing a backup under a different namespace name can create a new target namespace with automatically selected conflict-free ports.
 
 Useful env flags:
-- `CRASH_SERVER_ON_FAIL=1` (default): fail-fast on validation errors
 - `API_PREFIX=/api2`: override API prefix (client assumes `/api2` by default)
 - `METALIST_NAMESPACE=work`: select `~/MetaList/namespaces/work/work.metalist.db`
 - `METALIST_ALLOWED_HOSTS=notes.example.com`: comma-separated names reached through a proxy, accepted in HTTP `Host` headers; loopback names are always accepted, and a shared vault also accepts this computer's own names and addresses

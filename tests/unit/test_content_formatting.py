@@ -8,6 +8,7 @@ import sys
 import pytest
 
 from app.services.credential_display import CredentialDisplay
+from app.services.structured_note_renderers import _pretty_print_json
 from app.db.link_titles_sql import insert_link_title_row
 from app.db.schema import initialize_schema
 from app.services import content_formatting as content_formatting_module
@@ -996,6 +997,7 @@ def test_format_note_content_for_view_scoped_markdown_meta_renders_selection() -
     assert "{{" not in rendered
 
 
+
 JSON_LABEL = '<span class="meta-code-language">JSON</span>'
 
 
@@ -1013,6 +1015,26 @@ def test_invalid_json_keeps_only_its_error_badge() -> None:
     rendered = format_note_content_for_view(content_html="<div>{not json</div>", tags="@json")
     assert "Invalid JSON" in rendered
     assert JSON_LABEL not in rendered
+
+
+def test_json_is_laid_out_two_spaces_a_level_as_json_tool_wrote_it() -> None:
+    # Python's json.tool, which drew JSON notes until 2026-11-29: four spaces halved, keys in
+    # their order, the last of a repeated key, letters beyond ASCII escaped.
+    assert _pretty_print_json('{"b": [1, {"c": null}], "a": {}, "a": "é"}') == (
+        True, '{\n  "b": [\n    1,\n    {\n      "c": null\n    }\n  ],\n  "a": "\\u00e9"\n}', "")
+    assert _pretty_print_json("[NaN, 1e400]") == (True, "[\n  NaN,\n  Infinity\n]", "")
+
+
+def test_json_that_is_not_says_why_as_json_tool_did() -> None:
+    assert _pretty_print_json('{"a" 1}') == (False, "", "Expecting ':' delimiter: line 1 column 6 (char 5)")
+    assert _pretty_print_json("") == (False, "", "Expecting value: line 1 column 1 (char 0)")
+
+
+def test_json_nested_past_the_parser_is_invalid_not_a_crash() -> None:
+    for depth in (3_000, 200_000):
+        rendered = format_note_content_for_view(content_html=f"<div>{'[' * depth}{']' * depth}</div>", tags="@json")
+        assert "Invalid JSON" in rendered
+        assert 'title="Nested too deeply to read"' in rendered
 
 
 def test_format_note_content_for_view_scoped_json_meta_renders_selection() -> None:

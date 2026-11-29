@@ -13,6 +13,10 @@ CAPTURE_BOUNDARIES = {
     # An Obsidian vault being imported is the user's files: unreadable settings or frontmatter
     # are reported, and the rest of the vault still comes in (PLAN.md).
     'app/services/obsidian_import/vault.py:_read_line_break_setting:settings_capture': ('JSONDecodeError',),
+    # A JSON note's text is the user's: what is not JSON, or is nested past the parser, draws as
+    # Invalid JSON with why (structured_note_renderers.py).
+    'app/services/structured_note_renderers.py:_pretty_print_json:parse_capture': ('JSONDecodeError', 'RecursionError'),
+    'app/services/structured_note_renderers.py:_pretty_print_json:layout_capture': ('RecursionError',),
     'app/services/obsidian_import/notes.py:_read_frontmatter:yaml_capture': ('YAMLError',),
     # A PDF that can't be read keeps no searchable text; it matches by name only.
     'app/services/file_text_worker.py:read_pages:pdf_capture': ('PdfiumError', 'ValueError'),

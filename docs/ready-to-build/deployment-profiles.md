@@ -93,7 +93,7 @@ With one container per user, a signed-in user controlling "the server" controls 
 - **Every vault is shared, and users cannot change it** (the maintainer, 2026-11-13). The operator's proxy is the only way in, so each vault listens beyond the container's loopback from its first start. The `hosted` profile decides that, not the vault's `shared_on_network` (`resolve_vault_bind_host`, `docs/security/README.md` "Sharing on the Network"), and the Shared box goes with the rest of Manage Vault Ports. Every visitor reaches MetaList through the proxy, so the "another computer sees only shared vaults" filter shows every vault there. A server or container on `self-hosted` has the same first-vault problem (§3 item 10), so a setting the profile reads may serve both.
 - **Sizing:**
   - `PRAGMA cache_size=500000` ✓ (`app/models/database.py`) is roughly 2 GB per connection.
-  - Every JSON block render spawns `python -m json.tool` (`structured_note_renderers.py`); parse in process, in every profile.
+  - ~~Every JSON block render spawns `python -m json.tool` (`structured_note_renderers.py`); parse in process, in every profile.~~ **Done 2026-11-29:** parsed in process, laid out as `json.tool` did; JSON nested past the parser shows "Invalid JSON" ("Nested too deeply to read") instead of a traceback.
   - The memory-breakdown endpoint holds the write lock for seconds; hide it.
 - **No server paths in errors** (`http_error_diagnostics.py`; backup route messages).
 - **Quotas:** storage per account, a general request-body limit, and rate limits on link-title and favicon fetching.
@@ -107,10 +107,11 @@ With one container per user, a signed-in user controlling "the server" controls 
 
 ## 6. Small bugs noticed (any profile)
 
-- The runtime folder falls back to the shared `$TMPDIR/metalist-runtime` unless `METALIST_DATA_DIRECTORY` is set (`server_runtime.py`).
-- The encryption-audit CLI default ignores `METALIST_DATA_DIRECTORY` (`encryption_audit.py`).
-- `CRASH_SERVER_ON_FAIL`, `DEV_ENFORCE_INTEGRITY_CHECKS` and `DISABLE_UNDO_SNAPSHOT` are read but never used (`config.py`).
-- `_LOOPBACK_BIND_HOSTS` lists `0.0.0.0` and is unused (`server_runtime.py`).
+**All fixed 2026-11-29.**
+- The runtime folder fell back to the shared `$TMPDIR/metalist-runtime` unless `METALIST_DATA_DIRECTORY` was set (`server_runtime.py`). It is now always `<data folder>/runtime`. It holds only the status of vault delete and rename jobs (the newest 10 of each), so the move loses nothing.
+- The encryption-audit CLI default ignored `METALIST_DATA_DIRECTORY` (`encryption_audit.py`); it now audits the data folder MetaList uses.
+- `CRASH_SERVER_ON_FAIL`, `DEV_ENFORCE_INTEGRITY_CHECKS` and `DISABLE_UNDO_SNAPSHOT` were read but never used (`config.py`): removed, with the README's line for the first.
+- `_LOOPBACK_BIND_HOSTS` listed `0.0.0.0` and was unused (`server_runtime.py`): removed.
 
 ## 7. Acceptance checks
 

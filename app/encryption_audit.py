@@ -6,19 +6,22 @@ from app.security.crypto_sizes import AES_256_KEY_BYTES, GCM_NONCE_BYTES, GCM_TA
 import argparse
 from collections import Counter
 import base64
+import os
 from dataclasses import dataclass
 from pathlib import Path
 import re
 import sqlite3
 import sys
 
+from app.data_directory import resolve_data_directory
 from app.db.blob_store import blob_store_for_database, resolve_file_catalog_path
 from app.db.version import CURRENT_DATABASE_VERSION
 
 
 # The data encryption key is AES-256; GCM ciphertext is as long as its plaintext.
 _ENCRYPTED_DEK_BYTES = AES_256_KEY_BYTES
-_DEFAULT_NAMESPACES_DIRECTORY = Path.home() / "MetaList" / "namespaces"
+# The vaults of the data folder MetaList itself uses (METALIST_DATA_DIRECTORY, else ~/MetaList).
+_NAMESPACES_FOLDER_NAME = "namespaces"
 _CANONICAL_BASE64_PATTERN = re.compile(
     r"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
 )
@@ -1452,6 +1455,7 @@ def audit_all_namespaces(*, namespaces_directory: Path) -> EncryptionAuditReport
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
+    default_namespaces_directory = resolve_data_directory(environ=os.environ) / _NAMESPACES_FOLDER_NAME
     parser = argparse.ArgumentParser(
         description=(
             "Read-only, fail-closed audit of sensitive payload encryption in every MetaList namespace"
@@ -1460,8 +1464,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--namespaces-dir",
         type=Path,
-        default=_DEFAULT_NAMESPACES_DIRECTORY,
-        help=f"namespace root (default: {_DEFAULT_NAMESPACES_DIRECTORY})",
+        default=default_namespaces_directory,
+        help=f"namespace root (default: {default_namespaces_directory})",
     )
     return parser.parse_args(argv)
 

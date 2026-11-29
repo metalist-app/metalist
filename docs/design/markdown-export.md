@@ -100,6 +100,12 @@ The export reads **MetaList's own drawing of each note** (`render_note_content_w
 - **No AI** is involved, and the AI's privacy rules do not apply: it is the user's own data going to the user.
 - **Nothing is written to disk on the server:** the document is built in memory, and the files are read from the encrypted store a piece at a time, straight into the `.zip` as it is sent (`vault_export.py`, `_zipped`).
 
+## A large vault (measured 2026-11-29)
+
+The whole vault of 107,000 notes (39,820 at the top, `scripts/generate_large_vault.py`), notes only, Outline with tags, on the maintainer's Mac: **a 37 MB `.md` in 13 to 15 s**, the server's memory about 130 MB higher at its peak. The walkthrough shows "Exporting" with a moving bar meanwhile. About half the time draws each note as the view does, the other half turns that drawing into Markdown.
+
+- **Known cost:** the export reads one at a time with the writes (`serialized_read_route`), so while it runs a change from another device or tab waits for it: a new note took 14 s, its "Saving…" showing. Nothing is lost. The view exporting has left edit mode, so only other views meet it.
+
 ## Code and tests
 
 - `app/services/markdown_export/`: `html_tree.py` (the drawing as a small tree), `note_markdown.py` (one note), `document.py` (the layouts, tags, links between notes, files per note; no vault access, tested on plain data), `vault_export.py` (the vault's notes and files, what an export would hold, the previews, the `.zip`).
@@ -111,6 +117,6 @@ The export reads **MetaList's own drawing of each note** (`render_note_content_w
 
 - **The HTML export beside it in the same walkthrough,** with the same choices, links that jump inside the file and files in a `.zip` (`import-export-launch.md` §6.7). The HTML export is as it was.
 - **The tag rules** written with the export (`MetaList rules.md`, §6.4).
-- **A large vault:** the document is built in memory and the browser holds the whole file before saving it, so an export with gigabytes of files may not save. Not measured on a vault of 100,000 notes.
+- **Gigabytes of files:** the browser holds the whole `.zip` before saving it, so an export with gigabytes of files may not save. Not measured.
 - **Image sizes** (§9 item 6): pictures are written at their own size.
 - The Logseq import, and the rest of `import-export-launch.md`.

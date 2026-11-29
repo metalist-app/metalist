@@ -592,6 +592,17 @@ def test_cli_returns_nonzero_and_does_not_print_plaintext(
     assert "secret-id" not in output
 
 
+def test_cli_audits_the_data_folder_metalist_uses(tmp_path: Path, capsys, monkeypatch) -> None:
+    # deployment-profiles.md §6: the default once ignored METALIST_DATA_DIRECTORY and read ~/MetaList.
+    _create_namespace_database(tmp_path / "namespaces", namespace="private", encryption_enabled=True)
+    monkeypatch.setenv("METALIST_DATA_DIRECTORY", str(tmp_path))
+
+    exit_code = main([])
+
+    assert exit_code == 0
+    assert str(tmp_path / "namespaces") in capsys.readouterr().out
+
+
 _LEGACY_FILES_TABLE = """
 CREATE TABLE files (
     id TEXT PRIMARY KEY,
