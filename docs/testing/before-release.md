@@ -80,3 +80,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 2. **While editing a note:** tap ＋.
 
    Expected: that note is saved, and a new one opens at the top.
+
+## Phone, step 3: the search bar
+
+1. **Tags as text:** on an iPhone, type a search of two tags, then tap one.
+
+   Expected: the whole tag is selected, and delete removes it. The same happens in a note's tag bar.
+2. **Search contexts:** tap the icon left of the search, pick another context, and check the desktop.
+
+   Expected: the desktop's own context doesn't change.

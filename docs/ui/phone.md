@@ -1,7 +1,7 @@
 # Phone
 
 On a touch screen under 640 px wide (a phone; a narrow window on a computer keeps the desktop layout, since 2026-11-19) MetaList becomes the notes on a smaller screen: a phone on the
-local Wi-Fi, opened from its home screen. **Being built (2026-11-28) step by step from** [phone-same-app.md](../ready-to-build/phone-same-app.md): steps 1 (editing) and 2 (＋) are built; the rest below is still the prototype's. Desktop is unchanged. Built 2026-10-24 as a prototype,
+local Wi-Fi, opened from its home screen. **Being built (2026-11-28) step by step from** [phone-same-app.md](../ready-to-build/phone-same-app.md): steps 1 (editing), 2 (＋) and 3 (the search bar) are built; the rest below is still the prototype's. Desktop is unchanged. Built 2026-10-24 as a prototype,
 "blocked in": what is left is in [phone-later.md](../future-plans/phone-later.md). The decided
 mock: [phone-mocks.html](phone-mocks.html). Agreed, not built (2026-10-27): the phone becomes the desktop app on a smaller screen. It edits (tap a note to edit it, ☰ acts on it, ＋ is Enter), has search contexts, the folders and the AI chat each on a screen of its own (folders · notes · AI, sliding as the desktop's columns sit; bottom bar `folders · ☰ · ＋ · AI`, the button you came in with turning into an arrow back, settled 2026-11-28, §5b) ([phone-same-app.md](../ready-to-build/phone-same-app.md)). It stays signed in beside the desktop, each with its own screen, locked per root note like any view ([multi-view-editing.md](../design/multi-view-editing.md)).
 
@@ -13,13 +13,9 @@ view options) does the job.
   narrow and touch, never a narrow window with a mouse), so it holds from the
   first paint; `app/static/js/modules/phone/phone-mode.js` adds the behavior at the same width
   (`PhoneMode.init`, started by both `main.js` and the login path in `auth.js`).
-- **Top:** the search bar alone on a black header. Search terms show as blue pills, each with ×
-  (an exclusion struck through); the view chips (sort, date range, files, untagged) show as grey
-  pills beside them; the count is at the right. Tapping the pills shows the text for typing, with
-  the usual suggestions; leaving the field turns it back into pills. × drops one term and searches
-  again (`phone-search-terms.js` splits a search into terms).
+- **Top** (built 2026-11-28, phone-same-app.md §4, step 3): on the black header, the search-contexts icon (the desktop's cards and magnifier) and, right of it, the white search field. The search is plain text, with the usual suggestions; the view chips (sort, date range, files, untagged) stay grey pills with ×; the count is at the right. **A tap on a tag selects it whole,** in the search field and in a note's tag bar, so delete removes it and typing replaces it (`phone-search-terms.js`, `termBoundsAt`). A tap on the icon lists the search contexts (the desktop's list, which a tap opens as hovering does); a tap elsewhere closes it. Which context the phone shows is its own, as for any view.
 - **Rows:** notes as on the desktop, without tag chips; the expand arrow sits inside the row.
-- **Hidden:** search contexts, the floating buttons (≡, ↑, ↓), the pull tabs (virtual folders, chat) and the AI chat.
+- **Hidden:** the floating buttons (≡, ↑, ↓), the pull tabs (virtual folders, chat) and the AI chat.
 - **Bottom bar:** ☰ at the left opens the menu sheet; a black ＋ at the right adds a note.
   Floating notices and reminders sit above it.
 
@@ -28,7 +24,6 @@ Built 2026-11-28 (phone-same-app.md §2, step 1).
 - **A tap on a note edits it,** as a click does on the desktop (the desktop's own handlers: `mouse-events.js`), the caret where tapped and its tag bar showing; nothing moves. A tap on another note switches to it; a tap outside the notes leaves edit mode, saved. A tap on a link opens it and one on the Backlinks icon opens Backlinks, as a click does on the desktop (decided 2026-11-28).
 - The phone's bar and ☰ sheet are the page's own controls: pressing them keeps the note edited (`isMouseDownOutsideEditExclusion`, for the press and the click).
 - A long press opens no menu: ☰ is the menu.
-- **Back:** a typed search becomes a history step once it has stopped changing for a second; back restores the previous search (it goes with step 3, the search bar).
 - **Not on the phone** (the server refuses a phone them: `app/api/phone_client.py`, the page saying it is one with `X-Metalist-Phone`): editing tag relationships and rules, managing vaults, creating reminders, AI keys. A guard against the phone app's own mistakes, not a security boundary.
 
 ## Menu sheet (☰)
@@ -54,6 +49,6 @@ Built 2026-11-28 (phone-same-app.md §3, step 2). ＋ does what Enter does on th
 
 ## Tests
 `BROWSER_TEST_SUITE=phone npm run test:browser` (`scripts/browser-phone-regressions.mjs`) at
-iPhone size with touch: first paint, layout, search pills, tapping edits (switching, leaving), ☰'s note actions, the refused routes, the
+iPhone size with touch: first paint, layout, the search as text, a tap selecting a tag whole, the search contexts, tapping edits (switching, leaving), ☰'s note actions, the refused routes, the
 sheet, ＋ adding a note, no long-press menu, Lock and Sign Out. Unit: `phone_search_terms`,
 `phone_startup`, and the login form's username (`test_login_page_first_paint.py`).

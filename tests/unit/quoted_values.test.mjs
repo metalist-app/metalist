@@ -20,7 +20,7 @@ import {
     findUnfillableSearchTerm,
 } from '../../app/static/js/modules/mode-manager/services/search-syntax-service.js';
 import { scanTopLevelTagTokens } from '../../app/static/js/modules/mode-manager/services/add-style-service.js';
-import { searchTermsOf } from '../../app/static/js/modules/phone/phone-search-terms.js';
+import { termBoundsAt } from '../../app/static/js/modules/phone/phone-search-terms.js';
 
 // Quoted tag values (docs/design/tag-properties.md, Quoted values), as the browser reads them.
 
@@ -124,7 +124,8 @@ test('a new note cannot be added in a search no new note matches', () => {
 
 test('style and phone readers keep a quoted value whole', () => {
     assert.deepEqual(scanTopLevelTagTokens('author="Ursula Le Guin" [x]'), ['author="Ursula Le Guin"', '[x]']);
-    assert.deepEqual(searchTermsOf('sf author="Le Guin" -x').map((term) => term.text), ['sf', 'author="Le Guin"', '-x']);
+    // A tap inside the quoted value selects the whole tag on the phone.
+    assert.deepEqual(termBoundsAt('sf author="Le Guin" -x', 'sf author="Le'.length), { start: 3, end: 19 });
 });
 
 test('closing a property value keeps escaped backslashes and drops one left escaping the end', () => {

@@ -12649,38 +12649,13 @@ iframe.print-frame {
 
 /* ---------------------------------------------------------------------------------------
    Phone prototype (docs/ui/phone.md, docs/ui/phone-mocks.html):
-   under 640 px (the same width phone-mode.js reads), from the first paint. Search alone on top, rows below
+   under 640 px (the same width phone-mode.js reads), from the first paint. The search contexts and search on top, rows below
    without tag chips, a bottom bar with the menu sheet and ＋. Desktop is unchanged.
    --------------------------------------------------------------------------------------- */
 .phone-bar,
 .phone-sheet,
-.phone-sheet-backdrop,
-.phone-search-pills {
+.phone-sheet-backdrop {
     display: none;
-}
-
-.phone-search-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px 4px 2px 9px;
-    border-radius: 999px;
-    background: #dbe8ff;
-    color: #1d3f7a;
-    font-size: 14px;
-}
-
-.phone-search-pill.is-exclusion .phone-search-pill-text {
-    text-decoration: line-through;
-}
-
-.phone-search-pill-remove {
-    border: none;
-    background: transparent;
-    color: inherit;
-    font-size: 15px;
-    line-height: 1;
-    padding: 2px 4px;
 }
 
 .phone-bar-button {
@@ -12764,6 +12739,7 @@ iframe.print-frame {
 @media (max-width: 640px) and (pointer: coarse) {
     body {
         --phone-bar-height: 56px;
+        --phone-contexts-icon-width: 44px;
         padding: 0 0 calc(var(--phone-bar-height) + env(safe-area-inset-bottom)) 0;
     }
 
@@ -12776,9 +12752,7 @@ iframe.print-frame {
     }
 
     .global-controls,
-    #tab-hover-zone,
     #tab-indicator,
-    #search-contexts-list,
     .ai-chat-panel,
     .note-tags {
         display: none !important;
@@ -12792,17 +12766,25 @@ iframe.print-frame {
         --search-input-width: 100%;
     }
 
-    .search-input-row {
+    /* The white search field, with the search-contexts icon left of it on the black header, as on
+       the desktop (phone-same-app.md §4). */
+    .controls .search-input-row {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 4px 6px;
-        width: 100%;
+        width: calc(100% - var(--phone-contexts-icon-width));
         min-height: 36px;
+        margin-left: var(--phone-contexts-icon-width);
         padding: 4px 8px;
         box-sizing: border-box;
         border-radius: 10px;
         background: #fff;
+    }
+
+    .controls .tab-hover-zone {
+        left: calc(-1 * var(--phone-contexts-icon-width));
+        width: var(--phone-contexts-icon-width);
     }
 
     .search-input-row > svg,
@@ -12831,14 +12813,6 @@ iframe.print-frame {
         width: auto;
         margin-left: auto;
         color: #555;
-    }
-
-    .search-input-row.phone-search-has-pills .phone-search-pills {
-        display: contents;
-    }
-
-    .search-input-row.phone-search-has-pills #search-input {
-        display: none;
     }
 
     .phone-sheet:not([hidden]) {

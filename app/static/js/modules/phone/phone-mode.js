@@ -5,7 +5,6 @@ import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
 import { createNoteAtTop } from '../mode-manager/actions/note-actions.js';
 import { actionExitSearchMode } from '../mode-manager/actions/search-actions.js';
-import { syncSearchInputValue } from '../mode-manager/services/search-input-service.js';
 import {
     ROOT_SORT_MODES,
     baseRootSortMode,
@@ -16,7 +15,8 @@ import { DATE_RANGE_KINDS, DATE_RANGE_PRESETS } from '../mode-manager/services/d
 import {
     FILE_FILTER_CHOICES, FILE_FILTER_KINDS, LINK_FILTER_CHOICES, fileFilterMenuLabel, isLinkFilterKind,
 } from '../mode-manager/services/file-filter-kinds.js';
-import { searchTermsOf, withoutSearchTerm } from './phone-search-terms.js';
+import { NO_TERM, termBoundsAt } from './phone-search-terms.js';
+import { hideSearchContextsOverlay } from '../mode-manager/services/search-contexts-overlay-service.js';
 import { PHONE_MEDIA_QUERY } from '../phone-screen.js';
 import { declarePhoneLayout } from '../session-auth.js';
 import { phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/context-menu-events.js';
@@ -27,8 +27,6 @@ import { phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/con
 
 const PHONE_CLASS = 'phone-layout';
 const SHEET_MODAL = 'phoneSheet';
-// A typed search counts as one step back once it has stopped changing for this long.
-const SEARCH_SETTLE_MS = 1000;
 
 const SORT_ROWS = [[ROOT_SORT_MODES.NORMAL, 'Normal'], [ROOT_SORT_MODES.CREATED, 'Created']];
 const MORE_SORT_ROWS = [
@@ -54,9 +52,6 @@ function valueLabel(labels, value) {
 
 const phoneState = ApplicationState.createFields('phone-mode', {
     isInstalled: false,
-    // The search the history entry on top records.
-    historyQuery: null,
-    settleTimer: null,
 });
 
 function isPhone() {
@@ -73,82 +68,33 @@ function requireElement(id) {
 
 // --- Searching -------------------------------------------------------------------------
 
-function runSearch(query) {
-    const input = requireElement('search-input');
-    syncSearchInputValue(input, query);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
-// The search now shown becomes a step back, unless it already is one.
-function recordSettledSearch() {
-    if (phoneState.settleTimer !== null) {
-        window.clearTimeout(phoneState.settleTimer);
-        phoneState.settleTimer = null;
-    }
-    const query = requireElement('search-input').value;
-    if (isPhone() && query !== phoneState.historyQuery) {
-        window.history.pushState({ phoneSearch: query }, '');
-        phoneState.historyQuery = query;
-    }
-}
-
-function onSearchQueryChanged() {
-    renderSearchPills();
-    if (phoneState.settleTimer !== null) {
-        window.clearTimeout(phoneState.settleTimer);
-    }
-    phoneState.settleTimer = window.setTimeout(recordSettledSearch, SEARCH_SETTLE_MS);
-}
-
-// A search the phone made (a pill): its own history entry, after the one it leaves.
-function searchFromPhone(query) {
-    recordSettledSearch();
-    if (query !== phoneState.historyQuery) {
-        window.history.pushState({ phoneSearch: query }, '');
-        phoneState.historyQuery = query;
-    }
-    runSearch(query);
-    renderSearchPills();
-}
-
-function onHistoryBack(event) {
-    if (!isPhone() || event.state === null || typeof event.state.phoneSearch !== 'string') {
+// A tap on a tag, in the search bar or a note's tag bar, selects the whole tag: delete removes it,
+// typing replaces it (phone-same-app.md §4). After the click, so the tap has placed the caret.
+function selectTappedTerm(event) {
+    if (!isPhone() || !(event.target instanceof HTMLInputElement)) {
         return;
     }
-    if (phoneState.historyQuery !== event.state.phoneSearch) {
-        phoneState.historyQuery = event.state.phoneSearch;
-    }
-    runSearch(event.state.phoneSearch);
-    renderSearchPills();
-}
-
-function renderSearchPills() {
-    const row = document.querySelector('.search-input-row');
-    const pills = requireElement('phone-search-pills');
-    const input = requireElement('search-input');
-    const terms = searchTermsOf(input.value);
-    const showsPills = isPhone() && terms.length > 0 && document.activeElement !== input;
-    row.classList.toggle('phone-search-has-pills', showsPills);
-    pills.innerHTML = terms.map((term, index) => `
-        <span class="phone-search-pill${term.isExclusion ? ' is-exclusion' : ''}" data-term="${escapeHtml(term.text)}" data-term-index="${index}">
-            <span class="phone-search-pill-text">${escapeHtml(term.text)}</span>
-            <button type="button" class="phone-search-pill-remove" aria-label="Remove ${escapeHtml(term.text)}">×</button>
-        </span>`).join('');
-}
-
-function onSearchPillsTap(event) {
-    const remove = event.target.closest('.phone-search-pill-remove');
-    event.preventDefault();
-    event.stopPropagation();
-    if (remove === null) {
-        // A tap on the pills, not on an ×: type in the search again.
-        const input = requireElement('search-input');
-        document.querySelector('.search-input-row').classList.remove('phone-search-has-pills');
-        input.focus();
+    const field = event.target;
+    if (!field.matches('#search-input, .note-tag-bar-input') || field.selectionStart !== field.selectionEnd) {
         return;
     }
-    const index = Number(remove.closest('.phone-search-pill').dataset.termIndex);
-    searchFromPhone(withoutSearchTerm(requireElement('search-input').value, index));
+    const bounds = termBoundsAt(field.value, field.selectionStart);
+    if (bounds === NO_TERM) {
+        return;
+    }
+    field.setSelectionRange(bounds.start, bounds.end);
+}
+
+// The search-contexts list opens with a tap on its icon, as the desktop's hover does (a tap sends
+// the same pointer events); a tap anywhere else closes it.
+function closeSearchContextsOnTapElsewhere(event) {
+    if (!isPhone() || !(event.target instanceof Element)) {
+        return;
+    }
+    if (event.target.closest('#tab-hover-zone, #search-contexts-list') !== null) {
+        return;
+    }
+    hideSearchContextsOverlay();
 }
 
 // --- Tapping notes ---------------------------------------------------------------------
@@ -313,16 +259,6 @@ function addNote() {
 // --- Setup -----------------------------------------------------------------------------
 
 function installPhoneElements() {
-    const row = document.querySelector('.search-input-row');
-    const input = requireElement('search-input');
-    const pills = document.createElement('div');
-    pills.id = 'phone-search-pills';
-    pills.className = 'phone-search-pills';
-    row.insertBefore(pills, input);
-    pills.addEventListener('click', onSearchPillsTap);
-    input.addEventListener('focus', () => row.classList.remove('phone-search-has-pills'));
-    input.addEventListener('blur', renderSearchPills);
-
     document.body.insertAdjacentHTML('beforeend', `
         <nav id="phone-bar" class="phone-bar" aria-label="Phone">
             <button type="button" id="phone-menu-button" class="phone-bar-button" aria-label="Menu">☰</button>
@@ -336,14 +272,8 @@ function installPhoneElements() {
     requireElement('phone-sheet').addEventListener('click', onSheetTap);
 
     window.addEventListener('contextmenu', onContextMenu, { capture: true });
-    window.addEventListener('popstate', onHistoryBack);
-    ModeContext.addListener((property) => {
-        if (property === 'searchQuery') {
-            onSearchQueryChanged();
-        }
-    });
-    phoneState.historyQuery = input.value;
-    window.history.replaceState({ phoneSearch: input.value }, '');
+    document.addEventListener('click', selectTappedTerm);
+    document.addEventListener('pointerdown', closeSearchContextsOnTapElsewhere, { capture: true });
     phoneState.isInstalled = true;
 }
 
@@ -352,7 +282,6 @@ function applyPhoneLayout(isPhoneWidth) {
         document.body.classList.toggle(PHONE_CLASS, isPhoneWidth);
     }
     declarePhoneLayout(isPhoneWidth);
-    renderSearchPills();
 }
 
 // Started by both ways the workspace starts: opening the page logged in (main.js) and

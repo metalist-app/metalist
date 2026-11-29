@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 
 // The phone (docs/ui/phone.md; docs/ready-to-build/phone-same-app.md): under 640 px with touch,
-// the search bar on top with term and view pills, rows below without tag chips, a bottom bar with
+// the search contexts and the search bar on top (tags as text, view options as pills), rows below
+// without tag chips, a bottom bar with
 // the menu sheet and ＋; a tap edits a note, ☰ acts on it, and ＋ adds one as Enter does.
 
 const PHONE = {width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 3};
@@ -105,7 +106,7 @@ async function layoutCase(page) {
   const add = await box(page, '#phone-add-button');
   assert(menu.right < viewport.width / 2, 'the menu button must sit at the left');
   assert(add.left > viewport.width / 2, 'the ＋ button must sit at the right');
-  for (const hidden of ['#tab-hover-zone', '.global-controls']) {
+  for (const hidden of ['.global-controls']) {
     assert.equal((await box(page, hidden)).shown, false, `${hidden} must be hidden on the phone`);
   }
   const row = await box(page, '.search-input-row');
@@ -122,18 +123,60 @@ async function layoutCase(page) {
   assert(lastNoteBottom.notes > 0, 'the list must show notes');
 }
 
-async function searchPillsCase(page) {
+// Places the caret in a field at index, as a tap there does, and lets the tap's click follow.
+async function tapFieldAt(page, selector, index) {
+  await page.$eval(selector, (field, at) => {
+    field.focus();
+    field.setSelectionRange(at, at);
+    field.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+  }, index);
+}
+
+function fieldSelection(page, selector) {
+  return page.$eval(selector, field => field.value.slice(field.selectionStart, field.selectionEnd));
+}
+
+// Step 3 (phone-same-app.md §4): tags in the search bar are plain text, not pills; a tap on one
+// selects it whole, so delete removes it.
+async function searchTextCase(page) {
   await search(page, 'phonetest -journal');
-  const pills = await page.$$eval('.phone-search-pills .phone-search-pill',
-    elements => elements.map(element => [element.dataset.term, element.classList.contains('is-exclusion')]));
-  assert.deepEqual(pills, [['phonetest', false], ['-journal', true]], 'each term must show as a pill');
-  assert.equal((await box(page, '#search-input')).shown, false, 'the typed text hides behind its pills');
-  await page.tap('.phone-search-pill[data-term="-journal"] .phone-search-pill-remove');
-  await page.waitForFunction(async () => {
-    const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
-    return state.searchQuery === 'phonetest' && !state.isLoading;
-  });
+  assert.equal((await box(page, '#search-input')).shown, true, 'the search shows as text');
+  assert.equal(await page.$('.phone-search-pill'), null, 'no pills for the terms');
+  await tapFieldAt(page, '#search-input', 'phonetest -jo'.length);
+  assert.equal(await fieldSelection(page, '#search-input'), '-journal', 'a tap on a term selects it whole');
+  await tapFieldAt(page, '#search-input', 'phone'.length);
+  assert.equal(await fieldSelection(page, '#search-input'), 'phonetest', 'a tap on another term selects that one');
+  await page.$eval('#search-input', input => input.blur());
+  await search(page, '');
+}
+
+// The tag bar of the note being edited: a tap on a tag selects it whole too.
+async function tagBarTextCase(page) {
+  await search(page, 'phonetest');
+  const noodle = await noteSelector(page, 'Phone noodle machine');
+  await tapNote(page, 'Phone noodle machine');
+  const tagBar = `${noodle} .note-tag-bar-input`;
+  await tapFieldAt(page, tagBar, 'phonetest ki'.length);
+  assert.equal(await fieldSelection(page, tagBar), 'kitchen', "a tap on a note's tag selects it whole");
+  await page.keyboard.press('Escape');
   await waitQuiet(page);
+}
+
+// The search-contexts icon sits left of the search field and lists the search contexts; a tap
+// elsewhere closes the list.
+async function searchContextsCase(page) {
+  const icon = await box(page, '#tab-hover-zone');
+  const field = await box(page, '.search-input-row');
+  assert.equal(icon.shown, true, 'the search-contexts icon shows');
+  assert.equal(icon.right, field.left, 'the icon sits just left of the search field');
+  assert(field.right <= page.viewport().width, 'the search field fits the screen');
+  await page.tap('#tab-hover-zone');
+  await settle(page);
+  assert.equal((await box(page, '#search-contexts-list')).shown, true, 'a tap on the icon lists the search contexts');
+  const bar = await box(page, '#phone-bar');
+  await page.touchscreen.tap(page.viewport().width / 2, bar.top - OUTSIDE_TAP_ABOVE_BAR_PX);
+  await waitQuiet(page);
+  assert.equal((await box(page, '#search-contexts-list')).shown, false, 'a tap elsewhere closes the list');
 }
 
 async function editedNoteId(page) {
@@ -339,7 +382,7 @@ async function firstPaintCase(browser, origin) {
       else void request.continue();
     });
     await bare.goto(origin, {waitUntil: 'load'});
-    for (const hidden of ['#tab-hover-zone', '.global-controls']) {
+    for (const hidden of ['.global-controls']) {
       assert.equal(await bare.$eval(hidden, element => element.getClientRects().length), 0,
         `${hidden} must be hidden from the first paint`);
     }
@@ -415,7 +458,8 @@ export async function checkPhone(browser, page, origin) {
     await phone.waitForSelector('[data-app-ready="true"]');
     await waitQuiet(phone);
     const cases = [
-      ['layout', layoutCase], ['search pills', searchPillsCase], ['tapping edits', tapEditsCase],
+      ['layout', layoutCase], ['search as text', searchTextCase], ['tag bar as text', tagBarTextCase],
+      ['search contexts', searchContextsCase], ['tapping edits', tapEditsCase],
       ['☰ acts on the note', sheetNoteActionsCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['no long-press menu', noMenuCase],

@@ -1,7 +1,7 @@
 # Phone: the same app on a smaller screen
 
 **Status:** Agreed with the maintainer 2026-10-24 to 2026-10-27. Ready to build. **Replaces "read-only plus capture"** (`docs/ui/phone.md`) and most of `docs/future-plans/phone-later.md`. Build it **with or after** `docs/design/multi-view-editing.md`: the phone edits, so it needs every view signed in and one editor per root note. Please propose a build order before starting. **The bottom bar and the way back settled 2026-11-28** (§5b; the maintainer): it replaces §5's bar and its "no close button", and closes §5a's open point.
-**Build order (agreed 2026-11-28):** 1 tap to edit and ☰ on the note (**built 2026-11-28**: `docs/ui/phone.md`, "Tapping" and "Menu sheet"); 2 ＋ as Enter (**built 2026-11-28**: `docs/ui/phone.md`, "Adding a note"); 3 the search bar and search contexts; 4 the four-button bar with the folders and AI screens; 5 the AI answer menu; 6 passwords; 7 photos.
+**Build order (agreed 2026-11-28):** 1 tap to edit and ☰ on the note (**built 2026-11-28**: `docs/ui/phone.md`, "Tapping" and "Menu sheet"); 2 ＋ as Enter (**built 2026-11-28**: `docs/ui/phone.md`, "Adding a note"); 3 the search bar and search contexts (**built 2026-11-28**: `docs/ui/phone.md`, "Layout"); 4 the four-button bar with the folders and AI screens; 5 the AI answer menu; 6 passwords; 7 photos.
 **Scope:** the phone web app (home-screen install, under 640 px) becomes the desktop app on a smaller screen: it edits, it has search contexts and the AI chat. Update `docs/ui/phone.md`, `docs/future-plans/phone-later.md`, `docs/ui/interaction-principles.md` (one exception, §5) and the tests.
 
 Written without running the code. Every reference below came from reading it and must be checked before relying on it; build only what's missing.
