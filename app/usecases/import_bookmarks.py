@@ -131,6 +131,7 @@ def _written(bookmark: Bookmark, *, plan: _BookmarkPlan, imported_at: datetime) 
     node = NoteNode(
         note_id=str(uuid.uuid4()), content_html=_content(bookmark),
         tags=_tags(bookmark, folder_prefix=plan.folder_prefix, source_tag=plan.source_tag), anchors=(), children=(),
+        is_collapsed=False,
     )
     return WrittenRoot(node=node, created_at=created_at, updated_at=updated_at)
 

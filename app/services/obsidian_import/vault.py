@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -117,13 +118,22 @@ def read_text_file(folder: ImportFolder, relative: PurePosixPath) -> VaultFile |
 
 def count_markdown_files(folder: ImportFolder) -> int:
     """How many Markdown files read_vault would read in folder (before reading any)."""
+    return count_markdown_files_where(folder, _any_path)
+
+
+def _any_path(_path: PurePosixPath) -> bool:
+    return True
+
+
+def count_markdown_files_where(folder: ImportFolder, is_counted: Callable[[PurePosixPath], bool]) -> int:
+    """How many Markdown files read_vault would read in folder whose path (from its top) is_counted says."""
     count = 0
-    for _here, folder_names, file_names in folder.walk():
+    for here, folder_names, file_names in folder.walk():
         folder_names[:] = [name for name in folder_names if not name.startswith(_HIDDEN_PREFIX)]
         count += sum(
             1 for name in file_names
             if not name.startswith(_HIDDEN_PREFIX) and name.lower().endswith(_MARKDOWN_SUFFIX)
-            and not name.lower().endswith(_DRAWING_SUFFIX)
+            and not name.lower().endswith(_DRAWING_SUFFIX) and is_counted(PurePosixPath(_vault_path(here / name)))
         )
     return count
 

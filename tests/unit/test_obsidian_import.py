@@ -703,7 +703,7 @@ def test_the_preview_counts_what_the_import_would_do_and_writes_nothing(note_sto
         "again": {"importedAt": "", "fileCount": 0, "changedCount": 0, "editedCount": 0, "edited": []},
         "prefixFolder": "", "fileCount": 12, "noteCount": imported["noteCount"], "rootNoteCount": imported_root_count,
         "textFileCount": 12, "keptFileCount": imported_root_count - 12, "attachmentCount": 2, "folderTagCount": 6,
-        "filesWithCommentsCount": 1, "blockIdCount": 1, "calloutCount": 1, "missingLinkCount": 1,
+        "filesWithCommentsCount": 1, "blockIdCount": 1, "calloutCount": 1, "taskMarkerCount": 0, "queryCount": 0, "missingLinkCount": 1,
         "unreadableFileCount": 1, "unusedAttachmentCount": 1,
     }
     assert folder_fingerprint(FIXTURE_VAULT) == before

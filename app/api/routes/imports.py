@@ -26,9 +26,10 @@ from app.services.native_folder_picker import pick_folder
 from app.services.obsidian_import.file_groups import FolderFile, file_groups, folder_files
 from app.services.obsidian_import.import_folder import DiskFolder, ImportFolder
 from app.services.obsidian_import.notes import import_folder_prefix
-from app.services.obsidian_import.sources import FILES, IMPORT_SOURCES
+from app.services.obsidian_import.sources import FILES, IMPORT_SOURCES, LOGSEQ
 from app.services.image_compression import COMPRESSIBLE_SUFFIXES, IMAGE_LONGEST_SIDES, ImageChoice
-from app.services.obsidian_import.vault import count_compressible_images, count_markdown_files
+from app.services.obsidian_import.vault import count_compressible_images, count_markdown_files, count_markdown_files_where
+from app.services.logseq_import.page_notes import is_graph_page
 from app.services.reference_suggestions import build_catalog_in_background
 from app.services.tab_state import tab_state_store
 from app.services.disk_space import full_disk_is_rejected, require_room_for_files
@@ -54,7 +55,7 @@ _MAX_FOLDER_PATH_LENGTH = 4096
 # "Changed since", as a date field gives it: 2026-11-01.
 _MAX_DAY_LENGTH = len("2026-11-01")
 # obsidian_import.sources' IMPORT_SOURCES.
-ImportSourceKey = Literal["obsidian", "markdown", "files"]
+ImportSourceKey = Literal["obsidian", "markdown", "files", "logseq"]
 # obsidian_import.file_groups' FILE_GROUP_KINDS: the checklist's rows a folder of files leaves out.
 FileGroupKey = Literal[
     "hidden", "dependencies", "build", "text", "images", "pdf", "documents", "spreadsheets", "presentations",
@@ -157,6 +158,9 @@ def _folder_counts(source: str, folder: ImportFolder) -> dict[str, int]:
         found = folder_files(folder)
         image_count = sum(1 for folder_file in found if folder_file.path.suffix.casefold() in COMPRESSIBLE_SUFFIXES)
         return {"fileCount": len(found), "imageCount": image_count}
+    if source == LOGSEQ.key:
+        # A graph's pages: the Markdown files in pages/ and journals/.
+        return {"fileCount": count_markdown_files_where(folder, is_graph_page), "imageCount": count_compressible_images(folder)}
     return {"fileCount": count_markdown_files(folder), "imageCount": count_compressible_images(folder)}
 
 

@@ -69,6 +69,7 @@
 - Built 2026-11-27 (how much text a conversation has sent, under the chat header): `docs/ui/ai-chat.md`, "How much text a chat has sent"
 - Built 2026-11-13 but for the phone (following a reference opens a reference page with back and forward arrows, not a search context): `docs/design/reference-cards.md`, described in `docs/ui/references.md`
 - Built (a prefix folder for every import, so a whole import is one folder): `docs/design/import-prefix-folder.md`
+- Built 2026-11-29, developer version (a Logseq graph as an import source: each page and journal day a note, each block a note under it, properties as tags, references and embeds as MetaList's): `docs/design/logseq-import.md`
 - Built but for two hosted leftovers, now in `docs/future-plans/resumable-uploads.md` (importing a folder of any files, with a size check and file-type checklist; previews for code, PDF, RTF/.docx, HTML, audio and video): `docs/design/folder-import-and-file-previews.md`
 - Ready to build, replacing that note's preview notes (files shown, not copied: kept text for every file with text, a viewer with Open and Download, audio and video players, dropped `.md`/`.txt` asked about, Convert to Note): `docs/ready-to-build/files-shown-not-copied.md`
 - Built 2026-11-27 (a link dragged from a browser becomes a note holding it, on the column, a tree folder or into an edited note): `docs/ui/paste-sanitization.md`, "A link dropped from a browser"

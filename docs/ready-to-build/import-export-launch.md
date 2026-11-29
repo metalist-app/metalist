@@ -2,7 +2,7 @@
 
 **Goal changed 2026-10-30 (the maintainer):** the export is **standard Markdown** that reads well in any app, not an Obsidian vault. For Obsidian and Logseq we do our best on the import and make no promise that the export preserves everything; nothing has to round-trip. People keep Markdown so their notes outlive the app, and Obsidian-only syntax breaks that promise anyway.
 
-**Status:** Agreed with the maintainer 2026-10-27. Ready to build except the items in §9, which are open: ask before deciding them. Large: two importers, one exporter, an import report. **Built so far:** the Obsidian import with its walkthrough (build order steps 1 to 4), and, on 2026-11-27, **the Markdown export with its walkthrough** (steps 3 and 5 for Markdown: `docs/design/markdown-export.md`, which is the reference for what was built; §6 here keeps the reasons). **Not built:** the HTML export's additions (§6.7), the tag rules written with an export (§6.4), and the Logseq import (§3, steps 6 and 7). **The large vault (§6.1 item 3) was measured 2026-11-29:** 107,000 notes give a 37 MB file in 13 to 15 s (`docs/design/markdown-export.md`, "A large vault").
+**Status:** Agreed with the maintainer 2026-10-27. Ready to build except the items in §9, which are open: ask before deciding them. Large: two importers, one exporter, an import report. **Built so far:** the Obsidian import with its walkthrough (build order steps 1 to 4), and, on 2026-11-27, **the Markdown export with its walkthrough** (steps 3 and 5 for Markdown: `docs/design/markdown-export.md`, which is the reference for what was built; §6 here keeps the reasons). **Not built:** the HTML export's additions (§6.7), the tag rules written with an export (§6.4), and the Logseq import's polished flow (step 7). **The Logseq import's developer version (§3, step 6) was built 2026-11-29:** `docs/design/logseq-import.md`, which is the reference for what was built and lists what it left open. **Found 2026-11-29:** the Obsidian import does not yet tag a note with the inline `#tags` in it (mapping G1, ★ agreed); the Logseq import does. **The large vault (§6.1 item 3) was measured 2026-11-29:** 107,000 notes give a 37 MB file in 13 to 15 s (`docs/design/markdown-export.md`, "A large vault").
 
 **Principles** (agreed 2026-10-30, filed from `docs/inbox/2026-10-30-import-export-philosophy.md`):
 1. **Best-effort imports.** Obsidian and Logseq first, others maybe later. Some loss is accepted; the import report says exactly what.
@@ -26,7 +26,7 @@ Why: the path Obsidian → MetaList → back to Obsidian is the one where the us
 3. Markdown export, developer version.
 4. Obsidian import, polished flow (§3a).
 5. Markdown and HTML export, polished flow (the HTML export's cases, §6a, are built with it).
-6. Logseq import, developer version.
+6. Logseq import, developer version. **Built 2026-11-29** (`docs/design/logseq-import.md`).
 7. Logseq import, polished flow.
 
 The export comes before any polish because a problem found in it may change how the import works, and that feedback should come early. The developer versions are tried against Obsidian's Help vault (`obsidianmd/obsidian-help`), kept outside the repo: it has no license (checked 2026-10-30), so it is never committed; the committed fixtures are our own synthetic vault (§7).

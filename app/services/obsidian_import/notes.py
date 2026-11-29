@@ -93,6 +93,9 @@ class FileFindings:
     block_id_count: int
     # Callouts (`> [!note] …`), which come in as @quote notes or regions.
     callout_count: int
+    # A Logseq page's task markers (TODO, DONE…) and queries, which stay as text (§3).
+    task_marker_count: int
+    query_count: int
 
 
 @dataclass(frozen=True)
@@ -161,6 +164,8 @@ def plan_file_note(
         has_comments=has_comments,
         block_id_count=block_id_count,
         callout_count=_callout_count(lines),
+        task_marker_count=0,
+        query_count=0,
     )
     return PlannedNote(
         root=root,
@@ -455,6 +460,17 @@ def _has_comments(lines: List[str]) -> bool:
     """Whether the text holds an Obsidian %%comment%% outside code (kept as text, H13)."""
     marks = sum(line.count(_COMMENT_MARK) for line, is_text in zip(lines, _outside_fences(lines)) if is_text)
     return marks >= _COMMENT_MARKS_PER_COMMENT
+
+
+def with_standard_line_breaks(lines: List[str]) -> List[str]:
+    """lines with each single Return inside a paragraph a standard break (a Logseq block's lines
+    too, which Logseq shows as line breaks)."""
+    return _with_standard_line_breaks(lines)
+
+
+def escaped_title(title: str) -> str:
+    """A name as a first line Markdown shows as written."""
+    return _escaped_title(title)
 
 
 def _with_standard_line_breaks(lines: List[str]) -> List[str]:

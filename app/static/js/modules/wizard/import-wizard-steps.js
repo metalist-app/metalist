@@ -76,6 +76,12 @@ export function importPreviewHtml(preview, choices) {
         [preview.attachmentCount, 'images and files your notes show or link to will be stored as file data, shown where the notes show them'],
         [preview.keptFileCount, 'Canvas, Base and Excalidraw files will be stored as file data, each shown in a note of its own'],
     ];
+    if (choices.source === LOGSEQ_SOURCE) {
+        counts = [
+            [preview.textFileCount, `pages and journal days will become ${notesWord(textNoteCount)} (${preview.textFileCount} root ${preview.textFileCount === 1 ? 'note' : 'notes'})`],
+            [preview.attachmentCount, 'images and files your notes show or link to will be stored as file data, shown where the notes show them'],
+        ];
+    }
     if (choices.source === FILES_SOURCE) {
         const otherFileCount = preview.keptFileCount - preview.keptImageCount;
         let otherFiles = 'files';
@@ -100,6 +106,9 @@ export function importPreviewHtml(preview, choices) {
         [preview.blockIdCount, 'block IDs', '(<code>^abc123</code>) will be hidden; links to it will still lead to its note.',
             '(<code>^abc123</code>) will be hidden; links to them will still lead to their notes.'],
         [preview.calloutCount, 'callouts', 'will become a quote with its title in bold.', 'will become quotes with their title in bold.'],
+        [preview.taskMarkerCount, 'tasks', '(<code>TODO</code>, <code>DONE</code>…) will keep its marker as text.',
+            '(<code>TODO</code>, <code>DONE</code>…) will keep their markers as text.'],
+        [preview.queryCount, 'queries', 'will stay as text.', 'will stay as text.'],
         [preview.missingLinkCount, 'links', 'leads to a note that isn\'t in the folder; it will stay as written.',
             'lead to notes that aren\'t in the folder; they will stay as written.'],
         [preview.unreadableFileCount, 'files', 'isn\'t UTF-8 text and will be left out.', 'aren\'t UTF-8 text and will be left out.'],
@@ -418,6 +427,7 @@ export function choiceCardsHtml(key, chosen, cards, layout) {
 // nothing about a source until it is picked (the maintainer, 2026-11-01: an import may be any
 // folder); then the folder step says what that source brings in (folderIntro) and counts
 // what it reads (fileWord).
+const LOGSEQ_SOURCE = 'logseq';
 const SOURCES = [
     { value: 'obsidian', title: 'Obsidian vault', badge: '', text: '',
         folderIntro: 'Choose the vault\'s folder. Each Markdown file in it becomes a note, with its folder, its tags, its links and the files it shows.',
@@ -425,6 +435,10 @@ const SOURCES = [
     { value: 'markdown', title: 'Markdown folder', badge: '', text: '',
         folderIntro: 'Choose the folder. Each Markdown file in it becomes a note, tagged with the folder it was in.',
         fileWord: 'Markdown files' },
+    // A Logseq graph (import-export-launch.md §3): its pages and journal days, each block a note.
+    { value: LOGSEQ_SOURCE, title: 'Logseq graph', badge: '', text: '',
+        folderIntro: 'Choose the graph\'s folder. Each page and journal day becomes a note, each block a note under it, with its tags, properties, links and the files it shows.',
+        fileWord: 'pages' },
     { value: 'files', title: 'Any folder', badge: '', text: '',
         folderIntro: 'Choose any folder. Each file in it becomes a note: Markdown and text files with their text, every other file as its card or picture.',
         fileWord: 'files' },
@@ -543,6 +557,11 @@ function markdownChoicesHtml(choices) {
             ${choiceCardsHtml('markdownAs', choices.markdownAs, MARKDOWN_AS, 'pair')}`;
     }
     if (!turnsMarkdownIntoNotes(choices)) return asWhat;
+    // A graph's blocks are its notes already: only how they are written is asked.
+    if (choices.source === LOGSEQ_SOURCE) {
+        return `<h3 class="wizard-choice-group">Write as</h3>
+        ${choiceCardsHtml('content', choices.content, CONTENTS, 'pair')}`;
+    }
     return `${asWhat}
         <h3 class="wizard-choice-group">Split each file</h3>
         ${choiceCardsHtml('split', choices.split, SPLITS, 'compact')}

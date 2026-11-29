@@ -71,6 +71,8 @@ class NoteNode:
     tags: Tuple[str, ...]
     anchors: Tuple[str, ...]
     children: Tuple["NoteNode", ...]
+    # Written folded: a Logseq block saved `collapsed:: true`.
+    is_collapsed: bool
 
 
 def heading_anchor(heading: str) -> str:
@@ -88,7 +90,7 @@ def whole_markdown_note(markdown: str) -> NoteNode:
     text, anchors = _without_block_markers(markdown)
     return NoteNode(
         note_id=str(uuid.uuid4()), content_html=plain_text_to_note_html(text), tags=(MARKDOWN_TAG,),
-        anchors=tuple(anchors), children=(),
+        anchors=tuple(anchors), children=(), is_collapsed=False,
     )
 
 
@@ -146,6 +148,7 @@ class _Draft:
             tags=tuple(tags),
             anchors=tuple(self.anchors),
             children=tuple(child.finished(footnote_definitions) for child in self.children),
+            is_collapsed=False,
         )
 
 

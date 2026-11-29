@@ -51,7 +51,10 @@ from app.services.obsidian_import.notes import (
     source_tag_for,
 )
 from app.services.obsidian_import.resolve import VaultIndex
-from app.services.obsidian_import.sources import FILES, IMPORT_SOURCES, ImportSource
+from app.services.obsidian_import.sources import FILES, IMPORT_SOURCES, LOGSEQ, ImportSource
+from app.services.logseq_import.graph_index import GraphIndex
+from app.services.logseq_import.journals import journal_formats
+from app.services.logseq_import.page_notes import CONFIG_PATH, graph_pages, plan_page
 from app.services.obsidian_import.tree import CONTENT_FORMATS, SPLIT_MODES, NoteNode, count_notes
 from app.services.obsidian_import.vault import NOT_UTF8_REASON, VaultContents, VaultFile, read_text_file, read_vault
 from app.services.store import store
@@ -143,7 +146,8 @@ class CmdImportObsidianVault(QueryCommand):
             raise InputRejected(NOTHING_TO_BRING_IN)
         folder, vault, source_tag = plan.folder, plan.vault, plan.source_tag
         linked = _linked(
-            folder, vault, _with_earlier_root_ids(plan.planned, before), source_tag=source_tag, folder_prefix=plan.folder_prefix,
+            folder, vault, _with_earlier_root_ids(plan.planned, before), source=plan.source, source_tag=source_tag,
+            folder_prefix=plan.folder_prefix,
             images=self.images, token=self.token, progress=progress, kept_paths=plan.kept_paths, before=before,
         )
         planned = linked.planned
@@ -221,6 +225,10 @@ def _plan_import(
         raise InputRejected(f"There is no folder at {folder}. Choose the {source.folder_word}'s folder again.")
     import_folder = open_import_folder(folder)
     vault = read_vault(import_folder, reads_line_break_setting=source.follows_obsidian_line_breaks)
+    if source.key == LOGSEQ.key:
+        vault = graph_pages(vault, journal_formats(_graph_config(import_folder))).contents
+        if len(vault.markdown_files) == 0:
+            raise InputRejected(f"{folder} holds no Logseq pages (pages/ or journals/). Choose the graph's folder.")
     if len(vault.markdown_files) == 0:
         raise InputRejected(f"{folder} holds no Markdown files. Choose a folder that does.")
     since = changed_since_day(changed_since)
@@ -236,6 +244,13 @@ def _plan_import(
         )
         for vault_file in vault.markdown_files
     ]
+    if source.key == LOGSEQ.key:
+        # A graph's blocks are its notes already: it has no split to choose.
+        formats = journal_formats(_graph_config(import_folder))
+        planned = [
+            plan_page(vault_file, formats=formats, source_tag=source_tag, content_format=content_format, folder_prefix=prefix)
+            for vault_file in vault.markdown_files
+        ]
     kept_paths = [
         path for path in vault.other_files
         if _is_kept_file(path) and is_changed_since(_modified_at(import_folder, path), since)
@@ -249,6 +264,24 @@ def _plan_import(
         kept_paths=kept_paths, fingerprints=fingerprints,
         left_out=frozenset(str(vault_file.path) for vault_file in vault.markdown_files) - set(fingerprints),
     )
+
+
+def _graph_config(folder: ImportFolder) -> str:
+    """A Logseq graph's logseq/config.edn as text ('' when it has none, or it isn't UTF-8 text:
+    the journals then follow Logseq's default formats)."""
+    if not folder.is_plain_file(CONFIG_PATH):
+        return ""
+    config = read_text_file(folder, CONFIG_PATH)
+    if config is None:
+        return ""
+    return config.text
+
+
+def _index_for(source: ImportSource, planned: List[PlannedNote], other_files: List[PurePosixPath]) -> VaultIndex | GraphIndex:
+    """What the import's links reach: a vault's notes by path and alias, a Logseq graph's pages by name."""
+    if source.key == LOGSEQ.key:
+        return GraphIndex(planned, other_files)
+    return VaultIndex(planned, other_files)
 
 
 def _modified_at(folder: ImportFolder, path: PurePosixPath) -> datetime:
@@ -370,7 +403,7 @@ class CmdPreviewImport(QueryCommand):
         )
         # What comes in: not the files that are as they were, when their old notes are replaced.
         planned = [note for note in plan.planned if before.is_written(note.source_path)]
-        index = VaultIndex(plan.planned, plan.vault.other_files)
+        index = _index_for(plan.source, plan.planned, plan.vault.other_files)
         resolved = [
             _resolve(index, reference, from_path=note.source_path) for note in planned for reference in note.links
         ]
@@ -395,6 +428,9 @@ class CmdPreviewImport(QueryCommand):
             "filesWithCommentsCount": sum(1 for finding in findings if finding.has_comments),
             "blockIdCount": sum(finding.block_id_count for finding in findings),
             "calloutCount": sum(finding.callout_count for finding in findings),
+            # A Logseq graph's task markers and queries, which stay as text.
+            "taskMarkerCount": sum(finding.task_marker_count for finding in findings),
+            "queryCount": sum(finding.query_count for finding in findings),
             "missingLinkCount": sum(1 for item in resolved if _stays_as_written(item, _standing_notes(plan.planned, before))),
             "unreadableFileCount": sum(1 for entry in plan.vault.skipped if entry.reason == NOT_UTF8_REASON),
             "unusedAttachmentCount": sum(
@@ -424,13 +460,14 @@ class _Linked:
 
 
 def _linked(
-    folder: ImportFolder, vault: VaultContents, planned: List[PlannedNote], *, source_tag: str, folder_prefix: str,
+    folder: ImportFolder, vault: VaultContents, planned: List[PlannedNote], *, source: ImportSource, source_tag: str,
+    folder_prefix: str,
     images: ImageChoice, token: str, progress: WorkProgress, kept_paths: List[PurePosixPath], before: ImportedBefore,
 ) -> _Linked:
     """Every link and embed resolved, and the files they reach stored (with the Canvas, Base
     and Excalidraw files, which come in linked to or not). A file that is as it was imported,
     its old notes to be replaced, is left: links to it lead to the note it has."""
-    index = VaultIndex(planned, vault.other_files)
+    index = _index_for(source, planned, vault.other_files)
     written = [note for note in planned if before.is_written(note.source_path)]
     resolved = {note.source_path: [_resolve(index, reference, from_path=note.source_path) for reference in note.links] for note in written}
     kept_paths = [path for path in kept_paths if before.is_written(str(path))]
@@ -456,7 +493,7 @@ def _linked(
     )
 
 
-def _resolve(index: VaultIndex, reference: LinkReference, *, from_path: str) -> _Resolved:
+def _resolve(index: VaultIndex | GraphIndex, reference: LinkReference, *, from_path: str) -> _Resolved:
     target = index.note(reference, from_path=from_path)
     if target is not None:
         return _Resolved(
@@ -589,7 +626,7 @@ def _file_note(
     modified_at = _modified_at(folder, path)
     node = NoteNode(
         note_id=note_id, content_html=plain_text_to_note_html(f"{_EMBED_MARK}[[{file_id}]]"),
-        tags=tuple(tags), anchors=(), children=(),
+        tags=tuple(tags), anchors=(), children=(), is_collapsed=False,
     )
     return str(path), WrittenRoot(node=node, created_at=modified_at, updated_at=modified_at)
 
@@ -657,7 +694,7 @@ def _record(
         parent_id=parent_id,
         prev_id=prev_id,
         next_id=next_id,
-        is_collapsed=False,
+        is_collapsed=node.is_collapsed,
         content=node.content_html,
         tags=" ".join(node.tags),
         proposed_tags="",
@@ -821,6 +858,9 @@ class CmdPreviewFolderOfFiles(QueryCommand):
             "filesWithCommentsCount": sum(1 for finding in findings if finding.has_comments),
             "blockIdCount": sum(finding.block_id_count for finding in findings),
             "calloutCount": sum(finding.callout_count for finding in findings),
+            # A Logseq graph's task markers and queries, which stay as text.
+            "taskMarkerCount": sum(finding.task_marker_count for finding in findings),
+            "queryCount": sum(finding.query_count for finding in findings),
             "missingLinkCount": sum(1 for item in resolved if _stays_as_written(item, _standing_notes(plan.planned, before))),
             # A text file that isn't UTF-8 is attached instead: nothing is left out for it.
             "unreadableFileCount": 0,
@@ -951,7 +991,7 @@ class CmdEstimateImportImages(QueryCommand):
 def _linked_file_paths(plan: _ImportPlan) -> List[PurePosixPath]:
     """The vault's files its notes link to or show: the files it stores besides Canvas, Base
     and Excalidraw files (never images)."""
-    index = VaultIndex(plan.planned, plan.vault.other_files)
+    index = _index_for(plan.source, plan.planned, plan.vault.other_files)
     resolved = [
         _resolve(index, reference, from_path=note.source_path)
         for note in plan.planned if note.source_path not in plan.left_out for reference in note.links

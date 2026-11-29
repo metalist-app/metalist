@@ -125,3 +125,9 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 2. **Export:** export the notes.
 
    Expected: the file's name and the time inside it are the new clock's.
+
+## Logseq import
+
+1. **A real graph:** Import… → Logseq graph, choose a Logseq graph's folder, Write as Rich text, import.
+
+   Expected: each page and journal day is a note with its blocks nested under it; links, block references and embeds lead to their notes; images show; folded blocks are folded; tags and properties are on their notes. Nothing from the graph's `logseq/` folder comes in.
