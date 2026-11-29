@@ -132,6 +132,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: each page and journal day is a note with its blocks nested under it; links, block references and embeds lead to their notes; images show; folded blocks are folded; tags and properties are on their notes; `TODO` blocks are `@todo` tasks and `DONE` blocks `@done`. Nothing from the graph's `logseq/` folder comes in.
 
+## Tag rules in a Markdown export
+
+1. **A tag with a rule:** with a rule such as `jogging => exercise`, export a note tagged `jogging` as Markdown, tags on.
+
+   Expected: the file ends with "MetaList tag rules" and that rule; rules about tags the note doesn't have aren't there; the Done screen says "and 1 tag rule".
+
 ## A folder of text files
 
 1. **`.txt` files alone:** Import… → Any folder, choose a folder holding only `.txt` files (a few paragraphs each), go on to the screen "How should your text files come in?", import with what is chosen.

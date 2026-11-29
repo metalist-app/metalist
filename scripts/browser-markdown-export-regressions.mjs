@@ -9,6 +9,8 @@ import {waitForAppFinished} from './browser-app-idle.mjs';
 
 const WINDOW = {width: 1440, height: 900};
 const TAG = 'mdexportfixture';
+const RULE_ABOUT_THE_TRIP = `${TAG} => ${TAG}-kind`;
+const RULE_ABOUT_NOTHING_HERE = `${TAG}-elsewhere => ${TAG}-other`;
 const WIZARD = '#markdown-export-wizard';
 const SCREEN = `${WIZARD} .wizard-screen:not(.is-leaving)`;
 const STEP_TIMEOUT_MS = 20000;
@@ -22,7 +24,7 @@ async function idle(page) {
 // "Trip to Lisbon" with a task, an embedded note, a password and a picture under it, and
 // "Plain note", which gives no question anything to ask.
 async function createFixture(page) {
-  return page.evaluate(async ({tag, pixel}) => {
+  return page.evaluate(async ({tag, pixel, rules}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const written = async (note, html, tags) => {
       await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
@@ -39,15 +41,25 @@ async function createFixture(page) {
       await under(trip, '<p>hunter2</p>', '@password'),
       await under(trip, `<p>A snap <img src="${pixel}" alt="pixel"></p>`, 'node.js'),
     ];
-    return {plain, plan, trip, children};
-  }, {tag: TAG, pixel: PIXEL});
+    // Two tag rules: one about a tag the trip carries, one about no tag of these notes.
+    const {buildSessionHeaders} = await import('/static/js/modules/session-auth.js');
+    const ruleIds = [];
+    for (const text of rules) {
+      const response = await fetch('/api2/ontology/rules', {method: 'POST', headers: buildSessionHeaders(true), body: JSON.stringify({text})});
+      if (!response.ok) throw new Error(`creating rule ${text} failed: ${response.status}`);
+      ruleIds.push((await response.json()).id);
+    }
+    return {plain, plan, trip, children, ruleIds};
+  }, {tag: TAG, pixel: PIXEL, rules: [RULE_ABOUT_THE_TRIP, RULE_ABOUT_NOTHING_HERE]});
 }
 
 async function deleteFixture(page, ids) {
-  await page.evaluate(async ids => {
+  await page.evaluate(async ({noteIds, ruleIds}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    for (const id of ids) await NotesAPI.deleteNote(id);
-  }, [ids.plain, ids.plan, ids.trip]);
+    const {buildSessionHeaders} = await import('/static/js/modules/session-auth.js');
+    for (const id of ruleIds) await fetch(`/api2/ontology/rules/${id}`, {method: 'DELETE', headers: buildSessionHeaders(true)});
+    for (const id of noteIds) await NotesAPI.deleteNote(id);
+  }, {noteIds: [ids.plain, ids.plan, ids.trip], ruleIds: ids.ruleIds});
 }
 
 async function reload(page) {
@@ -170,7 +182,7 @@ async function everyQuestionWithItsPreview(page, ids) {
   await next(page);
   await onStep(page, 'Exported');
   const saved = await page.$eval(`${SCREEN} .wizard-export-saved`, node => node.textContent);
-  assert.equal(saved, '5 notes saved as Trip to Lisbon.md.', 'done: what was saved');
+  assert.equal(saved, '5 notes saved as Trip to Lisbon.md, and 1 tag rule.', 'done: what was saved, the rule about its tags with it');
   const differently = await page.$$eval(`${SCREEN} .wizard-export-left-out li`, items => items.map(item => item.textContent));
   assert.deepEqual(differently, [
     '1 link to a note that is not in this export, written as its text',
@@ -194,7 +206,7 @@ async function theFileItself(page, ids) {
     const options = {layout: 'outline', shows_tags: 'true', hidden_metadata: 'none', copies_embeds: 'false',
       one_file_per_root: 'false', includes_files: 'false', includes_passwords: 'false'};
     const file = await NotesAPI.fetchMarkdownExport(noteId, options, 'Trip: to Lisbon');
-    return {name: file.filename, text: await file.blob.text(), notes: file.summary.note_count};
+    return {name: file.filename, text: await file.blob.text(), notes: file.summary.note_count, rules: file.summary.rule_count};
   }, ids.trip);
   assert.equal(exported.name, 'Trip to Lisbon.md', 'file: named from its title, without what a file name cannot hold');
   assert.equal(exported.notes, 5);
@@ -204,6 +216,11 @@ async function theFileItself(page, ids) {
   for (const line of ['    - [ ] Book flights\n', '    - As planned: The plan for Lisbon\n', '    - ••••••••\n', '    - A snap #node.js\n']) {
     assert.ok(body.includes(line), `file: holds "${line.trim()}"`);
   }
+  // After its notes, the rules about its own tags (docs/design/markdown-export.md, "Tag rules").
+  const [, rules] = exported.text.split('\n## MetaList tag rules\n');
+  assert.ok(rules !== undefined && rules.includes(`\n${RULE_ABOUT_THE_TRIP}\n`), `file: ends with the rule about its tag, got "${rules}"`);
+  assert.ok(!exported.text.includes(RULE_ABOUT_NOTHING_HERE), 'file: a rule about tags it does not hold stays out');
+  assert.ok(exported.rules >= 1, 'file: its summary counts the rules written');
 }
 
 export async function checkMarkdownExport(page) {

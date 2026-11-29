@@ -14,7 +14,7 @@ import io
 import re
 import zipfile
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from app.services.content_formatting import find_list_style, holds_password
@@ -26,10 +26,12 @@ from app.services.file_registry import file_registry
 from app.services.file_storage import find_file_preview, get_file_reference_record, open_file_range
 from app.services.html_export import note_first_line_title, resolve_export_scope
 from app.services.markdown_export.document import (
-    ExportedDocument, ExportHeader, ExportOptions, build_document, safe_file_name,
+    ExportedDocument, ExportedFile, ExportHeader, ExportOptions, build_document, safe_file_name,
 )
 from app.services.markdown_export.note_markdown import AttachedFile
+from app.services.markdown_export.tag_rules import RULES_FILE_NAME, rule_lines_about, rules_section
 from app.services.note_store import store as note_store
+from app.services.ontology_rules_store import list_rule_lines
 from app.services.root_date_filter import RootDateFilter
 from app.services.search_index import own_tag_tokens, search_index
 from app.utils.file_names import split_extension
@@ -42,6 +44,7 @@ _HEADER_FENCE = "---\n"
 _ZIP_EXTENSION = ".zip"
 _DEFAULT_NAME = "MetaList"
 _FIRST_COPY_NUMBER = 2
+_LINE_END = "\n"
 _INLINE_IMAGE_RE = re.compile(r'src="data:image/', re.IGNORECASE)
 _DATA_URL_RE = re.compile(r"^data:(?P<mime>[\w/+.-]+);base64,(?P<data>.*)$", re.DOTALL)
 _IMAGE_EXTENSIONS = {
@@ -368,6 +371,7 @@ def build_markdown_export(
         source=scope.described(), vault=vault, exported_at=exported_at, includes_files=includes_files,
         includes_passwords=includes_passwords, token=token,
     )
+    rules = rule_lines_about([line for _rule_id, line in list_rule_lines()], document.tags_written)
     summary: dict[str, object] = {
         "note_count": document.note_count,
         "document_count": len(document.files),
@@ -375,13 +379,36 @@ def build_markdown_export(
         "file_bytes": sum(attachment.size_bytes for attachment in attachments.by_path.values()),
         "left_out": document.losses,
         "tags_not_standard": list(document.tags_not_standard),
+        "rule_count": len(rules),
     }
     if len(document.files) == 1 and not attachments.by_path:
-        text = document.files[0].text.encode("utf-8")
+        text = _with_rules_at_the_end(document.files[0].text, rules).encode("utf-8")
         return MarkdownExport(file_name=document.files[0].name, media_type=_MARKDOWN_MEDIA_TYPE,
                               chunks=iter([text]), summary=summary)
     return MarkdownExport(file_name=name + _ZIP_EXTENSION, media_type=_ZIP_MEDIA_TYPE,
-                          chunks=_zipped(document, attachments), summary=summary)
+                          chunks=_zipped(_with_rules_file(document, rules), attachments), summary=summary)
+
+
+def _with_rules_at_the_end(text: str, rules: tuple[str, ...]) -> str:
+    """One document carries the rules about its tags after its notes."""
+    if not rules:
+        return text
+    return f"{text.rstrip(_LINE_END)}{_LINE_END}{_LINE_END}{rules_section(rules)}"
+
+
+def _with_rules_file(document: ExportedDocument, rules: tuple[str, ...]) -> ExportedDocument:
+    """In a .zip the rules are a file of their own beside the documents; a document already
+    named as that file keeps its name, and the rules' file gets (2)."""
+    if not rules:
+        return document
+    stem, extension = split_extension(RULES_FILE_NAME)
+    taken = {file.name.casefold() for file in document.files}
+    name = RULES_FILE_NAME
+    copy = _FIRST_COPY_NUMBER
+    while name.casefold() in taken:
+        name = f"{stem} ({copy}){extension}"
+        copy += 1
+    return replace(document, files=(*document.files, ExportedFile(name=name, text=rules_section(rules))))
 
 
 class _Sink(io.RawIOBase):

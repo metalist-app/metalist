@@ -18,7 +18,7 @@ from starlette.requests import Request
 import app.api.routes.notes as notes_route
 import app.services.html_export as html_export_module
 import app.services.markdown_export.vault_export as vault_export
-from app.services.markdown_export.document import LAYOUT_OUTLINE, METADATA_NONE, ExportOptions
+from app.services.markdown_export.document import LAYOUT_OUTLINE, METADATA_DATES_AND_TAGS, METADATA_NONE, ExportOptions
 from app.services.markdown_export.note_markdown import LOSS_FILE_LEFT_OUT, LOSS_IMAGE_LEFT_OUT
 from app.services.markdown_export.vault_export import (
     FOCUS_ANY, FOCUS_EMBEDS, FOCUS_PASSWORDS, FOCUS_TAGS, ExportScope, build_markdown_export, export_facts,
@@ -102,6 +102,9 @@ def vault(monkeypatch: pytest.MonkeyPatch) -> None:
         return ["trip", "second"], None
 
     monkeypatch.setattr(vault_export, "resolve_export_scope", resolve)
+    # The vault's tag rules: one about a tag these notes carry, and what it leads to; one about none.
+    monkeypatch.setattr(vault_export, "list_rule_lines", lambda: [
+        (1, "trips => travel"), (2, "travel => leisure"), (3, "cooking => home")])
 
 
 def _scope(root: str | None) -> ExportScope:
@@ -134,7 +137,44 @@ def test_an_export_without_files_is_one_markdown_file(vault) -> None:
     assert text == ('---\ntitle: "Lisbon: the plan"\nsource: "one note and the notes under it"\n'
                     'exported: "2026-11-27T14:05:00+00:00"\nvault: "default"\n---\n\n- Second root\n')
     assert export.summary == {"note_count": 1, "document_count": 1, "file_count": 0, "file_bytes": 0,
-                              "left_out": {}, "tags_not_standard": []}
+                              "left_out": {}, "tags_not_standard": [], "rule_count": 0}
+
+
+RULES_SECTION = ("## MetaList tag rules\n\nMetaList adds the tag on the right to every note the left side matches.\n\n"
+                 "```\ntrips => travel\ntravel => leisure\n```\n")
+
+
+def test_one_file_ends_with_the_rules_about_its_tags(vault) -> None:
+    export = _export("trip", includes_files=False, includes_passwords=False)
+    text = b"".join(export.chunks).decode("utf-8")
+    assert text.endswith("\n\n" + RULES_SECTION)
+    assert "cooking" not in text
+    assert export.summary["rule_count"] == 2
+
+
+def test_a_zip_holds_the_rules_as_a_file_of_their_own(vault) -> None:
+    files = _archive(_export("trip", includes_files=True, includes_passwords=False))
+    assert files["MetaList rules.md"].decode("utf-8") == RULES_SECTION
+    assert "MetaList tag rules" not in files["Lisbon the plan.md"].decode("utf-8")
+
+
+def test_an_export_that_writes_no_tags_writes_no_rules(vault) -> None:
+    export = _export("trip", includes_files=False, includes_passwords=False, shows_tags=False)
+    assert "MetaList tag rules" not in b"".join(export.chunks).decode("utf-8")
+    assert export.summary["rule_count"] == 0
+    hidden = _export("trip", includes_files=False, includes_passwords=False, shows_tags=False,
+                     hidden_metadata=METADATA_DATES_AND_TAGS)
+    assert hidden.summary["rule_count"] == 2
+
+
+def test_a_note_named_like_the_rules_file_keeps_its_name(vault, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _Store([_Note("rules", None, "<p>MetaList rules</p>", "trips"), _Note("other", None, "<p>Other</p>", "")])
+    monkeypatch.setattr(vault_export, "note_store", store)
+    monkeypatch.setattr(html_export_module, "note_store", store)
+    monkeypatch.setattr(vault_export, "resolve_export_scope", lambda **scope: (["rules", "other"], None))
+    files = _archive(_export(None, includes_files=False, includes_passwords=False, one_file_per_root=True))
+    assert sorted(files) == ["MetaList rules (2).md", "MetaList rules.md", "Other.md"]
+    assert files["MetaList rules (2).md"].decode("utf-8").startswith("## MetaList tag rules\n")
 
 
 def test_files_and_pictures_go_in_a_zip_beside_the_document(vault) -> None:
@@ -142,7 +182,7 @@ def test_files_and_pictures_go_in_a_zip_beside_the_document(vault) -> None:
     assert (export.file_name, export.media_type) == ("Lisbon the plan.zip", "application/zip")
     files = _archive(export)
     assert sorted(files) == [
-        "Lisbon the plan.md", "attachments/image-1.png", "attachments/photo.png", "attachments/plan.excalidraw",
+        "Lisbon the plan.md", "MetaList rules.md", "attachments/image-1.png", "attachments/photo.png", "attachments/plan.excalidraw",
         "attachments/plan.svg", "attachments/report.pdf"]
     document = files["Lisbon the plan.md"].decode("utf-8")
     # The same picture twice is one file; a drawing is its scene file and the picture shown.
@@ -185,7 +225,7 @@ def test_one_file_per_root_note_is_a_zip_of_them(vault) -> None:
     export = _export(None, includes_files=False, includes_passwords=False, one_file_per_root=True)
     assert export.file_name == "Lisbon the plan.zip"
     files = _archive(export)
-    assert sorted(files) == ["Second root.md", "Trip to Lisbon.md"]
+    assert sorted(files) == ["MetaList rules.md", "Second root.md", "Trip to Lisbon.md"]
     assert files["Second root.md"].decode("utf-8").endswith("- Second root\n")
     assert export.summary["document_count"] == 2
 

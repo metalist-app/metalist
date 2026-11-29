@@ -257,7 +257,7 @@ Chosen by the user for an export whose first lines make usable titles (for examp
 - **Disclosure,** consistent with that doc: when hidden metadata is included, the walkthrough says so, and the file says so visibly, for example a closing line "This file also carries tags and dates for MetaList."
 - Both choices are walkthrough questions with defaults, shown with a small before/after preview, and skipped when they don't apply (§3a).
 - **Not written in either case:** inherited tags (the nesting shows them), suggested tags, meta tags (`@…`, which the conversion turns into formatting, §6.6) and collapsed state. The summary says so; the backup keeps everything.
-- **Ontology rules:** written to the end of the document, or as `MetaList rules.md` beside it in a `.zip`, in MetaList's own syntax, for people to read.
+- **Ontology rules:** written to the end of the document, or as `MetaList rules.md` beside it in a `.zip`, in MetaList's own syntax, for people to read. **Built 2026-11-29 for Markdown,** only the rules about the export's own tags (`docs/design/markdown-export.md`, "Tag rules").
 
 ### 6.5 Which format is for what
 

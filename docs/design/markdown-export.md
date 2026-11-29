@@ -63,6 +63,12 @@ One question to a screen, each with a default, and beside it **a few of the expo
 - **Tags after each note:** the note's own tags as `#tags` at the end of its first line, without their values (`jogging:miles=3` is `#jogging`); a folder tag without its last `/` (`#Travel/Europe`). Each note carries only its own: nesting shows inheritance, as in MetaList. A note that starts with a table, code or a list gets a first line for them.
 - **Not written:** inherited tags, meta tags (`@…`, which become formatting), tags inside a scope, suggested tags and whether a note is collapsed.
 - **Tags other apps may not read as a tag** (anything but letters, digits, `_`, `-` and `/`, or digits alone: `#node.js`, `#c++`, `#2024`) are written as typed and listed on the Done screen. (Open in the plan as §9 item 10: this is what was built; the list of cases is what the screen shows.)
+- **Tag rules** (built 2026-11-29; `import-export-launch.md` §6.4): the export carries the vault's tag rules about its own tags, in MetaList's syntax, for people to read. Not asked: there is nothing to choose.
+  - **Which rules** (decided 2026-11-29: only those for the export's tags, so a small export does not carry the whole list). A rule line is written when it gives a tag the export writes, or reads one of those tags or a tag they lead to: with `jogging => exercise` and `exercise => health`, an export holding `jogging` writes both, since the notes carry neither `exercise` nor `health` in writing. A line holding several rules (`a = b`, `a OR b => c`) is written whole. The rules keep their own order.
+  - **The export's tags** are the ones it writes: the `#tags`, and the hidden tags when those are chosen. An export that writes no tags writes no rules.
+  - **Where:** one `.md` ends with them, under `## MetaList tag rules`, one line saying what a rule does, and the rules as a code block (no Markdown reader takes their `#`, `=>` or quotes for its own marks). A `.zip` holds them as `MetaList rules.md` beside the documents (`MetaList rules (2).md` if a note already has that name).
+  - The Done screen counts them ("…, and 2 tag rules").
+  - Code: `markdown_export/tag_rules.py` (`rule_lines_about`, `rules_section`), `build_markdown_export`; `tests/unit/test_markdown_export_tag_rules.py`.
 - **Hidden dates and tags:** an HTML comment at the end of each note's first line, every child included: `<!-- created: …; updated: …; tags: trips jogging:miles=3 -->`, the tags with their values exactly as MetaList writes them. A Markdown app does not show comments; a plain text editor does, which is why it starts off. With it on, the file ends with a line saying it carries them.
 
 ## What each thing becomes
@@ -116,7 +122,6 @@ The whole vault of 107,000 notes (39,820 at the top, `scripts/generate_large_vau
 ## Not built
 
 - **The HTML export beside it in the same walkthrough,** with the same choices, links that jump inside the file and files in a `.zip` (`import-export-launch.md` §6.7). The HTML export is as it was.
-- **The tag rules** written with the export (`MetaList rules.md`, §6.4). **Decided 2026-11-29 (the maintainer):** only the rules whose tags appear in that export.
 - **Gigabytes of files:** the browser holds the whole `.zip` before saving it, so an export with gigabytes of files may not save. Not measured.
 - **Image sizes** (§9 item 6): pictures are written at their own size.
 - The Logseq import, and the rest of `import-export-launch.md`.
