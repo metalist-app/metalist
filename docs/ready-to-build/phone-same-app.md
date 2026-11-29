@@ -13,7 +13,7 @@ The phone is **another view of the vault**, like a second browser tab. It does w
 
 ## 1. Today (to verify)
 
-From `docs/ui/phone.md`: read-only; a tap on a note shows its own tags as blue pills and never edits; tapping a tag pill searches (with a developer switch for replace or narrow); search terms show as pills; search contexts ("tabs") and the AI chat are hidden; the bottom bar is ☰ · "Read-only" · ＋; ＋ opens a full-screen capture sheet, and an untagged capture gets `@inbox`; back restores the previous search; read-only is enforced in the client only.
+From `docs/ui/phone.md`: read-only; a tap on a note shows its own tags as blue pills and never edits; tapping a tag pill searches (with a developer switch for replace or narrow); search terms show as pills; search contexts ("tabs") and the AI chat are hidden; the bottom bar is ☰ · "Read-only" · ＋; back restores the previous search; read-only is enforced in the client only.
 
 ## 2. Editing, like the desktop
 
@@ -27,7 +27,7 @@ From `docs/ui/phone.md`: read-only; a tap on a note shows its own tags as blue p
 ## 3. Adding a note: no "capture"
 
 - **＋ (bottom right) does what Enter does on the desktop:** a blank note at the top of the list, **already in edit mode**, with **the current search's tags** pre-filled and clearly visible (so a stale search is noticed before moving on). In no search, it's untagged. Exclusions and text terms aren't carried over (as on the desktop; verify).
-- **Remove the capture sheet, the `@inbox` tag and any inbox plan.** No phone-specific tag either: a note typed on the phone is as ordinary as one typed in a second browser tab. To see recent additions on any device, sort by Created.
+- No phone-specific tag: a note typed on the phone is as ordinary as one typed in a second browser tab. To see recent additions on any device, sort by Created.
 - **What a note holds is what it holds on the desktop:** text (the keyboard's dictation works for free); **photos attach the way files attach on the desktop** (the phone's file picker offers the camera or the photo library); links are pasted text.
 
 ## 4. Search bar and search contexts
@@ -115,10 +115,9 @@ The maintainer's rule: a "spatially consistent mental model for the user". Folde
 
 ## 10. Checked 2026-10-27 (filed from the inbox)
 
-- Confirmed against `docs/ui/phone.md`: the read-only list, tap shows the note's own tags as pills, tag pills search with the `metalist.dev.phoneTagPills` developer switch, back restores the previous search, the bottom bar ☰ · "Read-only" · ＋, the capture sheet and `@inbox`, read-only enforced in the client only. The ☰ sheet already holds the desktop's view options, Lock and Sign Out.
+- Confirmed against `docs/ui/phone.md`: the read-only list, tap shows the note's own tags as pills, tag pills search with the `metalist.dev.phoneTagPills` developer switch, back restores the previous search, the bottom bar ☰ · "Read-only" · ＋, read-only enforced in the client only. The ☰ sheet already holds the desktop's view options, Lock and Sign Out.
 - Confirmed on the desktop: `Enter` outside edit mode adds a note at the top with the search's required tag terms in its tag bar (`docs/ui/controls.md`), so ＋ can reuse it. MetaList adds no motion of its own (`docs/ui/interaction-principles.md`, Principles), so §5's slide is the first exception. Reduce Motion, password copy with the green flash, and file attachments exist on the desktop. The chat's eye panel, Agent Debug, the model and thinking picker and Clear Chat exist (`docs/ui/ai-chat.md`).
 - **Correction:** on the desktop, Copy Response tags the copy `@markdown @ai` (lowercase, and `@markdown` so the Markdown renders), not `@AI` (`docs/ui/controls.md`). Save as Note gives the same two tags (maintainer, 2026-10-27; §5 corrected): MetaList's AI is encouraged to answer in Markdown.
 - **Not there yet:** the server knows no client type. `docs/future-plans/phone-later.md` listed "a server-side phone client type" as out of scope. The phone's view (`multi-view-editing.md`) would declare it.
 - **The server's refusal of the trimmed routes is a guard against the phone app's own mistakes, not a security boundary** (maintainer, 2026-10-27). The client declares its own type, so it keeps the phone's interface out of those routes but stops nothing that claims to be a desktop. That is enough: anyone with the password can use those routes from a desktop anyway.
-- `@inbox` goes entirely, with nothing done to notes already carrying it: no vault in use has any (maintainer, 2026-10-27).
-- The phone sheets and capture follow the theme since 2026-10-27 (`docs/ui/modals.md`); capture goes away here.
+- The phone sheets follow the theme since 2026-10-27 (`docs/ui/modals.md`).

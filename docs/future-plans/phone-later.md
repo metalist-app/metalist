@@ -15,9 +15,6 @@ app on a smaller screen, and its §7 keeps what is still for later.
 - **Read-only is enforced in the client only;** a server rule that edit routes refuse phone
   clients comes later. Superseded (2026-10-27): the phone edits, locked per root note like any
   view; the server refuses phone clients only the trimmed routes (`phone-same-app.md`, §2).
-- **An inbox:** captures with no tags are tagged `@inbox`; there is no inbox view, count or step
-  that clears the tag once a note is sorted (open: how it should work). Superseded (2026-10-27):
-  capture, `@inbox` and the inbox plan go; sort by Created to see recent notes (`phone-same-app.md`, §3).
 - **Lock vs Sign Out** do the same today; Lock becomes different with Face ID or passkeys.
 - **Out of scope for the prototype:** passkeys and Face ID, offline caching, a server-side phone
   client type, photos and audio, capture presets, password tap-to-reveal and clipboard clearing,
