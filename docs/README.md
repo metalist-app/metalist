@@ -79,7 +79,7 @@
 - Being designed, nothing built (a decision model, such as OpenAI's Decisions API, for choosing tags and for choosing which notes the AI reads, with speed estimates): `docs/future-plans/decision-model.md`
 - File storage (one encrypted file per stored item, with a catalog; files of any size): `docs/design/file-storage.md`
 - Future plan, after streaming (uploads in pieces that resume after a dropped connection): `docs/future-plans/resumable-uploads.md`
-- Future plan, with the hosted control plane (free hosted accounts granted by the operator): `docs/future-plans/free-accounts.md`
+- Moved 2026-11-29 to the hosted service's repository (free hosted accounts granted by the operator; `metalist-hosted`, `docs/plans/free-accounts.md`); a pointer and what MetaList keeps: `docs/future-plans/free-accounts.md`
 - Future plan (hosted account states: trial, active, cancelled, lapsed and read-only, closed, deleted): `docs/future-plans/hosted-account-states.md`
 - Future plan, before hosted (the browser derives the vault key from the password and sends only the key; the password never leaves the device): `docs/future-plans/browser-derives-vault-key.md`
 - Future plan (backups to S3-compatible storage, uploaded by MetaList itself; manual or automatic): `docs/future-plans/backups-s3.md`
