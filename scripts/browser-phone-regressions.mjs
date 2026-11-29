@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import {rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 
 // The phone (docs/ui/phone.md; docs/ready-to-build/phone-same-app.md): under 640 px with touch,
 // the search contexts and the search bar on top (tags as text, view options as pills), rows below
@@ -11,6 +14,8 @@ const EDGE_PX = 1;
 // A tap this far above the bottom bar lands below the notes, outside them.
 const OUTSIDE_TAP_ABOVE_BAR_PX = 40;
 const FORBIDDEN = 403;
+// A 1×1 PNG: a photo for the picker.
+const ONE_PIXEL_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const SLIDE_SETTLE_MS = 400;
 // A swipe across most of the screen, in a few moves.
 const SWIPE_FROM = 0.15;
@@ -95,6 +100,7 @@ async function seedNotes(page) {
     };
     await add('Phone noodle machine', 'phonetest kitchen');
     await add('Phone folder note', 'phonefolder/');
+    await add('phone-secret-42', 'phonepassword @password');
     const parent = await add('Phone ramen experiments', 'phonetest recipes japanese');
     const child = await NotesAPI.createChild(parent, '');
     await NotesAPI.saveNoteAtCurrentRevision(child.id, '<p>Phone tare ratio</p>', '');
@@ -518,6 +524,94 @@ async function reduceMotionAndStartCase(page) {
   assert.equal(await screenShown(page), 'notes', 'the phone opens on the notes');
 }
 
+// Step 5 (§5): a tap on an answer opens Copy Response and Save as Note at the finger; Save as
+// Note makes the answer a note at the top, with the search's tags and the answer's, and shows it.
+async function answerMenuCase(page) {
+  await search(page, 'phonetest');
+  await page.tap('#phone-ai-button');
+  await waitForScreen(page, 'ai');
+  await page.waitForFunction(async () => {
+    const {AiChatPanel} = await import('/static/js/modules/ai-chat/ai-chat-panel-controller.js');
+    return AiChatPanel._liveMark !== '';
+  });
+  await waitQuiet(page);
+  await page.evaluate(async () => {
+    const {AiChatPanel} = await import('/static/js/modules/ai-chat/ai-chat-panel-controller.js');
+    AiChatPanel._messages.push({
+      id: 'phone-answer-fixture', role: 'assistant', status: 'complete',
+      content: 'An answer to save.', rendered_content: '<p>An answer to save.</p><p><a href="https://example.com">Example link</a></p>',
+      thinking: '', rendered_thinking: '', error: '', provider: 'openai', model: 'gpt-5.6-luna', visibility: 'sent', activities: [],
+    });
+    AiChatPanel._render({shouldScrollToBottom: true});
+    // The server's copy of an answer planted here: what Copy Response would get.
+    AiChatPanel.responseAsNote = async () => ({html: '<p>An answer to save.</p>', tags: '@ai'});
+  });
+  await page.tap('[data-message-id="phone-answer-fixture"] p');
+  await page.waitForSelector('.context-menu.is-visible button', {visible: true});
+  const labels = await page.$$eval('.context-menu.is-visible button', buttons => buttons
+    .filter(button => button.getClientRects().length).map(button => button.textContent.trim()));
+  assert.deepEqual(labels, ['Copy Response', 'Save as Note'], 'a tap on an answer offers Copy Response and Save as Note');
+  const saved = await page.$$eval('.context-menu.is-visible button', buttons => buttons.find(button => button.textContent.trim() === 'Save as Note').getBoundingClientRect().toJSON());
+  await page.touchscreen.tap(saved.x + saved.width / 2, saved.y + saved.height / 2);
+  await waitForScreen(page, 'notes');
+  await page.waitForFunction(() => document.querySelector('#notes-container .note > .note-content')?.textContent.trim() === 'An answer to save.');
+  const top = await page.$eval('#notes-container .note', note => note.dataset.noteTags);
+  assert.equal(top, 'phonetest @ai', "the saved answer has the search's tags and the answer's");
+  assert.equal(await editedNoteId(page), null, 'the saved answer is shown, not opened for editing');
+  await page.evaluate(async () => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    await NotesAPI.deleteNote(document.querySelector('#notes-container .note').dataset.noteId);
+  });
+  await search(page, '');
+}
+
+// Step 6 (§6): a password is the desktop's row: eight dots and a faint eye after them; a tap on the
+// dots copies it and the dots stay; the eye shows it until the next tap.
+async function passwordCase(page) {
+  await search(page, 'phonepassword');
+  const value = '#notes-container .meta-credential-password .meta-credential-value';
+  await page.waitForSelector(`${value} + .meta-value-buttons [data-value-action="show"]`);
+  assert.equal(await page.$eval(value, element => element.textContent.trim()), '••••••••', 'a password shows as eight dots');
+  const eyeOpacity = await page.$eval(`${value} + .meta-value-buttons [data-value-action="show"]`, eye => Number(getComputedStyle(eye).opacity));
+  assert(eyeOpacity > 0, 'the eye is always there, faint, with no hover needed');
+  await page.tap(value);
+  await waitQuiet(page);
+  assert.equal(await page.$eval(value, element => element.classList.contains('meta-credential-copied')), true, 'a tap on the dots copies the password');
+  assert.equal(await editedNoteId(page), null, 'copying does not open the note');
+  assert.equal(await page.$eval(value, element => element.textContent.trim()), '••••••••', 'the dots stay after copying');
+  await page.tap(`${value} + .meta-value-buttons [data-value-action="show"]`);
+  await waitQuiet(page);
+  assert.equal(await page.$eval(value, element => element.textContent.trim()), 'phone-secret-42', 'the eye shows the password');
+  const bar = await box(page, '#phone-bar');
+  await page.touchscreen.tap(page.viewport().width / 2, bar.top - OUTSIDE_TAP_ABOVE_BAR_PX);
+  await waitQuiet(page);
+  assert.equal(await page.$eval(value, element => element.textContent.trim()), '••••••••', 'the next tap hides it again');
+  await search(page, '');
+}
+
+// Step 7 (§3): while a note is edited, ☰ offers Attach File…; the file picked (a photo, from the
+// camera or the library on a phone) attaches to the note as on the desktop.
+async function attachFileCase(page) {
+  await search(page, 'phonetest');
+  const noodle = await noteSelector(page, 'Phone noodle machine');
+  await tapNote(page, 'Phone noodle machine');
+  await page.tap('#phone-menu-button');
+  await page.waitForSelector('#phone-sheet [data-phone-attach]', {visible: true});
+  const [chooser] = await Promise.all([page.waitForFileChooser(), page.tap('#phone-sheet [data-phone-attach]')]);
+  const photo = join(tmpdir(), `phone-photo-${process.pid}.png`);
+  writeFileSync(photo, Buffer.from(ONE_PIXEL_PNG_BASE64, 'base64'));
+  await chooser.accept([photo]);
+  await page.waitForFunction(async () => {
+    const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return !state.isLoading && !state.isDirty && state.currentContent.includes('![[');
+  });
+  rmSync(photo);
+  await page.keyboard.press('Escape');
+  await waitQuiet(page);
+  await page.waitForFunction(selector => document.querySelector(`${selector} > .note-content img`) !== null, {}, noodle);
+  await search(page, '');
+}
+
 async function noMenuCase(page) {
   const selector = await noteSelector(page, 'Phone noodle machine');
   await page.$eval(`${selector} > .note-content`, element => {
@@ -624,7 +718,7 @@ export async function checkPhone(browser, page, origin) {
       ['☰ acts on the note', sheetNoteActionsCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
-      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['Reduce Motion and start', reduceMotionAndStartCase],
+      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
       ['no long-press menu', noMenuCase],
       // Last: it reloads the page.
       ['lock and sign out', signOutCase],

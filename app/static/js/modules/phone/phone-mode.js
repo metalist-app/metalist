@@ -4,6 +4,11 @@ import { escapeHtml } from '../html-escape.js';
 import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
 import { createNoteAtTop } from '../mode-manager/actions/note-actions.js';
+import { NotesAPI } from '../api-client.js';
+import { AiChatPanel } from '../ai-chat/ai-chat-panel-controller.js';
+import { showContextMenu } from '../context-menu/context-menu-service.js';
+import { actionRefreshAndMaybeSelect } from '../mode-manager/actions/ui-actions.js';
+import { searchQueryForNewNotes } from '../mode-manager/services/reference-page-edit-guard.js';
 import { actionDeselectNote } from '../mode-manager/actions/selection-actions.js';
 import { setFoldersTreeShown } from '../mode-manager/events/keyboard-events.js';
 import { isVirtualFoldersShown } from '../mode-manager/services/virtual-folders-service.js';
@@ -132,6 +137,9 @@ function noteActionsHtml() {
     if (!ModeContext.isEditing) return '';
     const rows = phoneNoteMenuRows(ModeContext.currentNoteId).map(({ action, label }) =>
         `<button type="button" class="phone-sheet-row" data-phone-note-action="${escapeHtml(action)}"><span>${escapeHtml(label)}</span></button>`);
+    // A photo attaches as a file does on the desktop: the phone's picker offers the camera or the
+    // photo library (§3, step 7).
+    rows.push('<button type="button" class="phone-sheet-row" data-phone-attach><span>Attach File…</span></button>');
     return `<div class="phone-sheet-note-actions">${rows.join('')}</div>`;
 }
 
@@ -216,6 +224,11 @@ function applyChoice(choice) {
 }
 
 function onSheetTap(event) {
+    if (event.target.closest('[data-phone-attach]') !== null) {
+        closeSheet();
+        void CommandPalette.attachFileToCurrentNote();
+        return;
+    }
     const noteAction = event.target.closest('[data-phone-note-action]');
     if (noteAction !== null) {
         const noteId = ModeContext.currentNoteId;
@@ -363,6 +376,34 @@ function onSwipeEnd(event) {
     void showScreen(order[next]);
 }
 
+// --- The AI's answers (§5): a tap opens Copy Response and Save as Note at the finger ---------
+
+// A menu, not a dialog: nothing dims, and it closes on a tap elsewhere or on picking. A link in an
+// answer opens instead.
+function onChatTap(event) {
+    if (!isPhone() || phoneState.screen !== SCREEN.AI || !(event.target instanceof Element)) return;
+    if (event.target.closest('a[href]') !== null) return;
+    const items = AiChatPanel.phoneAnswerMenuItems(event.target, (messageId) => { void saveAnswerAsNote(messageId); });
+    if (items.length === 0) return;
+    // On the next frame: the menu closes on a click elsewhere, and this tap's click is still going.
+    const position = { x: event.clientX, y: event.clientY };
+    window.requestAnimationFrame(() => showContextMenu({ items, position, onClose: null }));
+}
+
+// The answer as a new note at the top, with the current search's tags and the answer's own, as
+// copying and pasting it does on the desktop; then the notes, to see it (case 3, agreed 2026-11-28).
+async function saveAnswerAsNote(messageId) {
+    const answer = await AiChatPanel.responseAsNote(messageId);
+    await showScreen(SCREEN.NOTES);
+    await CommandGate.runWhenFree('phone.save_answer', async () => {
+        const note = await NotesAPI.createNote(null, searchQueryForNewNotes());
+        const created = await NotesAPI.getFloatingNote(note.id, '');
+        const tags = [created.notes[note.id].tags, answer.tags].filter((part) => part.trim() !== '').join(' ');
+        await NotesAPI.saveNote(note.id, answer.html, tags, note.revision, crypto.randomUUID());
+        await actionRefreshAndMaybeSelect({ context: 'phoneSaveAnswer' });
+    });
+}
+
 // --- Adding a note ---------------------------------------------------------------------
 
 // ＋ does what Enter does on the desktop with no note edited (phone-same-app.md §3): a blank
@@ -403,6 +444,7 @@ function installPhoneElements() {
     document.addEventListener('touchstart', onSwipeStart, { passive: true });
     document.addEventListener('touchend', onSwipeEnd, { passive: true });
     document.addEventListener('touchcancel', onSwipeCancel, { passive: true });
+    document.addEventListener('click', onChatTap);
     requireElement('phone-sheet-backdrop').addEventListener('click', closeSheet);
     requireElement('phone-sheet').addEventListener('click', onSheetTap);
 

@@ -104,3 +104,15 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 4. **Swiping on a wide table or code block:**
 
    Expected: it scrolls the table and doesn't switch screens.
+
+## Phone, steps 5–7: answers, passwords, photos
+
+1. **AI answers:** on an iPhone, tap an answer, then Save as Note.
+
+   Expected: the note is at the top with your search's tags and `@ai`. Copy Response pastes into another app.
+2. **Passwords:** tap the dots, then paste in another app.
+
+   Expected: the password pastes. The eye shows the password until your next tap.
+3. **Photos:** while editing, ☰ → Attach File… → Take Photo.
+
+   Expected: the photo shows in the note.

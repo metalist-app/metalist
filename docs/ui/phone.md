@@ -1,7 +1,7 @@
 # Phone
 
 On a touch screen under 640 px wide (a phone; a narrow window on a computer keeps the desktop layout, since 2026-11-19) MetaList becomes the notes on a smaller screen: a phone on the
-local Wi-Fi, opened from its home screen. **Being built (2026-11-28) step by step from** [phone-same-app.md](../ready-to-build/phone-same-app.md): steps 1 (editing), 2 (＋), 3 (the search bar) and 4 (the bar and the screens) are built; the rest below is still the prototype's. Desktop is unchanged. Built 2026-10-24 as a prototype,
+local Wi-Fi, opened from its home screen. **Being built (2026-11-28) step by step from** [phone-same-app.md](../ready-to-build/phone-same-app.md): all seven steps are built (2026-11-28). Desktop is unchanged. Built 2026-10-24 as a prototype,
 "blocked in": what is left is in [phone-later.md](../future-plans/phone-later.md). The decided
 mock: [phone-mocks.html](phone-mocks.html). Agreed, not built (2026-10-27): the phone becomes the desktop app on a smaller screen. It edits (tap a note to edit it, ☰ acts on it, ＋ is Enter), has search contexts, the folders and the AI chat each on a screen of its own (folders · notes · AI, sliding as the desktop's columns sit; bottom bar `folders · ☰ · ＋ · AI`, the button you came in with turning into an arrow back, settled 2026-11-28, §5b) ([phone-same-app.md](../ready-to-build/phone-same-app.md)). It stays signed in beside the desktop, each with its own screen, locked per root note like any view ([multi-view-editing.md](../design/multi-view-editing.md)).
 
@@ -27,7 +27,12 @@ Built 2026-11-28 (phone-same-app.md §5, §5a, §5b, step 4; cases agreed 2026-1
 - **Leaving the notes while editing** saves the note and leaves edit mode, as Escape does (decided 2026-11-28).
 - **Swipes** go the way the screens sit: a finger moving right brings the screen on the left. One that starts in a text field, in the menu sheet, or in something that scrolls sideways (a wide table) belongs to it.
 - **The slide** (0.25 s) is the one added motion (`docs/ui/interaction-principles.md`, principle 2); Reduce Motion makes it instant. The notes moved aside never widen the page.
-- Code: `phone-mode.js` (`showScreen`, the swipes), main.css's last block.
+- **An AI answer tapped** (step 5) opens a small menu at the finger: **Copy Response**, as the desktop's right-click has it, and **Save as Note**: the answer as a new note at the top, with the current search's tags and the answer's own (`@ai`, as copying and pasting it does on the desktop), then the notes slide in to show it, not opened for editing (decided 2026-11-28). A menu, not a dialog: nothing dims; a tap elsewhere closes it. A link in an answer opens instead (`AiChatPanel.phoneAnswerMenuItems`, `responseAsNote`).
+- Code: `phone-mode.js` (`showScreen`, the swipes, `onChatTap`), main.css's last block.
+
+## Passwords and photos
+- **Passwords** (step 6, phone-same-app.md §6) are the desktop's row and needed nothing of their own once a tap reached the desktop's handlers: eight dots, the lock, and the eye after them, faint and always there; a tap on the dots copies with the green flash and the dots stay; the eye shows the password until the next tap (`value-buttons-service.js`).
+- **Photos** (step 7, §3): while a note is edited, ☰ ends its note actions with **Attach File…**, the desktop's Attach File (`CommandPalette.attachFileToCurrentNote`); the phone's picker offers the camera or the photo library, and the photo goes into the note as a file does on the desktop.
 
 
 ## Tapping
@@ -61,5 +66,5 @@ Built 2026-11-28 (phone-same-app.md §3, step 2). ＋ does what Enter does on th
 ## Tests
 `BROWSER_TEST_SUITE=phone npm run test:browser` (`scripts/browser-phone-regressions.mjs`) at
 iPhone size with touch: first paint, layout, the search as text, a tap selecting a tag whole, the search contexts, tapping edits (switching, leaving), ☰'s note actions, the refused routes, the
-bar and the screens (folders, AI, the arrows, a folder tapped, ＋ and ☰ off the notes, leaving while editing, swipes, Reduce Motion), the sheet, ＋ adding a note, no long-press menu, Lock and Sign Out. Unit: `phone_search_terms`,
+bar and the screens (folders, AI, the arrows, a folder tapped, ＋ and ☰ off the notes, leaving while editing, swipes, Reduce Motion), the AI answer menu, passwords, attaching a photo, the sheet, ＋ adding a note, no long-press menu, Lock and Sign Out. Unit: `phone_search_terms`,
 `phone_startup`, and the login form's username (`test_login_page_first_paint.py`).

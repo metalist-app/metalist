@@ -952,6 +952,39 @@ class AiChatPanelController {
         });
     }
 
+    // The phone's menu for a tapped answer (phone-mode.js; phone-same-app.md §5): Copy Response, as
+    // the right-click menu has it, and Save as Note, which onSaveAsNote(messageId) carries out.
+    // None for anything but a completed answer or summary.
+    phoneAnswerMenuItems(target, onSaveAsNote) {
+        if (!(target instanceof Element) || typeof onSaveAsNote !== 'function') {
+            throw new Error('phoneAnswerMenuItems requires the tapped element and what Save as Note does');
+        }
+        if (!this._elements.messages.contains(target)) {
+            return [];
+        }
+        const copyableId = this._copyableResponseId(target);
+        if (copyableId === '') {
+            return [];
+        }
+        return [
+            { id: 'copy-ai-response', label: 'Copy Response', icon: 'copy', enabled: true, onSelect: () => void this._copyAssistantMessage(copyableId) },
+            { id: 'save-ai-response', label: 'Save as Note', icon: 'add_top', enabled: true, onSelect: () => onSaveAsNote(copyableId) },
+        ];
+    }
+
+    // An answer as a note, as Copy Response gets it: its HTML and its tags.
+    async responseAsNote(messageId) {
+        const clientId = ModeContext.clientId;
+        if (typeof clientId !== 'string' || clientId === '') {
+            throw new Error('An AI response as a note requires a client id');
+        }
+        const payload = await copyAiChatResponse({ messageId, clientId });
+        if (!payload || typeof payload.html !== 'string' || typeof payload.tags !== 'string') {
+            throw new Error('Copied AI response payload is malformed');
+        }
+        return { html: payload.html, tags: payload.tags };
+    }
+
     // The completed answer or summary under the pointer, which Copy Response copies;
     // '' for anything else.
     _copyableResponseId(target) {
