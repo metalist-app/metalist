@@ -724,6 +724,73 @@ async function imageBoundsCase(browser, page) {
 
 // A holder showing a source whose collapsed child has a child of its own: in
 // the file, the embedded child starts collapsed and its arrow folds it.
+// A link to a note that is in the exported page goes to it: the notes it sits in open, and it
+// comes into sight; a link to a note outside the page stays text (import-export-launch.md §6.7).
+const FILLER_NOTES = 40;
+
+async function linksInThePageCase(browser, page) {
+  const ids = await page.evaluate(async fillers => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const written = async (note, html) => { await NotesAPI.saveNoteAtCurrentRevision(note.id, html, ''); return note.id; };
+    const outside = await written(await NotesAPI.createNote(null, ''), '<p>Outside the export</p>');
+    const root = await written(await NotesAPI.createNote(null, ''), '<p>Linked page</p>');
+    const linker = await NotesAPI.createChild(root, '');
+    for (let index = 0; index < fillers; index += 1) await written(await NotesAPI.createChild(root, ''), `<p>Filler ${index}</p>`);
+    const parent = await written(await NotesAPI.createChild(root, ''), '<p>Folded parent</p>');
+    const target = await written(await NotesAPI.createChild(parent, ''), '<p>The target note</p>');
+    await written(linker, `<p>To the target: [[${target}]]</p><p>And away: [[${outside}]]</p>`);
+    await NotesAPI.setCollapsedBulk([parent], true);
+    return {outside, root, linker: linker.id, parent, target};
+  }, FILLER_NOTES);
+  await reloadApp(page);
+  const htmlText = await page.evaluate(async id => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, title: ''});
+    return blob.text();
+  }, ids.root);
+  const file = await browser.newPage();
+  try {
+    await file.setContent(htmlText, {waitUntil: 'load'});
+    const state = () => file.evaluate(ids => {
+      const links = [...document.querySelectorAll(`#note-${ids.linker} > .note-content:not(.note-content-collapsed) .note-reference-link-static`)];
+      const target = document.getElementById(`note-${ids.target}`).getBoundingClientRect();
+      return {
+        links: links.map(link => ({text: link.textContent.trim(), goes: link.classList.contains('note-reference-link-in-page'),
+          role: link.getAttribute('role'), cursor: getComputedStyle(link).cursor})),
+        parentFolded: document.getElementById(`note-${ids.parent}`).classList.contains('collapsed'),
+        targetInSight: target.height > 0 && target.top >= 0 && target.bottom <= window.innerHeight,
+        scrollY: window.scrollY,
+      };
+    }, ids);
+    const before = await state();
+    assert.deepEqual(before.links, [
+      {text: 'The target note', goes: true, role: 'link', cursor: 'pointer'},
+      {text: 'Outside the export', goes: false, role: null, cursor: 'default'},
+    ], 'a link to a note in the page goes there; one to a note outside it is text');
+    assert.deepEqual([before.parentFolded, before.targetInSight], [true, false], 'the target starts folded away, far down the page');
+    await file.click(`#note-${ids.linker} > .note-content:not(.note-content-collapsed) .note-reference-link-in-page`);
+    const after = await state();
+    assert.deepEqual([after.parentFolded, after.targetInSight], [false, true], 'pressing the link opens the note it is in and brings it into sight');
+    // Already in sight: pressing again moves nothing.
+    const linkAgain = await file.evaluate(ids => {
+      const again = document.createElement('p');
+      again.innerHTML = document.querySelector(`#note-${ids.linker} [data-ref-note-id="${ids.target}"]`).outerHTML;
+      document.querySelector(`#note-${ids.target} > .note-content`).appendChild(again);
+      return true;
+    }, ids);
+    assert.ok(linkAgain);
+    await file.click(`#note-${ids.target} > .note-content .note-reference-link-static`);
+    assert.equal((await state()).scrollY, after.scrollY, 'a note already in sight stays where it is');
+  } finally {
+    await file.close();
+  }
+  await page.evaluate(async ids => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    for (const id of ids) await NotesAPI.deleteNote(id);
+  }, [ids.root, ids.outside]);
+  await reloadApp(page);
+}
+
 async function exportedEmbedCase(browser, page) {
   const ids = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
@@ -879,6 +946,7 @@ export async function checkExportAndPrint(browser, page) {
   await reloadApp(page);
   await exportedFileCase(browser, page, ids);
   await exportedEmbedCase(browser, page);
+  await linksInThePageCase(browser, page);
   await exportPasswordsCase(browser, page, ids);
   // Stands in for the browser's print dialog, in the print frame only.
   const printDialog = await page.evaluateOnNewDocument(() => {

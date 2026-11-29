@@ -144,6 +144,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: the browser saves the PDF under its own name, and it opens. Exported again with the box unticked, the card only names the file.
 
+## Links in an HTML export
+
+1. **A link inside the export:** export as HTML a note whose child links to another of its children, one far down and inside a collapsed note. Open the file and press the link.
+
+   Expected: the collapsed note opens and the linked note comes into sight. A link to a note that was not exported is plain text.
+
 ## A folder of text files
 
 1. **`.txt` files alone:** Import… → Any folder, choose a folder holding only `.txt` files (a few paragraphs each), go on to the screen "How should your text files come in?", import with what is chosen.

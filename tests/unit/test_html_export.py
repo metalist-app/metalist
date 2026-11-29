@@ -1224,3 +1224,10 @@ def test_the_export_route_sends_a_download_with_its_files_as_it_is_made(monkeypa
         with pytest.raises(notes_route.HTTPException) as failure:
             notes_route.export_notes_html(_html_export_request(_DOWNLOAD_QUERY + refused))
         assert failure.value.status_code == 400
+
+
+def test_the_download_script_takes_a_link_to_a_note_in_the_page_there() -> None:
+    script = export_module._EXPORT_SCRIPT
+    assert "function goToNote(" in script and "note-reference-link-in-page" in script
+    # Marked when the page loads, from the reference each link sits in.
+    assert "document.querySelectorAll('.note-reference-link-static')" in script

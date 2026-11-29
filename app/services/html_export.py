@@ -107,6 +107,11 @@ html[data-theme="dark"] .html-export-body .note:not(.editing):not(.locked):hover
     cursor: pointer;
 }
 
+/* A link to a note that is in the page goes to it (the page's script marks these). */
+.html-export-body .note-reference-link-in-page {
+    cursor: pointer;
+}
+
 /* Collapsing (downloads): the first line rendered ahead replaces the text, and
    the children hide; expanded, the first line stays hidden. */
 .html-export-body .note > .note-content-collapsed {
@@ -327,11 +332,45 @@ function saveCarriedFile(card) {
   setTimeout(function () { URL.revokeObjectURL(address); }, 60000);
 }
 
+// A link to a note that is in this page goes to it (import-export-launch.md, 6.7): the notes it
+// sits in open first, and the page moves only when the note is not wholly in sight.
+function noteLinkedFrom(link) {
+  var reference = link.closest('[data-ref-note-id]');
+  return reference ? document.getElementById('note-' + reference.getAttribute('data-ref-note-id')) : null;
+}
+
+function goToNote(note) {
+  for (var holder = note.parentElement.closest('.note'); holder; holder = holder.parentElement.closest('.note')) {
+    if (holder.classList.contains('collapsed')) {
+      holder.classList.remove('collapsed');
+      showFolded(holder.querySelector(':scope > .note-collapse-toggle'), false);
+    }
+  }
+  var box = note.getBoundingClientRect();
+  if (box.top < 0 || box.bottom > window.innerHeight) {
+    note.scrollIntoView({ block: 'start' });
+  }
+}
+
+Array.prototype.forEach.call(document.querySelectorAll('.note-reference-link-static'), function (link) {
+  if (noteLinkedFrom(link)) {
+    link.classList.add('note-reference-link-in-page');
+    link.setAttribute('role', 'link');
+    link.setAttribute('tabindex', '0');
+  }
+});
+
 document.addEventListener('keydown', function (event) {
   var card = event.target.closest('.note-file-reference-link-static[data-export-file]');
   if (card && (event.key === 'Enter' || event.key === ' ')) {
     event.preventDefault();
     saveCarriedFile(card);
+    return;
+  }
+  var noteLink = event.target.closest('.note-reference-link-in-page');
+  if (noteLink && event.key === 'Enter') {
+    event.preventDefault();
+    goToNote(noteLinkedFrom(noteLink));
   }
 });
 
@@ -339,6 +378,11 @@ document.addEventListener('click', function (event) {
   var carried = event.target.closest('.note-file-reference-link-static[data-export-file]');
   if (carried) {
     saveCarriedFile(carried);
+    return;
+  }
+  var noteLink = event.target.closest('.note-reference-link-in-page');
+  if (noteLink) {
+    goToNote(noteLinkedFrom(noteLink));
     return;
   }
   var toggle = event.target.closest('.note-collapse-toggle');
