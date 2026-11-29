@@ -66,7 +66,7 @@ In rough priority order:
 3. **Vault names and vault launching are public** ✓ (`/auth/login-namespaces`, `/auth/login-namespaces/open`, `/namespace-deleted/open` in `PUBLIC_EXACT_PATHS`).
    - On `self-hosted`, hide the list until signed in, or require the setup code.
    - On `hosted`, the account login sits in front of everything.
-4. **Terminal prompts at startup** (`_prompt_for_missing_namespace_launch_profiles`, `input()` in `main.py`). Never prompt outside `personal`: assign or fail with a clear message.
+4. **Terminal prompts at startup** (`_prompt_for_missing_namespace_launch_profiles`, `input()` in `main.py`). Never prompt outside `personal`: assign or fail with a clear message. **Built 2026-11-29:** outside `personal` a vault with no saved ports gets the suggested ones, as `default` always did, and the startup says so; `personal` still asks.
 5. **"Today" is the server's day** ✓. It's used by `local_today()` (`root_date_filter.py`), day groups (`root_sorting.py`), search-history dates (`search_history.py`) and export filenames (`html_export.py`). A cloud server runs in UTC.
    - Use the browser's time zone for everything a person sees, in **all** profiles; it helps personal users who travel too.
    - Reminders already take the client's offset.

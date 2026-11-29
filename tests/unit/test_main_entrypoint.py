@@ -739,6 +739,25 @@ def test_shell_execution_enabled_notice_is_concise(capsys) -> None:
     assert output == " @shell enabled for authenticated loopback clients (this launch only)\n"
 
 
+@pytest.mark.parametrize("deployment", ["self-hosted", "hosted"])
+def test_a_server_outside_personal_never_asks_for_ports(monkeypatch, deployment: str) -> None:
+    # deployment-profiles.md §3 item 4: a server may have no terminal; it saves the suggestion.
+    calls: list[object] = []
+    missing = {"namespace": "work", "has_launch_profile": False, "default_profile": {"namespace": "work", "port": 8010, "https_port": 8453}}
+    catalogs = iter([{"namespaces": [missing]}, {"namespaces": [{**missing, "has_launch_profile": True}]}])
+    monkeypatch.setattr(main_entrypoint, "build_namespace_catalog", lambda *, environ, current_namespace: next(catalogs))
+    monkeypatch.setattr(main_entrypoint, "save_namespace_launch_profile", lambda **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(builtins, "input", lambda prompt: (_ for _ in ()).throw(AssertionError("a server must not prompt")))
+    monkeypatch.setattr(builtins, "print", lambda text: calls.append(text))
+
+    main_entrypoint._prompt_for_missing_namespace_launch_profiles(environ={"METALIST_DEPLOYMENT": deployment})
+
+    assert calls == [
+        "Vault work has no saved launch profile. Saving suggested default ports.",
+        {"namespace": "work", "port": 8010, "https_port": 8453, "mcp_port": None},
+    ]
+
+
 def test_prompt_for_missing_namespace_launch_profiles_auto_saves_default_ports(monkeypatch) -> None:
     calls: list[object] = []
     catalog_calls = {"count": 0}
