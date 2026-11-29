@@ -27,7 +27,10 @@ const RENAMED = [
     ['app/static/js/modules/modals/ai-agent-settings-modal.js', 'Save key', 'Save Key'],
     ['app/static/js/modules/modals/ontology-modal.js', "confirmLabel: 'Delete tag'", "confirmLabel: 'Delete Tag'"],
     ['app/static/js/modules/modals/ontology-modal.js', 'Delete tag…', 'Delete Tag…'],
-    ['app/static/js/modules/ai-chat/confirmation-card.js', "'Yes'", "'Apply'"],
+    ['app/static/js/modules/ai-chat/confirmation-card.js', "'Yes'", 'question.confirmLabel'],
+    // The confirmation's words come with it (Apply, or Go Ahead before a large send).
+    ['app/services/agent/tagging_run.py', '"confirm_label": "Yes"', '"confirm_label": "Apply"'],
+    ['app/services/agent/agent_loop.py', '_GO_AHEAD = "Go ahead"', '_GO_AHEAD = "Go Ahead"'],
     ['app/static/js/modules/ai-chat/proposal-menu.js', '>Close</button>', "label: 'Cancel'"],
     ['app/templates/index.html', '>OK</button>', '>Log In</button>'],
 ];

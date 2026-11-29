@@ -70,7 +70,7 @@ def _note(note_id: str, parent_id: str | None, previous_id: str | None, *, conte
 def _boundary(*blacklist_tags: str) -> CloudPrivacyBoundary:
     return CloudPrivacyBoundary(provider="openai", apply_cloud_policy=True, policy=CloudPrivacyPolicy(
         whitelist_tags=(), whitelist_phrases=(), blacklist_tags=blacklist_tags, blacklist_phrases=(),
-    ))
+    ), sends_file_text=False, warns_above_bytes=0)
 
 
 def _policy(*blacklist_tags: str) -> dict[str, str]:

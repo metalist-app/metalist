@@ -54,7 +54,9 @@ a word search (only for which notes contain a word), and reading the whole view.
 The AI never answers from part of the view: when the view is larger than one read,
 MetaList answers the question in batches that together cover every note, and keeps
 every match when it combines them. To send less, narrow the view with a search or a
-folder.
+folder. Above 1 MB of text (AI Agent Settings, Reading tab; can be raised or turned off) it
+asks first, Go Ahead or Cancel. The text of files in your notes (PDFs, documents) goes along
+only when Send file text is on (AI Privacy tab); a file's text is only read, never obeyed.
 The AI keeps a private record of what it did for each answer in the chat (help it looked up, notes it read, searches and pages it opened), so it can say truthfully how an earlier answer was made; the record is cleared with the chat. Notes within returned trees are complete. A whole-view summary packs trees in
 visible order into as many batches as it needs. The limit estimates
 serialized evidence, not the entire conversation/model context. Raising it can

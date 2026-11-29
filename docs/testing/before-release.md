@@ -140,3 +140,9 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 2. **Tagging:** ask "suggest tags for these notes".
 
    Expected: one card asks Existing / New / Both (your last answer chosen) and Tag all N; no "Use first … only". Ask "suggest new tags for these" and it asks nothing.
+3. **File text:** with Send file text off (AI Agent Settings, Privacy), ask about what's inside a PDF in a note.
+
+   Expected: the AI says it can't see file text and points to the switch. Turn it on (the notice under it shows), ask again: it answers from the PDF.
+4. **The warning:** in a view with more than 1 MB of text, ask the AI a question about the notes.
+
+   Expected: "This is a very large request. It will send about N MB of text to …" with Go Ahead and Cancel; Cancel sends nothing. Untick the setting (Reading tab) and it doesn't ask.

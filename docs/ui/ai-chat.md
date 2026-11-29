@@ -281,10 +281,18 @@ Tagging batches use the same limit; there is no separate tagging window.
     holds the API key (saved, changed or removed at once, apart from Save: "Key saved,
     encrypted in this vault" or "Key saved for this session") and a **Usage and billing**
     link to the provider's own page.
-  - **Privacy**: the privacy rules (below).
+  - **Privacy**: the privacy rules (below), and **Send file text** (built 2026-11-29, off until
+    turned on): the text of PDFs, documents and other files in the notes the AI can see goes
+    with those notes; turned on, it says "The text of files in the notes the AI can see will be
+    sent to the AI provider you chose." Off, the AI says in a sentence when a question needs a
+    file's contents and points here.
   - **Reading**: **Web access**, three segments, Off / Links in your notes / Any public
-    page, each explained in its tooltip; and **Model window used**, a percentage, with a `?`
-    whose tooltip explains it.
+    page, each explained in its tooltip; **Model window used**, a percentage, with a `?`
+    whose tooltip explains it; and **Warn before sending more than [1] MB of text** (built
+    2026-11-29; untick for never): above it, before the view's text is sent, the chat asks
+    "This is a very large request. It will send about 18 MB of text to OpenAI, on your own
+    account. To send less, narrow the view with a search or a folder." with **Go Ahead** and
+    Cancel. Cancel sends nothing.
   - `AI Agent Settings…` opens on Keys, and `Cloud AI Privacy…` on Privacy with the cursor in
     its first rule field. (**Tags the AI may propose**, `pref.ai.tagging.vocabulary`, and the
     `AI Tagging Vocabulary…` command went 2026-11-29: each tagging run asks which tags.)

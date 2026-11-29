@@ -101,8 +101,7 @@ def _snapshot(*, oversized_first_root: bool) -> ScopedSearchSnapshot:
         note_records_at_send=MappingProxyType({}),
         disclosable_search_query=_descriptor().search_query, date_filter=None, file_filter=None,
         preparation_ms=0.0, text_extraction=TextExtractionMeter.start(),
-        selected_note=NO_SELECTED_NOTE,
-    )
+        selected_note=NO_SELECTED_NOTE, warns_above_bytes=0)
 
 
 def test_single_payload_contains_full_nested_notes_without_per_note_limit() -> None:

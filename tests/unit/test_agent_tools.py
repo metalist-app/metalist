@@ -20,7 +20,7 @@ from app.services.agent.retrieval_settings import AgentRetrievalSettings
 from app.services.agent.skill_settings import DEFAULT_AGENT_SKILLS
 from app.services.agent.skills import load_skill
 from app.services.agent.web_capabilities import WebUrlCapabilitySet
-from app.services.agent.scope import NoteText
+from app.services.agent.scope import NO_FILES_SENT, NoteText
 from app.services.agent.web_actions import NoteTextGuard
 from app.services.agent.web_evidence import web_evidence_store
 from app.services.agent.web_fetch import WebPageFetchResult
@@ -341,7 +341,7 @@ def _view_needing_extraction() -> ToolContext:
     notes = {
         note_id: replace(note, note_text=NoteText.from_html(
             content_html=note.content_text, kept_text=note.content_text, tags_text=note.explicit_tags_text,
-            meter=snapshot.text_extraction))
+            meter=snapshot.text_extraction, files=NO_FILES_SENT))
         for note_id, note in snapshot.notes_by_id.items()
     }
     return _context(snapshot=replace(snapshot, notes_by_id=MappingProxyType(notes)), max_tokens=50_000,

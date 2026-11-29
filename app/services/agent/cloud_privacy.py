@@ -22,6 +22,14 @@ from app.services.ai_catalog import AI_CATALOG
 
 
 CLOUD_PRIVACY_POLICY_PREFERENCE_KEY = "pref.ai.cloud_privacy_policy"
+# "true" sends the text of a visible note's files with it; absent or "false", none.
+FILE_TEXT_PREFERENCE_KEY = "pref.ai.send_file_text"
+_FILE_TEXT_ON = "true"
+# AI Agent Settings' "Warn before sending more than [1] MB of text" (ai-reads-whole-view.md §4):
+# whole megabytes, 0 for never; 1 until changed.
+SEND_WARNING_PREFERENCE_KEY = "pref.ai.warn_above_mb"
+DEFAULT_WARN_ABOVE_MB = 1
+BYTES_PER_MB = 1_000_000
 # Every provider MetaList offers is a cloud provider (ai_catalog.py).
 _CLOUD_PROVIDERS = frozenset(AI_CATALOG)
 _SUPPORTED_PROVIDERS = frozenset(AI_CATALOG)
@@ -43,6 +51,11 @@ class CloudPrivacyBoundary:
     provider: str
     apply_cloud_policy: bool
     policy: CloudPrivacyPolicy
+    # The text of files in the notes the AI may see goes with them (the AI Privacy tab's switch,
+    # off until turned on: ai-reads-whole-view.md §2).
+    sends_file_text: bool
+    # Above this many bytes of note text in one request, the user is asked first (§4); 0 never asks.
+    warns_above_bytes: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,10 +105,16 @@ def resolve_cloud_privacy_boundary(
     policy = EMPTY_CLOUD_PRIVACY_POLICY
     if CLOUD_PRIVACY_POLICY_PREFERENCE_KEY in preferences:
         policy = parse_cloud_privacy_policy_preference(preferences[CLOUD_PRIVACY_POLICY_PREFERENCE_KEY])
+    sends_file_text = FILE_TEXT_PREFERENCE_KEY in preferences and preferences[FILE_TEXT_PREFERENCE_KEY] == _FILE_TEXT_ON
+    warn_above_mb = DEFAULT_WARN_ABOVE_MB
+    if SEND_WARNING_PREFERENCE_KEY in preferences:
+        warn_above_mb = int(preferences[SEND_WARNING_PREFERENCE_KEY])
     return CloudPrivacyBoundary(
         provider=provider,
         apply_cloud_policy=is_cloud_inference_provider(provider),
         policy=policy,
+        sends_file_text=sends_file_text,
+        warns_above_bytes=warn_above_mb * BYTES_PER_MB,
     )
 
 

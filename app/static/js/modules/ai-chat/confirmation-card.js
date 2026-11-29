@@ -46,7 +46,7 @@ export function showConfirmationCard({ event, host, signal }) {
     // Cancel, then the main action rightmost (docs/ui/modals.md, "Dialog and menu conventions").
     const yes = document.createElement('button');
     yes.type = 'button';
-    yes.textContent = 'Apply';
+    yes.textContent = question.confirmLabel;
     yes.dataset.answer = 'yes';
     const no = document.createElement('button');
     no.type = 'button';

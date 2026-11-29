@@ -87,7 +87,7 @@ def _boundary(*, blacklist_tags: tuple[str, ...], whitelist_tags: tuple[str, ...
     return CloudPrivacyBoundary(provider="openai", apply_cloud_policy=True, policy=CloudPrivacyPolicy(
         whitelist_tags=whitelist_tags, whitelist_phrases=(), blacklist_tags=blacklist_tags,
         blacklist_phrases=("secret plan",),
-    ))
+    ), sends_file_text=False, warns_above_bytes=0)
 
 
 def _draft_reason(note_id: str, *, tags: str, content: str, boundary: CloudPrivacyBoundary) -> str:

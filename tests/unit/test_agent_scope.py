@@ -173,6 +173,7 @@ def _local_privacy_boundary() -> CloudPrivacyBoundary:
         provider="openai",
         apply_cloud_policy=False,
         policy=EMPTY_CLOUD_PRIVACY_POLICY,
+        sends_file_text=False, warns_above_bytes=0,
     )
 
 
@@ -181,6 +182,7 @@ def _cloud_privacy_boundary(policy: CloudPrivacyPolicy) -> CloudPrivacyBoundary:
         provider="openai",
         apply_cloud_policy=True,
         policy=policy,
+        sends_file_text=False, warns_above_bytes=0,
     )
 
 

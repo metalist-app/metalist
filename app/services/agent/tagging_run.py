@@ -250,7 +250,7 @@ class TaggingRun:
                    "label": f"{verb} {count} {matching} across {len(changes)} notes in {scope_label}?",
                    # Asked inside the operation: every other change is refused until it ends
                    # (bulk_operation.py), so the page holds the rest of the app meanwhile.
-                   "items": [], "blocks_changes": True}
+                   "items": [], "blocks_changes": True, "confirm_label": "Apply"}
             if await answer == "no":
                 async for event in self.finish("Cancelled. No proposals changed.", False, ()):
                     yield event

@@ -120,8 +120,7 @@ def _snapshot(*, large_tail: bool) -> ScopedSearchSnapshot:
         disclosable_search_query=_descriptor().search_query,
         date_filter=None, file_filter=None,
         preparation_ms=0.0, text_extraction=TextExtractionMeter.start(),
-        selected_note=NO_SELECTED_NOTE,
-    )
+        selected_note=NO_SELECTED_NOTE, warns_above_bytes=0)
 
 
 # How long a batch waits for the one it finishes after; longer means it never will.
@@ -453,8 +452,7 @@ def _summary_snapshot(root_count: int) -> ScopedSearchSnapshot:
         disclosable_search_query=_descriptor().search_query,
         date_filter=None, file_filter=None,
         preparation_ms=0.0, text_extraction=TextExtractionMeter.start(),
-        selected_note=NO_SELECTED_NOTE,
-    )
+        selected_note=NO_SELECTED_NOTE, warns_above_bytes=0)
 
 
 def _multi_batch_summary_snapshot() -> ScopedSearchSnapshot:
@@ -971,8 +969,7 @@ def _structural_root_summary_snapshot(root_count: int) -> ScopedSearchSnapshot:
         disclosable_search_query=_descriptor().search_query,
         date_filter=None, file_filter=None,
         preparation_ms=0.0, text_extraction=TextExtractionMeter.start(),
-        selected_note=NO_SELECTED_NOTE,
-    )
+        selected_note=NO_SELECTED_NOTE, warns_above_bytes=0)
 
 
 def test_staged_summary_asks_once_to_correct_structural_placeholder_citations() -> None:

@@ -55,6 +55,10 @@ COPIED_NOTE_PREFERENCE_KEY = "pref.copied_note_id"
 _ALLOWED_CLIENT_PREFERENCES = {
     "pref.ai.tagging.vocabulary": {"existing", "new"},
     "pref.ai.tagging.focus": {"existing", "new", "both"},
+    # The AI Privacy tab's Send file text (ai-reads-whole-view.md §2).
+    "pref.ai.send_file_text": {"true", "false"},
+    # Warn before sending more than this many MB of text (0: never), §4.
+    "pref.ai.warn_above_mb": "whole_number",
     "pref.show_note_tags": {"true", "false"},
     "pref.show_tab_ui": {"true", "false"},
     "pref.show_search_results_count": {"true", "false"},

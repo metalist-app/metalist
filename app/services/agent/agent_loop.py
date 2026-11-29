@@ -56,6 +56,7 @@ from app.services.agent.web_evidence import citation_references_for_pages
 from app.services.agent.web_evidence import web_evidence_store
 from app.services.bulk_operation import bulk_operation_guard
 from app.services.agent.citation_tokens import ShortCitationTranslator
+from app.services.agent.cloud_privacy import BYTES_PER_MB
 from app.services.agent.note_aliases import NoteAliases
 from app.services.agent.execution_errors import AgentExecutionError
 from app.services.agent.action_log import describe_action
@@ -63,6 +64,14 @@ from app.services.agent.ai_send import send_tool_turn
 from app.utils.time_units import MS_PER_SECOND
 
 
+# The warning before a very large send (ai-reads-whole-view.md §4): its words, and 0 for never.
+NEVER_WARNS = 0
+_TEXT_ENCODING = "utf-8"
+_LARGE_SEND_LABEL = ("This is a very large request. It will send about {megabytes} MB of text to {provider}, on your own "
+                     "account. To send less, narrow the view with a search or a folder.")
+_GO_AHEAD = "Go Ahead"
+_NOTHING_SENT = "Nothing was sent. To send less, narrow the view with a search or a folder."
+WHOLE_VIEW_OPERATION_NAMES = frozenset({"summarize_view", "propose_tag_generation"})
 READ_VIEW_NOTES_TOOL_NAME = READ_VIEW_NOTES_TOOL.name
 SUMMARIZE_VIEW_TOOL_NAME = SUMMARIZE_VIEW_TOOL.name
 MAX_AGENT_TURNS = 8
@@ -97,6 +106,8 @@ class AgentLoopState:
         # Note text shown to the model, and full-mode addresses the user approved.
         self.note_text_parts: list[str] = [selected_note_text]
         self.approved_urls: set[str] = set()
+        # Whether sending the whole view was asked about in this answer (ai-reads-whole-view.md §4).
+        self.is_large_send_settled = False
         # The latest model request's make-up (request_tokens.py), for the history meter.
         self.last_request: dict[str, int] = {}
 
@@ -259,6 +270,18 @@ class AgentLoopMixin:
                 self._trace_store.complete_run(session_key=run.session_key, run_id=run.run_id)
                 yield state.done_event()
                 return
+            if not state.is_large_send_settled and self._sends_whole_view(calls=turn["calls"], tools=tools):
+                # A very large send is asked about first, once (ai-reads-whole-view.md §4).
+                state.is_large_send_settled = True
+                approved: list[bool] = []
+                async for event in self._confirm_large_send(run=run, snapshot=snapshot, approved=approved,
+                                                            input_tokens=estimate_tool_conversation_tokens(messages)):
+                    yield event
+                if not approved[0]:
+                    yield state.content_event(self._separator(state) + _NOTHING_SENT)
+                    self._trace_store.complete_run(session_key=run.session_key, run_id=run.run_id)
+                    yield state.done_event()
+                    return
             answered_without_operation = False
             for operation in self._lone_operation_calls(turn["calls"]):
                 parsed = parse_tool_call(name=operation["name"], arguments=operation["arguments"], tools=tools)
@@ -326,6 +349,44 @@ class AgentLoopMixin:
             else:
                 failed_turns = 0
         raise AssertionError("The agent loop always ends on its last turn")
+
+    @staticmethod
+    def _sends_whole_view(*, calls: list[dict[str, str]], tools) -> bool:
+        """Whether a call sends the whole view: reading it, summarizing it or tagging it."""
+        for call in calls:
+            if call["name"] in WHOLE_VIEW_OPERATION_NAMES:
+                return True
+            if call["name"] != READ_VIEW_NOTES_TOOL_NAME:
+                continue
+            parsed = parse_tool_call(name=call["name"], arguments=call["arguments"], tools=tools)
+            if isinstance(parsed, ReadViewNotesArguments) and not parsed.note_ids:
+                return True
+        return False
+
+    async def _confirm_large_send(self, *, run, snapshot, approved: list[bool], input_tokens: int):
+        """Above the user's threshold (0: never), ask before the view's text is sent: how many MB,
+        to which provider, on their own account, and how to send less."""
+        if snapshot.warns_above_bytes == NEVER_WARNS:
+            approved.append(True)
+            return
+        total_bytes = await read_notes_off_request_loop(snapshot=snapshot, read_notes=lambda: sum(
+            len(snapshot.notes_by_id[note_id].content_text.encode(_TEXT_ENCODING)) for note_id in snapshot.ordered_note_ids
+        ))
+        if total_bytes <= snapshot.warns_above_bytes:
+            approved.append(True)
+            return
+        megabytes = max(1, round(total_bytes / BYTES_PER_MB))
+        with bulk_operation_guard.ask(run.session_key, ("yes", "no")) as (question_id, answer):
+            yield self._status_event("confirmation", "started", "Waiting for your confirmation",
+                                     approx_input_tokens=input_tokens)
+            yield {"type": "bulk_question", "question_id": question_id, "kind": "change_confirmation",
+                   "label": _LARGE_SEND_LABEL.format(megabytes=megabytes, provider=self._provider_label),
+                   "items": [], "blocks_changes": False, "confirm_label": _GO_AHEAD}
+            choice = await answer
+        approved.append(choice == "yes")
+        yield self._status_event("confirmation", "completed",
+                                 {True: "Sending the view", False: "Nothing sent"}[approved[0]],
+                                 approx_input_tokens=input_tokens)
 
     async def _reads_more_than_fits(self, *, run, calls: list[dict[str, str]], tools, snapshot) -> bool:
         """Whether a call reads the whole view (read_view_notes with no note ids) and the view
@@ -536,7 +597,7 @@ class AgentLoopMixin:
             yield {"type": "bulk_question", "question_id": question_id, "kind": "change_confirmation",
                    "label": ("Open these web addresses? They include words from your notes that you "
                              "did not type, so a web page may be trying to send your notes elsewhere."),
-                   "items": list(urls), "blocks_changes": False}
+                   "items": list(urls), "blocks_changes": False, "confirm_label": "Apply"}
             choice = await answer
         approved.append(choice == "yes")
         yield self._status_event("confirmation", "completed",

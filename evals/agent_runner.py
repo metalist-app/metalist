@@ -124,7 +124,7 @@ def build_snapshot(case: AgentCase, *, session_key: str) -> ScopedSearchSnapshot
         note_records_at_send=MappingProxyType({}),
         disclosable_search_query=descriptor.search_query, date_filter=None, file_filter=None,
         selected_note=selected_note_context(case.selected_note),
-        preparation_ms=0.0, text_extraction=TextExtractionMeter.start(),)
+        preparation_ms=0.0, text_extraction=TextExtractionMeter.start(), warns_above_bytes=0)
 
 
 def _page_result(url: str) -> WebPageFetchResult:
@@ -191,7 +191,7 @@ class _RecordingTagging:
             choices = tuple(_ANSWERS[kind].values())
             question_id, answer = guard.question(choices)
             question = {"type": "bulk_question", "question_id": question_id, "kind": kind,
-                        "label": "Fixture tag operation", "items": []}
+                        "label": "Fixture tag operation", "items": [], "blocks_changes": False, "confirm_label": "Apply"}
             if kind == "tag_scope_confirmation":
                 question |= {"root_count": 1, "batch_count": 1, "focus": "existing"}
             yield question

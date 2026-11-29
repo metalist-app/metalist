@@ -4122,6 +4122,12 @@ details.ai-chat-thinking > .ai-chat-thinking-heading {
     width: 80px;
 }
 
+/* Warn before sending more than [n] MB of text (ai-reads-whole-view.md §4). */
+#ai-agent-settings-modal .ai-settings-check > .ai-settings-mb {
+    margin: 0;
+    width: 64px;
+}
+
 .ai-agent-settings-modal-content input[type="text"],
 .ai-agent-settings-modal-content input[type="password"],
 .ai-agent-settings-modal-content input[type="number"],

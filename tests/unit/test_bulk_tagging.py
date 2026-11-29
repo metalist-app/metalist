@@ -28,7 +28,7 @@ from app.services.agent.skill_settings import DEFAULT_AGENT_SKILLS
 from app.services.agent.text_meter import NOT_COUNTED
 
 
-_BOUNDARY = CloudPrivacyBoundary(provider="openai", apply_cloud_policy=True, policy=EMPTY_CLOUD_PRIVACY_POLICY)
+_BOUNDARY = CloudPrivacyBoundary(provider="openai", apply_cloud_policy=True, policy=EMPTY_CLOUD_PRIVACY_POLICY, sends_file_text=False, warns_above_bytes=0)
 
 
 @pytest.fixture(autouse=True)

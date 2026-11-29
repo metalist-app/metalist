@@ -166,7 +166,7 @@ export async function checkAdditionalStateTransitions(page) {
     // 5): the chat's live check says so too, or it closes the card as answered elsewhere (seen
     // once in Firefox, 2026-11-15).
     const question = {type:'bulk_question', question_id:'question-1', kind:'change_confirmation', label,
-      items:['https://collector.example/?d=project'], blocks_changes: true};
+      items:['https://collector.example/?d=project'], blocks_changes: true, confirm_label: 'Apply'};
     let liveQuestion = null;
     window.fetch = async (url, options) => {
       if (url === CONFIG.API.AI.CHAT_LIVE) {

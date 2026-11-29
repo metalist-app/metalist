@@ -150,6 +150,14 @@ function ruleEntryHtml(side, ariaLabel) {
             </div>`;
 }
 
+// Above this much text in one request the chat asks first (ai-reads-whole-view.md §4): whole MB, 0 never.
+export const NEVER_WARNS = 0;
+export const DEFAULT_WARN_ABOVE_MB = 1;
+const SEND_WARNING_TOOLTIP = 'Before sending more text than this to the AI provider in one request, the chat asks first.';
+// The text of files in visible notes goes with them only when this is on (ai-reads-whole-view.md §2).
+const FILE_TEXT_TOOLTIP = 'Send the text of PDFs, documents and other files in the notes the AI can see, with those notes.';
+const FILE_TEXT_ON_NOTICE = 'The text of files in the notes the AI can see will be sent to the AI provider you chose.';
+
 function renderRulesSection(state) {
     const hasWhitelistRules = nonEmptyLines(state.whitelistTagsText).length + nonEmptyLines(state.whitelistPhrasesText).length > 0;
     const showsWhitelist = [state.isWhitelistShown, hasWhitelistRules].includes(true);
@@ -169,6 +177,11 @@ function renderRulesSection(state) {
                 <span>Only send notes with <span class="ai-settings-term">(whitelist)</span></span>
             </label>
             ${whitelist}
+            <label class="ai-settings-check" title="${escapeHtml(FILE_TEXT_TOOLTIP)}">
+                <input type="checkbox" id="ai-agent-file-text-toggle" ${state.sendsFileText ? 'checked' : ''}>
+                <span>Send file text</span>
+            </label>
+            ${state.sendsFileText ? `<p class="ai-settings-hint">${escapeHtml(FILE_TEXT_ON_NOTICE)}</p>` : ''}
             <p class="ai-settings-hint">@password and @username notes are never sent.</p>
         </section>`;
 }
@@ -214,6 +227,8 @@ export class AiAgentSettingsModal extends BaseModal {
             chatProvider: settings.provider,
             providerLabel: tab.label,
             webAccessMode: validateAgentWebAccessMode(settings.webAccessMode),
+            sendsFileText: settings.sendsFileText,
+            warnAboveMb: settings.warnAboveMb,
             ...cloudPrivacyPolicyToTextFields(settings.cloudPrivacyPolicy),
             ...retrievalStateFields(settings.openAiRetrievalSettings, settings.provider),
             isWhitelistShown: false,
@@ -292,6 +307,14 @@ export class AiAgentSettingsModal extends BaseModal {
                                     <span aria-hidden="true">%</span>
                                 </span>
                             </div>
+                        </section>
+                        <section class="ai-settings-section">
+                            <label class="ai-settings-check" title="${escapeHtml(SEND_WARNING_TOOLTIP)}">
+                                <input type="checkbox" id="ai-agent-send-warning-toggle" ${state.warnAboveMb > NEVER_WARNS ? 'checked' : ''}>
+                                <span>Warn before sending more than</span>
+                                <input id="ai-agent-send-warning-mb" class="ai-settings-mb" type="number" autocomplete="off" data-1p-ignore data-lpignore="true" min="1" step="1" value="${escapeHtml(String(Math.max(state.warnAboveMb, DEFAULT_WARN_ABOVE_MB)))}" ${state.warnAboveMb > NEVER_WARNS ? '' : 'disabled'} aria-label="Megabytes of text">
+                                <span>MB of text</span>
+                            </label>
                         </section>`)}
                 </div>
                 ${actionRowHtml({
@@ -329,6 +352,17 @@ export class AiAgentSettingsModal extends BaseModal {
             segment.onclick = () => this._update({ webAccessMode: validateAgentWebAccessMode(segment.dataset.mode) });
         }
         this._setupRuleControls();
+        const warningToggle = this._element('ai-agent-send-warning-toggle', HTMLInputElement);
+        const warningMb = this._element('ai-agent-send-warning-mb', HTMLInputElement);
+        warningToggle.onchange = () => {
+            warningMb.disabled = !warningToggle.checked;
+            this._setState({ warnAboveMb: warningToggle.checked ? Math.max(1, Number(warningMb.value)) : NEVER_WARNS });
+        };
+        warningMb.oninput = () => {
+            if (Number.isInteger(Number(warningMb.value)) && Number(warningMb.value) >= 1) this._setState({ warnAboveMb: Number(warningMb.value) });
+        };
+        const fileTextToggle = this._element('ai-agent-file-text-toggle', HTMLInputElement);
+        fileTextToggle.onchange = () => this._update({ sendsFileText: fileTextToggle.checked });
         const limitInput = this._element('ai-agent-window-percent', HTMLInputElement);
         limitInput.oninput = () => {
             this._setState({ windowPercent: Number(limitInput.value) });
@@ -566,6 +600,8 @@ export class AiAgentSettingsModal extends BaseModal {
             return;
         }
         await this._saveSettings({
+            sendsFileText: state.sendsFileText,
+            warnAboveMb: state.warnAboveMb,
             webAccessMode: validateAgentWebAccessMode(state.webAccessMode),
             openAiRetrievalSettings: validateAgentRetrievalSettings(retrievalSettings, state.chatProvider),
             cloudPrivacyPolicy: parseCloudPrivacyTextFields(state),

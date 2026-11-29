@@ -13,7 +13,7 @@ from app.services.agent.inference import InferenceContextWindow
 from app.services.agent.menu_actions import MenuResult, menu_action_store
 from app.services.agent.prompt_settings import DEFAULT_AGENT_PROMPTS
 from app.services.agent.retrieval_settings import AgentRetrievalSettings
-from app.services.agent.scope import SelectedNoteContext, SelectedTreeNote
+from app.services.agent.scope import NO_FILES_SENT, SelectedNoteContext, SelectedTreeNote
 from app.services.agent.skill_settings import DEFAULT_AGENT_SKILLS
 from app.services.agent.tool_calling import validate_tool_conversation
 from app.services.agent.scope import NoteText
@@ -581,7 +581,7 @@ def _html_backed_snapshot():
     notes = {
         note_id: replace(note, note_text=NoteText.from_html(
             content_html=f"<p>{note.content_text}</p>", kept_text=note.content_text,
-            tags_text=note.explicit_tags_text, meter=meter))
+            tags_text=note.explicit_tags_text, meter=meter, files=NO_FILES_SENT))
         for note_id, note in base.notes_by_id.items()
     }
     return replace(base, notes_by_id=MappingProxyType(notes), text_extraction=meter)
@@ -650,3 +650,51 @@ def test_a_view_that_fits_is_read_as_asked(monkeypatch) -> None:
 
 def test_reading_named_notes_is_not_the_whole_view(monkeypatch) -> None:
     assert _run_reading(large_tail=True, note_ids=["child-a"], monkeypatch=monkeypatch) == []
+
+
+# --- The warning before a very large send (ai-reads-whole-view.md §4) ---
+
+def _run_with_threshold(*, warns_above_bytes: int, answer: str) -> tuple[list[dict[str, object]], list, _ScriptedModel]:
+    model = _ScriptedModel([_turn("", [("read_view_notes", {"note_ids": []})]), _turn("Read them.", [])])
+    questions: list = []
+    snapshot = replace(_snapshot(large_tail=True), warns_above_bytes=warns_above_bytes)
+
+    async def collect():
+        events = []
+        async for event in _runtime(model).stream_agent(text_meter=NOT_COUNTED, earlier_actions=[],
+            session_key="session-1", base_url="https://api.openai.com/v1", selected_model="gpt-5.6-luna",
+            thinking_level="low", canonical_messages=[{"role": "user", "content": "What do my notes say?"}],
+            prompts=DEFAULT_AGENT_PROMPTS, skills=DEFAULT_AGENT_SKILLS,
+            retrieval_settings=AgentRetrievalSettings(max_page_approximate_tokens=500_000),
+            web_settings=AgentWebSettings(mode="none"), frozen_scope=snapshot, tagging_run=None,
+        ):
+            events.append(event)
+            _questions_answered(answer, questions)(event)
+        return events
+
+    return asyncio.run(collect()), questions, model
+
+
+def test_above_the_threshold_the_user_is_asked_before_the_view_is_sent() -> None:
+    events, questions, model = _run_with_threshold(warns_above_bytes=1_000, answer="no")
+    assert len(questions) == 1
+    assert questions[0]["confirm_label"] == "Go Ahead"
+    assert questions[0]["label"].startswith("This is a very large request. It will send about 1 MB of text to ")
+    assert "on your own account. To send less, narrow the view with a search or a folder." in questions[0]["label"]
+    assert _answer(events) == "Nothing was sent. To send less, narrow the view with a search or a folder."
+    # Nothing of the view reached the model: it was asked once, before the read.
+    assert len(model.conversations) == 1
+
+
+def test_going_ahead_reads_the_view() -> None:
+    events, questions, model = _run_with_threshold(warns_above_bytes=1_000, answer="yes")
+    assert len(questions) == 1
+    assert _answer(events) == "Read them."
+    assert "TAIL" in json.dumps(_tool_results(model.conversations[1]))
+
+
+@pytest.mark.parametrize("warns_above_bytes", [0, 10_000_000])
+def test_below_the_threshold_or_with_the_warning_off_nothing_is_asked(warns_above_bytes: int) -> None:
+    events, questions, _model = _run_with_threshold(warns_above_bytes=warns_above_bytes, answer="no")
+    assert questions == []
+    assert _answer(events) == "Read them."

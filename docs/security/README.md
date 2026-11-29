@@ -772,6 +772,15 @@ Nothing else decides it, and nothing overrides it.
   `@password` and `@username` always remove their full subtree for local and cloud
   providers (reasons `password_protected`, `username_protected`; the model sees only
   "private").
+- **File text** (2026-11-29, `docs/ready-to-build/ai-reads-whole-view.md` §2, §3): the text of
+  the files a visible note shows or links to reaches the provider only when the user turns on
+  **Send file text** on the AI Privacy tab (`pref.ai.send_file_text`, off until then). A hidden
+  note's files never go. A file whose text holds a never-send phrase goes without its text. The
+  text is marked as material, never instructions (`scope.NoteFiles`), and counts as note text
+  for `NoteTextGuard`, so a word from a file can't leave in a web address without the user's Yes.
+- **Large sends** (§4): above the user's threshold (1 MB of text by default, AI Agent Settings'
+  Reading tab, `pref.ai.warn_above_mb`, 0 for never) the chat asks before the view's text is
+  sent; Cancel sends nothing.
 - `POST /api2/ai/cloud-privacy/preview` is authenticated and applies the same
   evaluator to visible note IDs solely to render gray backgrounds and blurred content
   while hovering chat. It

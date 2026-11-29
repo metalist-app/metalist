@@ -97,7 +97,7 @@ import {
 import { receiveDictationPhrases } from '../mode-manager/services/dictation-paste-service.js';
 import { SearchSuggestionStatisticsModal } from '../modals/search-suggestion-statistics-modal.js';
 import { ConfirmationModal } from '../modals/confirmation-modal.js';
-import { AiAgentSettingsModal } from '../modals/ai-agent-settings-modal.js';
+import { AiAgentSettingsModal, DEFAULT_WARN_ABOVE_MB, NEVER_WARNS } from '../modals/ai-agent-settings-modal.js';
 import {
     AI_THINKING_LEVEL_OPTIONS,
     DEFAULT_AI_THINKING_LEVEL,
@@ -279,6 +279,10 @@ function trimToken(token) {
 const BACKUP_COMMAND_AVAILABILITY_TIMEOUT_MS = 30000;
 const BACKUP_COMMAND_AVAILABILITY_POLL_INTERVAL_MS = 50;
 const MAX_SUGGESTED_TAGS = 10;
+// The AI Privacy tab's Send file text (app/services/agent/cloud_privacy.py, FILE_TEXT_PREFERENCE_KEY).
+const FILE_TEXT_PREFERENCE_KEY = 'pref.ai.send_file_text';
+// Warn before sending more than this many MB of text, 0 never (cloud_privacy.py, SEND_WARNING_PREFERENCE_KEY).
+const SEND_WARNING_PREFERENCE_KEY = 'pref.ai.warn_above_mb';
 
 function tokenizeQuery(rawQuery) {
     if (typeof rawQuery !== 'string') {
@@ -937,6 +941,8 @@ class CommandPaletteController {
                 (key) => this._preferences.getRaw(key),
             ),
             openAiRetrievalSettings,
+            sendsFileText: this._getSelect(FILE_TEXT_PREFERENCE_KEY, ['true', 'false'], 'false') === 'true',
+            warnAboveMb: this._warnAboveMb(),
             cloudPrivacyPolicy: readCloudPrivacyPolicy(
                 (key) => this._preferences.getRaw(key),
             ),
@@ -1045,9 +1051,23 @@ class CommandPaletteController {
         await this._saveAiSettings(settings);
     }
 
+    // 1 MB until changed; 0 when turned off.
+    _warnAboveMb() {
+        const saved = this._preferences.getRaw(SEND_WARNING_PREFERENCE_KEY);
+        if (saved === null) return DEFAULT_WARN_ABOVE_MB;
+        if (!/^(0|[1-9][0-9]*)$/.test(saved)) throw new Error(`Unsupported send warning preference: ${saved}`);
+        return Number(saved);
+    }
+
     async _saveAiAgentSettings(settings) {
         if (!settings || typeof settings !== 'object') {
             throw new Error('_saveAiAgentSettings requires settings object');
+        }
+        if (typeof settings.sendsFileText !== 'boolean') {
+            throw new Error('_saveAiAgentSettings requires sendsFileText');
+        }
+        if (!Number.isInteger(settings.warnAboveMb) || settings.warnAboveMb < NEVER_WARNS) {
+            throw new Error('_saveAiAgentSettings requires warnAboveMb, a whole number of MB');
         }
         const openAiRetrievalSettings = validateAgentRetrievalSettings(
             settings.openAiRetrievalSettings,
@@ -1064,6 +1084,8 @@ class CommandPaletteController {
                 cloudPrivacyPolicy,
             ),
             [AGENT_WEB_ACCESS_MODE_PREFERENCE_KEY]: webAccessMode,
+            [FILE_TEXT_PREFERENCE_KEY]: settings.sendsFileText ? 'true' : 'false',
+            [SEND_WARNING_PREFERENCE_KEY]: String(settings.warnAboveMb),
         });
         if (!didChange) return;
         document.dispatchEvent(new CustomEvent(
