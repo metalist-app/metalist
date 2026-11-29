@@ -28,7 +28,9 @@ async function stepTitle(page) {
 async function waitForStep(page, title) {
   await page.waitForFunction(expected => {
     const node = document.querySelector('#import-wizard .wizard-screen:not(.is-leaving) .wizard-screen-title');
-    return node !== null && node.textContent === expected;
+    // On screen: a closed walkthrough keeps its last screen in the page, hidden, and the wait
+    // must not take that for the one now opening (GitHub, Firefox, 2026-11-29).
+    return node !== null && node.getClientRects().length > 0 && node.textContent === expected;
   }, {timeout: WIZARD_STEP_TIMEOUT_MS}, title);
   await waitForAppFinished(page);
 }

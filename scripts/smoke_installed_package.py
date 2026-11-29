@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import signal
@@ -28,6 +29,13 @@ from uuid import uuid4
 from app.services.exception_capture import CapturedExceptionContext
 
 PORTS_PER_PROFILE = 2  # HTTP and HTTPS
+# The vaults' ports come from below every system's own range (Linux hands out 32768 and up,
+# Windows and macOS 49152 and up) and above the usual servers'. A port asked of the system
+# (bind to 0) is one it hands out again: on Windows it gave a vault's port to another socket of
+# MetaList's between two starts, and the vault could not listen (GitHub, 2026-11-29).
+CHECK_PORT_FIRST = 20000
+CHECK_PORT_LIMIT = 30000
+PORT_PICK_ATTEMPTS = 50
 PS_TIMEOUT_SECONDS = 10
 PS_FIELD_COUNT = 2  # pid=,args=
 FAULT_STACK_WAIT_SECONDS = 2
@@ -133,17 +141,26 @@ def _verify_restart_after_restore(*, namespace: str, http_port: int, https_port:
     print(f'PASS vault {namespace} started again by itself after Restore from Backup')
 
 
+def _free_port_the_system_never_hands_out(taken: set[int]) -> int:
+    for _ in range(PORT_PICK_ATTEMPTS):
+        # At random: two checks on one machine seldom try the same port.
+        port = random.randrange(CHECK_PORT_FIRST, CHECK_PORT_LIMIT)
+        if port not in taken and not _answers_on(host="127.0.0.1", port=port):
+            return port
+    raise RuntimeError(f"No free port among {PORT_PICK_ATTEMPTS} tried from {CHECK_PORT_FIRST} to {CHECK_PORT_LIMIT}")
+
+
 def _profiles_with_free_ports() -> list[tuple[str, int, int]]:
     profiles = []
     identity = uuid4().hex
-    with ExitStack() as reservations:
-        for suffix in ("first", "second"):
-            ports = []
-            for _ in range(PORTS_PER_PROFILE):
-                listener = reservations.enter_context(socket.socket())
-                listener.bind(("127.0.0.1", 0))
-                ports.append(listener.getsockname()[1])
-            profiles.append((f"release-smoke-{identity}-{suffix}", ports[0], ports[1]))
+    taken: set[int] = set()
+    for suffix in ("first", "second"):
+        ports = []
+        for _ in range(PORTS_PER_PROFILE):
+            port = _free_port_the_system_never_hands_out(taken)
+            taken.add(port)
+            ports.append(port)
+        profiles.append((f"release-smoke-{identity}-{suffix}", ports[0], ports[1]))
     return profiles
 
 

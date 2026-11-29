@@ -138,3 +138,19 @@ def test_failure_stack_dump_signals_only_owned_processes_with_registered_handler
     assert signaled == [(111, 10)]
     assert "blocked child stack\nCurrent thread: main startup" in capsys.readouterr().out
     assert elapsed[0] >= 0.5
+
+
+# The lowest port any supported system gives a socket that asked for none (Linux: 32768;
+# Windows and macOS: 49152).
+_LOWEST_PORT_A_SYSTEM_HANDS_OUT = 32768
+
+
+def test_the_check_picks_ports_the_system_never_hands_out() -> None:
+    """GitHub, Windows, 2026-11-29: the check took its ports from the system, which later gave one
+    of them to another socket of MetaList's, and the vault meant to listen there could not start."""
+    profiles = smoke._profiles_with_free_ports()
+
+    ports = [port for _, http_port, https_port in profiles for port in (http_port, https_port)]
+    assert len(set(ports)) == len(profiles) * smoke.PORTS_PER_PROFILE
+    assert all(port < _LOWEST_PORT_A_SYSTEM_HANDS_OUT for port in ports), ports
+    assert all(not smoke._answers_on(host="127.0.0.1", port=port) for port in ports)
