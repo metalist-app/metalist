@@ -116,7 +116,7 @@ The whole vault of 107,000 notes (39,820 at the top, `scripts/generate_large_vau
 ## Not built
 
 - **The HTML export beside it in the same walkthrough,** with the same choices, links that jump inside the file and files in a `.zip` (`import-export-launch.md` §6.7). The HTML export is as it was.
-- **The tag rules** written with the export (`MetaList rules.md`, §6.4).
+- **The tag rules** written with the export (`MetaList rules.md`, §6.4). **Decided 2026-11-29 (the maintainer):** only the rules whose tags appear in that export.
 - **Gigabytes of files:** the browser holds the whole `.zip` before saving it, so an export with gigabytes of files may not save. Not measured.
 - **Image sizes** (§9 item 6): pictures are written at their own size.
 - The Logseq import, and the rest of `import-export-launch.md`.

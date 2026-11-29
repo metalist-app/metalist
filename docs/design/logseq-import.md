@@ -43,7 +43,7 @@ The Summary counts pages and journal days and the notes they become, and says wh
 
 ## Open (for the maintainer)
 
-1. **Folders.** Journal days go in `journals/` under the import's folder; pages go in the import's folder itself, not in `pages/` (a folder every page would share). Namespaced pages (`Projects/Garden`) keep the name, with no folder of their own. Should namespaces become folders?
+1. **Folders.** Journal days go in `journals/` under the import's folder; pages go in the import's folder itself, not in `pages/` (a folder every page would share). Namespaced pages (`Projects/Garden`) keep the name, with no folder of their own. **Decided 2026-11-29 (the maintainer):** they keep the name only; a namespace does not become a folder.
 2. ~~Task markers~~ **Decided 2026-11-29 (the maintainer):** open tasks are `@todo`, done ones `@done`.
 3. **The Markdown step's title** still reads "How should your Markdown files come in?" for a graph.
 4. **Whiteboards and drawings** (`whiteboards/*.edn`, `draws/*.excalidraw`) are not imported; a drawing a page shows is stored as a file.
