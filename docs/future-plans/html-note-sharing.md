@@ -1,6 +1,6 @@
 # Sharing Notes as HTML (future feature idea)
 
-Status: idea only, not planned. Brainstormed 2026-10-19. Nothing here is built.
+Status: idea only, brainstormed 2026-10-19. **2026-11-29 (the maintainer): to be built with the launch's HTML export** (`docs/ready-to-build/import-export-launch.md` §6.7), so an HTML export can carry the notes' tags and possibly the ontology. Nothing here is built.
 
 ## The idea
 
