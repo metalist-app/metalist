@@ -90,7 +90,7 @@ In rough priority order:
    - Default to no self-signed certificate.
    - Trust a configured proxy.
    - Take one public base URL setting and use it for redirects, vault links and the startup message.
-9. **Login rate limits are per IP**, and behind a proxy everyone shares one. Use the forwarded client address from trusted proxies.
+9. **Login rate limits are per IP**, and behind a proxy everyone shares one. Use the forwarded client address from trusted proxies. **Checked 2026-11-29: this already holds** once the proxy is named in `METALIST_FORWARDED_ALLOW_IPS`: the server then takes the client's address from the proxy's forwarded header (`proxy_headers`, `_run_main_listener`), and the limit's key is that address (`_login_rate_limit_key`, `app/api/routes/auth.py`). With the proxy not named, every visitor shares the proxy's address.
 10. ~~**Network settings persist in `network-settings.json`**~~ Done differently (2026-11-13): the file and `METALIST_HOST` are retired; each vault says whether it is shared, in its launch profile (`docs/security/README.md`, "Sharing on the Network"). **Open for self-hosting:** a container must listen beyond its own loopback before anyone can reach Manage Vault Ports to share a vault, so a server deployment needs a way to share its first vault without the UI.
 
 ## 4. Hosted (direction only; with the hosted build)
