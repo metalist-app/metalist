@@ -97,7 +97,7 @@ export async function actionSaveNote(noteId) {
         return Promise.resolve(); 
     }
 
-    const response = await NotesAPI.saveNote(noteId, contentHTML, tags, noteRevisionOf(noteElement));
+    const response = await NotesAPI.saveNote(noteId, contentHTML, tags, noteRevisionOf(noteElement), ModeContext.editPassId);
     recordNoteRevision(noteElement, response.revision);
 
     const holdsUnsentText = editorHoldsUnsentText(noteElement, contentHTML);
@@ -155,7 +155,7 @@ export async function actionSaveNoteOnIdle(noteId) {
         tagsLength: tags.length,
     }, Logger.LogCategory.STATE);
 
-    const response = await NotesAPI.saveNote(noteId, contentHTML, tags, noteRevisionOf(noteElement));
+    const response = await NotesAPI.saveNote(noteId, contentHTML, tags, noteRevisionOf(noteElement), ModeContext.editPassId);
     recordNoteRevision(noteElement, response.revision);
 
     // Idle autosave can race with a manual save that already stored this content.

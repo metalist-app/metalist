@@ -50,7 +50,9 @@ class ModeContext {
         // Tracks whether this edit session has created editor undo history.
         // This is intentionally separate from "dirty" because autosave can clear dirty
         // while the editor still has undo history.
-        this._editSession = { generation: 0, hasEdits: false, startedCollapsed: false, expandedPersisted: false };
+        // passId: this editing pass, which its saves name, so the server keeps one undo step per
+        // pass however many autosaves it took (commit-and-shutdown-protocol.md §3.1).
+        this._editSession = { generation: 0, passId: crypto.randomUUID(), hasEdits: false, startedCollapsed: false, expandedPersisted: false };
 
         this._listeners = [];
         this._lastContentChangeTime = null;
@@ -618,7 +620,7 @@ class ModeContext {
 
         const startedCollapsed = options.startedCollapsed === true;
         this._editSession = {
-            generation: this._editSession.generation + 1,
+            generation: this._editSession.generation + 1, passId: crypto.randomUUID(),
             hasEdits: false, startedCollapsed, expandedPersisted: false,
         };
         return this;
@@ -627,6 +629,11 @@ class ModeContext {
     markEditSessionHasEdits() {
         this._editSession.hasEdits = true;
         return this;
+    }
+
+    // This editing pass: its saves make one undo step on the server.
+    get editPassId() {
+        return this._editSession.passId;
     }
 
     get editSessionHasEdits() {

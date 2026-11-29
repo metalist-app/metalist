@@ -1,6 +1,6 @@
 # Commit and shutdown protocol: nothing shown as Saved is ever lost (decided)
 
-**Status:** Agreed with the maintainer 2026-10-24, brought up to date 2026-10-31 for multi-view editing (`docs/design/multi-view-editing.md`) and the phone that edits (`docs/ready-to-build/phone-same-app.md`). The client parts (§3) can be built now; the server's hosted parts (§2.2, §2.3, §4) go with the hosted deployment.
+**Status:** Agreed with the maintainer 2026-10-24, brought up to date 2026-10-31 for multi-view editing (`docs/design/multi-view-editing.md`) and the phone that edits (`docs/ready-to-build/phone-same-app.md`). **The client parts (§3) are built (2026-11-28):** keeping the note through a lost connection or a restart, change IDs, revisions, "Saving…" for a slow save, one undo step per editing pass; the pending list was dropped (§3.2). The server's hosted parts (§2.2, §2.3, §4) go with the hosted deployment.
 
 Written from a read-only look at the repo; filed 2026-10-31 after checking the references (§10, Found when filed).
 
@@ -35,8 +35,8 @@ An edit is in one of three places when a process stops:
 2. **Hiding or closing a tab doesn't save a note.** **Built 2026-11-27** (`events/leaving-events.js`; `docs/ui/state-handling.md`, "Leaving the page"): hiding saves at once, closing with unsaved typing asks and still sends the save. Before: the mode manager's `visibilitychange` handler only logs (`mode-manager-controller.js`, `_handleVisibilityChange`); there is no `beforeunload` for notes.
 3. **A save can mark text typed during the request as saved** (fixed 2026-10-31, see §10). `actionSaveNoteOnIdle` captures the content, awaits the server, then calls `ModeContext.setDirty(false)` unconditionally (`content-actions.js:123`; also line 70). Keystrokes typed while the request was in flight are marked clean without being sent. **Fix this first; it applies today, not only to hosted.**
 4. **No retry, no change IDs.** A failed save stays dirty; nothing resends after a reconnect, leaving edit mode or a restart. **Partly built 2026-11-28:** the note being edited resends after a reconnect or a restart (`reconnect-save-service.js`); retries with backoff and change IDs are still to build.
-5. **Every save records an undo step** (`app/usecases/update_content.py:159`). At a 10-second autosave, one editing pass would still become many steps.
-6. **Saves claim the session** (`claimSession` → `X-Metalist-Claim`, `api-client.js`). With multi-view's several sign-ins this should go entirely: saving never claims anything.
+5. **Every save records an undo step** (`app/usecases/update_content.py:159`). At a 10-second autosave, one editing pass would still become many steps. **Fixed 2026-11-28** (§9, item 5).
+6. **Saves claim the session** (`claimSession` → `X-Metalist-Claim`, `api-client.js`). With multi-view's several sign-ins this should go entirely: saving never claims anything. **Gone** with multi-view editing (§9, item 6).
 7. **`synchronous=NORMAL`** (`app/models/database.py:90`, `app/db/file_session.py`): safe against a process kill in WAL mode, not against an OS crash or host loss.
 8. **The shutdown hook only stops shell runs** (`app/main.py`, `stop_shell_runs`). No draining state, no final snapshot.
 
@@ -150,8 +150,8 @@ It must finish within `DRAIN_TIMEOUT_SECONDS`, below the container's stop timeou
 2. Typing during a save is never marked saved (a test reproduces the race and passes).
 3. A save that fails is retried with backoff and the same change ID, and survives a server restart; a repeated change ID applies once. **Built 2026-11-28, for the note being edited:** it stays open while disconnected and is sent on reconnecting, and a restart signs the page back in, keeping the text (`docs/ui/state-handling.md`, "A lost connection or a server restart"). **Also built 2026-11-28:** change IDs, and the same change sent again with its ID after 1 s, 2 s and 5 s (§3.3). Still to build: revisions, and a pending list across longer outages.
 4. `Saving… / Saved / Not saved, reconnecting…` and the close warning behave as in §3.5. **Done 2026-11-28, as decided there:** "Saving…" only for a slow save, no pending list (§3.2). **The close warning is done (2026-11-27), for the note being edited; the status is not built, and the warning does not yet cover a pending list, which does not exist (§3.2).**
-5. One editing pass is one undo step.
-6. Saves no longer send the session claim.
+5. One editing pass is one undo step. **Done 2026-11-28:** each pass has an ID (`ModeContext.editPassId`, new when edit mode starts, after a paste and after undo or redo), sent with each save as `editPass`. The server joins a save to the last undo step when that step is the same pass's save of the same note (`record_edit_pass_update`, `app/services/undo_state.py`). Saves made without an editor get a pass of their own.
+6. Saves no longer send the session claim. **Done:** the claim went with multi-view editing (2026-11-14); nothing sends or reads `X-Metalist-Claim` now (checked 2026-11-28).
 7. `docs/ui/state-handling.md` and `docs/ui/interaction-principles.md` describe the protocol.
 
 ## 10. Found when filed (2026-10-31)

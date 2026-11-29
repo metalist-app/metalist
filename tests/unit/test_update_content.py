@@ -17,7 +17,7 @@ def test_update_content_saves_and_records_previous_tags(monkeypatch) -> None:
     monkeypatch.setattr(update_content_module.store, "get", lambda note_id: record)
     monkeypatch.setattr(update_content_module, "sanitize_note_html", lambda content: content)
     monkeypatch.setattr(update_content_module, "apply_update_content", lambda *args: None)
-    monkeypatch.setattr(undo_state_module, "record_update", lambda *args, **kwargs: undo_calls.append(kwargs))
+    monkeypatch.setattr(undo_state_module, "record_edit_pass_update", lambda *args, **kwargs: undo_calls.append(kwargs))
     monkeypatch.setattr(update_content_module, "generate_new_uuid", lambda: "update-1")
     monkeypatch.setattr(update_content_module, "current_local_date", lambda: date(2026, 8, 21))
     monkeypatch.setattr(update_content_module, "note_revision", lambda note_id: 4)
@@ -32,6 +32,7 @@ def test_update_content_saves_and_records_previous_tags(monkeypatch) -> None:
         content="after",
         tags="new-tag",
         base_revision=4,
+        edit_pass="pass-1",
         token="token",
         client_id="client-1",
         undo_context="tab-1",
@@ -58,13 +59,13 @@ def _save(monkeypatch, *, saved_content: str, sent_content: str, current_revisio
     monkeypatch.setattr(update_content_module.store, "get", lambda note_id: SimpleNamespace(content=saved_content, tags="shopping"))
     monkeypatch.setattr(update_content_module, "sanitize_note_html", lambda content: content)
     monkeypatch.setattr(update_content_module, "apply_update_content", lambda note_id, content, tags, token: applied.append(content))
-    monkeypatch.setattr(undo_state_module, "record_update", lambda *args, **kwargs: None)
+    monkeypatch.setattr(undo_state_module, "record_edit_pass_update", lambda *args, **kwargs: None)
     monkeypatch.setattr(update_content_module, "record_explicit_tag_additions", lambda **kwargs: True)
     monkeypatch.setattr(update_content_module, "generate_new_uuid", lambda: "update-1")
     monkeypatch.setattr(update_content_module, "current_local_date", lambda: date(2026, 11, 28))
     monkeypatch.setattr(update_content_module, "note_revision", lambda note_id: current_revision)
     update_content_module.CmdUpdateContent(
-        note_id="note-1", content=sent_content, tags="shopping", base_revision=base_revision,
+        note_id="note-1", content=sent_content, tags="shopping", base_revision=base_revision, edit_pass="pass-1",
         token="token", client_id="client-1", undo_context="tab-1", viewport={},
     ).execute()
     return applied

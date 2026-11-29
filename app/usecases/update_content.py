@@ -163,6 +163,8 @@ class CmdUpdateContent(QueryCommand):
     tags: str
     # The revision the page opened the note at, or had from its last save.
     base_revision: int
+    # The editing pass this save belongs to: its saves make one undo step.
+    edit_pass: str
     token: str
     client_id: str
     undo_context: str
@@ -183,11 +185,12 @@ class CmdUpdateContent(QueryCommand):
 
         # Record in undo stack
         # Deferred: undo_state imports this module's apply function to replay operations.
-        from app.services.undo_state import record_update
-        record_update(
+        from app.services.undo_state import record_edit_pass_update
+        record_edit_pass_update(
             self.client_id,
             self.undo_context,
             self.note_id,
+            edit_pass=self.edit_pass,
             before=prev,
             after=sanitized_content,
             before_tags=prev_tags,

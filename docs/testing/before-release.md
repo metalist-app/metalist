@@ -55,3 +55,9 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 1. **A slow connection** (a hosted MetaList over a weak signal): type and leave a note.
 
    Expected: "Saving…" shows only when a save takes more than a second. On a fast connection it never shows.
+
+## One undo step per editing pass (step 6)
+
+1. **A long edit:** type in a note for a minute, pausing past 10 s a few times so it autosaves, switch to another app and back, then press Escape and ⌘Z.
+
+   Expected: one ⌘Z takes back the whole pass.

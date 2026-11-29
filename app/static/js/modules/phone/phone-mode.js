@@ -535,7 +535,7 @@ async function saveCapture() {
     closeCapture();
     await CommandGate.run('phone.capture', async () => {
         const note = await NotesAPI.createNote(null, '');
-        await NotesAPI.saveNote(note.id, html, tags, note.revision);
+        await NotesAPI.saveNote(note.id, html, tags, note.revision, crypto.randomUUID());
         await actionRefreshAndMaybeSelect({ context: 'phoneCapture' });
     });
 }

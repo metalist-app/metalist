@@ -334,6 +334,8 @@ class SaveNoteRequest(TypedDict):
     tags: Text
     # The note's revision this page opened it at, or had from its last save (§3.3).
     baseRevision: NoteRevision
+    # The editing pass the save belongs to: one pass is one undo step (§3.1).
+    editPass: Identifier
     undoContext: UndoContext
     viewport: Viewport
 

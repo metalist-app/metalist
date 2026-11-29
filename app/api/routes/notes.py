@@ -1610,6 +1610,7 @@ def save_note(request: Request, note_id: str, body: SaveNoteRequest):
         content=content,
         tags=tags,
         base_revision=body["baseRevision"],
+        edit_pass=body["editPass"],
         token=token,
         client_id=client_id,
         undo_context=body["undoContext"],

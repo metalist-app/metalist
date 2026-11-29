@@ -255,7 +255,7 @@ with TestClient(app, base_url="http://localhost", raise_server_exceptions=False)
     saved = client.put(API_PREFIX + "/notes/" + note_id + "/save", headers=headers, json={
         "clientId": "client", "content": MARKER + " https://" + MARKER.lower() + ".example/" + MARKER,
         "tags": MARKER.lower(), "undoContext": "client", "viewport": viewport,
-        "baseRevision": created.json()["revision"],
+        "baseRevision": created.json()["revision"], "editPass": "canary-pass",
     })
     assert saved.status_code == 200, saved.text
     for search in (MARKER, MARKER.lower(), "#" + MARKER.lower()):

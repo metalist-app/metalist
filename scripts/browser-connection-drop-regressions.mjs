@@ -18,6 +18,7 @@ const CONNECTION_LOST_TEXT = 'Not saved, reconnecting…';
 const RECONNECTED_TEXT = 'Reconnected';
 const NOT_SAVED_TEXT = 'Not saved: changed elsewhere';
 const SAVING_TEXT = 'Saving…';
+const UNDO_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 // Longer than the second a save may take before "Saving…" shows.
 const SLOW_SAVE_HOLD_MS = 2500;
 // The status check runs every few seconds; a lost or restored connection shows by the next one.
@@ -325,7 +326,7 @@ async function staleSaveIsRefused(page, ids) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const shopping = document.querySelector(`#notes-container .note[data-note-id="${noteId}"]`);
     // Sent past the page's own saves: its element keeps the revision it opened Shopping at.
-    await NotesAPI.saveNote(noteId, '<p>Changed elsewhere</p>', tag, Number(shopping.dataset.noteRevision));
+    await NotesAPI.saveNote(noteId, '<p>Changed elsewhere</p>', tag, Number(shopping.dataset.noteRevision), crypto.randomUUID());
   }, {noteId: ids.shopping, tag: TAG});
   await page.keyboard.press('Escape');
   await idle(page);
@@ -366,6 +367,40 @@ async function onlyASlowSaveShowsSaving(page, ids) {
   assert.equal(await saved(page, ids.shopping), typed, 'slow save: the text is saved');
 }
 
+// The page hides, as when switching apps: its own event is played.
+async function setHidden(page, isHidden) {
+  await page.evaluate(isHidden => {
+    if (isHidden) {
+      Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'});
+      Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+    } else {
+      delete document.visibilityState;
+      delete document.hidden;
+    }
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, isHidden);
+  await idle(page);
+}
+
+// Step 6: one editing pass is one undo step, however many saves it took (here two: one when the
+// page was hidden, one on leaving the note).
+async function oneEditingPassIsOneUndoStep(page, ids) {
+  const before = await saved(page, ids.shopping);
+  await editNote(page, ids.shopping, ' tomatoes');
+  await setHidden(page, true);
+  assert.ok((await saved(page, ids.shopping)).includes('tomatoes'), 'one pass: hiding the page saves the first part');
+  await setHidden(page, false);
+  await page.keyboard.type(' basil');
+  await page.keyboard.press('Escape');
+  await idle(page);
+  assert.ok((await saved(page, ids.shopping)).includes('basil'), 'one pass: both saves arrive');
+  await page.keyboard.down(UNDO_MODIFIER);
+  await page.keyboard.press('z');
+  await page.keyboard.up(UNDO_MODIFIER);
+  await idle(page);
+  assert.equal(await saved(page, ids.shopping), before, 'one pass: one undo takes back the whole pass');
+}
+
 export async function checkConnectionDrop(page, restartServer) {
   if (typeof restartServer !== 'function') throw new Error('checkConnectionDrop needs the server restart');
   const ids = await createFixture(page);
@@ -384,6 +419,7 @@ export async function checkConnectionDrop(page, restartServer) {
     await restartWithPassword(page, ids, restartServer);
     await staleSaveIsRefused(page, ids);
     await onlyASlowSaveShowsSaving(page, ids);
+    await oneEditingPassIsOneUndoStep(page, ids);
   }, async () => {
     await page.evaluate(() => {
       if (window.connectionDropTest) window.connectionDropTest.restore();

@@ -400,6 +400,46 @@ def record_update(
     _enforce_undo_limits()
 
 
+def record_edit_pass_update(
+    client_id: str,
+    undo_context: str,
+    note_id: str,
+    *,
+    edit_pass: str,
+    before: str,
+    after: str,
+    before_tags: str,
+    after_tags: str,
+    viewport: Dict[str, object],
+) -> None:
+    """A save of the note being edited. One editing pass is one undo step however many autosaves
+    it took (commit-and-shutdown-protocol.md §3.1): a save of the same note in the same pass, with
+    nothing recorded since, joins the last step, which keeps its own before and viewport."""
+    if not isinstance(edit_pass, str) or edit_pass == "":
+        raise ValueError("a save names its editing pass")
+    maybe_reset_on_context(client_id, undo_context)
+    ctx = _ctx_for_change(client_id)
+    if ctx.history:
+        last = ctx.history[-1]
+        if last["type"] == "update_content" and last["note_id"] == note_id and "edit_pass" in last and last["edit_pass"] == edit_pass:
+            last["after"] = after
+            last["after_tags"] = after_tags
+            ctx.redo.clear()
+            _enforce_undo_limits()
+            return
+    record_update(
+        client_id, undo_context, note_id,
+        before=before, after=after, before_tags=before_tags, after_tags=after_tags, viewport=viewport,
+    )
+    history = _ctx_for_change(client_id).history
+    # A save over the undo byte budget empties the history instead of being kept (_enforce_undo_limits).
+    if not history:
+        return
+    recorded = history[-1]
+    assert recorded["type"] == "update_content" and recorded["note_id"] == note_id, "the save was just recorded"
+    recorded["edit_pass"] = edit_pass
+
+
 def record_tag_sources(
     client_id: str,
     undo_context: str,

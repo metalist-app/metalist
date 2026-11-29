@@ -384,10 +384,14 @@ export const NotesAPI = {
     },
 
     // baseRevision: the note's revision this save starts from (note-revision.js); a save from an
-    // older one is refused (NoteChangedElsewhereError).
-    async saveNote(noteId, content, tags, baseRevision) {
+    // older one is refused (NoteChangedElsewhereError). editPass: the editing pass it belongs to
+    // (ModeContext.editPassId): the saves of one pass make one undo step.
+    async saveNote(noteId, content, tags, baseRevision, editPass) {
         if (!Number.isInteger(baseRevision) || baseRevision < 1) {
             throw new Error('NotesAPI.saveNote requires the note revision it starts from');
+        }
+        if (typeof editPass !== 'string' || editPass === '') {
+            throw new Error('NotesAPI.saveNote requires the editing pass it belongs to');
         }
         const sanitizedContent = sanitizeNoteHtmlForStorage(content);
         // Slow, it shows "Saving…" (slow-save-notice.js).
@@ -398,7 +402,7 @@ export const NotesAPI = {
             outlivesPage: true,
             // The whole note: sent again, it changes nothing more (the server checks the revision).
             repeatsSafely: true,
-            body: JSON.stringify({ content: sanitizedContent, tags, baseRevision })
+            body: JSON.stringify({ content: sanitizedContent, tags, baseRevision, editPass })
         }));
     },
 
@@ -406,7 +410,8 @@ export const NotesAPI = {
     // it overwrites the note as it is now, so it must never stand in for an editor's save.
     async saveNoteAtCurrentRevision(noteId, content, tags) {
         const answer = await this._apiCall(CONFIG.API.NOTES.REVISION(noteId), { method: 'GET' });
-        return this.saveNote(noteId, content, tags, answer.revision);
+        // A pass of its own: its own undo step.
+        return this.saveNote(noteId, content, tags, answer.revision, crypto.randomUUID());
     },
 
     async addSelectedTextTag(noteId, selectedText) {
