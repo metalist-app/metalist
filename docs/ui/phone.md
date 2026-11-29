@@ -1,9 +1,9 @@
 # Phone
 
 On a touch screen under 640 px wide (a phone; a narrow window on a computer keeps the desktop layout, since 2026-11-19) MetaList becomes the notes on a smaller screen: a phone on the
-local Wi-Fi, opened from its home screen. **Being built (2026-11-28) step by step from** [phone-same-app.md](../ready-to-build/phone-same-app.md): all seven steps are built (2026-11-28). Desktop is unchanged. Built 2026-10-24 as a prototype,
+local Wi-Fi, opened from its home screen. **Built 2026-11-28** from [phone-same-app.md](../design/phone-same-app.md), all seven steps. Desktop is unchanged. Built 2026-10-24 as a prototype,
 "blocked in": what is left is in [phone-later.md](../future-plans/phone-later.md). The decided
-mock: [phone-mocks.html](phone-mocks.html). Agreed, not built (2026-10-27): the phone becomes the desktop app on a smaller screen. It edits (tap a note to edit it, ☰ acts on it, ＋ is Enter), has search contexts, the folders and the AI chat each on a screen of its own (folders · notes · AI, sliding as the desktop's columns sit; bottom bar `folders · ☰ · ＋ · AI`, the button you came in with turning into an arrow back, settled 2026-11-28, §5b) ([phone-same-app.md](../ready-to-build/phone-same-app.md)). It stays signed in beside the desktop, each with its own screen, locked per root note like any view ([multi-view-editing.md](../design/multi-view-editing.md)).
+mock: [phone-mocks.html](phone-mocks.html). Agreed 2026-10-27 and built 2026-11-28: the phone is the desktop app on a smaller screen. It edits (tap a note to edit it, ☰ acts on it, ＋ is Enter), has search contexts, the folders and the AI chat each on a screen of its own (folders · notes · AI, sliding as the desktop's columns sit; bottom bar `folders · ☰ · ＋ · AI`, the button you came in with turning into an arrow back, settled 2026-11-28, §5b) ([phone-same-app.md](../design/phone-same-app.md)). It stays signed in beside the desktop, each with its own screen, locked per root note like any view ([multi-view-editing.md](../design/multi-view-editing.md)).
 
 One screen, search and notes: nothing new is added where an existing piece (tags, search, the
 view options) does the job.

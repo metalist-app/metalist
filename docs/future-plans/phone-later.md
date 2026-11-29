@@ -2,7 +2,7 @@
 
 The phone prototype is built ([docs/ui/phone.md](../ui/phone.md)); these were left for later
 (agreed 2026-10-24 unless marked open). Most of this list is replaced by
-[phone-same-app.md](../ready-to-build/phone-same-app.md) (2026-10-27): the phone becomes the desktop
+[phone-same-app.md](../design/phone-same-app.md) (2026-10-27): the phone becomes the desktop
 app on a smaller screen, and its §7 keeps what is still for later.
 
 - **Not checked on a real phone yet:** back in the home-screen app (iOS may give a standalone web

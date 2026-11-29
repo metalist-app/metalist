@@ -20,7 +20,7 @@ from them, not decided case by case. When a new case comes up, reason from these
    instant with Reduce Motion. There are two such panels, mirrored as their columns are on
    the desktop: the AI chat from the right (2026-10-27) and the folders from the left
    (2026-11-21: the rule was written before folders existed, and one sliding while the other
-   snapped would be inconsistent). `docs/ready-to-build/phone-same-app.md`, §5. Both follow
+   snapped would be inconsistent). `docs/design/phone-same-app.md`, §5. Both follow
    one spatial model on every device (2026-11-28, §5b there): folders left, notes in the
    middle, the AI and reference pages right; every slide, arrow, chevron and button position
    agrees with it.

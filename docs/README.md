@@ -69,6 +69,7 @@
 - Built 2026-11-27 (how much text a conversation has sent, under the chat header): `docs/ui/ai-chat.md`, "How much text a chat has sent"
 - Built 2026-11-13 but for the phone (following a reference opens a reference page with back and forward arrows, not a search context): `docs/design/reference-cards.md`, described in `docs/ui/references.md`
 - Built (a prefix folder for every import, so a whole import is one folder): `docs/design/import-prefix-folder.md`
+- Built 2026-11-28 (the phone as the desktop app on a smaller screen: it edits, with search contexts, the folders and the AI chat each on a screen of its own): `docs/design/phone-same-app.md`, and what it does in `docs/ui/phone.md`
 - Built 2026-11-29, developer version (a Logseq graph as an import source: each page and journal day a note, each block a note under it, properties as tags, references and embeds as MetaList's): `docs/design/logseq-import.md`
 - Built but for two hosted leftovers, now in `docs/future-plans/resumable-uploads.md` (importing a folder of any files, with a size check and file-type checklist; previews for code, PDF, RTF/.docx, HTML, audio and video): `docs/design/folder-import-and-file-previews.md`
 - Ready to build, replacing that note's preview notes (files shown, not copied: kept text for every file with text, a viewer with Open and Download, audio and video players, dropped `.md`/`.txt` asked about, Convert to Note): `docs/ready-to-build/files-shown-not-copied.md`
@@ -91,7 +92,7 @@
 - Tried and rejected (dragging a note to any level by the note released on; needs a different control system): `docs/future-plans/drag-across-levels.md`
 - Future plan (a hover card on the Referenced by badge listing the referring notes): `docs/future-plans/referenced-by-hover-card.md`
 - Future plan (an embedded email drawn as its card in exports and prints, not as its file card): `docs/future-plans/email-in-exports.md`
-- Agreed designs ready to build, not started: `docs/ready-to-build/` (the phone as the desktop app on a smaller screen, editing, with search contexts and the AI chat: `phone-same-app.md`; deployment profiles (personal, self-hosted, hosted) and hardening self-hosted for the internet: `deployment-profiles.md`; a short community-only self-hosting page, no packaging: `self-hosting-page.md`; Obsidian and Logseq imports with an import report, and the export as one ordered document in standard Markdown or HTML, for launch: `import-export-launch.md`; every Obsidian feature mapped into MetaList: `obsidian-mapping.md`)
+- Agreed designs ready to build, not started: `docs/ready-to-build/` (deployment profiles (personal, self-hosted, hosted) and hardening self-hosted for the internet: `deployment-profiles.md`; a short community-only self-hosting page, no packaging: `self-hosting-page.md`; Obsidian and Logseq imports with an import report, and the export as one ordered document in standard Markdown or HTML, for launch: `import-export-launch.md`; every Obsidian feature mapped into MetaList: `obsidian-mapping.md`)
 - Incoming design notes, processed into the folders above as soon as they are seen: `inbox/` at the top of the repo, never committed (see AGENTS.md, "Design Inbox")
 
 ## Clients

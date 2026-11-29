@@ -3,7 +3,7 @@ import {rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
-// The phone (docs/ui/phone.md; docs/ready-to-build/phone-same-app.md): under 640 px with touch,
+// The phone (docs/ui/phone.md; docs/design/phone-same-app.md): under 640 px with touch,
 // the search contexts and the search bar on top (tags as text, view options as pills), rows below
 // without tag chips, a bottom bar with
 // the menu sheet and ＋; a tap edits a note, ☰ acts on it, and ＋ adds one as Enter does.

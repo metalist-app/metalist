@@ -794,7 +794,7 @@ function runOutlineMove(commandName, targetNoteId, moveFn) {
 }
 
 // The note actions the phone's ☰ keeps from this menu, with this menu's words, offered when this
-// menu offers them (docs/ready-to-build/phone-same-app.md §2), and run as this menu runs them.
+// menu offers them (docs/design/phone-same-app.md §2), and run as this menu runs them.
 export function phoneNoteMenuRows(noteId) {
     const noteElement = findNoteElement(noteId);
     if (!(noteElement instanceof HTMLElement)) {

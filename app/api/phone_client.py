@@ -1,4 +1,4 @@
-"""What the phone is not offered (docs/ready-to-build/phone-same-app.md §2): editing tag relationships
+"""What the phone is not offered (docs/design/phone-same-app.md §2): editing tag relationships
 and rules, managing vaults, creating reminders and AI keys. The phone says it is one (the
 X-Metalist-Phone header, session-auth.js) and the server refuses it these routes. A guard against
 the phone app's own mistakes, not a security boundary: a desktop may use them (§10)."""

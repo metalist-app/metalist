@@ -1,4 +1,4 @@
-"""What the phone is not offered (docs/ready-to-build/phone-same-app.md §2, §9): the server refuses a
+"""What the phone is not offered (docs/design/phone-same-app.md §2, §9): the server refuses a
 phone editing tag relationships and rules, managing vaults, creating reminders and AI keys; every
 other route, editing notes included, is open to it."""
 from __future__ import annotations

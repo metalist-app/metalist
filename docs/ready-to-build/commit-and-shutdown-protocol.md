@@ -1,6 +1,6 @@
 # Commit and shutdown protocol: nothing shown as Saved is ever lost (decided)
 
-**Status:** Agreed with the maintainer 2026-10-24, brought up to date 2026-10-31 for multi-view editing (`docs/design/multi-view-editing.md`) and the phone that edits (`docs/ready-to-build/phone-same-app.md`). **The client parts (§3) are built (2026-11-28):** keeping the note through a lost connection or a restart, change IDs, revisions, "Saving…" for a slow save, one undo step per editing pass; the pending list was dropped (§3.2). The server's hosted parts (§2.2, §2.3, §4) go with the hosted deployment.
+**Status:** Agreed with the maintainer 2026-10-24, brought up to date 2026-10-31 for multi-view editing (`docs/design/multi-view-editing.md`) and the phone that edits (`docs/design/phone-same-app.md`). **The client parts (§3) are built (2026-11-28):** keeping the note through a lost connection or a restart, change IDs, revisions, "Saving…" for a slow save, one undo step per editing pass; the pending list was dropped (§3.2). The server's hosted parts (§2.2, §2.3, §4) go with the hosted deployment.
 
 Written from a read-only look at the repo; filed 2026-10-31 after checking the references (§10, Found when filed).
 

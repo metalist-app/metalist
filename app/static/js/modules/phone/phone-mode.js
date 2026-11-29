@@ -29,7 +29,7 @@ import { PHONE_MEDIA_QUERY } from '../phone-screen.js';
 import { declarePhoneLayout } from '../session-auth.js';
 import { phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/context-menu-events.js';
 
-// The phone (docs/ui/phone.md; docs/ready-to-build/phone-same-app.md): on a phone the body gets
+// The phone (docs/ui/phone.md; docs/design/phone-same-app.md): on a phone the body gets
 // .phone-layout and the page is the desktop app on a smaller screen. A tap edits a note as a click
 // does on the desktop; ☰ acts on the note being edited, with the desktop menu's own actions.
 

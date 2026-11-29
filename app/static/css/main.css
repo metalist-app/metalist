@@ -14564,7 +14564,7 @@ html[data-theme="dark"] .note > .note-edited-in-window {
 }
 
 /* ---------------------------------------------------------------------------------------
-   Phone screens (docs/ready-to-build/phone-same-app.md §5, §5a, §5b; agreed 2026-11-28): one
+   Phone screens (docs/design/phone-same-app.md §5, §5a, §5b; agreed 2026-11-28): one
    screen at a time, in the desktop's column order, folders · notes · AI. The folders slide in
    from the left and the chat from the right, filling the page above the bar; the notes slide the
    other way. The slide is the one added motion (docs/ui/interaction-principles.md, principle 2);
