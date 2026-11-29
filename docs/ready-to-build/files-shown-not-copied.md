@@ -112,6 +112,12 @@ What it meets in the code (all on `feature/virtual-folders`, uncommitted when fi
 - **The cleanup is the 14 → 15 step itself:** at login it reads the tracking table, deletes each preview note nobody edited (relinking its siblings), then drops the table. One step, nothing left over; an edited preview stays as an ordinary note.
 - **Convert to Note replaces the card and keeps the file stored,** unreferenced, until Trim Unused Files removes it, so Undo only puts the card back (§6's "the file is removed" means its card).
 
+## 11a. Checked again 2026-11-29 (for the maintainer)
+
+- **Check 27 may already hold:** a folder import's `.txt` files already follow Split each file and Write as when the Markdown screen turns Markdown into notes (`_plan_folder_of_files`, `import_obsidian_vault.py`). Under Keep as files they still come in with their text, as decided 2026-11-01 (`test_markdown_files_can_be_kept_as_files`). With only `.txt` files and no `.md`, the Markdown screen doesn't show and they come in whole. Open: does check 27 mean the screen should also show for `.txt` alone, or that Keep as files keeps `.txt` as files too?
+- **Convert to Note for a `.md` card:** §6 sends it through the Markdown screen, but since 2026-11-19 a dropped `.md` asks Note or File and Note makes an `@markdown` note (`docs/ui/references.md`). Open: should Convert to Note follow the drop (an `@markdown` note at once)?
+- **The Markdown screen's sample from the dropped file:** with a dropped `.md` no longer opening the walkthrough, this applies only to several dropped together (check 24). Open with the above.
+
 ## 12. Acceptance checks and on-screen cases (2026-11-03, before the code)
 
 Decided with the maintainer the same day: a click on a card outside its buttons **edits the note** (as a click on a picture or diagram does); an inline `[[file]]` link **opens the viewer** for a type it shows and **downloads** any other; audio and video **load on Play** (the whole file, up to the attachment limit, then play: a file request needs the tab header, which `<audio>`/`<video>` can't send; streaming would need a new kind of file access); the PDF shows **in the viewer**, the security policy allowing frames of `blob:` addresses only (`app/security/http_headers.py`, today `frame-src 'none'`), which MetaList makes itself from the decrypted PDF. Proposed points are marked; the whole list waits for the maintainer's agreement.
