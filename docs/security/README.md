@@ -722,6 +722,11 @@ Nothing else decides it, and nothing overrides it.
   script policy adds `'wasm-unsafe-eval'` (WebAssembly only, never `eval`); no other
   deployment's policy has it. There the page also checks a new password's strength itself,
   since the server never sees it.
+- **On a server an import reads only what the browser sent** (`self-hosted` and `hosted`;
+  2026-11-29): the import routes refuse any other folder path before looking at it, so a
+  signed-in request cannot read a folder of the server's own disk, nor learn whether one
+  exists (`import_uploads.refuse_the_servers_own_disk`). On a personal install the folder the
+  person chose on their own disk is read as before.
 - **`GET /api2/health`** needs no session in any profile and says only that the server is up
   and its version (`app/api/routes/health.py`).
   A new vault, and a vault restored from a backup as a new one, is not shared. A restore into an

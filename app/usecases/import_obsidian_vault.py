@@ -28,7 +28,9 @@ from app.services.import_origins import (
     record_import,
     text_fingerprint,
 )
-from app.services.import_uploads import open_import_folder
+from app.services.import_uploads import (
+    folder_as_the_person_knows_it, no_such_folder_message, open_import_folder, refuse_the_servers_own_disk,
+)
 from app.services.obsidian_import.import_folder import ImportFolder
 from app.services.image_compression import COMPRESSIBLE_SUFFIXES, CompressedImage, ImageChoice, compressed_image, estimated_compressed_bytes
 from app.services.file_view import plain_text_to_note_html
@@ -221,16 +223,17 @@ def _plan_import(
     folder = Path(folder_path)
     if not folder.is_absolute():
         raise InputRejected(f"Choose the {source.folder_word}'s folder with Choose Folder.")
+    refuse_the_servers_own_disk(folder)
     if not folder.is_dir():
-        raise InputRejected(f"There is no folder at {folder}. Choose the {source.folder_word}'s folder again.")
+        raise InputRejected(f"{no_such_folder_message(folder)} Choose the {source.folder_word}'s folder again.")
     import_folder = open_import_folder(folder)
     vault = read_vault(import_folder, reads_line_break_setting=source.follows_obsidian_line_breaks)
     if source.key == LOGSEQ.key:
         vault = graph_pages(vault, journal_formats(_graph_config(import_folder))).contents
         if len(vault.markdown_files) == 0:
-            raise InputRejected(f"{folder} holds no Logseq pages (pages/ or journals/). Choose the graph's folder.")
+            raise InputRejected(f"{folder_as_the_person_knows_it(folder)} holds no Logseq pages (pages/ or journals/). Choose the graph's folder.")
     if len(vault.markdown_files) == 0:
-        raise InputRejected(f"{folder} holds no Markdown files. Choose a folder that does.")
+        raise InputRejected(f"{folder_as_the_person_knows_it(folder)} holds no Markdown files. Choose a folder that does.")
     since = changed_since_day(changed_since)
     markdown_files = [vault_file for vault_file in vault.markdown_files if is_changed_since(vault_file.modified_at, since)]
     if since is not None and len(markdown_files) == 0:
@@ -754,8 +757,9 @@ def _plan_folder_of_files(
     folder = Path(folder_path)
     if not folder.is_absolute():
         raise InputRejected("Choose the folder with Choose Folder.")
+    refuse_the_servers_own_disk(folder)
     if not folder.is_dir():
-        raise InputRejected(f"There is no folder at {folder}. Choose the folder again.")
+        raise InputRejected(f"{no_such_folder_message(folder)} Choose the folder again.")
     import_folder = open_import_folder(folder)
     found = folder_files(import_folder)
     named = {*selection.excluded_files, *selection.included_files}

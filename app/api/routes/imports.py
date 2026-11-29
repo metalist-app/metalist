@@ -181,8 +181,9 @@ def scan_import_folder(request: Request, body: ScanImportFolderRequest) -> dict[
     which start unticked, and the space left where MetaList keeps its files."""
     require_request_auth_token(request)
     folder = Path(body["folderPath"])
+    import_uploads.refuse_the_servers_own_disk(folder)
     if not folder.is_absolute() or not folder.is_dir():
-        raise InputRejected(f"There is no folder at {folder}. Choose the folder again.")
+        raise InputRejected(f"{import_uploads.no_such_folder_message(folder)} Choose the folder again.")
     import_folder = import_uploads.open_import_folder(folder)
     since = changed_since_day(body["changedSince"])
     found = [

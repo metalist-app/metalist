@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,9 @@ import app.api.routes.auth as auth_route
 import app.api.routes.backups as backups_route
 import app.api.routes.notes as notes_route
 import app.server_runtime as server_runtime
+import app.services.import_uploads as import_uploads
 import app.services.namespace_switcher as namespace_switcher
+import app.usecases.import_obsidian_vault as import_usecase
 from app.api.middleware.auth import AuthMiddleware
 from app.api.routes.health import health
 from app.config import API_PREFIX
@@ -33,6 +36,7 @@ from app.security.shell_execution import (
     refuse_shell_on_hosted,
 )
 from app.services.input_errors import InputRejected
+from app.services.obsidian_import.tree import CONTENT_RICH, SPLIT_NONE
 from app.services.native_folder_picker import pick_file, pick_folder
 from app.services.synced_folders import SuggestedFolder
 from app.startup_console import make_startup_console, print_environment
@@ -225,3 +229,33 @@ def test_the_health_path_answers_without_a_session_and_says_nothing_of_the_vault
     answer = health()
     assert json.loads(answer.body) == {"status": "ok", "version": __version__}
     assert answer.headers["cache-control"] == "no-store"
+
+
+IMPORTED_AT = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+
+
+# --- On a server an import reads only what the browser sent (deployment-profiles.md, Status; the
+# maintainer, 2026-11-28). Found 2026-11-29: the routes still read any folder on the server's disk.
+
+@pytest.mark.parametrize("profile", ["self-hosted", "hosted"])
+def test_on_a_server_an_import_never_reads_a_folder_of_the_servers_disk(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, profile: str,
+) -> None:
+    (tmp_path / "secrets.txt").write_text("the operator's own")
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, profile)
+    refusal = "imports only what you choose from your own computer"
+
+    with pytest.raises(InputRejected, match=refusal):
+        import_uploads.open_import_folder(tmp_path)
+    # Nor does the refusal say whether the path exists: the same answer for one that does not.
+    for folder in (tmp_path, tmp_path / "missing"):
+        with pytest.raises(InputRejected, match=refusal):
+            import_usecase.CmdPreviewImport(
+                source="markdown", folder_path=str(folder), split_mode=SPLIT_NONE, content_format=CONTENT_RICH,
+                folder_prefix="", imported_at=IMPORTED_AT, folder_name="notes", changed_since="", earlier_notes="",
+            ).execute()
+
+
+def test_on_the_persons_own_computer_an_import_reads_the_folder_they_chose(tmp_path: Path) -> None:
+    (tmp_path / "note.txt").write_text("mine")
+    assert isinstance(import_uploads.open_import_folder(tmp_path), import_uploads.DiskFolder)
