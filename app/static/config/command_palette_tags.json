@@ -379,10 +379,6 @@
     {
       "id": "action.remove_all_tag_suggestions_current_context",
       "tags": ["ai", "tags", "proposals", "suggestions", "reject", "remove", "clear", "all", "current", "context", "search", "view", "bulk"]
-    },
-    {
-      "id": "form.tagging_vocabulary",
-      "tags": ["ai", "tags", "tagging", "vocabulary", "existing", "new", "settings"]
     }
   ]
 }

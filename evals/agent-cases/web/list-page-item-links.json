@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "web-list-page-item-links",
   "description": "A realistic aggregator summary cites every mentioned story with its actual outbound link instead of the aggregator homepage.",
   "reviewed": true,
@@ -17,7 +17,8 @@
     "label": "All notes",
     "search_query": "",
     "sort_mode": "normal",
-    "notes": []
+    "notes": [],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

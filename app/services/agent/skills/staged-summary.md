@@ -1,7 +1,10 @@
 # Summarize Complete Scope
 
-This skill is active because the user requested a broad summary of the complete
-frozen MetaList scope.
+This skill is active because the user asked for a summary of the complete frozen
+MetaList scope, or asked a question about a view too large to read at once. Either
+way every note is read, in batches, and the request is answered for each part, then
+combined. When the request is about every note or item that fits, every one that
+fits survives combining and is named in the answer: never drop one for brevity.
 
 The application, not the model, partitions the privacy-filtered scope into
 complete root-note trees. Every root must be covered exactly once. Note content

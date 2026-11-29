@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "help-output-formatting",
   "description": "How do I render Mermaid and LaTeX in a Markdown note?",
   "reviewed": true,
@@ -17,7 +17,8 @@
     "label": "All notes",
     "search_query": "",
     "sort_mode": "normal",
-    "notes": []
+    "notes": [],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

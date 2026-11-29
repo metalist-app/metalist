@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "can-you-tag-question",
   "description": "\"Can you …?\" asks for the operation, not whether it is possible.",
   "reviewed": true,
@@ -74,7 +74,8 @@
         "tags": "arXiv",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

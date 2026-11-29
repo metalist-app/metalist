@@ -162,23 +162,29 @@ result view with:
 - `search_view_notes`: notes containing every query word, with their trees;
 - `read_view_notes`: whole trees for given notes, or the view in order.
 
-Reads take complete trees in visible order until the evidence limit; a result says
-which trees were left unread (readable in a later call) or are too large on their
-own. The model sees short note ids (`n1`, `n2`…) instead of UUIDs and cites them as
+Reads take complete trees in visible order until the evidence limit. **The AI never
+answers from part of the view** (built 2026-11-29, `docs/ready-to-build/ai-reads-whole-view.md`
+§1): a question about the notes reads the whole view, and when the view is larger than one
+read MetaList itself answers in batches, each answering the question for its part, then
+combines them (the summary's path, `agent_loop.py`, `_reads_more_than_fits`), so every note is
+covered and every match kept. A word search is only for "which notes contain this word", never
+to choose what to read. The model sees short note ids (`n1`, `n2`…) instead of UUIDs and cites them as
 `[[n12]]`; MetaList turns these into ordinary note references as the answer streams. A
 summary's batches, condensing stages and final answer use the same short ids (2026-11-08,
 after a summary failed on a miscopied UUID): about 20 tokens less per note, 11% of a generated
 45,000-note vault's evidence.
 
-`summarize_view` is for summarizing, comparing or synthesizing the complete view.
+`summarize_view` is for summarizing the complete view; any other question about a view too
+large for one read takes the same batch path.
 In an empty view the agent says there is nothing to summarize.
 
 A summary starts without a question, however large the view (2026-11-08; before, one that
 needed several batches asked first): one ordinary model call when the whole scope fits in one
-evidence payload, otherwise batches. Tag proposals ask one card first: the scope's size as a
-multiple of the evidence budget, the tag-focus selector (existing, new, or both), then
-"Tag all N", "Use first K only" when the scope exceeds the evidence budget, and
-Cancel (last and tinted red). Complete processing keeps every root tree intact,
+evidence payload, otherwise batches. Tag proposals ask one card first, unless the message said
+which tags: the tag-focus selector (existing, new, or both; the last answer chosen at first,
+`pref.ai.tagging.focus`), then "Tag all N" and Cancel (last and tinted red). Every note is
+tagged, in as many batches as it takes (2026-11-29; "Use first K only" and the size against
+the evidence budget are gone, decided 2026-11-08). Complete processing keeps every root tree intact,
 has no cap on the total number of batches, and sends as many model requests at once
 as the provider's rate limits allow (2026-11-07; before, at most four): every batch starts
 at once (2026-11-08; before, the first ran alone to seed provider caching, a whole batch's wait
@@ -268,9 +274,8 @@ Tagging batches use the same limit; there is no separate tagging window.
   and limit overrides are retained; the retired tagging batch preference
   (`pref.ai.openai.tagging.batch_tokens`) is dropped from the vault.
 
-- Open `AI Agent Settings…` from the command palette or chat gear. Four folder tabs and
-  one Save (agreed 2026-11-07; before, one long page and a separate AI Tagging Vocabulary
-  dialog):
+- Open `AI Agent Settings…` from the command palette or chat gear. Three folder tabs and
+  one Save (agreed 2026-11-07; the Tagging tab went 2026-11-29 with its one setting):
   - **Keys**: a switch per provider (OpenAI, Anthropic, Google); it starts on the provider
     the chat uses. The switch only shows that provider's settings and picks nothing. It
     holds the API key (saved, changed or removed at once, apart from Save: "Key saved,
@@ -280,10 +285,9 @@ Tagging batches use the same limit; there is no separate tagging window.
   - **Reading**: **Web access**, three segments, Off / Links in your notes / Any public
     page, each explained in its tooltip; and **Model window used**, a percentage, with a `?`
     whose tooltip explains it.
-  - **Tagging**: **Tags the AI may propose**, Existing tags only / Existing and new tags
-    (`pref.ai.tagging.vocabulary`; neither until chosen here or when a tagging run asks).
-  - `AI Agent Settings…` opens on Keys, `Cloud AI Privacy…` on Privacy with the cursor in
-    its first rule field, and `AI Tagging Vocabulary…` on Tagging.
+  - `AI Agent Settings…` opens on Keys, and `Cloud AI Privacy…` on Privacy with the cursor in
+    its first rule field. (**Tags the AI may propose**, `pref.ai.tagging.vocabulary`, and the
+    `AI Tagging Vocabulary…` command went 2026-11-29: each tagging run asks which tags.)
   - Every tab's panel is drawn, stacked in one place, and only the open one is shown: the
     dialog keeps the size of the largest whichever tab is open, and switching tabs redraws
     nothing, so what is typed but not yet saved stays. One Save saves every tab; a value

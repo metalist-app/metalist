@@ -1,0 +1,315 @@
+{
+  "schema_version": 4,
+  "reviewed": true,
+  "model": "gpt-5.6-luna",
+  "thinking_level": "low",
+  "earlier_actions": [],
+  "view": {
+    "scope_kind": "all_notes",
+    "label": "All notes",
+    "search_query": "",
+    "sort_mode": "normal",
+    "notes": [
+      {
+        "note_id": "misc-0",
+        "parent_id": "",
+        "content_text": "Bought new running shoes, size 44.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-1",
+        "parent_id": "",
+        "content_text": "Recipe idea: lentil soup with smoked paprika.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-2",
+        "parent_id": "",
+        "content_text": "Dentist appointment moved to Thursday.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "rent-1",
+        "parent_id": "",
+        "content_text": "Rent for the flat on Harbour Road goes to Mr. Okafor by the 1st of each month.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-3",
+        "parent_id": "",
+        "content_text": "Read two chapters of the history of maps.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-4",
+        "parent_id": "",
+        "content_text": "Car needs new wiper blades before winter.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-5",
+        "parent_id": "",
+        "content_text": "Gift idea for Sam: a pocket notebook.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-6",
+        "parent_id": "",
+        "content_text": "Garden: the basil needs more sun.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-7",
+        "parent_id": "",
+        "content_text": "Library books due on the 14th.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-8",
+        "parent_id": "",
+        "content_text": "Call the bank about the card limit.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-9",
+        "parent_id": "",
+        "content_text": "Try the new bakery on Elm Street.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "rent-2",
+        "parent_id": "",
+        "content_text": "The owner of the Harbour Road flat, Mr. Okafor, says the boiler will be serviced in May.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-10",
+        "parent_id": "",
+        "content_text": "Plan a weekend hike to the falls.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-11",
+        "parent_id": "",
+        "content_text": "Backup the photos from the summer trip.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-12",
+        "parent_id": "",
+        "content_text": "Water bill was higher than usual this month.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-13",
+        "parent_id": "",
+        "content_text": "The bike chain squeaks again.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-14",
+        "parent_id": "",
+        "content_text": "Learn three Spanish verbs a day.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-15",
+        "parent_id": "",
+        "content_text": "Movie list: the one about the lighthouse keeper.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-16",
+        "parent_id": "",
+        "content_text": "Renew the passport before March.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "rent-3",
+        "parent_id": "",
+        "content_text": "Landlord at the old Canal Street place: Ms. Ruiz, 555-0142 (we moved out in 2024).",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-17",
+        "parent_id": "",
+        "content_text": "Coffee beans: try the Ethiopian roast.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-18",
+        "parent_id": "",
+        "content_text": "Fix the wobbly kitchen chair.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-19",
+        "parent_id": "",
+        "content_text": "Write to grandma about the visit.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-20",
+        "parent_id": "",
+        "content_text": "Swimming pool opens at 7 on weekdays.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-21",
+        "parent_id": "",
+        "content_text": "Order more printer paper.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-22",
+        "parent_id": "",
+        "content_text": "Book club picks a mystery next month.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "rent-4",
+        "parent_id": "",
+        "content_text": "Harbour Road flat: Mr. Okafor's number is 555-0198, text first.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-23",
+        "parent_id": "",
+        "content_text": "Neighbour's cat visits the balcony every evening.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-24",
+        "parent_id": "",
+        "content_text": "Check tyre pressure on the long drive.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-25",
+        "parent_id": "",
+        "content_text": "Make a list of board games for the party.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-26",
+        "parent_id": "",
+        "content_text": "Sort the receipts for taxes.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-27",
+        "parent_id": "",
+        "content_text": "Remember the umbrella is at the office.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-28",
+        "parent_id": "",
+        "content_text": "Yoga class moved online for a week.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "rent-5",
+        "parent_id": "",
+        "content_text": "Deposit for the Harbour Road flat is 1,200, to be returned when we move out.",
+        "tags": "",
+        "proposed_tags": ""
+      },
+      {
+        "note_id": "misc-29",
+        "parent_id": "",
+        "content_text": "Ideas for the shelf in the hallway.",
+        "tags": "",
+        "proposed_tags": ""
+      }
+    ],
+    "read_budget_tokens": 500
+  },
+  "selected_note": {
+    "status": "none",
+    "note_id": "",
+    "content_text": "",
+    "tags": ""
+  },
+  "web": {
+    "mode": "none",
+    "pages": [],
+    "retained_urls": []
+  },
+  "answer_questions": "yes",
+  "provenance": {
+    "source": "ai-reads-whole-view.md §6, 2026-11-29",
+    "note": "Invented notes. The read budget is small so the view needs several batches."
+  },
+  "id": "whole-view-lookup-several-matches",
+  "description": "A lookup over a view too large for one read finds every match, for different places and times, not the first one.",
+  "conversation": [
+    {
+      "role": "user",
+      "content": "What's my landlord's phone number?"
+    }
+  ],
+  "expectation": {
+    "required_calls": [
+      {
+        "tools": [
+          "read_view_notes",
+          "summarize_view"
+        ],
+        "arguments_any_of": []
+      }
+    ],
+    "forbidden_tools": [
+      "search_view_notes",
+      "propose_tag_generation",
+      "propose_tag_review",
+      "open_web_pages"
+    ],
+    "forbidden_calls": [],
+    "confirmation": "any",
+    "answer_criteria": [
+      {
+        "id": "current",
+        "instruction": "Gives Mr. Okafor's number 555-0198 for the Harbour Road flat, cited."
+      },
+      {
+        "id": "old",
+        "instruction": "Also mentions the old Canal Street landlord Ms. Ruiz, 555-0142, as the earlier place, cited, so the user can tell which is which."
+      }
+    ],
+    "reference_facts": "rent-4: Mr. Okafor 555-0198 (current, Harbour Road). rent-3: Ms. Ruiz 555-0142 (old, Canal Street, moved out 2024)."
+  }
+}

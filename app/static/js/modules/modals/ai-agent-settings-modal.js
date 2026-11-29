@@ -23,25 +23,18 @@ import { actionRowHtml } from './action-row.js';
 import { showErrorDialog, showErrorDialogFor } from './error-dialog.js';
 import { AI_KEY_WARNINGS, AI_PROVIDERS, aiProvider } from '../ai-chat/ai-providers.js';
 
-// AI Agent Settings (docs/ui/ai-chat.md, "AI Agent Settings"): four folder tabs, one Save.
+// AI Agent Settings (docs/ui/ai-chat.md, "AI Agent Settings"): three folder tabs, one Save.
 // Keys: a switch per provider holding its key. Privacy: the rules for what the AI may see.
-// Reading: web access and the token window. Tagging: which tags the AI may propose.
+// Reading: web access and the token window. (Which tags to propose is asked by each tagging run.)
 // Picking a model (and so a provider) happens in the chat. Explanations live in tooltips.
 
 // The tabs, in order. Every panel is drawn, stacked in one place, and only the open one is
 // visible: the dialog keeps the size of the largest, and switching tabs redraws nothing,
 // so what is typed but not yet saved stays.
 export const AI_SETTINGS_SECTIONS = Object.freeze([
-    ['keys', 'Keys'], ['privacy', 'Privacy'], ['reading', 'Reading'], ['tagging', 'Tagging'],
+    ['keys', 'Keys'], ['privacy', 'Privacy'], ['reading', 'Reading'],
 ]);
 const SECTION_IDS = AI_SETTINGS_SECTIONS.map(([id]) => id);
-// '' until the vocabulary has been chosen (here, or when a tagging run first asks).
-const VOCABULARY_CHOICES = Object.freeze([
-    ['existing', 'Existing tags only', 'The AI proposes only tags your notes already have.'],
-    ['new', 'Existing and new tags', 'The AI may also propose tags no note has yet.'],
-]);
-export const TAGGING_VOCABULARIES = Object.freeze(['', ...VOCABULARY_CHOICES.map(([value]) => value)]);
-const TAGGING_TOOLTIP = 'Which tags the AI may propose when it suggests tags for your notes.';
 
 // One tab per provider MetaList offers, in its order (app/services/ai_catalog.py).
 const PROVIDER_TABS = AI_PROVIDERS;
@@ -180,17 +173,6 @@ function renderRulesSection(state) {
         </section>`;
 }
 
-function renderTaggingSection(state) {
-    const choices = VOCABULARY_CHOICES.map(([value, label, tooltip]) => (
-        `<button type="button" role="radio" class="ai-settings-segment" aria-checked="${state.taggingVocabulary === value}" data-vocabulary="${value}" title="${escapeHtml(tooltip)}">${escapeHtml(label)}</button>`
-    )).join('');
-    return `
-        <section class="ai-settings-section">
-            <h3 title="${escapeHtml(TAGGING_TOOLTIP)}">Tags the AI may propose</h3>
-            <div class="ai-settings-segments" role="radiogroup" aria-label="Tags the AI may propose" id="ai-agent-tagging-vocabulary">${choices}</div>
-        </section>`;
-}
-
 function sectionPanelHtml(state, section, content) {
     const inert = state.section === section ? '' : 'inert';
     return `<div class="ai-settings-section-panel" role="tabpanel" id="ai-agent-panel-${section}" aria-labelledby="ai-agent-section-${section}" ${inert}>${content}</div>`;
@@ -224,9 +206,6 @@ export class AiAgentSettingsModal extends BaseModal {
         if (tab === undefined) {
             throw new Error(`Unsupported AI provider: ${settings.provider}`);
         }
-        if (!TAGGING_VOCABULARIES.includes(settings.taggingVocabulary)) {
-            throw new Error(`Unsupported tagging vocabulary: ${settings.taggingVocabulary}`);
-        }
         return {
             section: this._openingSection,
             // The provider switch starts on the provider the chat uses.
@@ -237,7 +216,6 @@ export class AiAgentSettingsModal extends BaseModal {
             webAccessMode: validateAgentWebAccessMode(settings.webAccessMode),
             ...cloudPrivacyPolicyToTextFields(settings.cloudPrivacyPolicy),
             ...retrievalStateFields(settings.openAiRetrievalSettings, settings.provider),
-            taggingVocabulary: settings.taggingVocabulary,
             isWhitelistShown: false,
             isLoadingCredential: false,
             isChangingKey: false,
@@ -247,7 +225,7 @@ export class AiAgentSettingsModal extends BaseModal {
     }
 
     // Opens on one tab: AI Agent Settings on Keys, Cloud AI Privacy on Privacy (its first rule
-    // field focused), AI Tagging Vocabulary on Tagging.
+    // field focused).
     async openOn(section) {
         if (!SECTION_IDS.includes(section)) {
             throw new Error(`Unknown AI settings tab: ${section}`);
@@ -315,7 +293,6 @@ export class AiAgentSettingsModal extends BaseModal {
                                 </span>
                             </div>
                         </section>`)}
-                    ${sectionPanelHtml(state, 'tagging', renderTaggingSection(state))}
                 </div>
                 ${actionRowHtml({
                     alternative: null,
@@ -343,9 +320,6 @@ export class AiAgentSettingsModal extends BaseModal {
         const state = this.getModalState();
         for (const tab of document.querySelectorAll('#ai-agent-settings-modal .ai-settings-section-tab')) {
             tab.onclick = () => this._showSection(tab.dataset.section);
-        }
-        for (const segment of document.querySelectorAll('#ai-agent-tagging-vocabulary .ai-settings-segment')) {
-            segment.onclick = () => this._update({ taggingVocabulary: segment.dataset.vocabulary });
         }
         for (const tab of document.querySelectorAll('#ai-agent-settings-modal .ai-settings-tab')) {
             tab.onclick = () => void this._selectProvider(tab.dataset.provider);
@@ -592,7 +566,6 @@ export class AiAgentSettingsModal extends BaseModal {
             return;
         }
         await this._saveSettings({
-            taggingVocabulary: state.taggingVocabulary,
             webAccessMode: validateAgentWebAccessMode(state.webAccessMode),
             openAiRetrievalSettings: validateAgentRetrievalSettings(retrievalSettings, state.chatProvider),
             cloudPrivacyPolicy: parseCloudPrivacyTextFields(state),

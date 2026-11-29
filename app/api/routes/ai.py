@@ -1350,17 +1350,10 @@ class BulkAnswerRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question_id: str = Field(..., min_length=1)
     value: Literal[
-        "existing",
-        "new",
-        "proceed",
         "cancel",
         "focus_existing",
         "focus_new",
         "focus_both",
-        "prefix_focus_existing",
-        "prefix_focus_new",
-        "prefix_focus_both",
-        "use_prefix",
         "yes",
         "no",
     ]

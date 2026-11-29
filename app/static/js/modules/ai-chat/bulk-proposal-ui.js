@@ -196,13 +196,9 @@ export function handleBulkEvent(event, abortController, chatHost) {
     dialog.querySelector('[data-progress]').hidden = true;
     dialog.querySelector('[data-elapsed]').hidden = true;
     dialog.querySelector('[data-error]').textContent = '';
-    const focusSelect = question.focusDefault === null
-        ? null
-        : createTagFocusSelect(question.focusDefault);
-    const selectedFocus = () => (focusSelect === null ? null : focusSelect.value);
-    const questionArea = dialog.querySelector('[data-question]');
-    if (focusSelect === null) questionArea.replaceChildren();
-    else questionArea.replaceChildren(focusSelect);
+    const focusSelect = createTagFocusSelect(question.focusDefault);
+    const selectedFocus = () => focusSelect.value;
+    dialog.querySelector('[data-question]').replaceChildren(focusSelect);
     const controls = [];
     const answer = async (value) => {
         for (const control of controls) control.disabled = true;
@@ -228,16 +224,6 @@ export function handleBulkEvent(event, abortController, chatHost) {
         scopeAnswerValue(event, 'all', selectedFocus()),
     ));
     const choiceButtons = [processAll];
-    if (question.prefixLabel !== null) {
-        const prefix = document.createElement('button');
-        prefix.type = 'button';
-        prefix.className = 'secondary-btn';
-        prefix.textContent = question.prefixLabel;
-        prefix.addEventListener('click', () => answer(
-            scopeAnswerValue(event, 'prefix', selectedFocus()),
-        ));
-        choiceButtons.push(prefix);
-    }
     const cancel = dialog.querySelector('[data-cancel]');
     const cleanCancel = cancel.cloneNode(true);
     cancel.replaceWith(cleanCancel);
@@ -250,11 +236,10 @@ export function handleBulkEvent(event, abortController, chatHost) {
     cleanCancel.dataset.answersQuestion = 'true';
     cleanCancel.addEventListener('click', () => answer('cancel'));
     controls.push(...choiceButtons, cleanCancel);
-    if (focusSelect !== null) controls.push(focusSelect);
+    controls.push(focusSelect);
     dialog.querySelector('[data-submit]').replaceChildren(...choiceButtons);
     dialog.querySelector('.form-actions').append(cleanCancel);
-    if (focusSelect === null) processAll.focus();
-    else focusSelect.focus();
+    focusSelect.focus();
 }
 
 async function refreshAfterBulkProposalChange() {

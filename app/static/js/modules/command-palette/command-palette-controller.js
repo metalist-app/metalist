@@ -97,7 +97,7 @@ import {
 import { receiveDictationPhrases } from '../mode-manager/services/dictation-paste-service.js';
 import { SearchSuggestionStatisticsModal } from '../modals/search-suggestion-statistics-modal.js';
 import { ConfirmationModal } from '../modals/confirmation-modal.js';
-import { AiAgentSettingsModal, TAGGING_VOCABULARIES } from '../modals/ai-agent-settings-modal.js';
+import { AiAgentSettingsModal } from '../modals/ai-agent-settings-modal.js';
 import {
     AI_THINKING_LEVEL_OPTIONS,
     DEFAULT_AI_THINKING_LEVEL,
@@ -279,8 +279,6 @@ function trimToken(token) {
 const BACKUP_COMMAND_AVAILABILITY_TIMEOUT_MS = 30000;
 const BACKUP_COMMAND_AVAILABILITY_POLL_INTERVAL_MS = 50;
 const MAX_SUGGESTED_TAGS = 10;
-// Which tags the AI may propose (app/services/agent/tagging.py, TAGGING_POLICY_KEY).
-const TAGGING_VOCABULARY_PREFERENCE_KEY = 'pref.ai.tagging.vocabulary';
 
 function tokenizeQuery(rawQuery) {
     if (typeof rawQuery !== 'string') {
@@ -645,7 +643,6 @@ class CommandPaletteController {
                         await removeAllTagSuggestionsFromCurrentContext();
                     }
                 },
-                openTaggingVocabulary: async () => this.openAiAgentSettings('tagging'),
             },
         });
 
@@ -940,7 +937,6 @@ class CommandPaletteController {
                 (key) => this._preferences.getRaw(key),
             ),
             openAiRetrievalSettings,
-            taggingVocabulary: this._taggingVocabulary(),
             cloudPrivacyPolicy: readCloudPrivacyPolicy(
                 (key) => this._preferences.getRaw(key),
             ),
@@ -1049,27 +1045,9 @@ class CommandPaletteController {
         await this._saveAiSettings(settings);
     }
 
-    // Which tags the AI may propose: '' until chosen, in AI Agent Settings or when a tagging run asks.
-    _taggingVocabulary() {
-        const saved = this._preferences.getRaw(TAGGING_VOCABULARY_PREFERENCE_KEY);
-        if (saved === null) return '';
-        if (!TAGGING_VOCABULARIES.includes(saved)) {
-            throw new Error(`Unsupported tagging vocabulary preference: ${saved}`);
-        }
-        return saved;
-    }
-
     async _saveAiAgentSettings(settings) {
         if (!settings || typeof settings !== 'object') {
             throw new Error('_saveAiAgentSettings requires settings object');
-        }
-        if (!TAGGING_VOCABULARIES.includes(settings.taggingVocabulary)) {
-            throw new Error(`Unsupported tagging vocabulary: ${settings.taggingVocabulary}`);
-        }
-        // Not chosen yet stays not chosen; a choice is saved only when it changed (_saveChangedPreferences).
-        const vocabularyUpdate = {};
-        if (settings.taggingVocabulary !== '') {
-            vocabularyUpdate[TAGGING_VOCABULARY_PREFERENCE_KEY] = settings.taggingVocabulary;
         }
         const openAiRetrievalSettings = validateAgentRetrievalSettings(
             settings.openAiRetrievalSettings,
@@ -1086,7 +1064,6 @@ class CommandPaletteController {
                 cloudPrivacyPolicy,
             ),
             [AGENT_WEB_ACCESS_MODE_PREFERENCE_KEY]: webAccessMode,
-            ...vocabularyUpdate,
         });
         if (!didChange) return;
         document.dispatchEvent(new CustomEvent(

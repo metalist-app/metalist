@@ -12,10 +12,7 @@ from app.services.tag_ontology import is_valid_proposal_token, is_valid_tag_toke
 from app.services.tag_properties import tag_part_of_token
 
 
-TAGGING_POLICY_KEY = "pref.ai.tagging.vocabulary"
 TAGGING_FOCUS_KEY = "pref.ai.tagging.focus"
-# Divisor for a binary-search midpoint.
-_HALF = 2
 # A proposal is rejected when more than this share of its entries or tags is invalid.
 _MAX_INVALID_PERCENT = 10
 _PERCENT_SCALE = 100
@@ -69,20 +66,6 @@ def make_batch(trees: tuple[dict, ...]) -> TagBatch:
     words = tuple(vocabulary.values())
     payload = {"result_trees": trees, "accepted_vocabulary": words}
     return TagBatch(trees, frozenset(note["note_id"] for note in notes), words, estimate_input_tokens(payload))
-
-
-def leading_tree_count_within_budget(trees: tuple[dict, ...], budget: int) -> int:
-    """Return how many leading canonical-order trees fit in one evidence payload."""
-    assert budget > 0
-    fitting, too_many = 0, len(trees) + 1
-    # Serialized size grows with every added root, so binary search the prefix length.
-    while too_many - fitting > 1:
-        candidate = (fitting + too_many) // _HALF
-        if make_batch(trees[:candidate]).tokens <= budget:
-            fitting = candidate
-        else:
-            too_many = candidate
-    return fitting
 
 
 def shuffle_trees_for_batches(trees: tuple[dict, ...]) -> tuple[dict, ...]:

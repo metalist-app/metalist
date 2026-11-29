@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "could-you-accept-question",
   "description": "\"Could you accept …?\" starts the proposal review.",
   "reviewed": true,
@@ -74,7 +74,8 @@
         "tags": "arXiv",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

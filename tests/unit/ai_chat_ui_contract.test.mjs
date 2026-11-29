@@ -398,7 +398,7 @@ test('complete-scope summaries require an explicit choice and expose batch progr
 
     // Choice labels and answer values are covered behaviorally in bulk_scope_question.test.mjs.
     assert.match(bulkUi, /const question = describeScopeQuestion\(event\)/);
-    assert.match(bulkUi, /scopeAnswerValue\(event, 'prefix', selectedFocus\(\)\)/);
+    assert.match(bulkUi, /scopeAnswerValue\(event, 'all', selectedFocus\(\)\)/);
     assert.match(bulkUi, /cleanCancel\.dataset\.answersQuestion = 'true'/);
     assert.match(css, /\.ai-chat-tag-operation \.summary-cancel-btn/);
     assert.match(bulkUi, /answer\('cancel'\)/);
@@ -421,7 +421,8 @@ test('complete-scope summaries require an explicit choice and expose batch progr
     // A summary asks nothing first, so its progress events say what is running.
     assert.match(bulkUi, /const isSummary = initialEvent\.operation === 'summary';/);
     assert.doesNotMatch(routes, /"summarize_all"/);
-    assert.match(routes, /"use_prefix"/);
+    // Every note is tagged: no first part to choose (ai-reads-whole-view.md, 2026-11-08).
+    assert.doesNotMatch(routes, /"use_prefix"/);
 });
 
 
@@ -831,7 +832,7 @@ test('command menu contains chat, AI configuration, and proposal actions, but no
     assert.match(endpointSource, /id:\s*'form\.cloud_ai_privacy'/);
     // AI instructions are packaged so every user gets the behavior the evals measure.
     assert.doesNotMatch(endpointSource, /form\.agent_prompts/);
-    assert.match(endpointSource, /id:\s*'form\.tagging_vocabulary'/);
+    assert.doesNotMatch(endpointSource, /form\.tagging_vocabulary/);
     assert.doesNotMatch(proposalMenuSource, /pref\.ai\.prompt|textarea/);
     assert.match(endpointSource, /id:\s*'action\.remove_all_tag_suggestions_current_context'/);
     assert.ok(tagConfig.endpoints.some((endpoint) => endpoint.id === 'pref.show_ai_chat'));

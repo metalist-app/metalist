@@ -6,7 +6,8 @@ from types import MappingProxyType
 
 import pytest
 
-from app.services.agent.agent_loop import MAX_AGENT_TURNS
+from app.services.agent.agent_loop import MAX_AGENT_TURNS, AgentLoopMixin
+from app.services.agent.agent_tools import SummarizeViewArguments
 from app.services.agent.execution_errors import AgentExecutionError
 from app.services.agent.inference import InferenceContextWindow
 from app.services.agent.menu_actions import MenuResult, menu_action_store
@@ -610,3 +611,42 @@ def test_a_tool_that_extracts_note_text_says_how_much_on_its_line() -> None:
     # The first search extracts every note's text; the second reuses it and says nothing.
     assert re.search(rf" · text extracted for {note_count} notes in (\d+ ms|\d+\.\d s)$", searches[0])
     assert "text extracted" not in searches[1]
+
+
+# --- The AI never answers from part of the view (docs/ready-to-build/ai-reads-whole-view.md §1) ---
+
+def _run_reading(*, large_tail: bool, note_ids: list[str], monkeypatch) -> list[object]:
+    """A question whose model reads the view; what MetaList ran instead of the read, if anything."""
+    operations: list[object] = []
+
+    async def fake_operation(self, **kwargs):
+        operations.append(kwargs["arguments"])
+        yield {"type": "done", "reference_note_ids": [], "reference_web_ids": []}
+
+    monkeypatch.setattr(AgentLoopMixin, "_stream_agent_operation", fake_operation)
+    model = _ScriptedModel([_turn("", [("read_view_notes", {"note_ids": note_ids})]), _turn("Answered.", [])])
+
+    async def collect():
+        return [event async for event in _runtime(model).stream_agent(text_meter=NOT_COUNTED, earlier_actions=[],
+            session_key="session-1", base_url="https://api.openai.com/v1", selected_model="gpt-5.6-luna",
+            thinking_level="low", canonical_messages=[{"role": "user", "content": "Which notes mention rent?"}],
+            prompts=DEFAULT_AGENT_PROMPTS, skills=DEFAULT_AGENT_SKILLS,
+            retrieval_settings=AgentRetrievalSettings(max_page_approximate_tokens=5_000),
+            web_settings=AgentWebSettings(mode="none"), frozen_scope=_snapshot(large_tail=large_tail), tagging_run=None,
+        )]
+
+    asyncio.run(collect())
+    return operations
+
+
+def test_a_view_too_large_for_one_read_is_answered_in_batches(monkeypatch) -> None:
+    operations = _run_reading(large_tail=True, note_ids=[], monkeypatch=monkeypatch)
+    assert operations == [SummarizeViewArguments(continues_failed_summary=False)]
+
+
+def test_a_view_that_fits_is_read_as_asked(monkeypatch) -> None:
+    assert _run_reading(large_tail=False, note_ids=[], monkeypatch=monkeypatch) == []
+
+
+def test_reading_named_notes_is_not_the_whole_view(monkeypatch) -> None:
+    assert _run_reading(large_tail=True, note_ids=["child-a"], monkeypatch=monkeypatch) == []

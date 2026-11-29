@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "synthetic-rewrite-conversation",
   "description": "Rewriting an answer already present in history needs no investigation.",
   "reviewed": true,
@@ -110,7 +110,8 @@
         "tags": "garden",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

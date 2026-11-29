@@ -18,12 +18,6 @@
     "presentation": "dialog"
   },
   {
-    "id": "form.tagging_vocabulary",
-    "label": "AI Tagging Vocabulary…",
-    "selector": "#ai-agent-settings-modal",
-    "presentation": "dialog"
-  },
-  {
     "id": "form.search_suggestion_statistics",
     "label": "Search Suggestion Stats & Settings…",
     "selector": "#search-suggestion-statistics-modal",

@@ -207,7 +207,6 @@ export function buildCommandPaletteEndpoints(deps) {
         actions,
         'removeAllTagSuggestionsFromCurrentContext',
     );
-    const openTaggingVocabulary = requireAction(actions, 'openTaggingVocabulary');
 
     const defaults = {
         showNoteTags: false,
@@ -476,10 +475,6 @@ export function buildCommandPaletteEndpoints(deps) {
             label: 'Reject All AI-Proposed Tags (Current Context)…',
             closeOnExecute: true,
             execute: async () => removeAllTagSuggestionsFromCurrentContext(),
-        },
-        {
-            id: 'form.tagging_vocabulary', kind: 'form', label: 'AI Tagging Vocabulary…',
-            execute: async () => openTaggingVocabulary(),
         },
         {
             id: 'action.fully_expand_all',

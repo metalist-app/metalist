@@ -6,8 +6,8 @@ import asyncio
 import json
 
 from app.services.agent.tagging import (
-    TAGGING_FOCUS_KEY, TAGGING_POLICY_KEY,
-    TagBatchResult, leading_tree_count_within_budget,
+    TAGGING_FOCUS_KEY,
+    TagBatchResult,
     make_batch, partition_trees,
     shuffle_trees_for_batches, validate_proposals,
 )
@@ -188,22 +188,10 @@ async def infer_validated_batch(
 
 
 
-def _tag_scope_label(*, root_count, batch_count, budget_ratio, chooses_focus):
+def _tag_scope_label(*, root_count, batch_count):
     batches = f"{batch_count} tagging batch{'es' if batch_count != 1 else ''}"
-    if budget_ratio > 1:
-        label = (
-            f"This scope uses approximately {budget_ratio:.2f}× the evidence budget: its "
-            f"{root_count} root notes need {batches}. The UI stays locked; nothing is "
-            "applied until every batch succeeds."
-        )
-    else:
-        label = (
-            f"This scope contains {root_count} root notes and fits the evidence budget "
-            f"(approximately {budget_ratio:.2f}×); tagging reviews it in {batches}."
-        )
-    if chooses_focus:
-        label += " Choose which tags to suggest."
-    return label
+    return (f"Tagging reviews all {root_count} root notes in {batches}; nothing is applied until every "
+            "batch succeeds. Choose which tags to suggest.")
 
 
 class TaggingRun:
@@ -226,11 +214,12 @@ class TaggingRun:
         if get_current_sync_uuid() != self.sync_uuid:
             raise InferenceProviderError("Notes changed before tagging could start; please send the request again.")
 
-    async def stream_generation(self, *, inference, run):
-        """Generate proposals for the view; the scope card asks for focus and confirmation."""
+    async def stream_generation(self, *, inference, run, focus):
+        """Generate proposals for every note of the view; the card asks for the focus unless the
+        message said it ("unspecified" when it didn't)."""
         with bulk_operation_guard.acquire(self.snapshot.session_key):
             self.validate_current()
-            async for event in self.generate(inference=inference, run=run, focus="unspecified"):
+            async for event in self.generate(inference=inference, run=run, focus=focus):
                 yield event
 
     async def stream_review(self, *, action, scope, tag_filter):
@@ -276,49 +265,23 @@ class TaggingRun:
             async for event in self.finish("There are no visible notes to review.", False, ()):
                 yield event
             return
-        budget = run.retrieval_settings.max_page_approximate_tokens
         # lint: allow-PY001 rationale="report user-configured evidence budget overflow as an operation failure"
         try:
             batches = partition_trees(trees, self.batch_tokens)
         # lint: allow-PY001 rationale="evidence budget can legitimately be insufficient for user-selected scope"
         except ValueError as exc:
             raise InferenceProviderError(str(exc)) from exc
-        policy = preference_or_default(self.preferences, TAGGING_POLICY_KEY, default="")
-        total_tokens = make_batch(trees).tokens
-        coverage_note = ""
-        focus_was_selected = False
-        # One card, like complete-scope summaries: the scope's size against the
-        # evidence budget, the tag focus (unless already fixed), and tag all /
-        # use the leading prefix that fits / cancel.
-        chooses_focus = focus == "unspecified"
-        over_budget = total_tokens > budget
-        if chooses_focus or over_budget:
-            prefix_root_count = 0
-            if over_budget:
-                prefix_root_count = leading_tree_count_within_budget(canonical_trees, budget)
-            default_focus = focus
-            all_choices = ("proceed",)
-            prefix_choices = ("use_prefix",)
-            if chooses_focus:
-                default_focus = preference_or_default(self.preferences, TAGGING_FOCUS_KEY, default="existing")
-                all_choices = ("focus_existing", "focus_new", "focus_both")
-                prefix_choices = ("prefix_focus_existing", "prefix_focus_new", "prefix_focus_both")
+        # One card, asked unless the message already said which tags (ai-reads-whole-view.md,
+        # decided 2026-11-08): existing tags, new tags or both, the last answer chosen at first.
+        # Every note is tagged, in as many batches as it takes; nothing asks about the size.
+        if focus == "unspecified":
+            default_focus = preference_or_default(self.preferences, TAGGING_FOCUS_KEY, default="existing")
             assert default_focus in {"existing", "new", "both"}
-            if prefix_root_count == 0:
-                prefix_choices = ()
-            question_id, answer = bulk_operation_guard.question(
-                (*all_choices, *prefix_choices, "cancel"))
+            question_id, answer = bulk_operation_guard.question(("focus_existing", "focus_new", "focus_both", "cancel"))
             yield {"type": "bulk_question", "question_id": question_id,
                    "kind": "tag_scope_confirmation",
-                   "label": _tag_scope_label(
-                       root_count=len(trees),
-                       batch_count=len(batches),
-                       budget_ratio=total_tokens / budget,
-                       chooses_focus=chooses_focus,
-                   ),
-                   "root_count": len(trees), "batch_count": len(batches),
-                   "prefix_root_count": prefix_root_count,
-                   "chooses_focus": chooses_focus, "focus": default_focus}
+                   "label": _tag_scope_label(root_count=len(trees), batch_count=len(batches)),
+                   "root_count": len(trees), "batch_count": len(batches), "focus": default_focus}
             choice = await answer
             if choice == "cancel":
                 async for event in self.finish(
@@ -326,47 +289,15 @@ class TaggingRun:
                 ):
                     yield event
                 return
-            uses_prefix = choice in prefix_choices
-            if chooses_focus:
-                focus = choice.removeprefix("prefix_").removeprefix("focus_")
-                focus_was_selected = True
-            else:
-                assert choice in {"proceed", "use_prefix"}
-            if uses_prefix:
-                assert 0 < prefix_root_count < len(canonical_trees)
-                coverage_note = (
-                    f"Reviewed only the first {prefix_root_count} of {len(canonical_trees)} "
-                    "root notes (the part that fits the evidence budget)."
-                )
-                trees = shuffle_trees_for_batches(canonical_trees[:prefix_root_count])
-                # lint: allow-PY001 rationale="report user-configured tagging batch overflow as an operation failure"
-                try:
-                    batches = partition_trees(trees, self.batch_tokens)
-                # lint: allow-PY001 rationale="the tagging batch window can legitimately be too small for one root"
-                except ValueError as exc:
-                    raise InferenceProviderError(str(exc)) from exc
-        if policy == "existing" and focus in ("new", "both") and not focus_was_selected:
-            async for event in self.finish(
-                "Your saved vocabulary setting allows existing tags only. To include new tags, "
-                "change Tag vocabulary to Existing and new tags in the tagging settings, then ask again. "
-                "No proposals changed.", False, ()):
-                yield event
-            return
-        selected_policy = {"existing": "existing", "new": "new", "both": "new"}[focus]
-        if focus_was_selected or not policy:
-            policy = selected_policy
-            self.preferences[TAGGING_POLICY_KEY] = policy
+            focus = choice.removeprefix("focus_")
             self.preferences[TAGGING_FOCUS_KEY] = focus
             current_preferences = load_client_preferences(token=self.token)
-            current_preferences[TAGGING_POLICY_KEY] = policy
             current_preferences[TAGGING_FOCUS_KEY] = focus
             save_client_preferences(preferences=current_preferences, token=self.token)
             yield {"type": "bulk_preferences", "preferences": current_preferences}
-        validation_policy = policy
-        if focus == "existing":
-            validation_policy = "existing"
-        if focus == "new":
-            validation_policy = "new_only"
+        assert focus in {"existing", "new", "both"}, focus
+        validation_policy = {"existing": "existing", "new": "new_only", "both": "new"}[focus]
+        coverage_note = ""
         proposals = {}
         # Judged by the privacy rules at Send, like the notes.
         visible_vocabulary, _counts = visible_tag_counts(self.privacy_boundary)

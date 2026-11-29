@@ -1,6 +1,6 @@
 # The AI reads the whole view, files included, in batches when it must
 
-**Status:** Agreed with the maintainer 2026-11-08. Ready to build.
+**Status:** Agreed with the maintainer 2026-11-08. **Built 2026-11-29: §1** (a whole-view read that doesn't fit goes down the batch path with the user's question, `agent_loop.py` `_reads_more_than_fits`; batch, condensing and final requests answer any question and keep every match; a word search only for which notes contain a word) **and the tagging decisions** (one focus card, asked unless the message says, every note tagged; no "Use first K only", no Tags the AI may propose setting). Live evals, Luna at Low: the 20 note-reading cases 40/40 before and after; two new batch-path cases (`evals/agent-cases/whole-view/`) 11/12 on the last run, the miss a batch finding that dropped the name beside a phone number. Each eval case's view now sets its read budget (`read_budget_tokens`, case schema 4). **Not built yet:** §2 file text, §3, §4 the warning.
 
 Written from a read-only look at the repo. Check the code references before relying on them.
 

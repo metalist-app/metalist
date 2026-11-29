@@ -64,7 +64,6 @@ const LABELS = {
     'form.cloud_ai_privacy': 'Cloud AI Privacy…',
     'form.proposals': 'Accept or Reject AI-Proposed Tags…',
     'action.remove_all_tag_suggestions_current_context': 'Reject All AI-Proposed Tags (Current Context)…',
-    'form.tagging_vocabulary': 'AI Tagging Vocabulary…',
     'action.fully_expand_all': 'Fully Expand All Notes (Current View)',
     'action.fully_collapse_all': 'Fully Collapse All Notes (Current View)',
     'action.expand_all': 'Expand All Root Notes (Current View)',

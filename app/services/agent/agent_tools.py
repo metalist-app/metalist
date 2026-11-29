@@ -125,6 +125,14 @@ class SummarizeViewArguments(BaseModel):
 class ProposeTagGenerationArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    focus: Literal["unspecified", "existing", "new", "both"] = Field(
+        ...,
+        description=(
+            "Which tags the user's message asks for: existing tags only, new tags only, or both. "
+            "unspecified when the message doesn't say; MetaList then asks."
+        ),
+    )
+
 
 class ProposeTagReviewArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -162,17 +170,18 @@ VIEW_OVERVIEW_TOOL = AgentTool(
 READ_VIEW_NOTES_TOOL = AgentTool(
     name="read_view_notes",
     description=(
-        "Read whole note trees from the user's current view, in view order, as many as fit. "
-        "Reports trees left unread so they can be read in a later call. Cite notes as [[note_id]]."
+        "Read the user's current view: with no note_ids the whole view, which is how a question about "
+        "the notes is answered (when it is too large for one read, MetaList answers in batches over every "
+        "note); with note_ids, the trees of those notes. Cite notes as [[note_id]]."
     ),
     arguments_model=ReadViewNotesArguments,
 )
 SEARCH_VIEW_NOTES_TOOL = AgentTool(
     name="search_view_notes",
     description=(
-        "Find notes in the user's current view whose text or tags contain every query word, "
-        "and read the trees they belong to. Words only: it cannot find notes by a category or meaning "
-        "they do not spell out. Searches only the current view. Cite notes as [[note_id]]."
+        "Only for a question about which notes contain a word or phrase: find notes in the user's "
+        "current view whose text or tags contain every query word, and read their trees. Never use it "
+        "to choose which notes to read before answering. Cite notes as [[note_id]]."
     ),
     arguments_model=SearchViewNotesArguments,
 )

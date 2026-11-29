@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "web-recommend-recent-papers",
   "description": "Finding newer papers like the ones in the view needs the notes and a web search, not recommendations from memory.",
   "reviewed": true,
@@ -88,7 +88,8 @@
         "tags": "papers formal-languages transformers",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

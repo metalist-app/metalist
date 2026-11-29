@@ -26,6 +26,9 @@ from app.services.agent.agent_tools import OpenMenuArguments
 from app.services.agent.agent_tools import OpenWebPagesArguments
 from app.services.agent.agent_tools import ProposeTagGenerationArguments
 from app.services.agent.agent_tools import ProposeTagReviewArguments
+from app.services.agent.agent_tools import READ_VIEW_NOTES_TOOL
+from app.services.agent.agent_tools import ReadViewNotesArguments
+from app.services.agent.agent_tools import SUMMARIZE_VIEW_TOOL
 from app.services.agent.agent_tools import SummarizeViewArguments
 from app.services.agent.agent_tools import ToolContext
 from app.services.agent.agent_tools import ToolResult
@@ -40,6 +43,7 @@ from app.services.agent.menu_actions import menu_action_store
 from app.services.agent.model_policy import InferencePurpose
 from app.services.agent.scope import ScopedSearchSnapshot
 from app.services.agent.scope import describe_text_extraction
+from app.services.agent.scope import read_notes_off_request_loop
 from app.services.agent.token_estimation import estimate_input_tokens
 from app.services.agent.token_estimation import estimate_text_tokens
 from app.services.agent.tool_calling import estimate_tool_conversation_tokens
@@ -59,6 +63,8 @@ from app.services.agent.ai_send import send_tool_turn
 from app.utils.time_units import MS_PER_SECOND
 
 
+READ_VIEW_NOTES_TOOL_NAME = READ_VIEW_NOTES_TOOL.name
+SUMMARIZE_VIEW_TOOL_NAME = SUMMARIZE_VIEW_TOOL.name
 MAX_AGENT_TURNS = 8
 # A turn whose tool calls all fail is explained back once; a second such turn
 # in a row makes the next turn the last.
@@ -280,6 +286,23 @@ class AgentLoopMixin:
                     return
             if answered_without_operation:
                 continue
+            if await self._reads_more_than_fits(run=run, calls=turn["calls"], tools=tools, snapshot=snapshot):
+                # The AI never answers from part of the view (ai-reads-whole-view.md §1): a read of
+                # a view that doesn't fit one read becomes MetaList's batch path, which reads every
+                # note and answers the question for each part, then combines the answers.
+                batch_call = {"id": turn["calls"][0]["id"], "name": SUMMARIZE_VIEW_TOOL_NAME,
+                              "arguments": json.dumps({"continues_failed_summary": False})}
+                self._record_tool_call(run=run, call=batch_call, result_text="(operation started)")
+                state.record_action(call=batch_call, result_content="{}", is_error=False)
+                async with aclosing(self._stream_agent_operation(
+                    run=run, canonical_messages=canonical_messages, snapshot=snapshot, tagging_run=tagging_run,
+                    arguments=SummarizeViewArguments(continues_failed_summary=False), state=state,
+                )) as operation_events:
+                    async for event in operation_events:
+                        if event["type"] == "done":
+                            event = {**event, "actions": list(state.actions)}
+                        yield event
+                return
             results: list[ToolResult] = []
             for call in turn["calls"]:
                 result_holder: list[ToolResult] = []
@@ -303,6 +326,25 @@ class AgentLoopMixin:
             else:
                 failed_turns = 0
         raise AssertionError("The agent loop always ends on its last turn")
+
+    async def _reads_more_than_fits(self, *, run, calls: list[dict[str, str]], tools, snapshot) -> bool:
+        """Whether a call reads the whole view (read_view_notes with no note ids) and the view
+        holds more than one read takes."""
+        reads_whole_view = False
+        for call in calls:
+            if call["name"] != READ_VIEW_NOTES_TOOL_NAME:
+                continue
+            parsed = parse_tool_call(name=call["name"], arguments=call["arguments"], tools=tools)
+            if isinstance(parsed, ReadViewNotesArguments) and not parsed.note_ids:
+                reads_whole_view = True
+        if not reads_whole_view:
+            return False
+        investigation = InvestigationState.start(snapshot=snapshot, settings=run.retrieval_settings)
+        whole_read = await read_notes_off_request_loop(
+            snapshot=snapshot, read_notes=lambda: investigation.read_root_trees(requested_ids=()),
+        )
+        is_all_read = len(whole_read.unread_root_ids) == 0 and len(whole_read.too_large_root_ids) == 0
+        return not is_all_read
 
     @staticmethod
     def _separator(state: AgentLoopState) -> str:
@@ -542,7 +584,7 @@ class AgentLoopMixin:
         elif isinstance(arguments, ProposeTagGenerationArguments):
             skill = run.skills.for_action("tag_proposals")
             self._record_skill_activation(run=run, skill=skill)
-            events = tagging_run.stream_generation(inference=self._inference, run=run)
+            events = tagging_run.stream_generation(inference=self._inference, run=run, focus=arguments.focus)
         elif isinstance(arguments, ProposeTagReviewArguments):
             events = tagging_run.stream_review(action=arguments.action, scope=arguments.scope,
                                                tag_filter=arguments.tag_filter)

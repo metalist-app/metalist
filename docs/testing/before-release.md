@@ -131,3 +131,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 1. **A real graph:** Import… → Logseq graph, choose a Logseq graph's folder, Write as Rich text, import.
 
    Expected: each page and journal day is a note with its blocks nested under it; links, block references and embeds lead to their notes; images show; folded blocks are folded; tags and properties are on their notes; `TODO` blocks are `@todo` tasks and `DONE` blocks `@done`. Nothing from the graph's `logseq/` folder comes in.
+
+## The AI reads the whole view
+
+1. **A large view:** in All Notes (or a big search), ask the AI "Which of my notes mention <something only a few notes mention, in different words>?".
+
+   Expected: it names every such note, and never says it skipped notes for lack of room.
+2. **Tagging:** ask "suggest tags for these notes".
+
+   Expected: one card asks Existing / New / Both (your last answer chosen) and Tag all N; no "Use first … only". Ask "suggest new tags for these" and it asks nothing.
