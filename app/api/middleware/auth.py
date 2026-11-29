@@ -42,6 +42,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         f"{API_PREFIX}/auth/login-namespaces",
         f"{API_PREFIX}/auth/login-namespaces/open",
         f"{API_PREFIX}/auth/status",
+        # Whether the server is up, for whatever runs it; nothing about the vault (routes/health.py).
+        f"{API_PREFIX}/health",
         f"{API_PREFIX}/auth/app-update/check",
         # Whether the server runs older code than its files (server_code.py): a yes or no.
         f"{API_PREFIX}/auth/app-update/server-code",

@@ -872,7 +872,7 @@ def test_print_namespace_bootstrap_results_shows_http_and_https_urls(monkeypatch
     )
     monkeypatch.setattr(main_entrypoint, "seconds_since_launch", lambda: 3.4712)
     # "cla" is shared on the network, "default" kept to this computer.
-    monkeypatch.setattr(main_entrypoint, "load_namespace_network_sharing", lambda *, namespace: namespace == "cla")
+    monkeypatch.setattr(main_entrypoint, "is_vault_shared_on_network", lambda *, environ, namespace: namespace == "cla")
     monkeypatch.setattr(main_entrypoint, "detect_network_ip", lambda *, environ: "10.0.0.76")
     main_entrypoint._print_namespace_bootstrap_results(
         environ={},

@@ -136,9 +136,9 @@ test('commands with a key show it', () => {
 });
 
 test('commands that cannot apply are hidden', () => {
-    const withPassword = { hasPassword: true, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true };
-    const withoutPassword = { hasPassword: false, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true };
-    const sorted = { hasPassword: false, isRootReorderLocked: true, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true };
+    const withPassword = { hasPassword: true, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true };
+    const withoutPassword = { hasPassword: false, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true };
+    const sorted = { hasPassword: false, isRootReorderLocked: true, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true };
     assert.equal(isCommandAvailable('form.add_password', withPassword), false);
     assert.equal(isCommandAvailable('form.add_password', withoutPassword), true);
     for (const id of ['form.change_password', 'form.remove_password']) {
@@ -163,6 +163,11 @@ test('commands that cannot apply are hidden', () => {
     for (const id of ['action.create_backup', 'pref.backup_reminder', 'form.restore_backup']) {
         assert.equal(isCommandAvailable(id, withoutPassword), true);
         assert.equal(isCommandAvailable(id, { ...withoutPassword, hasFolderBackups: false }), false);
+    }
+    // The server is the operator's on the hosted service (deployment-profiles.md §4).
+    for (const id of ['form.manage_namespace_ports', 'form.memory_usage']) {
+        assert.equal(isCommandAvailable(id, withoutPassword), true);
+        assert.equal(isCommandAvailable(id, { ...withoutPassword, hasServersOwnControls: false }), false);
     }
 });
 

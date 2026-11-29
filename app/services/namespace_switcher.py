@@ -21,6 +21,7 @@ import app.server_runtime as server_runtime
 from app.server_runtime import NamespaceLaunchProfile
 from app.server_runtime import load_all_namespace_launch_profiles
 from app.server_runtime import load_all_namespace_launch_profiles_read_only
+from app.server_runtime import is_vault_shared_on_network
 from app.server_runtime import load_namespace_network_sharing
 from app.server_runtime import resolve_api_prefix
 from app.server_runtime import resolve_backend_connect_host
@@ -214,7 +215,7 @@ def build_namespace_catalog(
             has_launch_profile=saved_profile is not None,
             saved_profile=saved_profile,
             default_profile=default_profile,
-            shared_on_network=saved_profile is not None and load_namespace_network_sharing(namespace=namespace),
+            shared_on_network=saved_profile is not None and is_vault_shared_on_network(environ=os.environ, namespace=namespace),
         )
         entries.append(_serialize_catalog_entry(entry=entry))
     current_profile_port = None
@@ -741,7 +742,7 @@ def namespaces_shown_to_other_computers(*, current_namespace: str) -> frozenset[
     saved_profiles = _load_saved_profiles_by_namespace()
     shown = {current_namespace}
     for namespace in _discover_namespaces(saved_profiles=saved_profiles, current_namespace=current_namespace):
-        if namespace in saved_profiles and load_namespace_network_sharing(namespace=namespace):
+        if namespace in saved_profiles and is_vault_shared_on_network(environ=os.environ, namespace=namespace):
             shown.add(namespace)
     return frozenset(shown)
 

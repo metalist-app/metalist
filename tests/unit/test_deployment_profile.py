@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
+import app.api.routes.app_updates as app_updates_route
+import app.api.routes.auth as auth_route
 import app.api.routes.backups as backups_route
+import app.api.routes.notes as notes_route
+import app.server_runtime as server_runtime
+import app.services.namespace_switcher as namespace_switcher
+from app.api.middleware.auth import AuthMiddleware
+from app.api.routes.health import health
+from app.config import API_PREFIX
+from app.version import __version__
 from app.deployment_profile import (
     DEPLOYMENT_VARIABLE_NAME,
     backup_reminder_default,
     refuse_backup_folders_when_hosted,
+    refuse_servers_own_controls_when_hosted,
+    refuse_test_mode_when_hosted,
     resolve_deployment_profile,
 )
+from app.server_runtime import save_namespace_launch_profile
 from app.security.shell_execution import (
     SHELL_EXECUTION_ENV_NAME,
     enable_shell_execution_for_launch,
@@ -119,3 +132,96 @@ def test_no_suggested_folders_on_a_server(monkeypatch: pytest.MonkeyPatch) -> No
         {"folder_path": "/srv/backups", "unchecked_namespaces": [], "retention_count": 30}
     )
     assert response.suggested_folders == []
+
+
+# --- Hosted: what the operator owns (deployment-profiles.md §4; built 2026-11-29) ----------------
+
+def test_a_hosted_vault_listens_beyond_its_container_whatever_its_own_choice(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(server_runtime, "_DEFAULT_DATABASE_DIRECTORY", tmp_path)
+    hosted = {DEPLOYMENT_VARIABLE_NAME: "hosted"}
+    # From its first start: before the vault has a database, and so before anyone could share it.
+    assert server_runtime.resolve_vault_bind_host(environ=hosted, namespace="work") == "0.0.0.0"
+    save_namespace_launch_profile(namespace="work", port=9100, https_port=None, mcp_port=None)
+    assert server_runtime.load_namespace_network_sharing(namespace="work") is False
+    assert server_runtime.resolve_vault_bind_host(environ=hosted, namespace="work") == "0.0.0.0"
+    assert server_runtime.is_vault_shared_on_network(environ=hosted, namespace="work") is True
+    # Elsewhere the vault's own choice decides, as before.
+    for elsewhere in ({}, {DEPLOYMENT_VARIABLE_NAME: "self-hosted"}):
+        assert server_runtime.resolve_vault_bind_host(environ=elsewhere, namespace="work") == "127.0.0.1"
+        assert server_runtime.is_vault_shared_on_network(environ=elsewhere, namespace="work") is False
+
+
+def test_on_hosted_every_vault_is_shown_through_the_proxy(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(server_runtime, "_DEFAULT_DATABASE_DIRECTORY", tmp_path)
+    for name, port in (("home", 9100), ("work", 9200)):
+        save_namespace_launch_profile(namespace=name, port=port, https_port=None, mcp_port=None)
+    assert namespace_switcher.namespaces_shown_to_other_computers(current_namespace="home") == frozenset({"home"})
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "hosted")
+    assert namespace_switcher.namespaces_shown_to_other_computers(current_namespace="home") == frozenset({"home", "work"})
+
+
+def test_the_servers_own_controls_refuse_on_hosted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Vault ports, an update from the browser and the memory breakdown are the operator's."""
+    guarded = [
+        (auth_route.router, "/auth/namespaces/ports"), (app_updates_route.router, "/auth/app-update"),
+        (notes_route.router, "/notes/memory-usage/breakdown"),
+    ]
+    for router, path in guarded:
+        routes = [route for route in router.routes if route.path == path]
+        assert routes, path
+        for route in routes:
+            assert refuse_servers_own_controls_when_hosted in [dependency.call for dependency in route.dependant.dependencies], path
+    refuse_servers_own_controls_when_hosted()
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "hosted")
+    with pytest.raises(InputRejected, match="The hosted service looks after this"):
+        refuse_servers_own_controls_when_hosted()
+
+
+def test_hosted_answers_the_update_check_itself_and_never_asks_pypi(monkeypatch: pytest.MonkeyPatch) -> None:
+    def asked_pypi() -> str:
+        raise AssertionError("the hosted service must not ask PyPI")
+
+    monkeypatch.setattr(app_updates_route.app_updates, "_fetch_latest_pypi_version", asked_pypi)
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "hosted")
+    status = app_updates_route.app_updates.check_for_update()
+    assert (status["supported"], status["update_available"]) == (False, False)
+    assert status["target_version"] == status["current_version"]
+    assert status["message"] == "The hosted service keeps MetaList up to date."
+
+
+def test_hosted_refuses_to_start_in_test_mode() -> None:
+    hosted = {DEPLOYMENT_VARIABLE_NAME: "hosted"}
+    with pytest.raises(RuntimeError, match="TEST_MODE opens routes that reset the vault"):
+        refuse_test_mode_when_hosted(is_test_mode=True, environ=hosted)
+    refuse_test_mode_when_hosted(is_test_mode=False, environ=hosted)
+    refuse_test_mode_when_hosted(is_test_mode=True, environ={})
+
+
+def test_on_hosted_the_proxy_ends_tls_so_the_vault_makes_no_certificate_and_redirects_nothing(tmp_path, monkeypatch) -> None:
+    cert, key = tmp_path / "certs" / "metalist-cert.pem", tmp_path / "certs" / "metalist-key.pem"
+    monkeypatch.setattr(server_runtime, "_DEFAULT_CERT_PATH", cert)
+    monkeypatch.setattr(server_runtime, "_DEFAULT_KEY_PATH", key)
+    hosted = {DEPLOYMENT_VARIABLE_NAME: "hosted"}
+
+    assert server_runtime.ensure_default_tls_pair(environ=hosted) is None
+    assert not cert.exists() and not key.exists()
+    # A pair left in the data folder by an earlier personal run is not picked up either.
+    cert.parent.mkdir(parents=True)
+    cert.write_text("cert")
+    key.write_text("key")
+    config = server_runtime.resolve_main_server_config(environ=hosted)
+    assert (config.https_port, config.ssl_certfile, config.ssl_keyfile) == (None, None, None)
+    # So a request the proxy passes on in plain HTTP, under the public name, is answered, not
+    # sent to an HTTPS port nobody can reach.
+    assert server_runtime.resolve_https_redirect_url(
+        environ=hosted, request_scheme="http", request_host="notes.example.com", request_path="/", request_query="") is None
+    assert server_runtime.resolve_https_redirect_url(
+        environ={}, request_scheme="http", request_host="notes.example.com", request_path="/", request_query="",
+    ) == "https://notes.example.com:8443/"
+
+
+def test_the_health_path_answers_without_a_session_and_says_nothing_of_the_vault() -> None:
+    assert AuthMiddleware.is_public_path(path=f"{API_PREFIX}/health") is True
+    answer = health()
+    assert json.loads(answer.body) == {"status": "ok", "version": __version__}
+    assert answer.headers["cache-control"] == "no-store"

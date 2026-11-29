@@ -706,6 +706,14 @@ Nothing else decides it, and nothing overrides it.
 
 - **Where a vault listens.** A shared vault's server listens on every interface (`0.0.0.0`); a
   vault not shared listens on `127.0.0.1` only (`app/server_runtime.resolve_vault_bind_host`).
+- **On the hosted service the profile decides, not the vault** (`METALIST_DEPLOYMENT=hosted`;
+  `is_vault_shared_on_network`): every vault listens on every interface from its first start,
+  because the operator's proxy is the only way in, and its user cannot change that (Manage
+  Vault Ports is not offered and its route refuses). MetaList makes no certificate there: the
+  proxy ends TLS. The Host check still applies: only the names in `METALIST_ALLOWED_HOSTS`,
+  loopback and the container's own addresses are answered.
+- **`GET /api2/health`** needs no session in any profile and says only that the server is up
+  and its version (`app/api/routes/health.py`).
   A new vault, and a vault restored from a backup as a new one, is not shared. A restore into an
   existing vault keeps that vault's choice: it belongs to this computer, not to the backup.
 - **Right away.** Saving Manage Vault Ports restarts each vault whose ports or sharing changed:

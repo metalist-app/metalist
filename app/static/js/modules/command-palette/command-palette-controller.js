@@ -180,7 +180,7 @@ import {
 import { formatMenuShortcut } from '../context-menu/context-menu-registry.js';
 import { contextMenuIconMarkup } from '../context-menu/context-menu-service.js';
 import { Auth } from '../auth.js';
-import { hasFolderBackups, pageDeployment } from '../deployment-profile.js';
+import { hasFolderBackups, hasServersOwnControls, pageDeployment } from '../deployment-profile.js';
 import { PreferencesStore } from './preferences-store.js';
 import {
     collectCommandPaletteTags,
@@ -1384,6 +1384,7 @@ class CommandPaletteController {
             hasFileFilter: this.getFileFilterKind() !== FILE_FILTER_KINDS.NONE,
             hasProblemReports: this._hasProblemReports,
             hasFolderBackups: hasFolderBackups(pageDeployment()),
+            hasServersOwnControls: hasServersOwnControls(pageDeployment()),
         };
         return this._endpoints.filter((endpoint) => isCommandAvailable(endpoint.id, state));
     }

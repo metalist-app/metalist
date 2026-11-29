@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.types import CertificatePublicKeyTypes, PrivateKeyTypes, PublicKeyTypes
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from app.data_directory import resolve_data_directory
+from app.deployment_profile import HOSTED_DEPLOYMENT, resolve_deployment_profile
 from app.db.schema import NAMESPACE_LAUNCH_PROFILE_TABLE
 from app.db.schema import SHARED_ON_NETWORK_COLUMN
 from app.db.schema import initialize_schema
@@ -393,13 +394,23 @@ def refuse_retired_host_setting(*, environ: Mapping[str, str]) -> None:
         )
 
 
+def is_vault_shared_on_network(*, environ: Mapping[str, str], namespace: str) -> bool:
+    """Whether the vault is reached from beyond this computer. On the hosted service every vault
+    is, and its user cannot change that (deployment-profiles.md §4; the maintainer, 2026-11-13):
+    the operator's proxy is the only way in, so the profile decides, from the vault's first
+    start, before it has a database to hold a choice. Elsewhere the vault's own choice decides."""
+    if resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT:
+        return True
+    return load_namespace_network_sharing(namespace=namespace)
+
+
 def resolve_vault_bind_host(*, environ: Mapping[str, str], namespace: str | None) -> str:
     """Where a vault's server listens: the network when the vault is shared, this computer only
     when it is not (or when no vault is chosen, as in tests)."""
     refuse_retired_host_setting(environ=environ)
     if namespace is None:
         return LOOPBACK_BIND_HOST
-    if load_namespace_network_sharing(namespace=namespace):
+    if is_vault_shared_on_network(environ=environ, namespace=namespace):
         return NETWORK_BIND_HOST
     return LOOPBACK_BIND_HOST
 
@@ -999,6 +1010,10 @@ def ensure_default_tls_pair(*, environ: Mapping[str, str]) -> tuple[str, str] | 
         return None
     if not _read_flag(environ=environ, name="METALIST_AUTO_GENERATE_TLS", fallback=True):
         return None
+    # On the hosted service the operator's proxy ends TLS (deployment-profiles.md §4): no
+    # certificate is made, so the vault has no HTTPS port to redirect the proxy's requests to.
+    if resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT:
+        return None
 
     _DEFAULT_CERT_PATH.parent.mkdir(parents=True, exist_ok=True)
     _DEFAULT_KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -1147,7 +1162,10 @@ def _resolve_tls_pair(*, environ: Mapping[str, str]) -> tuple[str | None, str | 
             ),
         )
 
-    if _DEFAULT_CERT_PATH.is_file() and _DEFAULT_KEY_PATH.is_file():
+    # MetaList's own certificate is for a vault reached directly. Hosted, the proxy ends TLS, and
+    # a pair left in the data folder is not used; a certificate the operator names above still is.
+    is_hosted = resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT
+    if not is_hosted and _DEFAULT_CERT_PATH.is_file() and _DEFAULT_KEY_PATH.is_file():
         return (str(_DEFAULT_CERT_PATH), str(_DEFAULT_KEY_PATH))
     return (None, None)
 

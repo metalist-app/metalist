@@ -23,7 +23,7 @@ from app.server_runtime import apply_main_cli_args_to_environ
 from app.server_runtime import CHOSEN_BIND_HOST_ENV_NAME
 from app.server_runtime import detect_network_ip
 from app.server_runtime import ensure_default_tls_pair
-from app.server_runtime import load_namespace_network_sharing
+from app.server_runtime import is_vault_shared_on_network
 from app.server_runtime import MainCliArgs
 from app.server_runtime import prepare_database_runtime_path
 from app.server_runtime import refuse_retired_host_setting
@@ -445,7 +445,7 @@ def _print_namespace_bootstrap_results(
             result.action,
             vault_urls(
                 local_host=browser_host, port=port, https_port=result.saved_profile.https_port,
-                is_shared=load_namespace_network_sharing(namespace=result.namespace), network_ip=network_ip,
+                is_shared=is_vault_shared_on_network(environ=environ, namespace=result.namespace), network_ip=network_ip,
             ),
         ))
     console = make_startup_console(environ=os.environ)

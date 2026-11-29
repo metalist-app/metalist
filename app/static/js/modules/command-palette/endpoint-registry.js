@@ -79,6 +79,8 @@ export const COMMAND_ICONS = Object.freeze({
 const PASSWORD_COMMANDS_WITHOUT_ONE = new Set(['form.add_password']);
 // Backing up to a folder and restoring from one: not on the hosted service (deployment-profile.js).
 const FOLDER_BACKUP_COMMANDS = new Set(['action.create_backup', 'pref.backup_reminder', 'form.restore_backup']);
+// The server's own controls: the operator's on the hosted service (deployment-profile.js).
+const SERVERS_OWN_COMMANDS = new Set(['form.manage_namespace_ports', 'form.memory_usage']);
 const PASSWORD_COMMANDS_WITH_ONE = new Set(['form.change_password', 'form.remove_password']);
 const ROOT_REORDER_COMMANDS = new Set([
     'action.prioritize_tag_front',
@@ -89,7 +91,7 @@ const ROOT_REORDER_COMMANDS = new Set([
 
 /**
  * Whether a command can apply now; one that cannot is left out of the palette (rule 5).
- * `state` is { hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups }
+ * `state` is { hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups, hasServersOwnControls }
  * (a sorted tab orders its root notes itself; the File size order needs a Files filter on; Export
  * Problem Reports… needs a kept report; the hosted service has no folder backups).
  */
@@ -99,11 +101,14 @@ export function isCommandAvailable(commandId, state) {
     }
     if (typeof state.hasPassword !== 'boolean' || typeof state.isRootReorderLocked !== 'boolean'
         || typeof state.hasFileFilter !== 'boolean' || typeof state.hasProblemReports !== 'boolean'
-        || typeof state.hasFolderBackups !== 'boolean') {
-        throw new Error('isCommandAvailable requires boolean hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports and hasFolderBackups');
+        || typeof state.hasFolderBackups !== 'boolean' || typeof state.hasServersOwnControls !== 'boolean') {
+        throw new Error('isCommandAvailable requires boolean hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups and hasServersOwnControls');
     }
     if (FOLDER_BACKUP_COMMANDS.has(commandId)) {
         return state.hasFolderBackups;
+    }
+    if (SERVERS_OWN_COMMANDS.has(commandId)) {
+        return state.hasServersOwnControls;
     }
     if (commandId === EXPORT_PROBLEM_REPORTS_ID) {
         return state.hasProblemReports;

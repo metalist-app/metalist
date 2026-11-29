@@ -9,7 +9,7 @@ from typing import Annotated, Dict
 
 import httpx
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
@@ -218,6 +218,7 @@ from app.services.selected_text_tag import SelectedTextTagValidationError
 from app.api.request_auth import require_request_auth_token
 from app.security.shell_execution import is_loopback_host
 from app.services.input_errors import InputRejected, ResourceNotFound
+from app.deployment_profile import refuse_servers_own_controls_when_hosted
 from app.services.editing_image_sizes import editing_image_size_factors
 from app.services.memory_breakdown import measure_memory_breakdown
 from app.services.memory_usage import describe_memory_usage
@@ -1001,7 +1002,8 @@ def find_file_snippet(payload: FindFileSnippetRequest) -> Dict[str, object]:
     return {"snippet": file_text_snippet(payload["fileId"], (payload["text"],))}
 
 
-@router.get("/notes/memory-usage/breakdown")
+# Not on the hosted service: it holds every write for seconds (deployment-profiles.md §4).
+@router.get("/notes/memory-usage/breakdown", dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @serialized_read_route
 def get_memory_breakdown(request: Request) -> Dict[str, object]:
     """What holds the server's memory, part by part (sizes only, never content). It takes

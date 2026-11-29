@@ -65,6 +65,23 @@ def refuse_native_dialog_off_the_persons_computer() -> None:
         raise InputRejected("This MetaList runs on a server, not on your computer, so it cannot open a folder dialog")
 
 
+def refuse_servers_own_controls_when_hosted() -> None:
+    """On the hosted service the server is the operator's (§4): which ports a vault has, updating
+    MetaList, and a memory measurement that holds every write for seconds are not a user's to
+    run. Each such route refuses; the page leaves their commands out."""
+    if is_hosted():
+        raise InputRejected("The hosted service looks after this, so it is not available here")
+
+
+def refuse_test_mode_when_hosted(*, is_test_mode: bool, environ: Mapping[str, str]) -> None:
+    """A hosted server never starts in TEST_MODE (§4), which mounts routes that need no sign-in."""
+    if is_test_mode and resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT:
+        raise RuntimeError(
+            f"{DEPLOYMENT_VARIABLE_NAME}=hosted refuses to start in TEST_MODE: TEST_MODE opens routes that reset "
+            "the vault without a sign-in"
+        )
+
+
 def refuse_backup_folders_when_hosted() -> None:
     """The hosted service never writes a backup to, or reads one from, a path a user gives
     (hosted-own-copy.md, invariant 1): every folder backup route refuses."""

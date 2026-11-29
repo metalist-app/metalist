@@ -78,6 +78,7 @@ from app.presentation.login_page import login_is_certainly_needed
 from app.api.routes.notes import router as api2_router
 from app.api.routes.auth import router as api2_auth_router
 from app.api.routes.app_updates import router as api2_app_updates_router
+from app.api.routes.health import router as api2_health_router
 from app.api.routes.files import router as api2_files_router
 from app.api.routes.ontology import router as api2_ontology_router
 from app.api.routes.backups import router as api2_backup_router
@@ -93,7 +94,7 @@ from app.api.transactions import one_step_read_route, transactional_route
 from app.config import API_PREFIX, TEST_MODE, V1_API_PREFIX
 from app.services.agent.scripted_inference import scripted_ai_script_path
 from app.services.native_folder_picker import answered_file_pick, answered_folder_pick
-from app.deployment_profile import backup_reminder_default, deployment_profile
+from app.deployment_profile import backup_reminder_default, deployment_profile, refuse_test_mode_when_hosted
 from app.security.shell_execution import refuse_shell_on_hosted
 from app.services.tokens import token_service
 from .models.database import SafeSession
@@ -180,6 +181,7 @@ answered_file_pick(environ=os.environ)
 # (docs/ready-to-build/deployment-profiles.md §1 and §2).
 deployment_profile()
 refuse_shell_on_hosted(environ=os.environ)
+refuse_test_mode_when_hosted(is_test_mode=TEST_MODE, environ=os.environ)
 token_service.continue_run_after_restore(environ=os.environ)
 
 # Link titles and icons no note links to go, each time the notes have been loaded.
@@ -463,6 +465,7 @@ allowed_request_hosts = resolve_allowed_request_hosts(environ=os.environ, bind_h
 app.include_router(api2_router, prefix=API_PREFIX, tags=["api2"]) 
 app.include_router(api2_auth_router, prefix=API_PREFIX)
 app.include_router(api2_app_updates_router, prefix=API_PREFIX)
+app.include_router(api2_health_router, prefix=API_PREFIX)
 app.include_router(api2_backup_router, prefix=API_PREFIX)
 app.include_router(api2_files_router, prefix=API_PREFIX)
 app.include_router(api2_ontology_router, prefix=API_PREFIX)
@@ -517,7 +520,7 @@ async def log_requests(request: Request, call_next):
     request.state.diagnostic_request_id = request_id
 
     path = request.url.path
-    is_noisy_poll = request.method == "GET" and path == f"{API_PREFIX}/auth/status"
+    is_noisy_poll = request.method == "GET" and path in {f"{API_PREFIX}/auth/status", f"{API_PREFIX}/health"}
     is_noisy_lock = request.method == "POST" and path in {
         f"{API_PREFIX}/notes/acquire-lock",
         f"{API_PREFIX}/notes/release-lock",

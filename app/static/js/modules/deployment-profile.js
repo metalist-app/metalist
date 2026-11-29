@@ -41,6 +41,12 @@ export function hasNativeFolderDialog(deployment) {
     return deployment === DEPLOYMENTS.PERSONAL;
 }
 
+/** On the hosted service the server is the operator's (deployment-profiles.md §4): a vault's
+ * ports and sharing, and the memory view that holds every write while it measures, are not shown. */
+export function hasServersOwnControls(deployment) {
+    return deployment !== DEPLOYMENTS.HOSTED;
+}
+
 /** The hosted service backs up to no folder (docs/future-plans/hosted-own-copy.md). */
 export function hasFolderBackups(deployment) {
     return deployment !== DEPLOYMENTS.HOSTED;

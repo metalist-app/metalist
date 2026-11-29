@@ -356,6 +356,8 @@ def _verify_namespace(*, host: str, namespace: str, http_port: int, https_port: 
         assert status["has_password"] is False, status
         assert status["namespace"] == namespace, status
         assert status["version"] == version, status
+        health = json.loads(_request(port, "/api2/health", host=host, use_https=use_https, tls_context=tls_context))
+        assert health == {"status": "ok", "version": version}, health
         assert b"<!doctype html" in _request(port, "/", host=host, use_https=use_https, tls_context=tls_context).lower()
 
 

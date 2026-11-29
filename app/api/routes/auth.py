@@ -105,6 +105,7 @@ from app.services.client_state_service import save_client_preferences
 from app.services.client_state_service import save_command_palette_usage
 from app.services.ai_credentials import clear_ai_credential_sessions, reset_ai_credentials
 from app.services.input_errors import NamespaceInputRejected
+from app.deployment_profile import refuse_servers_own_controls_when_hosted
 from app.services.link_title_retry import stop_link_title_retry
 
 
@@ -1016,7 +1017,8 @@ def open_namespace(
     }
 
 
-@router.post("/namespaces/ports")
+# Not on the hosted service: its vaults' ports and sharing are the operator's (deployment-profiles.md §4).
+@router.post("/namespaces/ports", dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @transactional_route
 def save_namespace_ports(
     payload: dict[str, object],
