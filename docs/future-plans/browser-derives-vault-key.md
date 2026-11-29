@@ -2,6 +2,8 @@
 
 **Status:** Future plan, a prerequisite for the hosted service (not for the personal install). The design is the maintainer's, confirmed and filed 2026-11-28. Not urgent before the hosted control plane exists (`docs/future-plans/free-accounts.md` §8). Listed with the hosting launch blockers.
 
+**The server's half is built (2026-11-29, the maintainer's go-ahead the same day); the browser's half is not.** §6 says what was built and what was decided on the way.
+
 ---
 
 ## 1. The design
@@ -42,3 +44,28 @@ On hosted, **the vault password never leaves the user's device.** The browser de
 - **Proposed, not decided:** the same protocol for every client and deployment profile, so the personal install doesn't keep a second path.
 - How the browser's key is checked (§4, first point).
 - The Argon2id settings on phones: measure the current 64 MiB, time cost 3 on a real phone before choosing.
+
+## 6. Built 2026-11-29: the server's half
+
+**What a browser sends in place of a password.** From the password and the vault's public settings it derives, with Argon2id, the **key** that wraps the vault's data key (the settings row's `kek_salt`). For a new password it also derives the **verifier** (`auth_salt`), with salts it makes itself. Bytes travel as lowercase hexadecimal.
+
+- `GET /auth/key-settings`, before unlock, no session: whether the vault has a password; the algorithm and key length; the vault's key salt, time cost, memory and parallelism; and the settings and salt length a new password must use. Not the verifier, its salt, or anything of the wrapped data key.
+- `POST /auth/login/key` `{key}`: sign-in. A wrong key counts as a wrong password, towards the same lock-out.
+- `POST /auth/settings/password/create/key`, `PUT /auth/settings/password/change/key`, `DELETE /auth/settings/password/remove/key`: the three password changes, from the current key and, for a new password, its verifier, key, both salts and the settings they were derived with.
+- **On `hosted` every route that takes a password refuses** (`refuse_passwords_when_hosted`): `/auth/login` and the three password routes. Elsewhere both ways work.
+- Code: `AuthService.key_settings`, `unwrap_dek_for_key`, `set_derived_password`, `change_derived_password`, `remove_password_with_key`, `DerivedPassword` (`app/services/auth_service.py`); the routes in `app/api/routes/auth.py`. The password routes now go through the same code after deriving on the server, so there is one path, entered two ways. Tests: `tests/unit/test_browser_derived_keys.py`. Tried against a hosted vault with a script standing in for the browser.
+
+**Decided on the way (§5's open points):**
+
+- **How the key is checked** (§4, first point): by unwrapping the data key. Its AES-GCM tag fails for any other key, and that failure is the "wrong password" (`unwrap_dek_for_key`, the one declared catch). The verifier is not sent at sign-in.
+- **The verifier is still written,** derived by the browser for a new password. So the stored vault is the same whichever way its password was set, and **a backup moves both ways** between a MetaList that takes passwords and one that takes keys. Without it, a vault from the hosted service could not be opened on a personal install.
+- **The server checks what it can of a new password:** the lengths, that the two salts differ, and that the settings are exactly this MetaList's own (never weaker ones a page chose). It cannot check the password's strength, which it never sees: that is the page's to do (zxcvbn is vendored there already).
+- **Raising the cost later** (§4, second point) happens at a password change, as planned: a change always uses this MetaList's current settings.
+
+**Still open:**
+
+- **The same protocol in every profile?** (§5, proposed.) The server takes keys in every profile; the browser's half decides who uses them. Nothing forces the answer yet.
+- **Argon2id in the browser** (§3 item 2): which library, vendored and pinned, and the page's script policy if it is WebAssembly (`'wasm-unsafe-eval'`). Then the sign-in page and the three password dialogs.
+- **The settings on phones** (§5): still to measure on a real phone.
+- **Restore over a vault with a password** (`target_password`): not changed. Restore is refused on `hosted`.
+- **`key_wrappers`** (§4, last point): not touched; the recovery key and passkeys come with it.

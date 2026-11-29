@@ -712,6 +712,12 @@ Nothing else decides it, and nothing overrides it.
   Vault Ports is not offered and its route refuses). MetaList makes no certificate there: the
   proxy ends TLS. The Host check still applies: only the names in `METALIST_ALLOWED_HOSTS`,
   loopback and the container's own addresses are answered.
+- **A sign-in can send the vault's key in place of its password** (2026-11-29;
+  `docs/future-plans/browser-derives-vault-key.md` §6): the browser derives it with the
+  vault's public settings, which `GET /api2/auth/key-settings` serves before unlock (the key
+  salt and costs; nothing secret, but new to serve to anyone who can reach the sign-in page).
+  A wrong key fails to unwrap the data key and counts as a wrong password. On the hosted
+  service the routes that take a password refuse, so the password never reaches the server.
 - **`GET /api2/health`** needs no session in any profile and says only that the server is up
   and its version (`app/api/routes/health.py`).
   A new vault, and a vault restored from a backup as a new one, is not shared. A restore into an

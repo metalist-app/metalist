@@ -73,6 +73,14 @@ def refuse_servers_own_controls_when_hosted() -> None:
         raise InputRejected("The hosted service looks after this, so it is not available here")
 
 
+def refuse_passwords_when_hosted() -> None:
+    """On the hosted service a vault's password never leaves the person's device
+    (docs/future-plans/browser-derives-vault-key.md): the browser derives the vault's key and
+    sends that. Every route that takes a password refuses there."""
+    if is_hosted():
+        raise InputRejected("This MetaList takes a vault's key, never its password; reload the page and try again")
+
+
 def refuse_test_mode_when_hosted(*, is_test_mode: bool, environ: Mapping[str, str]) -> None:
     """A hosted server never starts in TEST_MODE (§4), which mounts routes that need no sign-in."""
     if is_test_mode and resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT:

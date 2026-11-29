@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import secrets
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import wraps
 from types import SimpleNamespace
-from typing import Optional, Tuple
+from typing import Optional, Tuple, TypedDict
 
+from cryptography.exceptions import InvalidTag
 from zxcvbn import zxcvbn
 
 from app.models.database import SafeSession
@@ -19,6 +21,7 @@ from app.config import (
     KDF_MIN_PARALLELISM,
     KDF_MIN_TIME_COST,
     KDF_PARALLELISM,
+    KDF_TIME_COST,
     PASSWORD_MAX_LENGTH,
     PASSWORD_MIN_LENGTH,
     PASSWORD_MIN_ZXCVBN_SCORE,
@@ -57,7 +60,9 @@ from app.services.link_icons import rewrite_persisted_link_icons
 from app.services.link_titles import rewrite_persisted_link_titles
 from app.services.reminders import reminder_store
 from app.utils.text_utils import strip_html
+from app.security.crypto_sizes import AES_256_KEY_BYTES, SALT_BYTES
 from app.services.encryption import EncryptionService
+from app.services.exception_capture import CapturedExceptionContext
 from app.services.maintenance_mode import maintenance_service
 from app.services.note_store import store as note_store
 from app.services.ai_chat import ai_chat_store
@@ -93,6 +98,68 @@ def migrate_restored_database_if_unlocked(
         )
     purge_migration_residue(connection)
     return CURRENT_DATABASE_VERSION
+
+
+_HEX_DIGITS = frozenset("0123456789abcdef")
+# A verifier is a key's bytes written in hexadecimal: two characters a byte.
+_HEX_CHARACTERS_PER_BYTE = 2
+_VERIFIER_CHARACTERS = AES_256_KEY_BYTES * _HEX_CHARACTERS_PER_BYTE
+
+
+class _PasswordSettings(TypedDict):
+    """The settings row's password fields, as update_password_settings takes them."""
+
+    auth_verifier: str
+    auth_salt: bytes
+    auth_iterations: int
+    kek_salt: bytes
+    kek_iterations: int
+    vault_version: int
+    kdf_algorithm: str
+    kdf_memory_cost_kib: int
+    kdf_parallelism: int
+    encrypted_dek: bytes
+    dek_nonce: bytes
+    dek_tag: bytes
+    encryption_algorithm: str
+
+
+@dataclass(frozen=True, slots=True)
+class DerivedPassword:
+    """What a new password comes to under the key settings: the verifier that checks it and the
+    key that wraps the vault's data key, each with its salt. Worked out by the server from the
+    password, or by the browser so that the password never leaves the device
+    (docs/future-plans/browser-derives-vault-key.md). Either way the vault stores the same
+    things, so it opens on a MetaList that takes passwords and on one that takes keys."""
+
+    auth_verifier: str
+    auth_salt: bytes
+    key: bytes
+    key_salt: bytes
+    time_cost: int
+    memory_cost_kib: int
+    parallelism: int
+
+
+@dataclass(frozen=True, slots=True)
+class KeySettings:
+    """A vault's public key-derivation settings, served before unlock: what a browser needs to
+    derive the vault's key from its password (none of it secret: a salt only makes each vault's
+    derivation its own), and what a new password must be derived with."""
+
+    has_password: bool
+    algorithm: str
+    key_bytes: int
+    # The vault's own, for unlocking; None where it has no password.
+    key_salt: bytes | None
+    key_time_cost: int | None
+    memory_cost_kib: int
+    parallelism: int
+    # This MetaList's, for a new password.
+    new_time_cost: int
+    new_memory_cost_kib: int
+    new_parallelism: int
+    new_salt_bytes: int
 
 
 def _recoverable_password_transition(function):
@@ -278,6 +345,105 @@ class AuthService:
             kek,
         )
 
+    def key_settings(self) -> KeySettings:
+        """The vault's public key-derivation settings, readable before unlock."""
+        settings = self.get_settings()
+        key_salt = None
+        key_time_cost = None
+        memory_cost_kib = KDF_MEMORY_COST_KIB
+        parallelism = KDF_PARALLELISM
+        has_password = settings is not None and bool(settings.encryption_enabled)
+        if has_password:
+            assert settings is not None
+            self._assert_supported_vault_profile(settings)
+            if settings.kek_salt is None:
+                raise RuntimeError("Encryption enabled but kek_salt is NULL")
+            key_salt = bytes(settings.kek_salt)
+            key_time_cost = settings.kek_iterations
+            memory_cost_kib = settings.kdf_memory_cost_kib
+            parallelism = settings.kdf_parallelism
+        return KeySettings(
+            has_password=has_password, algorithm=KDF_ALGORITHM, key_bytes=AES_256_KEY_BYTES,
+            key_salt=key_salt, key_time_cost=key_time_cost, memory_cost_kib=memory_cost_kib, parallelism=parallelism,
+            new_time_cost=KDF_TIME_COST, new_memory_cost_kib=KDF_MEMORY_COST_KIB, new_parallelism=KDF_PARALLELISM,
+            new_salt_bytes=SALT_BYTES,
+        )
+
+    def unwrap_dek_for_key(self, key: bytes) -> bytes | None:
+        """The vault's data key, unwrapped with the key a browser derived from the password; None
+        when it is not the vault's key. The data key's own authentication tag is the check: a
+        wrong key cannot unwrap it."""
+        if not isinstance(key, bytes):
+            raise TypeError("key must be bytes")
+        settings = self.get_settings()
+        if not settings:
+            raise RuntimeError("Failed to retrieve settings")
+        if not settings.encryption_enabled:
+            raise RuntimeError("Encryption is not enabled")
+        self._assert_supported_vault_profile(settings)
+        if settings.encrypted_dek is None or settings.dek_nonce is None or settings.dek_tag is None:
+            raise RuntimeError("Encryption enabled but DEK metadata is missing")
+        # A key of another length is no vault's key; the cipher would refuse it as a bug.
+        if len(key) != AES_256_KEY_BYTES:
+            return None
+        tag_capture = CapturedExceptionContext(InvalidTag, boundary='app/services/auth_service.py:unwrap_dek_for_key:tag_capture')
+        dek = None
+        with tag_capture:
+            dek = self.encryption.decrypt_dek(settings.encrypted_dek, settings.dek_nonce, settings.dek_tag, key)
+        if tag_capture.captured_exception is not None:
+            return None
+        return dek
+
+    @staticmethod
+    def derived_password_error(derived: DerivedPassword) -> str | None:
+        """Why what a browser sent for a new password cannot be taken, if it cannot. The server
+        never sees the password, so it checks what it can: the shapes, and that the settings are
+        this MetaList's own, never weaker ones a page chose."""
+        if not isinstance(derived, DerivedPassword):
+            raise TypeError("derived must be a DerivedPassword")
+        if len(derived.auth_salt) != SALT_BYTES or len(derived.key_salt) != SALT_BYTES:
+            return f"A new password's salts must be {SALT_BYTES} bytes"
+        if derived.auth_salt == derived.key_salt:
+            return "A new password's two salts must differ"
+        if len(derived.key) != AES_256_KEY_BYTES:
+            return f"A new password's key must be {AES_256_KEY_BYTES} bytes"
+        if len(derived.auth_verifier) != _VERIFIER_CHARACTERS or not set(derived.auth_verifier) <= _HEX_DIGITS:
+            return f"A new password's verifier must be {_VERIFIER_CHARACTERS} hexadecimal characters"
+        if (derived.time_cost, derived.memory_cost_kib, derived.parallelism) != (
+                KDF_TIME_COST, KDF_MEMORY_COST_KIB, KDF_PARALLELISM):
+            return "A new password must be derived with this MetaList's key settings"
+        return None
+
+    def derive_new_password(self, password: str, time_cost: int) -> DerivedPassword:
+        """What a new password comes to, worked out here from the password itself, with new salts."""
+        auth_salt = self.encryption.generate_salt()
+        key_salt = self.encryption.generate_salt()
+        return DerivedPassword(
+            auth_verifier=self.hash_password(password, auth_salt, time_cost, KDF_MEMORY_COST_KIB, KDF_PARALLELISM),
+            auth_salt=auth_salt,
+            key=self.encryption.derive_master_key(password, key_salt, time_cost, KDF_MEMORY_COST_KIB, KDF_PARALLELISM),
+            key_salt=key_salt, time_cost=time_cost, memory_cost_kib=KDF_MEMORY_COST_KIB, parallelism=KDF_PARALLELISM,
+        )
+
+    def _settings_wrapping(self, dek: bytes, derived: DerivedPassword) -> _PasswordSettings:
+        """The settings row of a vault whose data key this password's key wraps."""
+        encrypted_dek, dek_nonce, dek_tag = self.encryption.encrypt_dek(dek, derived.key)
+        return _PasswordSettings(
+            auth_verifier=derived.auth_verifier,
+            auth_salt=derived.auth_salt,
+            auth_iterations=derived.time_cost,
+            kek_salt=derived.key_salt,
+            kek_iterations=derived.time_cost,
+            vault_version=VAULT_VERSION,
+            kdf_algorithm=KDF_ALGORITHM,
+            kdf_memory_cost_kib=derived.memory_cost_kib,
+            kdf_parallelism=derived.parallelism,
+            encrypted_dek=encrypted_dek,
+            dek_nonce=dek_nonce,
+            dek_tag=dek_tag,
+            encryption_algorithm="AES-256-GCM",
+        )
+
     def run_authenticated_database_migrations(self, *, dek: bytes) -> MigrationResult:
         if not isinstance(dek, bytes) or len(dek) == 0:
             raise ValueError("Database migrations require a non-empty DEK")
@@ -332,7 +498,20 @@ class AuthService:
                 f"KDF time cost must be between {KDF_MIN_TIME_COST} and {KDF_MAX_TIME_COST}",
             )
 
-        password_settings = self._prepare_password_creation(password, time_cost)
+        return self._encrypt_vault_under(self.derive_new_password(password, time_cost))
+
+    def set_derived_password(self, derived: DerivedPassword) -> Tuple[bool, str]:
+        """Enable password protection from what a browser derived: as set_password, the password
+        itself never seen here (its strength is the page's to check)."""
+        if self.has_password():
+            return False, "Password already exists. Use change_password instead."
+        derived_error = self.derived_password_error(derived)
+        if derived_error is not None:
+            return False, derived_error
+        return self._encrypt_vault_under(derived)
+
+    def _encrypt_vault_under(self, derived: DerivedPassword) -> Tuple[bool, str]:
+        password_settings = self._prepare_password_creation(derived)
 
         maintenance_service.enter_maintenance("Encrypting all notes with new password")
         encrypted_count = 0
@@ -427,65 +606,32 @@ class AuthService:
         settings = self.get_settings()
         if not settings:
             raise RuntimeError("App settings missing during password change")
-        self._assert_supported_vault_profile(settings)
-        if settings.encrypted_dek is None or settings.dek_nonce is None or settings.dek_tag is None:
-            raise RuntimeError("App settings missing DEK metadata during password change")
-
-        old_kek = self._derive_kek_from_settings(current_password, settings)
-
-        dek = self.encryption.decrypt_dek(
-            settings.encrypted_dek,
-            settings.dek_nonce,
-            settings.dek_tag,
-            old_kek,
-        )
-
         if not (KDF_MIN_TIME_COST <= time_cost <= KDF_MAX_TIME_COST):
             return (
                 False,
                 f"KDF time cost must be between {KDF_MIN_TIME_COST} and {KDF_MAX_TIME_COST}",
             )
-
-        auth_salt = self.encryption.generate_salt()
-        kek_salt = self.encryption.generate_salt()
-        auth_iterations = time_cost
-        kek_iterations = time_cost
-        kdf_memory_cost_kib = KDF_MEMORY_COST_KIB
-        kdf_parallelism = KDF_PARALLELISM
-
-        auth_verifier = self.hash_password(
-            new_password,
-            auth_salt,
-            auth_iterations,
-            kdf_memory_cost_kib,
-            kdf_parallelism,
+        return self._rewrap_data_key(
+            current_key=self._derive_kek_from_settings(current_password, settings),
+            new=self.derive_new_password(new_password, time_cost),
         )
-        new_kek = self.encryption.derive_master_key(
-            new_password,
-            kek_salt,
-            kek_iterations,
-            kdf_memory_cost_kib,
-            kdf_parallelism,
-        )
-        encrypted_dek, dek_nonce, dek_tag = self.encryption.encrypt_dek(dek, new_kek)
 
+    def change_derived_password(self, *, current_key: bytes, new: DerivedPassword) -> Tuple[bool, str]:
+        """Change the password from what a browser derived: the current password's key, and the
+        new password's verifier and key. The data key stays the same."""
+        if not self.has_password():
+            return False, "No password is currently set. Use set_password instead."
+        derived_error = self.derived_password_error(new)
+        if derived_error is not None:
+            return False, derived_error
+        return self._rewrap_data_key(current_key=current_key, new=new)
+
+    def _rewrap_data_key(self, *, current_key: bytes, new: DerivedPassword) -> Tuple[bool, str]:
+        dek = self.unwrap_dek_for_key(current_key)
+        if dek is None:
+            return False, "Current password is incorrect"
         with begin_writer() as connection:
-            update_password_settings(
-                connection,
-                auth_verifier=auth_verifier,
-                auth_salt=auth_salt,
-                auth_iterations=auth_iterations,
-                kek_salt=kek_salt,
-                kek_iterations=kek_iterations,
-                vault_version=VAULT_VERSION,
-                kdf_algorithm=KDF_ALGORITHM,
-                kdf_memory_cost_kib=kdf_memory_cost_kib,
-                kdf_parallelism=kdf_parallelism,
-                encrypted_dek=encrypted_dek,
-                dek_nonce=dek_nonce,
-                dek_tag=dek_tag,
-                encryption_algorithm="AES-256-GCM",
-            )
+            update_password_settings(connection, **self._settings_wrapping(dek, new))
 
         self.encryption.master_key = None
         self.encryption.dek = dek
@@ -498,8 +644,24 @@ class AuthService:
             return False, "No password is currently set"
         if not self.verify_password(current_password):
             return False, "Password is incorrect"
+        settings = self.get_settings()
+        if not settings:
+            raise RuntimeError("App settings missing during password removal")
+        return self._decrypt_vault_with(self._derive_kek_from_settings(current_password, settings))
 
-        self._prepare_password_removal(current_password)
+    @_recoverable_password_transition
+    def remove_password_with_key(self, current_key: bytes) -> Tuple[bool, str]:
+        """Disable password protection, given the key a browser derived from the password."""
+        if not self.has_password():
+            return False, "No password is currently set"
+        return self._decrypt_vault_with(current_key)
+
+    def _decrypt_vault_with(self, current_key: bytes) -> Tuple[bool, str]:
+        dek = self.unwrap_dek_for_key(current_key)
+        if dek is None:
+            return False, "Password is incorrect"
+        self.encryption.master_key = None
+        self.encryption.dek = dek
 
         maintenance_service.enter_maintenance("Decrypting all notes (removing password protection)")
         decrypted_file_count = 0
@@ -578,70 +740,13 @@ class AuthService:
             f"{decrypted_link_title_count} link titles, and {decrypted_reminder_count} reminders.",
         )
 
-    def _prepare_password_creation(self, password: str, time_cost: int) -> dict[str, object]:
+    def _prepare_password_creation(self, derived: DerivedPassword) -> _PasswordSettings:
         self.initialize_settings()
-        auth_salt = self.encryption.generate_salt()
-        kek_salt = self.encryption.generate_salt()
-        auth_iterations = time_cost
-        kek_iterations = time_cost
-        kdf_memory_cost_kib = KDF_MEMORY_COST_KIB
-        kdf_parallelism = KDF_PARALLELISM
-
-        auth_verifier = self.hash_password(
-            password,
-            auth_salt,
-            auth_iterations,
-            kdf_memory_cost_kib,
-            kdf_parallelism,
-        )
-
         dek = self.encryption.generate_dek()
-        kek = self.encryption.derive_master_key(
-            password,
-            kek_salt,
-            kek_iterations,
-            kdf_memory_cost_kib,
-            kdf_parallelism,
-        )
-        encrypted_dek, dek_nonce, dek_tag = self.encryption.encrypt_dek(dek, kek)
-
+        password_settings = self._settings_wrapping(dek, derived)
         self.encryption.master_key = None
         self.encryption.dek = dek
-
-        return dict(
-            auth_verifier=auth_verifier,
-            auth_salt=auth_salt,
-            auth_iterations=auth_iterations,
-            kek_salt=kek_salt,
-            kek_iterations=kek_iterations,
-            vault_version=VAULT_VERSION,
-            kdf_algorithm=KDF_ALGORITHM,
-            kdf_memory_cost_kib=kdf_memory_cost_kib,
-            kdf_parallelism=kdf_parallelism,
-            encrypted_dek=encrypted_dek,
-            dek_nonce=dek_nonce,
-            dek_tag=dek_tag,
-            encryption_algorithm="AES-256-GCM",
-        )
-
-    def _prepare_password_removal(self, current_password: str) -> None:
-        settings = self.get_settings()
-        if not settings:
-            raise RuntimeError("App settings missing during password removal")
-        self._assert_supported_vault_profile(settings)
-        if settings.encrypted_dek is None or settings.dek_nonce is None or settings.dek_tag is None:
-            raise RuntimeError("App settings missing DEK metadata during password removal")
-
-        kek = self._derive_kek_from_settings(current_password, settings)
-        dek = self.encryption.decrypt_dek(
-            settings.encrypted_dek,
-            settings.dek_nonce,
-            settings.dek_tag,
-            kek,
-        )
-        self.encryption.master_key = None
-        self.encryption.dek = dek
-
+        return password_settings
 
     def _persist_note_rewrites(self, connection, *, encrypted: bool) -> tuple[int, dict[str, dict[str, str]]]:
         with SafeSession.allow_reads('auth:password_transition:notes'):

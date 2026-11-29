@@ -631,6 +631,12 @@ exceptions = ["httpx.HTTPError", "app.usecases.password_audit.LeakCheckUnavailab
 reason = "Have I Been Pwned is an outside service (the Password Audit's opt-in leak check): when it can't be reached or answers in a form MetaList does not read, the audit says the leak check is unavailable and checks everything else (app/exception_boundaries.py)."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/auth_service.py"
+language = "python"
+exceptions = ["cryptography.exceptions.InvalidTag"]
+reason = "A key a browser derived from a wrong password cannot unwrap the vault's data key: the tag failing is the password check, answered as a wrong password."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/structured_note_renderers.py"
 language = "python"
 exceptions = ["json.JSONDecodeError", "RecursionError"]

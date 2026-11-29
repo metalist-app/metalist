@@ -18,6 +18,8 @@ CAPTURE_BOUNDARIES = {
     'app/services/structured_note_renderers.py:_pretty_print_json:parse_capture': ('JSONDecodeError', 'RecursionError'),
     'app/services/structured_note_renderers.py:_pretty_print_json:layout_capture': ('RecursionError',),
     'app/services/obsidian_import/notes.py:_read_frontmatter:yaml_capture': ('YAMLError',),
+    # A key that is not the vault's cannot unwrap its data key: a wrong password, said plainly.
+    'app/services/auth_service.py:unwrap_dek_for_key:tag_capture': ('InvalidTag',),
     # A PDF that can't be read keeps no searchable text; it matches by name only.
     'app/services/file_text_worker.py:read_pages:pdf_capture': ('PdfiumError', 'ValueError'),
     'app/services/file_text_worker.py:read_document:document_capture': ('UnreadableDocument',),

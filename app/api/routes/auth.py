@@ -8,6 +8,7 @@ from typing import Annotated, Optional
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 import os
+import re
 import threading
 import time
 
@@ -20,6 +21,7 @@ from app.db.migrations import CURRENT_DATABASE_VERSION
 from app.db.settings_sql import fetch_settings
 from app.models.database import SafeSession
 from app.services.auth_service import AuthService
+from app.services.auth_service import DerivedPassword
 from app.services.auth_service import migrate_restored_database_if_unlocked
 from app.services.backup_service import (
     BackupFileInfo,
@@ -105,7 +107,7 @@ from app.services.client_state_service import save_client_preferences
 from app.services.client_state_service import save_command_palette_usage
 from app.services.ai_credentials import clear_ai_credential_sessions, reset_ai_credentials
 from app.services.input_errors import NamespaceInputRejected
-from app.deployment_profile import refuse_servers_own_controls_when_hosted
+from app.deployment_profile import refuse_passwords_when_hosted, refuse_servers_own_controls_when_hosted
 from app.services.link_title_retry import stop_link_title_retry
 
 
@@ -119,6 +121,38 @@ _RESTART_AFTER_RESTORE_DELAY_SECONDS = 0.5
 
 class LoginRequest(BaseModel):
     password: SecretStr
+
+
+# --- What a browser derives from the password, sent in its place
+# (docs/future-plans/browser-derives-vault-key.md). Bytes travel as lowercase hexadecimal.
+
+class KeyLoginRequest(BaseModel):
+    key: SecretStr
+
+
+class DerivedPasswordRequest(BaseModel):
+    auth_verifier: SecretStr
+    auth_salt: str = Field(pattern=r"^[0-9a-f]*$")
+    key: SecretStr
+    key_salt: str = Field(pattern=r"^[0-9a-f]*$")
+    time_cost: int
+    memory_cost_kib: int
+    parallelism: int
+
+
+class KeyPasswordCreateRequest(BaseModel):
+    new_password: DerivedPasswordRequest
+    # As PasswordCreateRequest's.
+    keeps_window_logged_in: bool
+
+
+class KeyPasswordChangeRequest(BaseModel):
+    current_key: SecretStr
+    new_password: DerivedPasswordRequest
+
+
+class KeyPasswordRemoveRequest(BaseModel):
+    current_key: SecretStr
 
 
 class LoginResponse(BaseModel):
@@ -573,7 +607,87 @@ def _require_list_field(payload: dict[str, object], field_name: str) -> list[obj
     return value
 
 
-@router.post("/login", response_model=LoginResponse)
+_HEX_KEY_RE = re.compile(r"[0-9a-f]*")
+_HEX_CHARACTERS_PER_BYTE = 2
+
+
+def _bytes_sent_as_hex(value: str, *, what: str) -> bytes:
+    """Bytes a browser sent as lowercase hexadecimal; anything else is refused without echoing it."""
+    if _HEX_KEY_RE.fullmatch(value) is None or len(value) % _HEX_CHARACTERS_PER_BYTE != 0:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=f"{what} must be lowercase hexadecimal")
+    return bytes.fromhex(value)
+
+
+def _derived_password_sent(payload: DerivedPasswordRequest) -> DerivedPassword:
+    return DerivedPassword(
+        auth_verifier=payload.auth_verifier.get_secret_value(),
+        auth_salt=_bytes_sent_as_hex(payload.auth_salt, what="auth_salt"),
+        key=_bytes_sent_as_hex(payload.key.get_secret_value(), what="key"),
+        key_salt=_bytes_sent_as_hex(payload.key_salt, what="key_salt"),
+        time_cost=payload.time_cost, memory_cost_kib=payload.memory_cost_kib, parallelism=payload.parallelism,
+    )
+
+
+@router.get("/key-settings")
+@one_step_read_route
+def key_settings(db: Annotated[SafeSession, Depends(get_db)]) -> dict[str, object]:
+    """The vault's public key-derivation settings, before unlock: what a browser needs to derive
+    the vault's key from its password, and what a new password must be derived with. Nothing
+    here is secret (a salt makes each vault's derivation its own); it is new to serve, and
+    anyone who can reach the vault's sign-in page can read it."""
+    settings = AuthService(db).key_settings()
+    key_salt = None
+    if settings.key_salt is not None:
+        key_salt = settings.key_salt.hex()
+    return {
+        "has_password": settings.has_password,
+        "algorithm": settings.algorithm,
+        "key_bytes": settings.key_bytes,
+        "key_salt": key_salt,
+        "key_time_cost": settings.key_time_cost,
+        "memory_cost_kib": settings.memory_cost_kib,
+        "parallelism": settings.parallelism,
+        "new_password": {
+            "time_cost": settings.new_time_cost,
+            "memory_cost_kib": settings.new_memory_cost_kib,
+            "parallelism": settings.new_parallelism,
+            "salt_bytes": settings.new_salt_bytes,
+        },
+    }
+
+
+def _refuse_too_many_login_attempts(rate_limit_key: str) -> None:
+    allowed, retry_after_seconds = login_rate_limiter.check_allowed(rate_limit_key)
+    if not allowed:
+        raise HTTPException(
+            status_code=HTTPStatus.TOO_MANY_REQUESTS,
+            detail=f"Too many login attempts. Try again in {retry_after_seconds} seconds.",
+        )
+
+
+@router.post("/login/key", response_model=LoginResponse)
+@transactional_route
+def login_with_key(
+    request: Request,
+    response: Response,
+    payload: KeyLoginRequest,
+    db: Annotated[SafeSession, Depends(get_db)],
+):
+    """Sign in with the key the browser derived from the password, which stays on the device.
+    The vault's data key unwrapping is the check; a wrong key counts as a wrong password."""
+    rate_limit_key = _login_rate_limit_key(request)
+    _refuse_too_many_login_attempts(rate_limit_key)
+    auth = AuthService(db)
+    if not auth.has_password():
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="No password is set. Please set a password first.")
+    dek = auth.unwrap_dek_for_key(_bytes_sent_as_hex(payload.key.get_secret_value(), what="key"))
+    if dek is None:
+        login_rate_limiter.record_failure(rate_limit_key)
+        raise HTTPException(status_code=HTTPStatus.UNAUTHORIZED, detail="Invalid password")
+    return _logged_in(request=request, response=response, db=db, auth=auth, dek=dek, rate_limit_key=rate_limit_key)
+
+
+@router.post("/login", response_model=LoginResponse, dependencies=[Depends(refuse_passwords_when_hosted)])
 @transactional_route
 def login(
     request: Request,
@@ -583,12 +697,7 @@ def login(
 ):
     submitted_password = payload.password.get_secret_value()
     rate_limit_key = _login_rate_limit_key(request)
-    allowed, retry_after_seconds = login_rate_limiter.check_allowed(rate_limit_key)
-    if not allowed:
-        raise HTTPException(
-            status_code=HTTPStatus.TOO_MANY_REQUESTS,
-            detail=f"Too many login attempts. Try again in {retry_after_seconds} seconds.",
-        )
+    _refuse_too_many_login_attempts(rate_limit_key)
 
     auth = AuthService(db)
     if not auth.has_password():
@@ -598,6 +707,13 @@ def login(
         raise HTTPException(status_code=HTTPStatus.UNAUTHORIZED, detail="Invalid password")
 
     dek = auth.unwrap_dek_for_password(submitted_password)
+    return _logged_in(request=request, response=response, db=db, auth=auth, dek=dek, rate_limit_key=rate_limit_key)
+
+
+def _logged_in(
+    *, request: Request, response: Response, db: SafeSession, auth: AuthService, dek: bytes, rate_limit_key: str,
+) -> LoginResponse:
+    """The vault unlocked with its data key, however the sign-in proved the password."""
     migration = auth.run_authenticated_database_migrations(dek=dek)
     # An upgrade may have moved the vault's files into the catalog this process listed as empty.
     if migration.applied_versions:
@@ -1310,7 +1426,26 @@ def hydration_status(token: Annotated[str, Depends(_require_auth)]):
     return _build_hydration_status()
 
 
-@router.post("/settings/password/create")
+@router.post("/settings/password/create/key")
+@transactional_route
+def create_password_from_browser(
+    request: Request,
+    response: Response,
+    payload: KeyPasswordCreateRequest,
+    db: Annotated[SafeSession, Depends(get_db)],
+):
+    """Set the vault's first password from what the browser derived from it."""
+    auth = AuthService(db)
+    if auth.has_password():
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Password already exists. Use change endpoint instead.")
+    success, message = auth.set_derived_password(_derived_password_sent(payload.new_password))
+    return _password_created(
+        request=request, response=response, db=db, auth=auth, success=success, message=message,
+        keeps_window_logged_in=payload.keeps_window_logged_in,
+    )
+
+
+@router.post("/settings/password/create", dependencies=[Depends(refuse_passwords_when_hosted)])
 @transactional_route
 def create_password(
     request: Request,
@@ -1323,6 +1458,16 @@ def create_password(
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Password already exists. Use change endpoint instead.")
     password = payload.password.get_secret_value()
     success, message = auth.set_password(password, KDF_TIME_COST)
+    return _password_created(
+        request=request, response=response, db=db, auth=auth, success=success, message=message,
+        keeps_window_logged_in=payload.keeps_window_logged_in,
+    )
+
+
+def _password_created(
+    *, request: Request, response: Response, db: SafeSession, auth: AuthService, success: bool, message: str,
+    keeps_window_logged_in: bool,
+) -> dict[str, object]:
     if not success:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=message)
     token_service.revoke_all_tokens()
@@ -1333,16 +1478,32 @@ def create_password(
     agent_trace_store.reset()
     reset_ai_credentials()
     clear_all_locks()
-    if payload.keeps_window_logged_in:
+    if keeps_window_logged_in:
         # The key the password was just set with (the database, read in this request, still
         # shows the vault as it was before).
         dek = auth.encryption.dek
         assert isinstance(dek, bytes), "setting a password leaves its key active"
         _open_password_session(request=request, response=response, db=db, dek=dek)
-    return {"message": message, "hydrationRequired": payload.keeps_window_logged_in}
+    return {"message": message, "hydrationRequired": keeps_window_logged_in}
 
 
-@router.put("/settings/password/change")
+@router.put("/settings/password/change/key")
+@transactional_route
+def change_password_from_browser(
+    payload: KeyPasswordChangeRequest,
+    db: Annotated[SafeSession, Depends(get_db)],
+    token: Annotated[str, Depends(_require_auth)],
+):
+    """Change the password from what the browser derived: the current one's key, the new one's
+    verifier and key."""
+    success, message = AuthService(db).change_derived_password(
+        current_key=_bytes_sent_as_hex(payload.current_key.get_secret_value(), what="current_key"),
+        new=_derived_password_sent(payload.new_password),
+    )
+    return _password_changed(token=token, success=success, message=message)
+
+
+@router.put("/settings/password/change", dependencies=[Depends(refuse_passwords_when_hosted)])
 @transactional_route
 def change_password(
     payload: PasswordChangeRequest,
@@ -1355,6 +1516,10 @@ def change_password(
         payload.new_password.get_secret_value(),
         KDF_TIME_COST,
     )
+    return _password_changed(token=token, success=success, message=message)
+
+
+def _password_changed(*, token: str, success: bool, message: str) -> dict[str, object]:
     if not success:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=message)
     # The device it was changed on stays signed in; every other is signed out: a common reason to
@@ -1371,7 +1536,20 @@ def change_password(
     return {"message": message}
 
 
-@router.delete("/settings/password/remove")
+@router.delete("/settings/password/remove/key")
+@transactional_route
+def remove_password_from_browser(
+    payload: KeyPasswordRemoveRequest,
+    db: Annotated[SafeSession, Depends(get_db)],
+    token: Annotated[str, Depends(_require_auth)],
+):
+    """Remove the password, given the key the browser derived from it."""
+    success, message = AuthService(db).remove_password_with_key(
+        _bytes_sent_as_hex(payload.current_key.get_secret_value(), what="current_key"))
+    return _password_removed(success=success, message=message)
+
+
+@router.delete("/settings/password/remove", dependencies=[Depends(refuse_passwords_when_hosted)])
 @transactional_route
 def remove_password(
     payload: PasswordRemoveRequest,
@@ -1380,6 +1558,10 @@ def remove_password(
 ):
     auth = AuthService(db)
     success, message = auth.remove_password(payload.current_password.get_secret_value())
+    return _password_removed(success=success, message=message)
+
+
+def _password_removed(*, success: bool, message: str) -> dict[str, object]:
     if not success:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=message)
     token_service.revoke_all_tokens()

@@ -33,12 +33,23 @@ async def _maintenance_ended_within(*, seconds: float) -> bool:
     return True
 
 
+# Setting a vault's first password needs no sign-in: there is nothing to sign in with yet.
+_FIRST_PASSWORD_PATHS = frozenset({
+    f"{API_PREFIX}/auth/settings/password/create",
+    f"{API_PREFIX}/auth/settings/password/create/key",
+})
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     """Middleware to check authentication on protected routes."""
 
     PUBLIC_EXACT_PATHS = frozenset({
         "/",
         f"{API_PREFIX}/auth/login",
+        # Signing in with the key the browser derived, and the vault's public settings it derives
+        # it with (docs/future-plans/browser-derives-vault-key.md).
+        f"{API_PREFIX}/auth/login/key",
+        f"{API_PREFIX}/auth/key-settings",
         f"{API_PREFIX}/auth/login-namespaces",
         f"{API_PREFIX}/auth/login-namespaces/open",
         f"{API_PREFIX}/auth/status",
@@ -110,7 +121,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         
         # Startup and recoverable password transitions publish this memory-owned flag.
-        if path == f"{API_PREFIX}/auth/settings/password/create" and not is_encryption_required():
+        if path in _FIRST_PASSWORD_PATHS and not is_encryption_required():
             return await call_next(request)
 
         token, error_detail = read_request_auth_token(request)
