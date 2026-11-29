@@ -19,7 +19,7 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot }) {
     const noteElement = { id: 'edited-note' };
     const hashes = new Set(['edited-note']);
     let isElementPresent = true;
-    const snapshot = { notes: {}, rootCountTotal: 1, searchRootCountTotal: 1, rootWindowStart: 0, rootBandMargin: 75, pagesClosedAtVersion: 0 };
+    const snapshot = { notes: {}, rootCountTotal: 1, searchRootCountTotal: 1, rootWindowStart: 0, rootBandMargin: 75, pagesClosedAtVersion: 0, editingNoteRevision: null };
     if (isFullSnapshot) {
         snapshot.structure = isRemoved ? [] : [{ id: 'edited-note', hash: 'new' }];
     } else {

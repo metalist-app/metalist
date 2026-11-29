@@ -55,7 +55,7 @@ async function createNotes(page) {
     const ids = {fillers: [], children: []};
     const make = async (html, tags) => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       return note.id;
     };
     // createNote(null, '') inserts at the top, so the list is built bottom-up.
@@ -69,16 +69,16 @@ async function createNotes(page) {
       let html = `<p>Target child ${index}</p><p>second line</p><p>third line</p>`;
       if (index === linkingChildIndex) html = `<p>Target child ${index} links to [[${ids.second}]] in its text</p><p>more</p>`;
       if (index === selfLinkingChildIndex) html = `<p>Target child ${index} links to [[${ids.target}]], its parent</p><p>more</p>`;
-      await NotesAPI.saveNote(child.id, html, '');
+      await NotesAPI.saveNoteAtCurrentRevision(child.id, html, '');
       ids.children.push(child.id);
       if (index === linkingChildIndex) ids.linkingChild = child.id;
       if (index === selfLinkingChildIndex) ids.selfLinkingChild = child.id;
     }
     // The second note links back to the target and on to a third, which links back too.
     ids.third = await make(`<p>${thirdTitle}</p><p>back to [[${ids.target}]]</p>`, 'refother');
-    await NotesAPI.saveNote(ids.second, `<p>${secondTitle}</p><p>back to [[${ids.target}]], on to [[${ids.third}]]</p>`, 'refother');
+    await NotesAPI.saveNoteAtCurrentRevision(ids.second, `<p>${secondTitle}</p><p>back to [[${ids.target}]], on to [[${ids.third}]]</p>`, 'refother');
     ids.thirdLinkingChild = ids.children[thirdLinkingChildIndex - 1];
-    await NotesAPI.saveNote(ids.thirdLinkingChild, `<p>Target child ${thirdLinkingChildIndex} links to [[${ids.third}]]</p>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(ids.thirdLinkingChild, `<p>Target child ${thirdLinkingChildIndex} links to [[${ids.third}]]</p>`, '');
     ids.linkedChild = ids.children[linkedChildIndex - 1];
     ids.doomed = await make(`<p>${doomedTitle}</p><p>its second line</p>`, 'refother');
     ids.doomHolder = await make(`<p>Links to [[${ids.doomed}]], which gets deleted</p>`, search);

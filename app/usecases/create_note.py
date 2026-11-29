@@ -10,6 +10,7 @@ from app.usecases.base import QueryCommand
 from app.services.undo_state import record_create
 from app.usecases.search_comment_autofill import compute_initial_tags_for_new_note
 from app.services.store import store
+from app.db.schema import FIRST_NOTE_REVISION
 from app.services.sync import generate_new_uuid
 from app.services.content_cache import (
     cache_note,
@@ -185,4 +186,5 @@ class CmdCreateNote(QueryCommand):
         record_create(self.client_id, self.undo_context, rec, viewport=self.viewport)
 
         update_uuid = generate_new_uuid()
-        return {"id": note_uuid, "status": "created", "updateUUID": update_uuid}
+        # The new note's revision, which a save of it starts from (the phone's capture).
+        return {"id": note_uuid, "status": "created", "updateUUID": update_uuid, "revision": FIRST_NOTE_REVISION}

@@ -5,7 +5,7 @@ export async function checkTagDoubleClickSelection(page) {
   const noteId = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, 'Double click selection test', 'foo-bar @red alpha_beta a/b.c');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, 'Double click selection test', 'foo-bar @red alpha_beta a/b.c');
     return note.id;
   });
   await page.reload();

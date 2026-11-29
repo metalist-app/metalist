@@ -36,3 +36,16 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 2. **A shaky connection:** on a phone or laptop with a weak signal, add, move and delete notes.
 
    Expected: each change happens once. No note is doubled, and none goes missing.
+
+## Revisions (step 4, database version 23)
+
+1. **Two devices:**
+   1. Open a note on the laptop and type.
+   2. Close the laptop's lid for more than 3 minutes, so its edit lock lapses.
+   3. Edit the same note on the phone, and leave it.
+   4. Open the laptop.
+
+   Expected: the laptop's typing isn't saved over the phone's. The laptop shows "Not saved: changed elsewhere" with Copy, and the note shows the phone's text.
+2. **Everyday editing:** type, autosave, add tags, rename a tag, undo, and edit in a floating window and on the phone.
+
+   Expected: nothing ever shows "Not saved: changed elsewhere".

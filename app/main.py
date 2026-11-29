@@ -115,6 +115,7 @@ from urllib.parse import urlsplit
 from urllib.parse import urlunsplit
 from app.services.edit_locks import NoteLockedElsewhere
 from app.services.input_errors import InputRejected, NamespaceInputRejected
+from app.usecases.update_content import NoteChangedElsewhere
 
 # Responses smaller than this go out uncompressed.
 _GZIP_MINIMUM_RESPONSE_BYTES = 1000
@@ -224,6 +225,13 @@ async def handle_input_rejected(request: Request, exc: InputRejected):
     # Expected, validated user-input failures (e.g. a search that does not
     # parse): a polite 400 the browser shows as a warning, never a 500.
     return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": str(exc), "inputRejected": True})
+
+
+@app.exception_handler(NoteChangedElsewhere)
+async def handle_note_changed_elsewhere(request: Request, exc: NoteChangedElsewhere):
+    # A save made from an older revision of the note (another view changed it since): refused,
+    # and the page offers its text for copying (commit-and-shutdown-protocol.md §3.4).
+    return JSONResponse(status_code=HTTPStatus.CONFLICT, content={"detail": str(exc), "noteChangedElsewhere": True})
 
 
 @app.exception_handler(NoteLockedElsewhere)

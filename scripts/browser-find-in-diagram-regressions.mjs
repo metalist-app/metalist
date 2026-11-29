@@ -66,7 +66,7 @@ async function seedNotes(page) {
     const lines = list => list.map(line => `<div>${line}</div>`).join('');
     const make = async (html, tags) => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       return note.id;
     };
     // createNote puts each note at the top: made bottom-up, they read top-down.

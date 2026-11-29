@@ -39,7 +39,7 @@ async function createNotes(page, spec) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const ids = {};
     for (const [name] of spec) ids[name] = (await NotesAPI.createNote(null, '')).id;
-    for (const [name, html, tags] of spec) await NotesAPI.saveNote(ids[name], html, tags);
+    for (const [name, html, tags] of spec) await NotesAPI.saveNoteAtCurrentRevision(ids[name], html, tags);
     return ids;
   }, spec);
 }
@@ -229,7 +229,7 @@ async function tokenCase(page) {
     const bytes = Uint8Array.from(atob(png), character => character.charCodeAt(0));
     const uploaded = await FilesAPI.uploadFile(new File([bytes], 'dot.png', {type: 'image/png'}));
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, `<p>Uploaded ![[${uploaded.id}]] here</p>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Uploaded ![[${uploaded.id}]] here</p>`, '');
     return {uploaded: note.id};
   }, PNG_BASE64);
   await reloadApp(page);

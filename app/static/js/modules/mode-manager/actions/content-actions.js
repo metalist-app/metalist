@@ -5,6 +5,7 @@ import { NotesAPI } from '../../api-client.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { getTagBarValue, markTagBarSaved, setTagBarValue } from '../services/tag-bar-service.js';
 import { sanitizeNoteHtmlForStorage } from '../../note-html-sanitizer.js';
+import { noteRevisionOf, recordNoteRevision } from '../../note-revision.js';
 
 function getNoteElementIfPresent(noteId) {
     if (!noteId) {
@@ -96,7 +97,8 @@ export async function actionSaveNote(noteId) {
         return Promise.resolve(); 
     }
 
-    const response = await NotesAPI.saveNote(noteId, contentHTML, tags);
+    const response = await NotesAPI.saveNote(noteId, contentHTML, tags, noteRevisionOf(noteElement));
+    recordNoteRevision(noteElement, response.revision);
 
     const holdsUnsentText = editorHoldsUnsentText(noteElement, contentHTML);
     if (ModeContext.isDirty) {
@@ -153,7 +155,8 @@ export async function actionSaveNoteOnIdle(noteId) {
         tagsLength: tags.length,
     }, Logger.LogCategory.STATE);
 
-    const response = await NotesAPI.saveNote(noteId, contentHTML, tags);
+    const response = await NotesAPI.saveNote(noteId, contentHTML, tags, noteRevisionOf(noteElement));
+    recordNoteRevision(noteElement, response.revision);
 
     // Idle autosave can race with a manual save that already stored this content.
     if (ModeContext.lastSavedContent !== contentHTML) {

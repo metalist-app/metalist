@@ -177,7 +177,7 @@ def _store_cleaned_notes(cleaned_notes: Mapping[str, str], *, migration_id: str)
         for note_id, cleaned_content in cleaned_notes.items():
             content, nonce, tag = encrypt(cleaned_content, "")
             update_note_fields_preserving_updated_at(
-                connection, note_id, content=content, encryption_nonce=nonce, encryption_tag=tag,
+                connection, note_id, raises_revision=False, content=content, encryption_nonce=nonce, encryption_tag=tag,
             )
         record_content_migration_complete(
             connection, migration_id=migration_id, converted_count=len(cleaned_notes),
@@ -196,7 +196,7 @@ def _store_renamed_meta_tags(renamed_tags: Mapping[str, tuple[str, str]], *, sav
             tags_ciphertext, tags_nonce, tags_tag = encrypt(tags, "")
             proposed_ciphertext, proposed_nonce, proposed_tag = encrypt(proposed_tags, "")
             update_note_fields_preserving_updated_at(
-                connection, note_id,
+                connection, note_id, raises_revision=False,
                 tags=tags_ciphertext, tags_encryption_nonce=tags_nonce, tags_encryption_tag=tags_tag,
                 proposed_tags=proposed_ciphertext, proposed_tags_encryption_nonce=proposed_nonce,
                 proposed_tags_encryption_tag=proposed_tag,

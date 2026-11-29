@@ -37,13 +37,13 @@ async function createPasswords(page) {
   return page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const bank = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(bank.id, 'Bank of Lisbon', 'audit-check');
+    await NotesAPI.saveNoteAtCurrentRevision(bank.id, 'Bank of Lisbon', 'audit-check');
     const nested = await NotesAPI.createChild(bank.id, '');
-    await NotesAPI.saveNote(nested.id, 'lisbon2024', '@password');
+    await NotesAPI.saveNoteAtCurrentRevision(nested.id, 'lisbon2024', '@password');
     const mail = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(mail.id, 'Email login ((lisbon2024))', '((@password)) audit-check');
+    await NotesAPI.saveNoteAtCurrentRevision(mail.id, 'Email login ((lisbon2024))', '((@password)) audit-check');
     const lone = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(lone.id, 'hunter2', '@password');
+    await NotesAPI.saveNoteAtCurrentRevision(lone.id, 'hunter2', '@password');
     return {bank: bank.id, nested: nested.id, mail: mail.id, lone: lone.id};
   });
 }
@@ -189,7 +189,7 @@ async function auditCases(page, ids) {
 async function editNote(page, noteId, content, tags) {
   await page.evaluate(async ({noteId, content, tags}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(noteId, content, tags);
+    await NotesAPI.saveNoteAtCurrentRevision(noteId, content, tags);
   }, {noteId, content, tags});
 }
 

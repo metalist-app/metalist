@@ -91,7 +91,7 @@ async function makeNotes(page) {
     const made = [];
     for (const {html, tags} of notes) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       made.push(note.id);
     }
     return made;

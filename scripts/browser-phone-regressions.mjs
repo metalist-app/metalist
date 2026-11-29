@@ -90,13 +90,13 @@ async function seedNotes(page) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const add = async (text, tags) => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>${text}</p>`, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>${text}</p>`, tags);
       return note.id;
     };
     await add('Phone noodle machine', 'phonetest kitchen');
     const parent = await add('Phone ramen experiments', 'phonetest recipes japanese');
     const child = await NotesAPI.createChild(parent, '');
-    await NotesAPI.saveNote(child.id, '<p>Phone tare ratio</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(child.id, '<p>Phone tare ratio</p>', '');
     await NotesAPI.collapseNote(parent);
   });
 }

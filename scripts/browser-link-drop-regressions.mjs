@@ -27,7 +27,7 @@ async function createFixture(page) {
   return page.evaluate(async folder => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, '<p>Reading list</p>', folder);
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Reading list</p>', folder);
     return note.id;
   }, FOLDER);
 }

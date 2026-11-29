@@ -51,7 +51,7 @@ async function seedNotes(page) {
   return page.evaluate(async longLine => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = async (created, html, proposals) => {
-      await NotesAPI.saveNote(created.id, html, '');
+      await NotesAPI.saveNoteAtCurrentRevision(created.id, html, '');
       if (proposals.length > 0) await NotesAPI.addTagProposals(created.id, {[created.id]: proposals});
       return created.id;
     };

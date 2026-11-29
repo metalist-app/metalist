@@ -13,7 +13,7 @@ export async function checkAiSelectedNote(page) {
         const ids = [];
         for (const text of ['Selected note original', 'Other selected note']) {
             const note = await NotesAPI.createNote(null, '');
-            await NotesAPI.saveNote(note.id, text, '');
+            await NotesAPI.saveNoteAtCurrentRevision(note.id, text, '');
             ids.push(note.id);
         }
         return ids;

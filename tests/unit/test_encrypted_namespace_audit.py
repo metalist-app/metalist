@@ -14,6 +14,7 @@ from app.db.file_schema import initialize_file_schema as initialize_catalog_sche
 from app.db.legacy_file_schema import initialize_file_schema
 from app.db.move_files_to_blobs import move_files_to_blobs
 from app.db.blob_store import resolve_legacy_file_database_path as resolve_file_database_path
+from app.db.schema import NOTE_REVISION_COLUMN, NOTES_TABLE
 from app.db.schema import AI_CHAT_TABLE, APPLIED_CHANGES_TABLE, IMPORT_ORIGINS_TABLE, LINK_ICONS_TABLE, initialize_schema
 from app.encryption_audit import audit_all_namespaces, main
 from app.services.encryption import EncryptionService
@@ -1218,6 +1219,22 @@ def test_version_22_requires_the_applied_changes_table(tmp_path: Path, version: 
     assert report.startup_allowed is allowed, report.render_text()
     if not allowed:
         assert {(finding.table, finding.field) for finding in report.fatal_findings} == {(APPLIED_CHANGES_TABLE, "*")}
+
+
+# Version 23 adds each note's revision (an integer: readable structural metadata). Before 23 it
+# may be missing or already added on open; from 23 it is required.
+@pytest.mark.parametrize(("version", "has_column", "allowed"), [(22, False, True), (22, True, True), (23, True, True), (23, False, False)])
+def test_version_23_requires_each_notes_revision(tmp_path: Path, version: int, has_column: bool, allowed: bool) -> None:
+    namespaces_directory = tmp_path / "namespaces"
+    database_path = _create_namespace_database(namespaces_directory, namespace="private", encryption_enabled=True)
+    with sqlite3.connect(database_path) as connection:
+        if not has_column:
+            connection.execute(f"ALTER TABLE {NOTES_TABLE} DROP COLUMN {NOTE_REVISION_COLUMN}")
+        connection.execute(f"PRAGMA user_version = {version}")
+
+    report = audit_all_namespaces(namespaces_directory=namespaces_directory)
+
+    assert report.startup_allowed is allowed, report.render_text()
 
 
 _ENCRYPTED_IMPORT_RECORD = ("Y2lwaGVydGV4dA==", b"n" * 12, b"t" * 16)

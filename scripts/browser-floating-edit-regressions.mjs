@@ -47,22 +47,22 @@ async function makeNotes(page) {
     const {NotesAPI, FilesAPI} = await import('/static/js/modules/api-client.js');
     const lines = Array.from({length: longLines}, (_, index) => `<div>Packing line ${index + 1}</div>`).join('');
     const trip = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(trip.id, '<div>Trip plan</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(trip.id, '<div>Trip plan</div>', '');
     const tickets = await NotesAPI.createChild(trip.id, '');
-    await NotesAPI.saveNote(tickets.id, '<div>Tickets to Lisbon</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(tickets.id, '<div>Tickets to Lisbon</div>', '');
     const train = await NotesAPI.createChild(tickets.id, '');
-    await NotesAPI.saveNote(train.id, '<div>Train at 9:40</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(train.id, '<div>Train at 9:40</div>', '');
     const packing = await NotesAPI.createSibling(tickets.id, '');
-    await NotesAPI.saveNote(packing.id, `<div>Packing</div>${lines}`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(packing.id, `<div>Packing</div>${lines}`, '');
     const groceries = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(groceries.id, '<div>Groceries for the week</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(groceries.id, '<div>Groceries for the week</div>', '');
     // A gallery of two Markdown files, as the maintainer's "Centuries of Steel".
     const gallery = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(gallery.id, '<div>Centuries of Steel</div>', '@gallery=markdown');
+    await NotesAPI.saveNoteAtCurrentRevision(gallery.id, '<div>Centuries of Steel</div>', '@gallery=markdown');
     for (const name of ['Addendum.md', 'Design notes.md']) {
       const uploaded = await FilesAPI.uploadFile(new File([`# ${name}\n\nThe game should support asynchronous play.\n`], name, {type: 'text/markdown'}));
       const child = await NotesAPI.createChild(gallery.id, '');
-      await NotesAPI.saveNote(child.id, `<p>${uploaded.reference_token}</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(child.id, `<p>${uploaded.reference_token}</p>`, '');
     }
     return {trip: trip.id, tickets: tickets.id, train: train.id, packing: packing.id, groceries: groceries.id, gallery: gallery.id};
   }, LONG_LINES);
@@ -317,7 +317,7 @@ async function othersChangesWaitUntilEditingLeaves(page, ids) {
   // Another view changes "Train" meanwhile.
   await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(id, '<div>Train at 10:15</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(id, '<div>Train at 10:15</div>', '');
   }, ids.train);
   await pause(1500);
   await idle(page);

@@ -23,7 +23,7 @@ async function seedNotes(page) {
     const ids = {};
     for (const name of ['first', 'second', 'third', 'fourth']) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<div>Refresh in flight ${name}</div>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<div>Refresh in flight ${name}</div>`, '');
       ids[name] = note.id;
     }
     return ids;

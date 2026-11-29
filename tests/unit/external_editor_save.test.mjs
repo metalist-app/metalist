@@ -20,7 +20,10 @@ function harness() {
     const dependencies = {
         ModeContext:mode,
         Logger:{logAction() {}, logDebug() {}, LogCategory:{DEBUG:'debug', STATE:'state'}},
-        NotesAPI:{async saveNote(...args) { saves.push(args); during.save(); return {status:'success'}; }},
+        NotesAPI:{async saveNote(noteId, content, tags, baseRevision) { assert.equal(baseRevision, 3); saves.push([noteId, content, tags]); during.save(); return {status:'success', revision:4}; }},
+        // The revision the note was opened at, and the one each save answers with (note-revision.js).
+        noteRevisionOf:() => 3,
+        recordNoteRevision(element, revision) { assert.equal(revision, 4); },
         DOMUtils:{getNoteContentHTML:element => element.innerHTML},
         findNoteElement:() => note,
         getTagBarValue:element => element.tags,

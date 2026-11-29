@@ -54,7 +54,7 @@ async function createNotes(page) {
     const ids = [];
     for (const tags of tagBars) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, '<p>Tag relationships note</p>', tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Tag relationships note</p>', tags);
       ids.push(note.id);
     }
     return ids;

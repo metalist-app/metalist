@@ -43,6 +43,7 @@ def apply_delete_tag_everywhere(*, tag: str, token: str) -> dict:
             db_update_note_fields_preserving_updated_at(
                 connection,
                 note_id,
+                raises_revision=True,
                 tags=tags_ciphertext,
                 tags_encryption_nonce=tags_nonce,
                 tags_encryption_tag=tags_tag,

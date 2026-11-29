@@ -121,7 +121,7 @@ from app.usecases.create_sibling import CmdCreateSibling
 from app.services.file_registry import file_registry
 from app.services.file_text_snippets import file_text_snippet
 from app.usecases.create_child import CmdCreateChild
-from app.usecases.update_content import CmdUpdateContent
+from app.usecases.update_content import CmdUpdateContent, note_revision
 from app.usecases.prefetch_link_titles import CmdPrefetchLinkTitles
 from app.services.link_title_retry import (
     link_title_retry_snapshot,
@@ -366,6 +366,13 @@ def _block_root_prioritization_when_sorted(*, tab_id: object) -> None:
     )
 
 
+def _revision_of_edited(note_id: str | None) -> int | None:
+    """The revision of the note this view edits; None when it edits none in the list."""
+    if note_id is None:
+        return None
+    return note_revision(note_id)
+
+
 @router.post("/notes/view")
 @transactional_route
 def view_diff(payload: ViewDiffRequest):
@@ -510,6 +517,8 @@ def view_diff(payload: ViewDiffRequest):
         "rootBandMargin": state.metadata["rootBandMargin"],
         "rootSortKeyBeforeWindow": state.metadata["rootSortKeyBeforeWindow"],
         "editingNoteId": list_editing_note_id,
+        # The edited note's revision, which its saves start from (commit-and-shutdown-protocol.md §3.3).
+        "editingNoteRevision": _revision_of_edited(list_editing_note_id),
         "windowEditingNoteId": window_editing_note_id,
         # Reference pages closed with their deleted notes: the browser takes the tabs again.
         "pagesClosedAtVersion": tab_state_store.pages_closed_at_version(),
@@ -1457,7 +1466,20 @@ def note_floating_window_editing(note_id: str, editingNoteId: str) -> dict[str, 
     if not is_in_window(window_note_id=note_id, note_id=editingNoteId):
         return {"status": "outside", "structure": [], "notes": {}, "editingNoteId": editingNoteId}
     state = build_window_state(window_note_id=note_id, editing_note_id=editingNoteId)
-    return {"status": "ready", "structure": state.structure, "notes": state.payloads, "editingNoteId": editingNoteId}
+    return {
+        "status": "ready", "structure": state.structure, "notes": state.payloads, "editingNoteId": editingNoteId,
+        # The edited note's revision, which its saves start from (commit-and-shutdown-protocol.md §3.3).
+        "editingNoteRevision": note_revision(editingNoteId),
+    }
+
+
+# A note's revision (commit-and-shutdown-protocol.md §3.3), for a change made without an editor
+# (NotesAPI.saveNoteAtCurrentRevision).
+@router.get("/notes/{note_id}/revision")
+@serialized_read_route
+def note_revision_now(note_id: str) -> dict[str, int]:
+    _require_note_present(note_id, context="notes.revision")
+    return {"revision": note_revision(note_id)}
 
 
 @router.get("/notes/{note_id}/preview")
@@ -1587,6 +1609,7 @@ def save_note(request: Request, note_id: str, body: SaveNoteRequest):
         note_id=note_id,
         content=content,
         tags=tags,
+        base_revision=body["baseRevision"],
         token=token,
         client_id=client_id,
         undo_context=body["undoContext"],

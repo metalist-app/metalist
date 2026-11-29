@@ -24,6 +24,8 @@ Content = Annotated[str, Field(max_length=MAX_NOTE_CONTENT_CHARS)]
 # query ORing every cited note ID) plus that small fixed envelope.
 UndoContext = Annotated[str, Field(min_length=1, max_length=MIB + KIB)]
 Nonnegative = Annotated[int, Field(ge=0)]
+# A note's revision starts at 1 (app/db/schema.py, NOTE_REVISION_COLUMN).
+NoteRevision = Annotated[int, Field(ge=1)]
 
 
 def _unique_windows(value):
@@ -330,6 +332,8 @@ class SaveNoteRequest(TypedDict):
     clientId: Identifier
     content: Content
     tags: Text
+    # The note's revision this page opened it at, or had from its last save (§3.3).
+    baseRevision: NoteRevision
     undoContext: UndoContext
     viewport: Viewport
 

@@ -243,7 +243,7 @@ export async function checkFileFilter(page) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
     const dot = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
-    await NotesAPI.saveNote(note.id, `<p>filecheck picture</p><p><img src="${dot}" alt="dot"></p>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>filecheck picture</p><p><img src="${dot}" alt="dot"></p>`, '');
     return note.id;
   });
   await page.reload();
@@ -314,7 +314,7 @@ export async function checkOpenQuoteSearch(page) {
     const ids = [];
     for (const text of texts) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>${text}</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>${text}</p>`, '');
       ids.push(note.id);
     }
     return ids;

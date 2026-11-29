@@ -32,15 +32,15 @@ async function createTrip(page) {
   return page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const trip = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(trip.id, '<p>Kyoto trip</p><p>Second line of the plan</p>', 'travel');
+    await NotesAPI.saveNoteAtCurrentRevision(trip.id, '<p>Kyoto trip</p><p>Second line of the plan</p>', 'travel');
     const day1 = await NotesAPI.createChild(trip.id, '');
-    await NotesAPI.saveNote(day1.id, '<p>Day one temples</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(day1.id, '<p>Day one temples</p>', '');
     const day2 = await NotesAPI.createSibling(day1.id, '');
-    await NotesAPI.saveNote(day2.id, '<p>Day two ramen</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(day2.id, '<p>Day two ramen</p>', '');
     const wifi = await NotesAPI.createSibling(day2.id, '');
-    await NotesAPI.saveNote(wifi.id, '<p>hunter22</p>', '@password');
+    await NotesAPI.saveNoteAtCurrentRevision(wifi.id, '<p>hunter22</p>', '@password');
     const guest = await NotesAPI.createSibling(wifi.id, '');
-    await NotesAPI.saveNote(guest.id, '<p>kyoto-guest</p>', '@username');
+    await NotesAPI.saveNoteAtCurrentRevision(guest.id, '<p>kyoto-guest</p>', '@username');
     await NotesAPI.setCollapsedSubtree(trip.id, true);
     return {trip: trip.id, day1: day1.id, day2: day2.id, wifi: wifi.id, guest: guest.id};
   });
@@ -561,14 +561,14 @@ async function wrappingCase(browser, page) {
   const created = await page.evaluate(async ({formats, embed}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const root = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(root.id, '<p>Wrapping</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(root.id, '<p>Wrapping</p>', '');
     const ids = [];
     let previous = null;
     for (const [, tags, content] of formats) {
       let note;
       if (previous === null) note = await NotesAPI.createChild(root.id, '');
       else note = await NotesAPI.createSibling(previous, '');
-      await NotesAPI.saveNote(note.id, content === embed ? `<p>![[${ids[0]}]]</p>` : content, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, content === embed ? `<p>![[${ids[0]}]]</p>` : content, tags);
       ids.push(note.id);
       previous = note.id;
     }
@@ -658,7 +658,7 @@ async function imageBoundsCase(browser, page) {
       if (parent === null) note = await NotesAPI.createNote(null, '');
       else if (previous === null) note = await NotesAPI.createChild(parent, '');
       else note = await NotesAPI.createSibling(previous, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       return note.id;
     };
     const root = await make(null, null, '<p>Images</p>', '');
@@ -728,14 +728,14 @@ async function exportedEmbedCase(browser, page) {
   const ids = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const source = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(source.id, '<p>Packing list</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(source.id, '<p>Packing list</p>', '');
     const kid = await NotesAPI.createChild(source.id, '');
-    await NotesAPI.saveNote(kid.id, '<p>Clothes</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(kid.id, '<p>Clothes</p>', '');
     const grandkid = await NotesAPI.createChild(kid.id, '');
-    await NotesAPI.saveNote(grandkid.id, '<p>Rain jacket</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(grandkid.id, '<p>Rain jacket</p>', '');
     await NotesAPI.setCollapsedBulk([kid.id], true);
     const holder = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(holder.id, `<p>![[${source.id}]]</p>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(holder.id, `<p>![[${source.id}]]</p>`, '');
     return {source: source.id, kid: kid.id, grandkid: grandkid.id, holder: holder.id};
   });
   await reloadApp(page);

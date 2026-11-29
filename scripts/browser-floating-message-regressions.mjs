@@ -343,7 +343,7 @@ async function seedNotes(page) {
     const ids = [];
     for (let index = 0; index < count; index += 1) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Floating message note ${index}</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Floating message note ${index}</p>`, '');
       ids.push(note.id);
     }
     return ids;

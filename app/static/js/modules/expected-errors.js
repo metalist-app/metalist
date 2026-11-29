@@ -71,6 +71,15 @@ export class KeptWhileDisconnected extends Error {
     }
 }
 
+// A save refused because another view changed the note since this one opened it (§3.4 of
+// commit-and-shutdown-protocol.md): the typing waits on a card for copying (edit-lock-service.js).
+export class NoteChangedElsewhereError extends HttpRequestError {
+    constructor(message) {
+        super(message);
+        this.name = 'NoteChangedElsewhereError';
+    }
+}
+
 // A change sent again after its answer was lost, which the server had applied already
 // (api-client.js; app/services/applied_changes.py). The command that sent it ends here; the view
 // shows the change as it shows one made elsewhere (live-changes-service.js).

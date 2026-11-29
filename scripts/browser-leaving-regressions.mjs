@@ -27,9 +27,9 @@ async function createFixture(page) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     // createNote(null, '') inserts at the top, so create bottom-up.
     const long = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(long.id, `<p>Long list: ${'word '.repeat(longWords)}end.</p>`, tag);
+    await NotesAPI.saveNoteAtCurrentRevision(long.id, `<p>Long list: ${'word '.repeat(longWords)}end.</p>`, tag);
     const shopping = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(shopping.id, '<p>Shopping: a note to edit.</p>', tag);
+    await NotesAPI.saveNoteAtCurrentRevision(shopping.id, '<p>Shopping: a note to edit.</p>', tag);
     return {shopping: shopping.id, long: long.id};
   }, {tag: TAG, longWords: LONG_NOTE_WORDS});
 }

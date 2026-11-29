@@ -284,7 +284,7 @@ async function checkWhereEachDropEnds(page, created, contexts) {
   created.push(await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, '<p>Already in the folder</p>', 'Droppedexisting/');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Already in the folder</p>', 'Droppedexisting/');
     return note.id;
   }));
   await idle(page);
@@ -314,7 +314,7 @@ async function checkWhereEachDropEnds(page, created, contexts) {
   created.push(await page.evaluate(async tag => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, '<p>From an earlier import</p>', tag);
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>From an earlier import</p>', tag);
     return note.id;
   }, EARLIER_IMPORT_TAG));
   await typeSearch(page, EARLIER_IMPORT_TAG);
@@ -457,7 +457,7 @@ export async function checkFolderDrops(page) {
   const folderNoteId = await page.evaluate(async folder => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, '<p>Folder drop target</p>', folder);
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Folder drop target</p>', folder);
     return note.id;
   }, FOLDER);
   await page.setViewport(WINDOW);

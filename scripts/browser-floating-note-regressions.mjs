@@ -51,13 +51,13 @@ export async function checkFloatingNotes(page) {
   const fixture = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const parent = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(parent.id, 'Floating parent excluded', 'floating-fixture');
+    await NotesAPI.saveNoteAtCurrentRevision(parent.id, 'Floating parent excluded', 'floating-fixture');
     const root = await NotesAPI.createChild(parent.id, '');
-    await NotesAPI.saveNote(root.id, `<p>Floating root <a href="${location.origin}/static/css/main.css?floating-link-test">Example link</a></p>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(root.id, `<p>Floating root <a href="${location.origin}/static/css/main.css?floating-link-test">Example link</a></p>`, '');
     const child = await NotesAPI.createChild(root.id, '');
-    await NotesAPI.saveNote(child.id, 'Floating child original', '');
+    await NotesAPI.saveNoteAtCurrentRevision(child.id, 'Floating child original', '');
     const password = await NotesAPI.createChild(child.id, '');
-    await NotesAPI.saveNote(password.id, 'floating-test-password', '@password');
+    await NotesAPI.saveNoteAtCurrentRevision(password.id, 'floating-test-password', '@password');
     await NotesAPI.setCollapsedBulk([parent.id, root.id, child.id], false);
     return {parent: parent.id, root: root.id, child: child.id, password: password.id};
   });
@@ -186,7 +186,7 @@ export async function checkFloatingNotes(page) {
   });
   await page.evaluate(async child => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(child, 'Floating child original', 'floating-live-refresh');
+    await NotesAPI.saveNoteAtCurrentRevision(child, 'Floating child original', 'floating-live-refresh');
   }, fixture.child);
   await page.waitForFunction(() => window.__heldView.asked, {timeout: LIVE_REFRESH_WITHIN_MS});
   const beforeEditor = await page.$eval(`[data-note-id="${fixture.parent}"] > .note-content`, node => node.innerHTML);
@@ -210,7 +210,7 @@ export async function checkFloatingNotes(page) {
 
   await page.evaluate(async fixture => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(fixture.child, 'Floating child changed live', '');
+    await NotesAPI.saveNoteAtCurrentRevision(fixture.child, 'Floating child changed live', '');
   }, fixture);
   await waitForWindowText(page, first, 'Floating child changed live');
   await waitForWindowText(page, second, 'Floating child changed live');

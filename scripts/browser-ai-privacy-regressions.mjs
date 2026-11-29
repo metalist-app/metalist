@@ -8,11 +8,11 @@ export async function checkAiPrivacyPreview(page) {
         const ids = {};
         for (const [name, tags] of [['allowed', 'shared'], ['blacklisted', 'shared private'], ['notWhitelisted', 'personal']]) {
             const note = await NotesAPI.createNote(null, '');
-            await NotesAPI.saveNote(note.id, `<p>${name} privacy preview fixture</p>`, tags);
+            await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>${name} privacy preview fixture</p>`, tags);
             ids[name] = note.id;
         }
         const child = await NotesAPI.createChild(ids.blacklisted, '');
-        await NotesAPI.saveNote(child.id, '<p>Excluded descendant inherits privacy</p>', 'shared');
+        await NotesAPI.saveNoteAtCurrentRevision(child.id, '<p>Excluded descendant inherits privacy</p>', 'shared');
         ids.child = child.id;
         await NotesAPI.setCollapsedBulk([ids.blacklisted], false);
         await CommandPalette.applyPreference('pref.ai.cloud_privacy_policy', serializeCloudPrivacyPolicy({

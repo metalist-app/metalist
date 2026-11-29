@@ -27,13 +27,13 @@ async function makeGallery(page, ownText) {
   return page.evaluate(async ({names, ownText}) => {
     const {NotesAPI, FilesAPI} = await import('/static/js/modules/api-client.js');
     const top = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(top.id, ownText, '@gallery=markdown');
+    await NotesAPI.saveNoteAtCurrentRevision(top.id, ownText, '@gallery=markdown');
     const ids = [top.id];
     for (const name of names) {
       const text = `# ${name}\n\n## Core constraint\n\nThe game should support **asynchronous** play.\n\n- one\n- two\n\n${'A long paragraph of the document. '.repeat(60)}\n`;
       const uploaded = await FilesAPI.uploadFile(new File([text], name, {type: 'text/markdown'}));
       const child = await NotesAPI.createChild(top.id, '');
-      await NotesAPI.saveNote(child.id, `<p>${uploaded.reference_token}</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(child.id, `<p>${uploaded.reference_token}</p>`, '');
       ids.push(child.id);
     }
     return ids;
@@ -244,18 +244,18 @@ async function makeEmbeddedGallery(page) {
       canvas.toBlob(done, 'image/png');
     });
     const source = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(source.id, '<p>Holiday pictures</p>', '@gallery');
+    await NotesAPI.saveNoteAtCurrentRevision(source.id, '<p>Holiday pictures</p>', '@gallery');
     const children = [];
     for (const color of colors) {
       const uploaded = await FilesAPI.uploadFile(new File([await picture(color)], `${color}.png`, {type: 'image/png'}));
       const child = await NotesAPI.createChild(source.id, '');
-      await NotesAPI.saveNote(child.id, `<p>${color} ${uploaded.reference_token}</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(child.id, `<p>${color} ${uploaded.reference_token}</p>`, '');
       children.push(child.id);
     }
     const holder = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(holder.id, `<p>![[${source.id}]]</p>`, tag);
+    await NotesAPI.saveNoteAtCurrentRevision(holder.id, `<p>![[${source.id}]]</p>`, tag);
     const report = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(report.id, `<p>Trip report, with the pictures:</p><p>![[${source.id}]]</p><p>and text after.</p>`, tag);
+    await NotesAPI.saveNoteAtCurrentRevision(report.id, `<p>Trip report, with the pictures:</p><p>![[${source.id}]]</p><p>and text after.</p>`, tag);
     return {source: source.id, holder: holder.id, report: report.id, children};
   }, {colors: PICTURE_COLORS, size: PICTURE_SIZE, tag: EMBED_TAG});
 }

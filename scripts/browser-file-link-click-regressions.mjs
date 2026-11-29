@@ -41,7 +41,7 @@ async function createNotes(page) {
   return page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const neighbor = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(neighbor.id, '<p>File link neighbor</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(neighbor.id, '<p>File link neighbor</p>', '');
     const host = await NotesAPI.createNote(null, '');
     return {hostId: host.id, neighborId: neighbor.id};
   });
@@ -344,7 +344,7 @@ async function collapse(page, hostId) {
   await page.evaluate(async hostId => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const child = await NotesAPI.createChild(hostId, '');
-    await NotesAPI.saveNote(child.id, '<p>File link child</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(child.id, '<p>File link child</p>', '');
     await NotesAPI.collapseNote(hostId);
   }, hostId);
   await page.reload();

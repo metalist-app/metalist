@@ -16,6 +16,7 @@ import {setFirstPasswordAndOpenLogin} from './browser-set-password.mjs';
 const TAG = 'connectiondropfixture';
 const CONNECTION_LOST_TEXT = 'Not saved, reconnecting…';
 const RECONNECTED_TEXT = 'Reconnected';
+const NOT_SAVED_TEXT = 'Not saved: changed elsewhere';
 // The status check runs every few seconds; a lost or restored connection shows by the next one.
 const CONNECTION_WAIT_MS = 12000;
 const POLL_MS = 50;
@@ -43,7 +44,7 @@ async function createFixture(page) {
   return page.evaluate(async tag => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const shopping = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(shopping.id, '<p>Shopping: a note to edit.</p>', tag);
+    await NotesAPI.saveNoteAtCurrentRevision(shopping.id, '<p>Shopping: a note to edit.</p>', tag);
     return {shopping: shopping.id};
   }, TAG);
 }
@@ -312,6 +313,30 @@ async function restartWithPassword(page, ids, restartServer) {
   await idle(page);
 }
 
+// Step 4: another view saved Shopping after this page opened it (its lock had lapsed). Leaving it
+// here is refused rather than overwriting that: edit mode ends, Shopping shows as it is, and the
+// typing waits on a card for copying.
+async function staleSaveIsRefused(page, ids) {
+  await editNote(page, ids.shopping, ' soap');
+  await page.evaluate(async ({noteId, tag}) => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const shopping = document.querySelector(`#notes-container .note[data-note-id="${noteId}"]`);
+    // Sent past the page's own saves: its element keeps the revision it opened Shopping at.
+    await NotesAPI.saveNote(noteId, '<p>Changed elsewhere</p>', tag, Number(shopping.dataset.noteRevision));
+  }, {noteId: ids.shopping, tag: TAG});
+  await page.keyboard.press('Escape');
+  await idle(page);
+  assert.equal(await waitForCard(page, NOT_SAVED_TEXT), true, `stale save: "${NOT_SAVED_TEXT}" shows`);
+  await idle(page);
+  assert.equal((await editor(page, ids.shopping)).editedNoteId, null, 'stale save: edit mode ends');
+  const kept = await saved(page, ids.shopping);
+  assert.equal(kept, 'Changed elsewhere', 'stale save: what was saved elsewhere stays');
+  assert.equal((await editor(page, ids.shopping)).text, 'Changed elsewhere', 'stale save: Shopping shows as saved elsewhere');
+  const hasCopy = await page.evaluate(text => [...document.querySelectorAll('.floating-message')]
+    .some(card => card.querySelector('.floating-message-text').textContent === text && card.querySelector('button') !== null), NOT_SAVED_TEXT);
+  assert.equal(hasCopy, true, 'stale save: the card offers the typing for copying');
+}
+
 export async function checkConnectionDrop(page, restartServer) {
   if (typeof restartServer !== 'function') throw new Error('checkConnectionDrop needs the server restart');
   const ids = await createFixture(page);
@@ -328,6 +353,7 @@ export async function checkConnectionDrop(page, restartServer) {
     await restartWithoutPassword(page, ids, restartServer);
     // Last: the vault keeps its password.
     await restartWithPassword(page, ids, restartServer);
+    await staleSaveIsRefused(page, ids);
   }, async () => {
     await page.evaluate(() => {
       if (window.connectionDropTest) window.connectionDropTest.restore();

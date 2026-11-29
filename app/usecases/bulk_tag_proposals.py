@@ -83,7 +83,7 @@ def apply_bulk_proposals(*, changes: dict[str, tuple[str, str]], token: str) -> 
         with begin_request_transaction():
             with begin_writer() as connection:
                 for note_id, fields in encrypted.items():
-                    update_note_fields_preserving_updated_at(connection, note_id, **fields)
+                    update_note_fields_preserving_updated_at(connection, note_id, raises_revision=False, **fields)
             record_explicit_tag_addition_batch(
                 tag_changes=tuple((previous_tags[note_id], tags) for note_id, (tags, _) in changes.items()),
                 token=token, interacted_on=current_local_date(),

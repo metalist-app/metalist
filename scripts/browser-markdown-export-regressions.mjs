@@ -25,7 +25,7 @@ async function createFixture(page) {
   return page.evaluate(async ({tag, pixel}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const written = async (note, html, tags) => {
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       return note.id;
     };
     const atTop = async (html, tags) => written(await NotesAPI.createNote(null, ''), html, tags);

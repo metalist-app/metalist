@@ -299,6 +299,11 @@ _IMPORT_ORIGINS_DATABASE_VERSION = 21
 # present because opening a database creates it ahead of the migration.
 _APPLIED_CHANGES_TABLE = "applied_changes"
 _APPLIED_CHANGES_DATABASE_VERSION = 22
+# Migration 22→23 added each note's revision (an integer raised by every change to its text or
+# tags: readable structural metadata). Before version 23 it may be missing, or already present
+# because opening a database adds it ahead of the migration.
+_NOTE_REVISION_COLUMNS = frozenset({"revision"})
+_NOTE_REVISION_DATABASE_VERSION = 23
 
 _PROPOSED_TAG_COLUMNS = frozenset(
     {
@@ -316,6 +321,7 @@ _MAIN_SCHEMA_BEFORE_CONTENT_MIGRATIONS = {
             "encryption_tag", "tags_encryption_nonce", "tags_encryption_tag",
             *_PROPOSED_TAG_COLUMNS,
             "parent_id", "prev_id", "next_id", "created_at", "updated_at",
+            *_NOTE_REVISION_COLUMNS,
         }
     ),
     "app_settings": frozenset(
@@ -684,6 +690,8 @@ _MIGRATION_DEFERRED_PLAINTEXT_FIELDS_BY_DATABASE_VERSION = dict(enumerate((
     frozenset(),
     # version 21
     frozenset(),
+    # version 22
+    frozenset(),
 )))
 
 
@@ -770,6 +778,9 @@ def _main_schema_for_database_version(
         resolved_schema = {table: columns for table, columns in resolved_schema.items() if table != _IMPORT_ORIGINS_TABLE}
     if database_version < _APPLIED_CHANGES_DATABASE_VERSION and _APPLIED_CHANGES_TABLE not in actual_tables:
         resolved_schema = {table: columns for table, columns in resolved_schema.items() if table != _APPLIED_CHANGES_TABLE}
+    # Before version 23 each note's revision may be absent, or already added by the on-open schema helper.
+    if database_version < _NOTE_REVISION_DATABASE_VERSION and _NOTE_REVISION_COLUMNS.isdisjoint(actual_notes_columns):
+        resolved_schema = {**resolved_schema, "notes": resolved_schema["notes"] - _NOTE_REVISION_COLUMNS}
     # Before version 20 the network-sharing choice may be absent, or already added by the on-open
     # schema helper.
     if database_version < _SHARED_ON_NETWORK_DATABASE_VERSION and _SHARED_ON_NETWORK_COLUMNS.isdisjoint(

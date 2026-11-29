@@ -22,11 +22,11 @@ async function createNotes(page) {
     const ids = [];
     for (const tag of [...tags].reverse()) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Tag bar ${tag} note</p>`, tag);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Tag bar ${tag} note</p>`, tag);
       ids.unshift(note.id);
     }
     const edited = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(edited.id, '<p>Tag bar race note</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(edited.id, '<p>Tag bar race note</p>', '');
     ids.unshift(edited.id);
     return ids;
   }, TAGS);

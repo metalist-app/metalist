@@ -45,7 +45,7 @@ def test_this_is_the_current_version() -> None:
 def test_migration_adds_the_applied_changes_table(tmp_path: Path, has_table: bool) -> None:
     notes = _version_21_vault(tmp_path, has_table=has_table)
 
-    assert _migrate(notes) == (22,)
+    assert _migrate(notes) == (22, 23)
     assert _migrate(notes) == ()
 
     with closing(sqlite3.connect(notes)) as connection:

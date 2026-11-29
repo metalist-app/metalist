@@ -20,7 +20,7 @@ async function createNotes(page) {
     const ids = [];
     for (const tag of tags) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Suggestion ${tag} note</p>`, tag);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Suggestion ${tag} note</p>`, tag);
       ids.push(note.id);
     }
     return ids;
@@ -174,7 +174,7 @@ async function valuedTagCase(page) {
     const ids = {};
     for (const language of ['python', 'javascript']) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<div>print("${language}")</div>`, `@code=${language}`);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<div>print("${language}")</div>`, `@code=${language}`);
       ids[language] = note.id;
     }
     return ids;

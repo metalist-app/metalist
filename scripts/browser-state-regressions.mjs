@@ -274,7 +274,7 @@ export async function checkEditingShortcutSequences(page) {
   const rootId = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const root = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(root.id, 'Keyboard root', '');
+    await NotesAPI.saveNoteAtCurrentRevision(root.id, 'Keyboard root', '');
     return root.id;
   });
   await page.reload();

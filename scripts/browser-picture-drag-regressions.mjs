@@ -36,7 +36,7 @@ async function createNotes(page) {
     // createNote(null, '') inserts at the top, so create bottom-up.
     for (const [key, html] of specs) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, '');
       ids[key] = note.id;
     }
     return ids;

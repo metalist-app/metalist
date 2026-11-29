@@ -753,8 +753,8 @@ try {
   const noteId = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const created = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(created.id, '<p>Browser smoke original</p><p>Collapse smoke second line</p>', '');
-    await NotesAPI.saveNote(created.id, '<p>Browser smoke changed</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(created.id, '<p>Browser smoke original</p><p>Collapse smoke second line</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(created.id, '<p>Browser smoke changed</p>', '');
     const undone = await NotesAPI.undo();
     if (undone.status !== 'success') throw new Error('Undo failed');
     return created.id;
@@ -1031,7 +1031,7 @@ try {
   const secondNoteId = await page.evaluate(async noteId => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const second = await NotesAPI.createNote(noteId, '');
-    await NotesAPI.saveNote(second.id, '<p>Ordering smoke sibling</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(second.id, '<p>Ordering smoke sibling</p>', '');
     await NotesAPI.moveNote(noteId, second.id, 'BEFORE', null);
     await NotesAPI.deleteNote(second.id);
     const restored = await NotesAPI.undo();
@@ -1122,7 +1122,7 @@ try {
   const restoreHeaders = await page.evaluate(async noteId => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const {buildSessionHeaders} = await import('/static/js/modules/session-auth.js');
-    await NotesAPI.saveNote(noteId, '<p>Changed after backup</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(noteId, '<p>Changed after backup</p>', '');
     return buildSessionHeaders(true);
   }, noteId);
   // The restore is sent from a same-origin page without the app. An app page still open

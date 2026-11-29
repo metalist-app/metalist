@@ -25,16 +25,16 @@ async function createNotes(page) {
     for (const tag of queries) {
       for (const index of [1, 2]) {
         const note = await NotesAPI.createNote(null, '');
-        await NotesAPI.saveNote(note.id, `<p>Tab switch ${tag} note ${index}</p>`, tag);
+        await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Tab switch ${tag} note ${index}</p>`, tag);
         ids.push(note.id);
       }
     }
     const filed = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(filed.id, '<p>Tab switch filed note</p>', folder);
+    await NotesAPI.saveNoteAtCurrentRevision(filed.id, '<p>Tab switch filed note</p>', folder);
     ids.push(filed.id);
     // Untagged, so the Untagged view shows a note.
     const untagged = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(untagged.id, '<p>Tab switch untagged note</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(untagged.id, '<p>Tab switch untagged note</p>', '');
     ids.push(untagged.id);
     return ids;
   }, TAB_QUERIES, FOLDER);

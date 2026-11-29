@@ -33,7 +33,7 @@ async function seed(page) {
       let created;
       if (parentId === null) created = await NotesAPI.createNote(null, '');
       else created = await NotesAPI.createChild(parentId, '');
-      await NotesAPI.saveNote(created.id, `<div>${text}</div>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(created.id, `<div>${text}</div>`, '');
       if (parentId === null) ids.push(created.id);
       return created.id;
     };

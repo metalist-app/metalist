@@ -19,7 +19,7 @@ async function redrawNoteContent(page, noteId, paragraph) {
     await page.evaluate(async (noteId, html) => {
         const {NotesAPI} = await import('/static/js/modules/api-client.js');
         const {actionRefreshAndMaybeSelect} = await import('/static/js/modules/mode-manager/actions/ui-actions.js');
-        await NotesAPI.saveNote(noteId, html, '@ai');
+        await NotesAPI.saveNoteAtCurrentRevision(noteId, html, '@ai');
         await actionRefreshAndMaybeSelect({context: 'link-title-refresh'});
     }, noteId, copiedResponseHtml(paragraph));
     await page.waitForFunction(
@@ -107,7 +107,7 @@ export async function checkAiResponseMenu(page) {
     const copiedResponseNoteId = await page.evaluate(async html => {
         const {NotesAPI} = await import('/static/js/modules/api-client.js');
         const created = await NotesAPI.createNote(null, '');
-        await NotesAPI.saveNote(created.id, html, '@ai');
+        await NotesAPI.saveNoteAtCurrentRevision(created.id, html, '@ai');
         return created.id;
     }, copiedResponseHtml('Copied AI response.'));
     await page.reload();
@@ -166,7 +166,7 @@ export async function checkAiResponseMenu(page) {
     await page.evaluate(async (noteId, html) => {
         const {NotesAPI} = await import('/static/js/modules/api-client.js');
         const {actionRefreshAndMaybeSelect} = await import('/static/js/modules/mode-manager/actions/ui-actions.js');
-        await NotesAPI.saveNote(noteId, html, '@ai');
+        await NotesAPI.saveNoteAtCurrentRevision(noteId, html, '@ai');
         await actionRefreshAndMaybeSelect({context: 'link-title-refresh'});
     }, copiedResponseNoteId, copiedResponseHtml('First answer') + copiedResponseHtml('Second answer'));
     await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, {}, disclosureSelector);
@@ -177,7 +177,7 @@ export async function checkAiResponseMenu(page) {
     await page.evaluate(async (noteId, html) => {
         const {NotesAPI} = await import('/static/js/modules/api-client.js');
         const {actionRefreshAndMaybeSelect} = await import('/static/js/modules/mode-manager/actions/ui-actions.js');
-        await NotesAPI.saveNote(noteId, html, '@ai');
+        await NotesAPI.saveNoteAtCurrentRevision(noteId, html, '@ai');
         await actionRefreshAndMaybeSelect({context: 'link-title-refresh'});
     }, copiedResponseNoteId, copiedResponseHtml('First answer, redrawn') + copiedResponseHtml('Second answer'));
     await page.waitForFunction(

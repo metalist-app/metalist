@@ -28,6 +28,11 @@ NAMESPACE_LAUNCH_PROFILE_TABLE = "namespace_launch_profile"
 SHARED_ON_NETWORK_COLUMN = "shared_on_network"
 SHARED_ON_NETWORK_COLUMN_SQL = "INTEGER NOT NULL DEFAULT 0 CHECK (shared_on_network IN (0, 1))"
 NAMESPACE_CONTENT_MIGRATIONS_TABLE = "namespace_content_migrations"
+# Each note's revision: raised by every change to its text or tags, so a save made from an older
+# one is refused (docs/ready-to-build/commit-and-shutdown-protocol.md §3.3). A note starts at 1.
+NOTE_REVISION_COLUMN = "revision"
+FIRST_NOTE_REVISION = 1
+NOTE_REVISION_COLUMN_SQL = f"INTEGER NOT NULL DEFAULT {FIRST_NOTE_REVISION}"
 
 _CREATE_NOTES_TABLE = f"""
 CREATE TABLE IF NOT EXISTS {NOTES_TABLE} (
@@ -46,7 +51,8 @@ CREATE TABLE IF NOT EXISTS {NOTES_TABLE} (
     prev_id TEXT,
     next_id TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    revision {NOTE_REVISION_COLUMN_SQL}
 );
 """
 
@@ -299,6 +305,11 @@ def create_namespace_launch_profile_table(connection: Connection) -> None:
     connection.execute(_CREATE_NAMESPACE_LAUNCH_PROFILE_TABLE)
 
 
+def add_note_revision_column(connection: Connection) -> None:
+    """Adds each note's revision when missing: every note there starts at 1."""
+    _ensure_columns(connection, NOTES_TABLE, {NOTE_REVISION_COLUMN: NOTE_REVISION_COLUMN_SQL})
+
+
 def add_shared_on_network_column(connection: Connection) -> None:
     """Adds the vault's network-sharing choice to its launch profile when missing: a vault never
     shared before is not shared."""
@@ -353,6 +364,7 @@ def initialize_schema(connection: Connection) -> None:
             "proposed_tags_encryption_tag": "BLOB",
         },
     )
+    add_note_revision_column(connection)
     _ensure_columns(
         connection,
         APP_SETTINGS_TABLE,

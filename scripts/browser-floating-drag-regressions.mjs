@@ -30,11 +30,11 @@ async function makeNotes(page) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const make = async (parentId, text) => {
       const note = await NotesAPI.createChild(parentId, '');
-      await NotesAPI.saveNote(note.id, `<div>${text}</div>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<div>${text}</div>`, '');
       return note.id;
     };
     const trip = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(trip.id, '<div>Trip plan</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(trip.id, '<div>Trip plan</div>', '');
     // createChild puts a note first under its parent: made last to first.
     const itemIds = [];
     for (let index = items; index >= 1; index--) itemIds.unshift(await make(trip.id, `Item ${index}`));

@@ -26,9 +26,9 @@ async function createNotes(page) {
   return page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const neighbor = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(neighbor.id, '<p>Diagram neighbor</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(neighbor.id, '<p>Diagram neighbor</p>', '');
     const host = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(host.id, '<p>Diagram host</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(host.id, '<p>Diagram host</p>', '');
     return {hostId: host.id, neighborId: neighbor.id};
   });
 }

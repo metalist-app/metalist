@@ -1,7 +1,7 @@
 import { findNoteElement, isEditingInWindow } from './editing-surface.js';
 import { localDateText, twoDigits, utcOffsetText } from './local-date-text.js';
 import { HTTP_STATUS } from './http-status.js';
-import { ChangeAlreadyApplied, FileEditSessionExpiredError, FileRevisionConflictError, HttpRequestError, NoteLockedElsewhereError, ServerInputRejectedError, rethrowUnexpectedError } from './expected-errors.js';
+import { ChangeAlreadyApplied, NoteChangedElsewhereError, FileEditSessionExpiredError, FileRevisionConflictError, HttpRequestError, NoteLockedElsewhereError, ServerInputRejectedError, rethrowUnexpectedError } from './expected-errors.js';
 import { isNetworkTransportError } from './api-failure-classification-service.js';
 import { CONFIG } from './config.js';
 import { DOMUtils } from './dom-utils.js';
@@ -195,10 +195,13 @@ export const NotesAPI = {
             const isUserChange = Boolean(options.isUserChange);
             const hasTakenOver = options.hasTakenOver === true;
             const outlivesPage = options.outlivesPage === true;
+            // Sent again as it is, without a change ID: repeating it changes nothing more.
+            const repeatsSafely = options.repeatsSafely === true;
             const fetchOptions = { ...options };
             delete fetchOptions.isUserChange;
             delete fetchOptions.hasTakenOver;
             delete fetchOptions.outlivesPage;
+            delete fetchOptions.repeatsSafely;
 
             // Add sync context to request body for non-GET requests
             let requestBody = fetchOptions.body;
@@ -243,7 +246,7 @@ export const NotesAPI = {
                 ...buildSessionHeaders(true),
                 ...fetchOptions.headers
             };
-            if (isChange) headers[CHANGE_ID_HEADER] = crypto.randomUUID();
+            if (isChange && !repeatsSafely) headers[CHANGE_ID_HEADER] = crypto.randomUUID();
 
             const init = {
                 ...fetchOptions,
@@ -272,6 +275,16 @@ export const NotesAPI = {
                         throw new NoteLockedElsewhereError(rejection.detail);
                     }
                     throw new ServerInputRejectedError(rejection.detail);
+                }
+            }
+            // A save from an older revision of the note: another view changed it since (§3.4). Edit
+            // mode ends without saving, and the typing waits on a card for copying.
+            if (response.status === HTTP_STATUS.CONFLICT && response.headers.get('content-type')?.includes('application/json')) {
+                const refusal = await response.clone().json();
+                if (refusal.noteChangedElsewhere === true) {
+                    const { leaveNoteChangedElsewhere } = await import('./mode-manager/services/edit-lock-service.js');
+                    leaveNoteChangedElsewhere();
+                    throw new NoteChangedElsewhereError(refusal.detail);
                 }
             }
             if (!response.ok) {
@@ -369,15 +382,29 @@ export const NotesAPI = {
         });
     },
 
-    async saveNote(noteId, content, tags) {
+    // baseRevision: the note's revision this save starts from (note-revision.js); a save from an
+    // older one is refused (NoteChangedElsewhereError).
+    async saveNote(noteId, content, tags, baseRevision) {
+        if (!Number.isInteger(baseRevision) || baseRevision < 1) {
+            throw new Error('NotesAPI.saveNote requires the note revision it starts from');
+        }
         const sanitizedContent = sanitizeNoteHtmlForStorage(content);
         return this._apiCall(CONFIG.API.NOTES.SAVE(noteId), {
             method: 'PUT',
             isUserChange: true,
             // Still arrives when the page is closed while it is on its way (leaving-events.js).
             outlivesPage: true,
-            body: JSON.stringify({ content: sanitizedContent, tags })
+            // The whole note: sent again, it changes nothing more (the server checks the revision).
+            repeatsSafely: true,
+            body: JSON.stringify({ content: sanitizedContent, tags, baseRevision })
         }); 
+    },
+
+    // A change made without an editor (the phone's capture, a script, the browser suites' fixtures):
+    // it overwrites the note as it is now, so it must never stand in for an editor's save.
+    async saveNoteAtCurrentRevision(noteId, content, tags) {
+        const answer = await this._apiCall(CONFIG.API.NOTES.REVISION(noteId), { method: 'GET' });
+        return this.saveNote(noteId, content, tags, answer.revision);
     },
 
     async addSelectedTextTag(noteId, selectedText) {
@@ -1108,6 +1135,8 @@ export const NotesAPI = {
 
         const response = await this._apiCall(CONFIG.API.NOTES.VIEW, {
             method: 'POST',
+            // A view only reads, so sending it again is harmless.
+            repeatsSafely: true,
             body: JSON.stringify(payload)
         });
 

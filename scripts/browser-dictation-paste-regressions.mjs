@@ -132,9 +132,9 @@ async function dictationAfterNoteCopyCase(page) {
   const ids = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const target = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(target.id, '<div>Dictating into this note</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(target.id, '<div>Dictating into this note</div>', '');
     const copied = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(copied.id, '<div>A note copied with Cmd+C</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(copied.id, '<div>A note copied with Cmd+C</div>', '');
     return {target: target.id, copied: copied.id};
   });
   await page.reload();
@@ -197,7 +197,7 @@ export async function checkDictationPaste(page) {
   const noteId = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, '<p>Dictation paste fixture</p>', 'neural-network python');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Dictation paste fixture</p>', 'neural-network python');
     return note.id;
   });
   // A plain "bold" tag (as typos leave behind) must not stop "at ... bold" from
@@ -205,7 +205,7 @@ export async function checkDictationPaste(page) {
   const plainBoldNoteId = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, '<p>Plain bold tag fixture</p>', 'bold');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Plain bold tag fixture</p>', 'bold');
     return note.id;
   });
   try {

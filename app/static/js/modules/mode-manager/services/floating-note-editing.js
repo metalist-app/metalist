@@ -1,4 +1,5 @@
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
+import { recordNoteRevision } from '../../note-revision.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { NotesAPI } from '../../api-client.js';
 import { attachEditorSurface } from '../../editor-toolbar.js';
@@ -76,6 +77,8 @@ async function drawEditableNotes(floatingWindow, noteId) {
         surface.replaceChildren();
     }
     const noteElement = drawWindowNotes(surface, answer.structure, answer.notes, noteId);
+    // The edited note's revision, which its saves start from.
+    recordNoteRevision(noteElement, answer.editingNoteRevision);
     if (!floatingWindow.tree.hidden) floatingWindow.tree.hidden = true;
     return { surface, noteElement };
 }

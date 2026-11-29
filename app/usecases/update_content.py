@@ -8,9 +8,10 @@ from app.usecases.base import QueryCommand
 from app.services.store import store
 from app.services.sync import generate_new_uuid
 
-from app.db.session import begin_writer
+from app.db.session import begin_writer, connect_reader
 from app.db.notes_sql import update_note_fields as db_update_note_fields
 from app.db.notes_sql import update_note_fields_preserving_updated_at as db_update_note_fields_preserving_updated_at
+from app.db.notes_sql import fetch_note_revision
 from app.security.encryption import encrypt
 from app.security.note_html import sanitize_note_html
 from app.services.tag_characters import clean_tag_text
@@ -119,6 +120,7 @@ def apply_update_note_sources(
             db_update_note_fields_preserving_updated_at(
                 connection,
                 note_id,
+                raises_revision=tags_changed,
                 **update_payload,
             )
 
@@ -138,22 +140,45 @@ def apply_update_note_sources(
     )
 
 
+class NoteChangedElsewhere(Exception):
+    """A save made from an older revision of the note: another view changed it since this one
+    opened it (docs/ready-to-build/commit-and-shutdown-protocol.md §3.3–3.4). Applying it would
+    overwrite that work, so it is refused (409); the page offers its text for copying."""
+
+    def __init__(self, note_id: str) -> None:
+        super().__init__("This note was changed elsewhere after it was opened here")
+        self.note_id = note_id
+
+
+def note_revision(note_id: str) -> int:
+    """The note's revision, read inside a request's transaction or on its own."""
+    with connect_reader("notes:revision") as connection:
+        return fetch_note_revision(connection, note_id)
+
+
 @dataclass
 class CmdUpdateContent(QueryCommand):
     note_id: str
     content: str
     tags: str
+    # The revision the page opened the note at, or had from its last save.
+    base_revision: int
     token: str
     client_id: str
     undo_context: str
     viewport: Dict[str, object]
 
-    def execute(self) -> Dict[str, str]:
+    def execute(self) -> Dict[str, object]:
         # Capture previous plaintext for undo recording
         record = store.get(self.note_id)
         prev = record.content
         prev_tags = record.tags
         sanitized_content = sanitize_note_html(self.content)
+        # A save that changes nothing (sent again after its answer was lost) is answered as saved;
+        # one that changes the note must start from its current revision.
+        changes_note = any((record.content != sanitized_content, record.tags != clean_tag_text(self.tags)))
+        if changes_note and note_revision(self.note_id) != self.base_revision:
+            raise NoteChangedElsewhere(self.note_id)
         apply_update_content(self.note_id, sanitized_content, self.tags, self.token)
 
         # Record in undo stack
@@ -177,4 +202,4 @@ class CmdUpdateContent(QueryCommand):
         )
 
         update_uuid = generate_new_uuid()
-        return {"status": "success", "updateUUID": update_uuid}
+        return {"status": "success", "updateUUID": update_uuid, "revision": note_revision(self.note_id)}

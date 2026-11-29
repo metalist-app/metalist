@@ -51,7 +51,7 @@ async function seedNotes(page) {
     const upload = async (text, name) => (await FilesAPI.uploadFile(new File([text], name, {type: 'message/rfc822'}))).file_id;
     const make = async html => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, '');
       return note.id;
     };
     const planFile = await upload(plan, 'plan.eml');

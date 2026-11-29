@@ -32,7 +32,7 @@ async function createNote(page, html, tags) {
   return page.evaluate(async ({html, tags}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, html, tags);
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
     return note.id;
   }, {html, tags});
 }
@@ -345,7 +345,7 @@ async function createReferenceFixture(page, {lines, referenced, mode}) {
     const ids = {};
     for (const name of referenced) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>${name} content</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>${name} content</p>`, '');
       ids[name] = note.id;
     }
     const tokens = {
@@ -357,7 +357,7 @@ async function createReferenceFixture(page, {lines, referenced, mode}) {
     const token = tokens[mode];
     const source = lines.map(line => line.replace(/REF:(\w+)/g, (_, name) => token(name)));
     const host = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(host.id, source.map(line => `<div>${line}</div>`).join(''), '');
+    await NotesAPI.saveNoteAtCurrentRevision(host.id, source.map(line => `<div>${line}</div>`).join(''), '');
     return {host: host.id, ids, source};
   }, {lines, referenced, mode});
 }

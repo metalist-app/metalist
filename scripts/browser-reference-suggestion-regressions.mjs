@@ -54,7 +54,7 @@ async function seedNotes(page) {
   return page.evaluate(async ({word, password}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const fill = async (note, html, tags) => {
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       return note.id;
     };
     const make = async html => fill(await NotesAPI.createNote(null, ''), html, '');
@@ -255,7 +255,7 @@ async function resetHolder(page, ids) {
   while (await isEditing(page)) await leaveEditing(page);
   await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(id, '<div>Holder</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(id, '<div>Holder</div>', '');
   }, ids.holder);
   await reloadApp(page);
   await editAtEnd(page, ids.holder);
@@ -449,7 +449,7 @@ async function suggestionCases(page, ids) {
     await leaveEditing(page);
     await page.evaluate(async ({holder, ears, gone}) => {
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
-      await NotesAPI.saveNote(holder, `<div>Holder [[${ears}]] and ![[${ears}]] and [[${gone}]] end</div>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(holder, `<div>Holder [[${ears}]] and ![[${ears}]] and [[${gone}]] end</div>`, '');
     }, ids);
     await reloadApp(page);
     await editAtEnd(page, ids.holder);
@@ -551,7 +551,7 @@ async function suggestionCases(page, ids) {
     await leaveEditing(page);
     await page.evaluate(async ({holder, ears}) => {
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
-      await NotesAPI.saveNote(holder, `<div>Holder [[${ears}|the plan]] end</div>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(holder, `<div>Holder [[${ears}|the plan]] end</div>`, '');
     }, ids);
     await reloadApp(page);
     const shown = await page.evaluate(id => {

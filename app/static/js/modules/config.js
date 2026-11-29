@@ -29,6 +29,7 @@ export const CONFIG = {
             CREATE_SIBLING: (noteId) => `${API_NOTES_BASE}/new-sibling/${noteId}`,
             CREATE_CHILD: (noteId) => `${API_NOTES_BASE}/new-child/${noteId}`,
             SAVE: (noteId) => `${API_NOTES_BASE}/${noteId}/save`,
+            REVISION: (noteId) => `${API_NOTES_BASE}/${noteId}/revision`,
             ADD_SELECTED_TEXT_TAG: (noteId) => `${API_NOTES_BASE}/${noteId}/add-selected-text-tag`,
             ACCEPT_TAG_PROPOSAL: (noteId) => `${API_NOTES_BASE}/${noteId}/tag-proposals/accept`,
             REJECT_TAG_PROPOSAL: (noteId) => `${API_NOTES_BASE}/${noteId}/tag-proposals/reject`,

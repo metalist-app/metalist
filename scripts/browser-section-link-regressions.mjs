@@ -29,14 +29,14 @@ async function makeNotes(page) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const filler = Array.from({length: fillerLines}, (_, index) => `<div>Filler line ${index + 1} of the trip</div>`).join('');
     const trip = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(trip.id, `<div>${tripLine}</div>${filler}<div>Day 3: Porto</div><div>Bridge walk at dusk</div>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(trip.id, `<div>${tripLine}</div>${filler}<div>Day 3: Porto</div><div>Bridge walk at dusk</div>`, '');
     const folded = await NotesAPI.createChild(trip.id, '');
-    await NotesAPI.saveNote(folded.id, '<div>Hidden stops</div><div>Secret harbour cafe</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(folded.id, '<div>Hidden stops</div><div>Secret harbour cafe</div>', '');
     await NotesAPI.collapseNote(folded.id);
     const long = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(long.id, '<div>galleries are confusing. the icons should be swapped</div><div>only some pdfs displayed? also, galleries do not show</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(long.id, '<div>galleries are confusing. the icons should be swapped</div><div>only some pdfs displayed? also, galleries do not show</div>', '');
     const host = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(host.id, [
+    await NotesAPI.saveNoteAtCurrentRevision(host.id, [
       `<div>Sectionlink host</div>`,
       `<div>[[${trip.id}#Day 3]]</div>`,
       `<div>[[${trip.id}#bridge walk|the bridge]]</div>`,
@@ -45,7 +45,7 @@ async function makeNotes(page) {
       `<div>[[${long.id}#only some pdfs displayed? also, galleries do not show]]</div>`,
     ].join(''), '');
     const typed = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(typed.id, '<div>Sectionlink typing</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(typed.id, '<div>Sectionlink typing</div>', '');
     return {trip: trip.id, folded: folded.id, long: long.id, host: host.id, typed: typed.id};
   }, TRIP, FILLER_LINES);
 }

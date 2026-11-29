@@ -361,7 +361,7 @@ export async function checkFileDropNotes(page) {
   const tripId = await page.evaluate(async folder => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, '<p>Trip</p>', folder);
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Trip</p>', folder);
     return note.id;
   }, FOLDER);
   await page.setViewport(WINDOW);

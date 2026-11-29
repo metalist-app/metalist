@@ -1,6 +1,6 @@
 import { ApplicationState } from './application-state.js';
 import { isNetworkTransportError } from './api-failure-classification-service.js';
-import { ChangeAlreadyApplied, HttpRequestError, KeptWhileDisconnected, NoteLockedElsewhereError, ServerInputRejectedError } from './expected-errors.js';
+import { ChangeAlreadyApplied, HttpRequestError, KeptWhileDisconnected, NoteChangedElsewhereError, NoteLockedElsewhereError, ServerInputRejectedError } from './expected-errors.js';
 import { isRestoringOpenVault } from './restore-session-end.js';
 import { CONFIG } from './config.js';
 import { HTTP_STATUS } from './http-status.js';
@@ -99,7 +99,8 @@ function isRefusedAfterRestore(reason) {
 }
 
 export function shouldSuppressFatalOverlay(reason) {
-  return [isNetworkTransportError(reason), isRefusedAfterRestore(reason), reason instanceof KeptWhileDisconnected, reason instanceof ChangeAlreadyApplied].includes(true);
+  return [isNetworkTransportError(reason), isRefusedAfterRestore(reason), reason instanceof KeptWhileDisconnected, reason instanceof ChangeAlreadyApplied,
+    reason instanceof NoteChangedElsewhereError].includes(true);
 }
 
 function overlayButton(id, label) {

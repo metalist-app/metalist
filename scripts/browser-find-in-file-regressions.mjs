@@ -97,7 +97,7 @@ async function seedNotes(page) {
     const upload = async name => (await FilesAPI.uploadFile(new File([lease], name, {type: 'application/pdf'}))).file_id;
     const make = async html => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tag);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tag);
       return note.id;
     };
     const cardFile = await upload('Lease.pdf');
@@ -366,7 +366,7 @@ async function typingOnAfterAFarFileMatch(page) {
     const made = [];
     const make = async html => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tag);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tag);
       made.push(note.id);
       return note.id;
     };

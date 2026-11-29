@@ -51,7 +51,7 @@ async function fileNotes(page, tags, sizesMib) {
       }
       const uploaded = await FilesAPI.uploadFile(new File([bytes], `trim-test-${index}.bin`, {type: 'application/octet-stream'}));
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Trim test ${index}</p><p>${uploaded.reference_token}</p>`, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Trim test ${index}</p><p>${uploaded.reference_token}</p>`, tags);
       ids.push(note.id);
     }
     return ids;

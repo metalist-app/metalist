@@ -63,7 +63,7 @@ async function seedNotes(page) {
     const mail = await upload(email, 'plan.eml', 'message/rfc822');
     const make = async html => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tag);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tag);
       return note.id;
     };
     const ids = {

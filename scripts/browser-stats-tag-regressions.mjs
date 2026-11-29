@@ -36,7 +36,7 @@ async function seedNotes(page) {
   return page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const diet = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(diet.id, '<p>Diet this week</p>', '@stats');
+    await NotesAPI.saveNoteAtCurrentRevision(diet.id, '<p>Diet this week</p>', '@stats');
     const ids = {diet: diet.id};
     let previous = null;
     for (const [key, text, tags] of [
@@ -48,7 +48,7 @@ async function seedNotes(page) {
       let note;
       if (previous === null) note = await NotesAPI.createChild(diet.id, '');
       else note = await NotesAPI.createSibling(previous, '');
-      await NotesAPI.saveNote(note.id, `<p>${text}</p>`, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>${text}</p>`, tags);
       ids[key] = note.id;
       previous = note.id;
     }
@@ -59,11 +59,11 @@ async function seedNotes(page) {
       ['emptyDay', 'Empty day', '@sum=calories @avg=calories', null],
     ]) {
       const day = await NotesAPI.createSibling(diet.id, '');
-      await NotesAPI.saveNote(day.id, `<p>${text}</p>`, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(day.id, `<p>${text}</p>`, tags);
       ids[key] = day.id;
       if (mealTags !== null) {
         const meal = await NotesAPI.createChild(day.id, '');
-        await NotesAPI.saveNote(meal.id, '<p>Meal</p>', mealTags);
+        await NotesAPI.saveNoteAtCurrentRevision(meal.id, '<p>Meal</p>', mealTags);
         ids[`${key}Meal`] = meal.id;
       }
     }

@@ -443,6 +443,9 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   development, it reports only request/response structure; shared mode logging
   discards caller-provided state and payload objects, and direct console calls do
   not serialize raw `Error` objects.
+- `notes.revision` (database version 23) is an integer raised by every change the user makes to a
+  note's text or tags: readable structural metadata. It says how often a note changed, not what
+  changed. `GET /notes/{id}/revision` returns it to a signed-in view.
 - `applied_changes` (database version 22) holds the change ID of each change a page sent (a
   random UUID from the browser, `X-Metalist-Change-Id`) and when it was applied: readable
   structural metadata, no content, kept 7 days (`app/services/applied_changes.py`). A malformed

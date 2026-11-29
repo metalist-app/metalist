@@ -223,6 +223,9 @@ def update_note_fields(
             raise ValueError(f"update_note_fields received unexpected field: {key}")
     edit_locks.require_writable(note_id=note_id)
 
+    # A change the user made to the text or the tags raises the note's revision (schema.py).
+    if "content" in updates or "tags" in updates:
+        fields.append("revision = revision + 1")
     if "content" in updates:
         fields.append("content = ?")
         values.append(updates["content"])
@@ -261,10 +264,19 @@ def update_note_fields(
 def update_note_fields_preserving_updated_at(
     connection: GuardedConnection | sqlite3.Connection,
     note_id: str,
+    *,
+    raises_revision: bool,
     **updates: Any,
 ) -> None:
+    """raises_revision: the user changed the text or the tags (a save, a tag renamed or deleted),
+    so the note's revision goes up; a rewrite that keeps what they read (encrypting with a new
+    password, cleaning stored HTML) leaves it."""
     fields: list[str] = []
     values: list = []
+    if raises_revision:
+        if "content" not in updates and "tags" not in updates:
+            raise ValueError("Only a change to a note's text or tags raises its revision")
+        fields.append("revision = revision + 1")
 
     allowed_fields = {
         "content",
@@ -434,3 +446,14 @@ def clear_encryption_metadata_for_empty_notes(
     if rowcount is None:
         return 0
     return int(rowcount)
+
+
+def fetch_note_revision(connection: GuardedConnection | sqlite3.Connection, note_id: str) -> int:
+    """The note's revision (schema.py, NOTE_REVISION_COLUMN): the database is its only record."""
+    row = _conn(connection).execute(f"SELECT revision FROM {NOTES_TABLE} WHERE id = ?", (note_id,)).fetchone()
+    if row is None:
+        raise KeyError(f"Note not found: {note_id}")
+    revision = row[0]
+    if not isinstance(revision, int) or revision < 1:
+        raise RuntimeError(f"notes.revision must be a positive integer | note_id={note_id} value={revision!r}")
+    return revision

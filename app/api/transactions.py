@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException
 from app.services.bulk_operation import bulk_operation_guard
 from fastapi.routing import APIRoute, iter_route_contexts
 
-from app.db.session import begin_request_transaction
+from app.db.session import begin_request_transaction, request_changed_rows
 from app.services import applied_changes
 from app.services.request_recovery import register_runtime_recovery
 from app.services.maintenance_mode import maintenance_service
@@ -103,7 +103,9 @@ def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
                     if applied_changes.has_been_applied():
                         return applied_changes.already_applied_answer()
                     result = await async_func(*args, **kwargs)
-                    applied_changes.record_applied(now=datetime.now(timezone.utc))
+                    # Only a request that changed something is a change to apply once.
+                    if request_changed_rows():
+                        applied_changes.record_applied(now=datetime.now(timezone.utc))
                     return result
 
         setattr(async_wrapper, "__signature__", resolved_signature)
@@ -131,7 +133,9 @@ def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
                         if applied_changes.has_been_applied():
                             return applied_changes.already_applied_answer()
                         result = sync_func(*args, **kwargs)
-                        applied_changes.record_applied(now=datetime.now(timezone.utc))
+                        # Only a request that changed something is a change to apply once.
+                        if request_changed_rows():
+                            applied_changes.record_applied(now=datetime.now(timezone.utc))
                         return result
 
     setattr(sync_wrapper, "__signature__", resolved_signature)

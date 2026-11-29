@@ -654,7 +654,7 @@ class AuthService:
             # The same text, stored for the new key: no edit, so a note being edited elsewhere is
             # rewritten too (multi-view step 4).
             with edit_locks.storage_rewrite():
-                update_note_fields_preserving_updated_at(connection, note['id'], **rewrite.persisted)
+                update_note_fields_preserving_updated_at(connection, note['id'], raises_revision=False, **rewrite.persisted)
             updates[note['id']] = rewrite.plaintext
         return len(updates), updates
 

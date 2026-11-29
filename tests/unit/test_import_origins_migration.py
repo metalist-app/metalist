@@ -50,7 +50,7 @@ def test_this_is_the_current_version() -> None:
 def test_migration_adds_the_import_origins_table(tmp_path: Path, has_table: bool) -> None:
     notes = _version_20_vault(tmp_path, has_table=has_table)
 
-    assert _migrate(notes) == (21, 22)
+    assert _migrate(notes) == (21, 22, 23)
     assert _migrate(notes) == ()
 
     assert _columns(notes) == set(IMPORT_ORIGINS_COLUMNS)
