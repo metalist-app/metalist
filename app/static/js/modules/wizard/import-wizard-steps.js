@@ -542,16 +542,23 @@ const FILE_CARD_SAMPLE_HTML = `
         <div class="wizard-sample-note wizard-sample-file"><span class="wizard-sample-badge">.MD</span><span class="wizard-sample-file-name">Trip to Lisbon.md</span></div>
     </div>`;
 
-// Whether the Markdown files are split and written as chosen (not kept as files).
+// Whether the text coming in is split and written as chosen: Markdown not kept as files, or a
+// folder's text files alone (Keep as files is about Markdown files; there are none to keep).
 function turnsMarkdownIntoNotes(choices) {
+    if (bringsInTextAlone(choices)) return true;
     return bringsInMarkdown(choices) && !(choices.source === FILES_SOURCE && choices.markdownAs === MARKDOWN_AS_FILES);
+}
+
+function sampleCaption(choices) {
+    if (bringsInTextAlone(choices)) return 'A text file\'s notes, while you edit them';
+    return turnsMarkdownIntoNotes(choices) ? 'A Markdown file\'s notes, while you edit them' : 'A Markdown file, as it will show';
 }
 
 // The Markdown screen's left side: a folder of files first asks notes or files; notes then
 // asks how to split and write them.
 function markdownChoicesHtml(choices) {
     let asWhat = '';
-    if (choices.source === FILES_SOURCE) {
+    if (choices.source === FILES_SOURCE && !bringsInTextAlone(choices)) {
         asWhat = `
             <h3 class="wizard-choice-group">Markdown files</h3>
             ${choiceCardsHtml('markdownAs', choices.markdownAs, MARKDOWN_AS, 'pair')}`;
@@ -1031,6 +1038,7 @@ export async function droppedFilesChoices(files, intoFolder) {
 }
 
 export const MARKDOWN_STEP = 'markdown';
+const TEXT_STEP = 'text';
 const IMAGES_STEP = 'images';
 
 /** The screen a drop of files opens at: Markdown's when there is any, then images'. */
@@ -1204,11 +1212,11 @@ function markMixedKinds(screen) {
 // Write as come or go with the text ticked, which draws the screen again.
 function tickFile(screen, wizard, box) {
     const path = box.dataset.wizardFile;
-    const hadText = bringsInMarkdown(wizard.choices);
+    const hadText = tickedTextKind(wizard.choices);
     const exceptions = wizard.choices.fileExceptions.filter((flipped) => flipped !== path);
     const isAgainstKind = box.checked !== isTicked(wizard.choices, box.dataset.wizardFileKind);
     wizard.choose('fileExceptions', isAgainstKind ? [...exceptions, path] : exceptions);
-    if (bringsInMarkdown(wizard.choices) !== hadText) {
+    if (tickedTextKind(wizard.choices) !== hadText) {
         wizard.redrawScreen();
         return;
     }
@@ -1270,11 +1278,28 @@ function checklistProblem(choices) {
 // maintainer, 2026-11-01). Without them, a folder of files' text files come in whole.
 const MARKDOWN_FILE_RE = /\.(md|markdown)$/i;
 
+// What text a folder of files' ticked files bring: Markdown among it, .txt files alone, or none.
+const TICKED_MARKDOWN = 'markdown';
+const TICKED_TEXT_ALONE = 'text';
+const TICKED_NO_TEXT = 'none';
+
+function tickedTextKind(choices) {
+    if (choices.source !== FILES_SOURCE || choices.scan === null) return TICKED_NO_TEXT;
+    const text = tickedFiles(choices).filter(([groupKey]) => groupKey === TEXT_GROUP);
+    if (text.some(([, path]) => MARKDOWN_FILE_RE.test(path))) return TICKED_MARKDOWN;
+    return text.length > NONE ? TICKED_TEXT_ALONE : TICKED_NO_TEXT;
+}
+
 function bringsInMarkdown(choices) {
     if (choices.source === BOOKMARKS_SOURCE) return false;
     if (choices.source !== FILES_SOURCE) return true;
-    if (choices.scan === null) return false;
-    return tickedFiles(choices).some(([groupKey, path]) => groupKey === TEXT_GROUP && MARKDOWN_FILE_RE.test(path));
+    return tickedTextKind(choices) === TICKED_MARKDOWN;
+}
+
+// A folder of files whose ticked text is .txt files alone: asked how to split and write them
+// too, under the screen's own title (decided 2026-11-29; files-shown-not-copied.md, check 27).
+function bringsInTextAlone(choices) {
+    return tickedTextKind(choices) === TICKED_TEXT_ALONE;
 }
 
 // The Images screen shows only when images compression shrinks come in: a folder of files'
@@ -1353,6 +1378,44 @@ function prefixProblem(choices) {
         return '';
     }
     return '';
+}
+
+// The screen that asks how text becomes notes, on a sample. Shown for Markdown, and, under its
+// own title, for a folder of files whose ticked text is .txt files alone (decided 2026-11-29).
+function textFilesStep(key, label, title, applies) {
+    return makeStep({
+            key, label, title,
+            intro: 'Shown on a sample: this is exactly how the notes will look in MetaList.',
+            nextLabel: NEXT, isAction: false, applies,
+            render: (choices) => `
+                <div class="wizard-split is-choices-wide">
+                    <div>${markdownChoicesHtml(choices)}</div>
+                    <div>
+                        <span class="wizard-caption">${sampleCaption(choices)}</span>
+                        ${sampleHtml(choices)}
+                    </div>
+                </div>`,
+            wire: NOTHING_TO_WIRE,
+            // The sample follows both choices in place: a split moves its notes, the format
+            // slides Markdown's marks in or out (CSS transitions on the sample's class).
+            onChoice: (screen, key, value, wizard) => {
+                // Notes or files changes what the screen asks: drawn again.
+                if (key === 'markdownAs') {
+                    wizard.redrawScreen();
+                    return;
+                }
+                markChosenCards(screen, key, value);
+                const sample = screen.querySelector('.wizard-write-sample');
+                if (key === 'split') {
+                    animateSample(sample.querySelector('.wizard-sample-tree'), value);
+                    return;
+                }
+                for (const content of CONTENTS) {
+                    sample.classList.toggle(`is-${content.value}`, content.value === value);
+                }
+            },
+            onNext: null, problems: null, missing: NOTHING_MISSING,
+        });
 }
 
 /**
@@ -1488,39 +1551,8 @@ export function importSteps({ withSourceStep, withSummaryAndRun }) {
             onChoice: null, onNext: null,
             problems: null, missing: (choices) => (isUploaded(choices) ? '' : 'Your files are still being copied.'),
         }),
-        makeStep({
-            key: MARKDOWN_STEP, label: 'Markdown', title: 'How should your Markdown files come in?',
-            intro: 'Shown on a sample: this is exactly how the notes will look in MetaList.',
-            nextLabel: NEXT, isAction: false, applies: bringsInMarkdown,
-            render: (choices) => `
-                <div class="wizard-split is-choices-wide">
-                    <div>${markdownChoicesHtml(choices)}</div>
-                    <div>
-                        <span class="wizard-caption">${turnsMarkdownIntoNotes(choices) ? 'A Markdown file\'s notes, while you edit them' : 'A Markdown file, as it will show'}</span>
-                        ${sampleHtml(choices)}
-                    </div>
-                </div>`,
-            wire: NOTHING_TO_WIRE,
-            // The sample follows both choices in place: a split moves its notes, the format
-            // slides Markdown's marks in or out (CSS transitions on the sample's class).
-            onChoice: (screen, key, value, wizard) => {
-                // Notes or files changes what the screen asks: drawn again.
-                if (key === 'markdownAs') {
-                    wizard.redrawScreen();
-                    return;
-                }
-                markChosenCards(screen, key, value);
-                const sample = screen.querySelector('.wizard-write-sample');
-                if (key === 'split') {
-                    animateSample(sample.querySelector('.wizard-sample-tree'), value);
-                    return;
-                }
-                for (const content of CONTENTS) {
-                    sample.classList.toggle(`is-${content.value}`, content.value === value);
-                }
-            },
-            onNext: null, problems: null, missing: NOTHING_MISSING,
-        }),
+        textFilesStep(MARKDOWN_STEP, 'Markdown', 'How should your Markdown files come in?', bringsInMarkdown),
+        textFilesStep(TEXT_STEP, 'Text', 'How should your text files come in?', bringsInTextAlone),
         makeStep({
             key: 'images', label: 'Images', title: 'Should images be compressed?',
             intro: '',

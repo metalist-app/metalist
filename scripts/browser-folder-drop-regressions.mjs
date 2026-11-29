@@ -97,9 +97,19 @@ async function checkFilesOnAFolderWhileEditing(page, noteId) {
   await idle(page);
 }
 
+const MARKDOWN_STEP_TITLE = 'How should your Markdown files come in?';
+const TEXT_STEP_TITLE = 'How should your text files come in?';
+
+const nothingToCheck = () => Promise.resolve();
+
 // A folder dropped alone, through the walkthrough to its end. prefixText: what the folder field is
 // changed to on its screen, null to leave it. Returns the holding folder's id.
-async function importDroppedFolder(page, {name, into, prefixText, files}) {
+function importDroppedFolder(page, dropped) {
+  return importDroppedFolderAsking(page, dropped, MARKDOWN_STEP_TITLE, nothingToCheck);
+}
+
+// textStepTitle: the screen that asks how the folder's text comes in; checkTextStep looks at it.
+async function importDroppedFolderAsking(page, {name, into, prefixText, files}, textStepTitle, checkTextStep) {
   await page.evaluate(async ({name, into, files}) => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     const file = ([path, text]) => ({path, size: new Blob([text]).size, file: new File([text], path.split('/').pop())});
@@ -126,7 +136,8 @@ async function importDroppedFolder(page, {name, into, prefixText, files}) {
   await page.waitForSelector('#import-wizard .wizard-kinds');
   await next(page);
   // Copying runs by itself and goes on when done.
-  await waitForStep(page, 'How should your Markdown files come in?');
+  await waitForStep(page, textStepTitle);
+  await checkTextStep();
   const uploadId = await page.evaluate(async () => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     return CommandPalette._importWizard.choices.uploadId;
@@ -455,6 +466,31 @@ async function checkAFolderDroppedAgain(page, created, contexts) {
   contexts.push(...order.slice(contextsBefore).filter(tabId => !contexts.includes(tabId)));
 }
 
+// A folder whose text is .txt files alone is asked how to split and write them too, on the same
+// screen under its own title, without the Markdown question (files-shown-not-copied.md, check 27;
+// decided 2026-11-29). Its files then come in as asked: here each paragraph a note.
+const TEXT_ONLY_FOLDER = 'Droppedtext';
+
+async function checkAFolderOfTextFilesAlone(page) {
+  const files = [['first.txt', `First paragraph of ${TEXT_ONLY_FOLDER}\n\nSecond paragraph of ${TEXT_ONLY_FOLDER}\n`],
+    ['more/second.txt', `Another file of ${TEXT_ONLY_FOLDER}`]];
+  await importDroppedFolderAsking(page, {name: TEXT_ONLY_FOLDER, into: FOLDER, prefixText: null, files}, TEXT_STEP_TITLE, async () => {
+    const asked = await page.$eval('#import-wizard .wizard-screen:not(.is-leaving)', screen => ({
+      groups: [...screen.querySelectorAll('.wizard-choice-group')].map(group => group.textContent),
+      choices: [...new Set([...screen.querySelectorAll('[data-choice-key]')].map(card => card.dataset.choiceKey))],
+      caption: screen.querySelector('.wizard-caption').textContent,
+    }));
+    assert.deepEqual(asked, {groups: ['Split each file', 'Write as'], choices: ['split', 'content'], caption: 'A text file\'s notes, while you edit them'},
+      'text files alone: how to split and write them is asked, and nothing about Markdown files');
+    const steps = await page.$$eval('#import-wizard .wizard-progress-holder *', nodes => nodes.filter(node => node.children.length === 0).map(node => node.textContent.trim()));
+    assert.ok(steps.includes('Text') && !steps.includes('Markdown'), `text files alone: the step is named Text: ${JSON.stringify(steps)}`);
+  });
+  const shown = await shownNow(page);
+  const children = await page.$$eval('#notes-container > .note', notes => notes.map(note => [...note.querySelectorAll('.note')].map(child => child.textContent.trim())));
+  assert.deepEqual(children.map(notes => notes.length).sort(), [1, 2], `text files alone: each paragraph is a note of its file: ${JSON.stringify(children)}`);
+  return shown.noteIds;
+}
+
 export async function checkFolderDrops(page) {
   const folderNoteId = await page.evaluate(async folder => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
@@ -477,6 +513,7 @@ export async function checkFolderDrops(page) {
     created.push(droppedOnFolderId);
     await checkFilesOnAFolderWhileEditing(page, droppedOnFolderId);
     created.push(...await checkFolderOnAFolder(page));
+    created.push(...await checkAFolderOfTextFilesAlone(page));
     await checkWhereEachDropEnds(page, created, contexts);
     await checkAFolderDroppedAgain(page, created, contexts);
   }, async () => {

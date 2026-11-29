@@ -132,6 +132,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: each page and journal day is a note with its blocks nested under it; links, block references and embeds lead to their notes; images show; folded blocks are folded; tags and properties are on their notes; `TODO` blocks are `@todo` tasks and `DONE` blocks `@done`. Nothing from the graph's `logseq/` folder comes in.
 
+## A folder of text files
+
+1. **`.txt` files alone:** Import… → Any folder, choose a folder holding only `.txt` files (a few paragraphs each), go on to the screen "How should your text files come in?", import with what is chosen.
+
+   Expected: the screen asks Split each file and Write as, and nothing about Markdown files; each file is a note with its paragraphs as notes under it.
+
 ## The AI reads the whole view
 
 1. **A large view:** in All Notes (or a big search), ask the AI "Which of my notes mention <something only a few notes mention, in different words>?".
