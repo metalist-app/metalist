@@ -1,5 +1,9 @@
 # Supply-chain controls and audit
 
+## Update dated 2026-11-29 (America/Los_Angeles)
+
+One new runtime dependency, approved by the maintainer so dates follow each person's time zone (`docs/ready-to-build/deployment-profiles.md` §3 item 5): **tzdata 2026.6** (released 2026-10-28, Apache-2.0, data only, no dependencies), the IANA time-zone database for Python's `zoneinfo` where the system has none (Windows); macOS and Linux keep using the system's. Only tzdata was added to `uv.lock`, both exports regenerated. `check_supply_chain.py check` and `audit`: no known advisories.
+
 ## Update dated 2026-11-03 (America/Los_Angeles)
 
 One new runtime dependency, approved by the maintainer to show and search Word 97-2003 documents (`.doc`): **olefile 0.47** (released 2023-12-01, BSD 2-Clause, pure Python, no dependencies), which opens the OLE compound files a `.doc` is stored in. MetaList's own reader (`app/services/document_text.py`) reads the text from the WordDocument stream through Word's table of pieces; every offset and length is checked against the file, and a damaged one is a document that can't be read (3,000 randomly damaged copies of a test document: each read or refused, none crashed). It runs in the reading worker's own process. Only olefile was added to `uv.lock` (111 packages resolved, nothing else moved), both exports regenerated and installed with `--require-hashes`. `check_supply_chain.py check` and `audit`: no known advisories.

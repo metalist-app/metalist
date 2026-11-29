@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.phone_client import PHONE_HEADER, PHONE_REFUSAL, refuses_phone
-from app.services import applied_changes
+from app.services import applied_changes, viewer_time
 from app.services.edit_locks import edit_locks
 from app.api.request_auth import read_request_auth_token
 from app.services.tokens import token_service
@@ -151,12 +151,21 @@ class AuthMiddleware(BaseHTTPMiddleware):
             change_id = request.headers[applied_changes.CHANGE_ID_HEADER]
             if not applied_changes.is_change_id(change_id):
                 return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": "X-Metalist-Change-Id must be a random UUID"})
+        # Dates the person sees follow the zone their page names (viewer_time.py).
+        zone = viewer_time.NO_VIEWER_ZONE
+        if viewer_time.VIEWER_TIME_ZONE_HEADER in request.headers:
+            zone_name = request.headers[viewer_time.VIEWER_TIME_ZONE_HEADER]
+            if not viewer_time.is_zone_name(zone_name):
+                return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": "X-Metalist-Time-Zone must name an IANA time zone"})
+            zone = viewer_time.zone_named(zone_name)
         view_token = edit_locks.enter_request(
             view_id=request.headers["x-metalist-tab-id"], token=token, user_agent=user_agent,
         )
         change_token = applied_changes.enter_request(change_id)
+        zone_token = viewer_time.enter_request(zone)
         try:
             return await call_next(request)
         finally:
+            viewer_time.leave_request(zone_token)
             applied_changes.leave_request(change_token)
             edit_locks.leave_request(view_token)

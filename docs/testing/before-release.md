@@ -116,3 +116,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 3. **Photos:** while editing, ☰ → Attach File… → Take Photo.
 
    Expected: the photo shows in the note.
+
+## Dates follow your time zone
+
+1. **Another zone:** set the computer (or phone) to a zone where it is already tomorrow or still yesterday, such as Pacific/Kiritimati or Pacific/Honolulu, and reload MetaList.
+
+   Expected: Today, the date ranges and the day groups follow the new clock: a note added now is under Today.
+2. **Export:** export the notes.
+
+   Expected: the file's name and the time inside it are the new clock's.

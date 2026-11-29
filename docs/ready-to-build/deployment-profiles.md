@@ -70,6 +70,7 @@ In rough priority order:
 5. **"Today" is the server's day** ✓. It's used by `local_today()` (`root_date_filter.py`), day groups (`root_sorting.py`), search-history dates (`search_history.py`) and export filenames (`html_export.py`). A cloud server runs in UTC.
    - Use the browser's time zone for everything a person sees, in **all** profiles; it helps personal users who travel too.
    - Reminders already take the client's offset.
+   - **Built 2026-11-29, in all profiles.** Every request names the page's IANA zone (`X-Metalist-Time-Zone`, `buildSessionHeaders` in `session-auth.js`); the auth middleware refuses an unknown one with 400 and holds it for the request (`app/services/viewer_time.py`). Today, the date ranges, day groups, search-history days, export names and times, a year left out of a typed date, the password audit's day and "changed since" in Import Again all read the viewer's clock, each date with its own daylight-saving offset. Work no page asked for uses the server's zone. The IANA database comes from the system, or from the `tzdata` package where there is none (Windows). Tests: `tests/unit/test_viewer_time.py`.
 6. **One session per vault** ✓: `create_token` clears every other token (`app/services/tokens.py`). This is already agreed in `design/multi-view-editing.md` (several devices; sign-out per device). Mentioned here so it isn't fixed twice.
 7. **Sessions never expire by default** (`DEFAULT_TOKEN_EXPIRY_MINUTES` = 0). Outside `personal`, default to an idle timeout.
 8. **Certificates, proxies and URLs:**

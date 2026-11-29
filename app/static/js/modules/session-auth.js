@@ -61,6 +61,8 @@ export function buildSessionHeaders(includeContentType) {
     if (includeContentType) {
         headers['Content-Type'] = 'application/json';
     }
+    // Dates this person sees follow their time zone, not the server's (viewer_time.py).
+    headers['X-Metalist-Time-Zone'] = Intl.DateTimeFormat().resolvedOptions().timeZone;
     // The phone says it is one: the server refuses it what it is not offered (phone_client.py).
     if (sessionIdentity.isPhone) {
         headers['X-Metalist-Phone'] = '1';

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from datetime import datetime
 from dataclasses import dataclass
 from functools import lru_cache
 import html
@@ -37,6 +36,7 @@ from app.services.snapshot import resolve_view_scope_membership
 from app.utils.file_names import replace_unsafe_filename_characters
 from app.services.content_formatting import CREDENTIAL_MASK, SCOPED_PASSWORD_REDACTION, extract_note_text_for_agent
 from app.services.search_index import search_index
+from app.services.viewer_time import viewer_now
 
 
 _VALID_EXPORT_THEMES = frozenset({"dark", "light"})
@@ -475,7 +475,7 @@ def build_notes_export_filename(title: str) -> str:
         raise TypeError("title must be a string")
     name = replace_unsafe_filename_characters(title)[:_MAX_FILENAME_CHARACTERS].strip(" .")
     if name == "":
-        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        timestamp = viewer_now().strftime("%Y%m%d-%H%M%S")
         return f"metalist-export-{timestamp}.html"
     return f"{name}.html"
 

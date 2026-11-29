@@ -4,7 +4,7 @@ from http import HTTPStatus
 import json
 import urllib.parse
 from collections.abc import Mapping
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Annotated, Dict
 
 import httpx
@@ -219,6 +219,7 @@ from app.services.input_errors import InputRejected, ResourceNotFound
 from app.services.editing_image_sizes import editing_image_size_factors
 from app.services.memory_breakdown import measure_memory_breakdown
 from app.services.memory_usage import describe_memory_usage
+from app.services.viewer_time import viewer_now, viewer_today
 
 
 
@@ -1396,7 +1397,7 @@ def export_markdown_preview(request: Request) -> Dict[str, object]:
         focus=_choice_param(request, "focus", PREVIEW_FOCUSES),
         includes_files=_flag_param(request, "includes_files"),
         includes_passwords=_flag_param(request, "includes_passwords"),
-        token=token, exported_at=datetime.now().astimezone(),
+        token=token, exported_at=viewer_now(),
     )
     return {"markdown": markdown}
 
@@ -1415,7 +1416,7 @@ def export_notes_markdown(request: Request) -> StreamingResponse:
         vault_name = ACTIVE_NAMESPACE
     export = build_markdown_export(
         scope=scope, options=_markdown_export_options(request), title=_required_query_param(request, "title"),
-        vault=vault_name, exported_at=datetime.now().astimezone(),
+        vault=vault_name, exported_at=viewer_now(),
         includes_files=_flag_param(request, "includes_files"),
         includes_passwords=_flag_param(request, "includes_passwords"), token=token,
     )
@@ -1785,7 +1786,7 @@ def replace_password(note_id: str, request: Request, body: ReplacePasswordReques
     _require_note_present(note_id, context="notes.password-replace")
     return CmdReplacePassword(
         note_id=note_id, kind=body["kind"], region_index=body["regionIndex"], fingerprint=body["fingerprint"],
-        password_id=body["passwordId"], new_password=body["newPassword"], on=date.today(), token=_require_bearer_token(request),
+        password_id=body["passwordId"], new_password=body["newPassword"], on=viewer_today(), token=_require_bearer_token(request),
         client_id=body["clientId"], undo_context=body["undoContext"], viewport=_require_viewport(body),
     ).execute()
 

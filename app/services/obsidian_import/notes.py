@@ -29,6 +29,7 @@ from app.services.obsidian_import.tree import (
 from app.services.obsidian_import.vault import VaultFile
 from app.services.tag_characters import clean_tag_text
 from app.services.tag_ontology import is_valid_tag_token
+from app.services.viewer_time import in_viewer_zone
 
 # Every imported root note carries it: `imported` finds (and `-imported` hides) every import,
 # children included; its values tell the source and the import apart (the maintainer, 2026-10-31).
@@ -203,7 +204,7 @@ def import_folder_prefix(name: str) -> str:
 def source_tag_for(imported_at: datetime, source: str) -> str:
     """The source tag of an import made at imported_at, in the importing user's local time."""
     assert imported_at.tzinfo is not None, "an import time knows its zone"
-    return SOURCE_TAG_FORMAT.format(source=source, at=imported_at.astimezone().strftime(SOURCE_TAG_TIME_FORMAT))
+    return SOURCE_TAG_FORMAT.format(source=source, at=in_viewer_zone(imported_at).strftime(SOURCE_TAG_TIME_FORMAT))
 
 
 def is_source_tag(tag: str) -> bool:

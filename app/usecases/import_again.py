@@ -12,11 +12,12 @@ import re
 from collections.abc import Callable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime
 from typing import Dict, List
 
 from app.services.import_origins import EarlierFile, earlier_files, notes_fingerprint
 from app.services.input_errors import InputRejected
+from app.services.viewer_time import start_of_viewer_day
 
 # What happens to the notes of files that came in before and changed since.
 KEEP_BOTH = "keep"
@@ -52,10 +53,10 @@ def changed_since_day(changed_since: str) -> date | None:
 
 
 def is_changed_since(modified_at: datetime, since: date | None) -> bool:
-    """Whether a file last changed on that day or later, by this computer's clock."""
+    """Whether a file last changed on that day or later, by the clock of the person importing."""
     if since is None:
         return True
-    return modified_at >= datetime.combine(since, time.min).astimezone()
+    return modified_at >= start_of_viewer_day(since)
 
 
 def nothing_changed_since(since: date) -> InputRejected:

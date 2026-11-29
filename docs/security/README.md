@@ -447,6 +447,9 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   relationships and rules, managing vaults, creating reminders and AI keys with 403
   (`app/api/phone_client.py`). A guard against the phone app's own mistakes, not a security
   boundary: the page says it is a phone itself, and a desktop may use those routes.
+- Every request from a page names its IANA time zone (`X-Metalist-Time-Zone`), so the dates a
+  person sees follow their clock (`app/services/viewer_time.py`). It is checked against the IANA
+  database before any route runs; anything else is refused with 400. It is not stored.
 - `notes.revision` (database version 23) is an integer raised by every change the user makes to a
   note's text or tags: readable structural metadata. It says how often a note changed, not what
   changed. `GET /notes/{id}/revision` returns it to a signed-in view.

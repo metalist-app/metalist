@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from threading import RLock
 
 from app.db.search_history_sql import (
@@ -28,6 +28,7 @@ from app.services.search_history_storage import (
 from app.services.search_index import extract_tags_for_search, search_index
 from app.services.search_query import parse_search_query
 from app.utils.time_units import DAYS_PER_WEEK
+from app.services.viewer_time import viewer_today
 
 
 # Tag activity is counted for the last day, the last week and the last month ("in the last 30 days").
@@ -60,7 +61,8 @@ class TagActivityWindowSelection:
 
 
 def current_local_date() -> date:
-    return datetime.now().astimezone().date()
+    """Today, for the person viewing (viewer_time.py)."""
+    return viewer_today()
 
 
 def validate_tag_activity_windows(window_days: tuple[int, ...]) -> None:

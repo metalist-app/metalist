@@ -31,6 +31,9 @@ class _FixedNow(datetime):
 @pytest.fixture
 def journal(live_database, monkeypatch):  # noqa: F811 (the fixture)
     monkeypatch.setattr(tag_suggestions_module, "datetime", _FixedNow)
+    # Now as the viewer's clock reads it (viewer_time.py).
+    monkeypatch.setattr(tag_suggestions_module, "viewer_wall_clock", lambda: _NOW)
+    monkeypatch.setattr(tag_suggestions_module, "viewer_now", lambda: _NOW)
     _note("mon-entry", tags="journal @datetime=2026-10-31T21:00", text="Quiet day", parent_id=None)
     _note("tue-entry", tags="journal @datetime=2026-11-01T22:10", text="Rain all day", parent_id=None)
     _note("groceries", tags="shopping", text="Milk", parent_id=None)
