@@ -1,0 +1,29 @@
+# To try before the next release
+
+The maintainer tries behind-the-scenes work in one pass before a release rather than after
+each change (agreed 2026-11-28). Every such change adds what to try here; the list empties
+when the release ships. Automated tests already cover each item. This list is for the real
+install: the user's own vault, a real Wi-Fi drop, a real update.
+
+## Saves that survive a bad connection (steps 1 and 2, checkpoint 6777a905)
+
+`docs/ui/state-handling.md`, "A lost connection or a server restart".
+
+1. **A drop while typing:**
+   1. Open a note and type a few words.
+   2. Turn Wi-Fi off, or quit MetaList.
+   3. Type a few more words.
+
+   Expected: the note stays open, typing goes on, the amber "Not saved, reconnecting…" card shows, and Escape leaves you in the note.
+2. **The reconnect:** turn Wi-Fi back on, or start MetaList.
+
+   Expected: "Reconnected" shows, the note is still open with the caret where it was, and a second tab shows every word.
+3. **A restart with a password:** do the same with a vault that has a password, restarting MetaList while typing.
+
+   Expected: the login screen comes over the page; after logging in, the page is as it was and the text is saved.
+4. **A Lock still locks:** Lock from another tab or device while a note is open here.
+
+   Expected: this tab goes to Session locked, as before.
+5. **An update:** update MetaList while a note is open with unsaved typing.
+
+   Expected: as in 2 (or 3 with a password).

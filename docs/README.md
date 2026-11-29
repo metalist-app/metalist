@@ -38,6 +38,7 @@
 ## Testing
 - [Mandatory refactor compatibility and automated release gates](testing/compatibility-gates.md)
 - Current testing status: `docs/testing/harness.md`
+- What to try before the next release, by hand: `docs/testing/before-release.md`
 
 - [Current implementation/test/doc map](testing/coverage-map.md)
 
