@@ -92,7 +92,7 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 ## Phone, step 4: the bar and the screens
 
-1. **On an iPhone:** tap folders, then ▶; tap AI, then ◀; swipe both ways; tap a folder.
+1. **On an iPhone:** tap folders, then ▶; tap AI, then ◀; swipe both ways; tap a folder. Pinch to zoom in, then drag sideways: the page moves under the finger and the screen does not switch; pinch back out and swipe: it switches.
 
    Expected: each slide is smooth and goes the way the screens sit, and the notes come back where they were.
 2. **Reduce Motion on** (Settings → Accessibility → Motion).

@@ -275,6 +275,9 @@ const BACK_TO_NOTES = 'Back to Notes';
 const SWIPE_MIN_PX = 60;
 const SWIPE_SIDEWAYS_RATIO = 2;
 const NO_SWIPE = null;
+const ZOOMED_CLASS = 'phone-zoomed';
+// Zoomed in from here: a pinch let go at no zoom can rest a hair off 1.
+const ZOOMED_FROM_SCALE = 1.01;
 
 function drawBarButton(id, label, icon) {
     const button = requireElement(id);
@@ -347,9 +350,21 @@ function swipeBelongsHere(target) {
     return false;
 }
 
+// Zoomed in, a sideways drag moves over the enlarged page: it is the browser's, not a swipe
+// (main.css gives the browser sideways drags back while the page carries this class).
+function isZoomedIn() {
+    return window.visualViewport.scale >= ZOOMED_FROM_SCALE;
+}
+
+function drawZoom() {
+    const root = document.documentElement;
+    const isZoomed = isZoomedIn();
+    if (root.classList.contains(ZOOMED_CLASS) !== isZoomed) root.classList.toggle(ZOOMED_CLASS, isZoomed);
+}
+
 function onSwipeStart(event) {
     if (!isPhone() || event.touches.length !== 1 || !(event.target instanceof Element)) return;
-    if (ModeContext.modalStack.length > 0 || swipeBelongsHere(event.target)) {
+    if (ModeContext.modalStack.length > 0 || isZoomedIn() || swipeBelongsHere(event.target)) {
         if (phoneState.swipeStart !== NO_SWIPE) phoneState.swipeStart = NO_SWIPE;
         return;
     }
@@ -444,6 +459,9 @@ function installPhoneElements() {
     document.addEventListener('touchstart', onSwipeStart, { passive: true });
     document.addEventListener('touchend', onSwipeEnd, { passive: true });
     document.addEventListener('touchcancel', onSwipeCancel, { passive: true });
+    // A pinch changes the visual viewport's size.
+    window.visualViewport.addEventListener('resize', drawZoom);
+    drawZoom();
     document.addEventListener('click', onChatTap);
     requireElement('phone-sheet-backdrop').addEventListener('click', closeSheet);
     requireElement('phone-sheet').addEventListener('click', onSheetTap);

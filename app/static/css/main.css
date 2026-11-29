@@ -14576,6 +14576,18 @@ html[data-theme="dark"] .note > .note-edited-in-window {
     html,
     body {
         overflow-x: hidden;
+        overscroll-behavior-x: none;
+    }
+
+    /* A sideways drag is MetaList's swipe between its screens, not the browser's: left to the
+       browser, Chrome on Linux, Windows and ChromeOS takes it as Back and leaves MetaList. Said
+       on the page and on each screen's own scroller (a scroller takes sideways drags back for
+       itself). Something inside that scrolls sideways (a wide table) still does. Zoomed in, the
+       drag is the browser's again: it moves over the enlarged page (phone-mode.js, drawZoom). */
+    html:not(.phone-zoomed),
+    html:not(.phone-zoomed) .virtual-folders,
+    html:not(.phone-zoomed) .ai-chat-messages {
+        touch-action: pan-y pinch-zoom;
     }
 
     body {

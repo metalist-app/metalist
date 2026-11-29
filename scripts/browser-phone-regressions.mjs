@@ -413,7 +413,10 @@ async function pageReport(page) {
 const SCREEN_REPORT_AFTER_MS = 20000;
 
 async function logPageReport(page, screen) {
-  console.log(`The ${screen} screen has not shown after ${SCREEN_REPORT_AFTER_MS} ms. The page: ${await pageReport(page)}`);
+  // The address first: a page that is no longer MetaList cannot give the report.
+  console.log(`The ${screen} screen has not shown after ${SCREEN_REPORT_AFTER_MS} ms. The page is at ${page.url()}`);
+  if (!page.url().startsWith('http')) return;
+  console.log(`The page: ${await pageReport(page)}`);
 }
 
 async function waitForScreen(page, screen) {
@@ -521,9 +524,65 @@ async function leaveWhileEditingCase(page) {
   await waitForScreen(page, 'notes');
 }
 
-// Swipes go the way the screens sit; one inside something that scrolls sideways scrolls it.
+// What the page lets the browser do with a sideways drag: whether one that scrolls nothing may
+// go on to the browser (Back), on <html> and <body>, and which drags are the browser's at all.
+function sidewaysDragRules(page) {
+  return page.evaluate(() => ({
+    overscroll: [document.documentElement, document.body].map(element => getComputedStyle(element).overscrollBehaviorX),
+    browserDrags: getComputedStyle(document.documentElement).touchAction,
+  }));
+}
+
+const ZOOMED_IN = 2;
+const NOT_ZOOMED = 1;
+
+// Zooms the page as a pinch does, and waits for MetaList to notice.
+async function zoomTo(page, scale) {
+  const browserSession = await page.createCDPSession();
+  await browserSession.send('Emulation.setPageScaleFactor', {pageScaleFactor: scale});
+  await browserSession.detach();
+  await page.waitForFunction(isZoomed => document.documentElement.classList.contains('phone-zoomed') === isZoomed, {}, scale > NOT_ZOOMED);
+}
+
+// A swipe's start and end, given to the page itself and not through the browser. For the zoomed
+// page only: there the browser takes a real drag to move over the page, and Chrome on Linux then
+// keeps a touch point that never lifts (seen 2026-11-29: every later swipe counted two fingers).
+async function sendSwipeToPage(page, fromX, toX) {
+  await page.evaluate((startX, endX, y) => {
+    const root = document.documentElement;
+    const touchAt = x => new Touch({identifier: 1, target: root, clientX: x, clientY: y});
+    root.dispatchEvent(new TouchEvent('touchstart', {bubbles: true, touches: [touchAt(startX)], changedTouches: [touchAt(startX)]}));
+    root.dispatchEvent(new TouchEvent('touchend', {bubbles: true, touches: [], changedTouches: [touchAt(endX)]}));
+  }, fromX, toX, page.viewport().height / 2);
+}
+
+// Zoomed in, a sideways drag is the browser's, to move over the enlarged page, and switches
+// nothing; the swipes are back once the zoom is.
+async function zoomedSwipeCase(page) {
+  const width = page.viewport().width;
+  await zoomTo(page, ZOOMED_IN);
+  assert.equal((await sidewaysDragRules(page)).browserDrags, 'auto', 'zoomed in, every drag is the browser\'s');
+  await sendSwipeToPage(page, width * SWIPE_TO, width * SWIPE_FROM);
+  await new Promise(resolve => setTimeout(resolve, SLIDE_SETTLE_MS));
+  assert.equal(await screenShown(page), 'notes', 'zoomed in, a sideways drag switches nothing');
+  await zoomTo(page, NOT_ZOOMED);
+  assert.equal((await sidewaysDragRules(page)).browserDrags, 'pan-y pinch-zoom', 'the zoom gone, sideways drags are MetaList\'s again');
+  // The same swipe, the zoom gone, does switch: it is one MetaList takes.
+  await sendSwipeToPage(page, width * SWIPE_TO, width * SWIPE_FROM);
+  await waitForScreen(page, 'ai');
+  await swipe(page, width * SWIPE_FROM, width * SWIPE_TO);
+  await waitForScreen(page, 'notes');
+}
+
+// Swipes go the way the screens sit; one inside something that scrolls sideways scrolls it. A
+// swipe is never the browser's Back: Chrome on Linux, Windows and ChromeOS turns a sideways swipe
+// that the page has not claimed into Back (GitHub, 2026-11-29: the first swipe left MetaList for
+// the tab's blank first page).
 async function swipeCase(page) {
   const width = page.viewport().width;
+  const address = page.url();
+  assert.deepEqual(await sidewaysDragRules(page), {overscroll: ['none', 'none'], browserDrags: 'pan-y pinch-zoom'},
+    "a sideways drag is MetaList's swipe: the browser neither scrolls with it nor takes it as Back");
   await swipe(page, width * SWIPE_FROM, width * SWIPE_TO);
   await waitForScreen(page, 'folders');
   await swipe(page, width * SWIPE_TO, width * SWIPE_FROM);
@@ -542,7 +601,14 @@ async function swipeCase(page) {
   await swipe(page, width * SWIPE_TO, width * SWIPE_FROM);
   await new Promise(resolve => setTimeout(resolve, SLIDE_SETTLE_MS));
   assert.equal(await screenShown(page), 'notes', 'a swipe in something that scrolls sideways switches nothing');
+  // Back to its left edge, and on past it: the swipe has nothing left to scroll.
+  await swipe(page, width * SWIPE_FROM, width * SWIPE_TO);
+  await swipe(page, width * SWIPE_FROM, width * SWIPE_TO);
+  await new Promise(resolve => setTimeout(resolve, SLIDE_SETTLE_MS));
+  assert.equal(page.url(), address, 'no swipe leaves MetaList');
+  assert.equal(await screenShown(page), 'notes', 'a swipe past the edge of something that scrolls sideways switches nothing');
   await page.evaluate(() => document.getElementById('phone-wide-test').remove());
+  await zoomedSwipeCase(page);
 }
 
 // Reduce Motion: every switch is instant. The phone always opens on the notes.
