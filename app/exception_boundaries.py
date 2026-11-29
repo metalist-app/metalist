@@ -191,7 +191,7 @@ CAPTURE_BOUNDARIES = {
     # Handle expected external I/O, provider, image or LaTeX parsing failure.
     'app/services/namespace_switcher.py:_probe_namespace_status:decode_capture': ('UnicodeDecodeError', 'JSONDecodeError'),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.
-    'app/services/namespace_switcher.py:_probe_namespace_status:request_capture': ('OSError',),
+    'app/services/namespace_switcher.py:_probe_namespace_status:request_capture': ('OSError', 'HTTPException'),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.
     'app/services/namespace_switcher.py:_read_namespace_launch_log_tail:read_capture': ('OSError',),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.

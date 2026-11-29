@@ -100,7 +100,8 @@ def _post(port: int, path: str, *, body: dict[str, str] | None, cookie: str) -> 
 
 
 def _verify_restart_after_restore(*, namespace: str, http_port: int, https_port: int, data_directory: Path,
-                                  version: str, tls_context: ssl.SSLContext) -> None:
+                                  version: str, tls_context: ssl.SSLContext, executable: Path,
+                                  profiles: list[tuple[str, int, int]]) -> None:
     """Restore from Backup starts the vault's server again by itself (reported from Windows,
     2026-11-29: installed there, the server never came back and had to be started by hand; no
     check restarted a server in place). The vault's log gains a start line and the vault answers."""
@@ -121,7 +122,9 @@ def _verify_restart_after_restore(*, namespace: str, http_port: int, https_port:
         if time.monotonic() > deadline:
             raise RuntimeError(
                 f"Vault {namespace} did not start again after a restore "
-                f"({starts()} start lines, {starts_before} before); the end of its log:\n"
+                f"({starts()} start lines, {starts_before} before; port {http_port} answers: "
+                f"{_answers_on(host='127.0.0.1', port=http_port)}; vault processes: "
+                f"{sorted(_namespace_processes(executable=executable, profiles=profiles))}); the end of its log:\n"
                 + vault_log.read_text(encoding="utf-8", errors="replace")[-ERROR_BODY_PREVIEW_BYTES * JSON_INDENT:]
             )
         time.sleep(RESTART_POLL_SECONDS)
@@ -568,7 +571,8 @@ def smoke_installed_package(*, browsers: list[str], https_browsers: list[str],
                 restored_namespace, restored_http_port, restored_https_port = profiles[0]
                 _verify_restart_after_restore(
                     namespace=restored_namespace, http_port=restored_http_port, https_port=restored_https_port,
-                    data_directory=data_directory, version=distribution.version, tls_context=tls_context)
+                    data_directory=data_directory, version=distribution.version, tls_context=tls_context,
+                    executable=executable, profiles=profiles)
                 browser_host = _verify_shared_vaults_on_network(
                     executable=executable, python=Path(sys.executable), environment=environment,
                     directory=launch_directory, profiles=profiles, version=distribution.version,

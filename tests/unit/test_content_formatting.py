@@ -1030,7 +1030,12 @@ def test_json_that_is_not_says_why_as_json_tool_did() -> None:
     assert _pretty_print_json("") == (False, "", "Expecting value: line 1 column 1 (char 0)")
 
 
-def test_json_nested_past_the_parser_is_invalid_not_a_crash() -> None:
+def test_json_nested_too_deeply_is_invalid_on_every_python() -> None:
+    # 200 levels is laid out; 201 is not, whatever Python's own limit is (3.14 parses 20,000
+    # levels, which would be 800 MB of indentation).
+    assert _pretty_print_json("[" * 200 + "]" * 200)[0] is True
+    assert _pretty_print_json('{"a":' * 200 + "1" + "}" * 200)[0] is True
+    assert _pretty_print_json("[" * 201 + "]" * 201) == (False, "", "Nested too deeply to read")
     for depth in (3_000, 200_000):
         rendered = format_note_content_for_view(content_html=f"<div>{'[' * depth}{']' * depth}</div>", tags="@json")
         assert "Invalid JSON" in rendered

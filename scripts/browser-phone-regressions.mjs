@@ -386,12 +386,40 @@ async function screenShown(page) {
   });
 }
 
+// How long the page gets to describe itself after a screen never showed.
+const PAGE_REPORT_MS = 5000;
+
+// What the page says of itself when a screen never showed (GitHub, Chrome, 2026-11-29: after
+// the first swipe the page asked the server nothing for the whole wait, and nothing said why).
+async function pageReport(page) {
+  const asked = page.evaluate(async () => {
+    const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    const middle = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+    return JSON.stringify({
+      body: document.body.className, visibility: document.visibilityState, modals: state.modalStack.length,
+      editing: state.currentNoteId, gateBusy: CommandGate.isBusy(),
+      atMiddle: middle === null ? null : `${middle.tagName}#${middle.id}.${middle.className}`,
+      scrollsSideways: [...document.querySelectorAll('*')].filter(element => element.contains(middle)
+        && ['auto', 'scroll'].includes(getComputedStyle(element).overflowX) && element.scrollWidth > element.clientWidth)
+        .map(element => `${element.tagName}#${element.id} ${element.scrollWidth}>${element.clientWidth}`),
+    });
+  });
+  const silent = new Promise(resolve => { setTimeout(() => resolve('the page did not answer at all'), PAGE_REPORT_MS); });
+  return Promise.race([asked, silent]);
+}
+
 async function waitForScreen(page, screen) {
-  await page.waitForFunction(wanted => {
+  const shown = page.waitForFunction(wanted => {
     const others = ['folders', 'ai'].filter(name => name !== wanted);
     const isOtherShown = others.some(name => document.body.classList.contains(`phone-screen-${name}`));
     return !isOtherShown && (wanted === 'notes' || document.body.classList.contains(`phone-screen-${wanted}`));
   }, {}, screen);
+  const outcome = await shown.then(() => null, error => error);
+  if (outcome !== null && outcome.name !== 'TimeoutError') throw outcome;
+  if (outcome !== null) {
+    throw new Error(`The ${screen} screen never showed. The page: ${await pageReport(page)}`, {cause: outcome});
+  }
   await waitQuiet(page);
   // The slide's end (250 ms, or at once with Reduce Motion).
   await new Promise(resolve => setTimeout(resolve, SLIDE_SETTLE_MS));

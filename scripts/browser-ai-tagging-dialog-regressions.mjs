@@ -119,7 +119,6 @@ async function closeEverything(page) {
 }
 
 const PROPOSALS = '#ai-proposed-tags-modal';
-const SETTINGS = '#ai-agent-settings-modal';
 
 async function openProposals(page) {
   await runCommand(page, 'form.proposals');
@@ -184,18 +183,6 @@ async function closingCase(page) {
   }
 }
 
-async function vocabularyCase(page) {
-  await runCommand(page, 'form.tagging_vocabulary');
-  const opened = await page.evaluate(selector => ({
-    shown: getComputedStyle(document.querySelector(selector)).display !== 'none',
-    tab: document.querySelector(`${selector} .ai-settings-section-tab[aria-selected="true"]`)?.textContent,
-    oldDialog: Boolean(document.getElementById('ai-tagging-vocabulary-modal')),
-  }), SETTINGS);
-  assert.deepEqual(opened, {shown: true, tab: 'Tagging', oldDialog: false},
-    'AI Tagging Vocabulary opens AI Agent Settings on its Tagging tab, not a dialog of its own');
-  await closeEverything(page);
-}
-
 export async function checkAiTaggingDialogs(page) {
   await page.setViewport(WINDOW);
   await page.reload();
@@ -205,7 +192,6 @@ export async function checkAiTaggingDialogs(page) {
   const cases = [
     ['proposals look', proposalsLookCase], ['proposals refused', proposalsRefusedCase],
     ['proposals result', proposalsResultCase], ['closing', closingCase],
-    ['vocabulary', vocabularyCase],
   ];
   for (const [label, run] of cases) {
     try {

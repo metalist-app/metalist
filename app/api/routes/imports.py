@@ -166,7 +166,7 @@ def _folder_counts(source: str, folder: ImportFolder) -> dict[str, int]:
 
 @router.post("/uploads/{upload_id}/counts")
 @transactional_route
-def count_import_upload(request: Request, upload_id: str, body: PickImportFolderRequest) -> dict[str, object]:
+def count_import_upload(request: Request, upload_id: str, body: PickImportFolderRequest) -> dict[str, int]:
     """The counts a folder chosen on this computer gets, for a folder copied up from the
     browser: a server's MetaList opens no folder dialog (deployment-profiles.md §2)."""
     require_request_auth_token(request)

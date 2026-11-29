@@ -18,6 +18,7 @@ from pathlib import Path
 
 _WINDOWS_LAUNCHER_SUFFIX = ".exe"
 _WINDOWS = "win32"
+_EXIT_OK = 0
 
 
 def restart_command(*, executable: str, argv: list[str], extra_arguments: list[str]) -> list[str]:
@@ -34,16 +35,30 @@ def restart_command(*, executable: str, argv: list[str], extra_arguments: list[s
     raise RuntimeError(f"MetaList can't restart itself: {entry} is neither a Python file nor an installed command")
 
 
-def arguments_for_exec(command: list[str], *, platform: str) -> list[str]:
-    """command as exec takes its arguments: Windows' exec joins them with spaces and quotes
-    nothing, so each is quoted there as Windows reads a command line (a folder named
-    "Sam Rivera" would otherwise split in two)."""
-    if platform != _WINDOWS:
-        return list(command)
-    return [subprocess.list2cmdline([argument]) for argument in command]
-
-
 def restart_in_place(*, extra_arguments: list[str], environ: Mapping[str, str]) -> None:
-    """Replace this process with a fresh start of the same server; never returns."""
+    """Start this server again in this one's place; never returns. The vault's log gets a line
+    naming what is run, so a restart that fails says where it stopped."""
     command = restart_command(executable=sys.executable, argv=list(sys.argv), extra_arguments=extra_arguments)
-    os.execve(command[0], arguments_for_exec(command, platform=sys.platform), dict(environ))
+    print(f"MetaList restarting itself: {command[0]}", flush=True)
+    if sys.platform == _WINDOWS:
+        _start_then_exit(command, environ)
+    os.execve(command[0], command, dict(environ))
+
+
+def _start_then_exit(command: list[str], environ: Mapping[str, str]) -> None:
+    """Windows has no exec (its emulation starts a process without quoting the arguments or
+    saying whether it started): the new server is started as any process is, writing to this
+    one's log, and this one then ends, which frees its ports for the new one. A server that
+    cannot be started raises here, in the log, and this one stays up."""
+    subprocess.Popen(
+        command, env=dict(environ), stdin=subprocess.DEVNULL, stdout=_log_stream(sys.stdout),
+        stderr=_log_stream(sys.stderr),
+    )
+    os._exit(_EXIT_OK)
+
+
+def _log_stream(stream: object) -> int:
+    """Where the new server writes: this one's own stream, or nowhere when it has none."""
+    if stream is None or not hasattr(stream, "fileno"):
+        return subprocess.DEVNULL
+    return stream.fileno()

@@ -32,7 +32,10 @@ _CSV_HEADER_ROW_NUMBER = 1
 _JSON_ESCAPE_LENGTH = 2
 # A JSON note indents each level by this many spaces.
 _JSON_INDENT_SPACES = 2
-# JSON nested deeper than Python's parser follows.
+# JSON nested deeper than this is not laid out: deeper than any real document, and the layout's
+# indentation grows with the square of the depth (Python 3.14 parses 20,000 levels, which is
+# 800 MB of spaces from a 40 KB note). Older Pythons stop near 1,000 levels by themselves.
+_MAX_JSON_NESTING = 200
 _JSON_TOO_DEEP_MESSAGE = "Nested too deeply to read"
 
 
@@ -103,6 +106,8 @@ def _pretty_print_json(raw_text: str) -> tuple[bool, str, str]:
         return False, "", _JSON_TOO_DEEP_MESSAGE
     if parse_capture.captured_exception is not None:
         return False, "", str(parse_capture.captured_exception)
+    if _nests_deeper_than(parsed, _MAX_JSON_NESTING):
+        return False, "", _JSON_TOO_DEEP_MESSAGE
     # The writer that indents recurses in Python, so it stops sooner than the parser.
     layout_capture = CapturedExceptionContext(
         RecursionError, boundary="app/services/structured_note_renderers.py:_pretty_print_json:layout_capture",
@@ -113,6 +118,26 @@ def _pretty_print_json(raw_text: str) -> tuple[bool, str, str]:
     if layout_capture.captured_exception is not None:
         return False, "", _JSON_TOO_DEEP_MESSAGE
     return True, pretty, ""
+
+
+def _nests_deeper_than(value: object, limit: int) -> bool:
+    """Whether a parsed JSON value nests lists and objects more than limit levels deep (`[[1]]`
+    is two). Walked level by level, without recursion: the value may be far deeper than Python
+    recurses."""
+    level: list[object] = [value]
+    for _depth in range(limit):
+        below: list[object] = []
+        for item in level:
+            children: list[object] = []
+            if isinstance(item, dict):
+                children = list(item.values())
+            elif isinstance(item, list):
+                children = item
+            below.extend(child for child in children if isinstance(child, (dict, list)))
+        if not below:
+            return False
+        level = below
+    return True
 
 
 def _extract_plain_text(content_html: str) -> str:

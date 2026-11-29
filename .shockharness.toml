@@ -657,7 +657,7 @@ reason = "A child can exit between poll and terminate; hung children must be kil
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/namespace_switcher.py"
 language = "python"
-exceptions = ["OSError", "PermissionError", "ProcessLookupError", "UnicodeDecodeError", "json.JSONDecodeError"]
+exceptions = ["OSError", "PermissionError", "ProcessLookupError", "UnicodeDecodeError", "json.JSONDecodeError", "http.client.HTTPException"]
 reason = "Handle expected external I/O, provider, image or LaTeX parsing failure."
 
 [[tool.shockharness.rules.exceptions.boundaries]]

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Iterable, Iterator, Optional
 
 from .engine import GuardedConnection
-from .raw_connection import raw_sqlite_connection
+from .raw_connection import ConnectionWrapper, raw_sqlite_connection
 from .schema import NOTES_TABLE
 from app.services.edit_locks import edit_locks
 from app.services.hierarchy import validate_database_parent
@@ -448,9 +448,9 @@ def clear_encryption_metadata_for_empty_notes(
     return int(rowcount)
 
 
-def fetch_note_revision(connection: GuardedConnection | sqlite3.Connection, note_id: str) -> int:
+def fetch_note_revision(connection: ConnectionWrapper | sqlite3.Connection, note_id: str) -> int:
     """The note's revision (schema.py, NOTE_REVISION_COLUMN): the database is its only record."""
-    row = _conn(connection).execute(f"SELECT revision FROM {NOTES_TABLE} WHERE id = ?", (note_id,)).fetchone()
+    row = raw_sqlite_connection(connection).execute(f"SELECT revision FROM {NOTES_TABLE} WHERE id = ?", (note_id,)).fetchone()
     if row is None:
         raise KeyError(f"Note not found: {note_id}")
     revision = row[0]

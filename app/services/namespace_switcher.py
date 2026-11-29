@@ -5,7 +5,7 @@ from app.utils.tcp_ports import PORT_RANGE_TEXT, is_tcp_port
 from http import HTTPStatus
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 import json
 import os
@@ -2028,7 +2028,9 @@ def _probe_namespace_status(
     api_prefix: str,
 ) -> dict[str, object] | None:
     connection = HTTPConnection(host=host, port=port, timeout=_PORT_PROBE_TIMEOUT_SECONDS)
-    request_capture = CapturedExceptionContext(OSError, boundary='app/services/namespace_switcher.py:_probe_namespace_status:request_capture')
+    # No connection, or an answer that is no HTTP reply (a connection to a port nobody listens
+    # on yet can loop back to itself and return the request): the vault is not ready.
+    request_capture = CapturedExceptionContext(OSError, HTTPException, boundary='app/services/namespace_switcher.py:_probe_namespace_status:request_capture')
     payload_bytes: bytes | None = None
     with request_capture:
         payload_bytes = _status_payload(connection, api_prefix=api_prefix)

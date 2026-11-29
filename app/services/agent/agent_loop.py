@@ -16,7 +16,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 
 from pydantic import BaseModel
@@ -42,6 +42,7 @@ from app.services.agent.investigation import InvestigationState
 from app.services.agent.menu_actions import menu_action_store
 from app.services.agent.model_policy import InferencePurpose
 from app.services.agent.scope import ScopedSearchSnapshot
+from app.services.agent.trace import AgentTraceStore
 from app.services.agent.scope import describe_text_extraction
 from app.services.agent.scope import read_notes_off_request_loop
 from app.services.agent.token_estimation import estimate_input_tokens
@@ -166,6 +167,12 @@ class AgentLoopState:
 
 
 class AgentLoopMixin:
+    # Supplied by AgentRuntime, which this is mixed into.
+    _trace_store: AgentTraceStore
+    _provider_label: str
+    _status_event: Callable[..., dict[str, object]]
+    _output_status_event: Callable[..., dict[str, object]]
+
     async def _run_agent_loop(
         self, *, run, canonical_messages: list[dict[str, str]], frozen_scope: ScopedSearchSnapshot, tagging_run,
         earlier_actions: list[dict[str, object]],
@@ -229,7 +236,9 @@ class AgentLoopMixin:
                 is_last_turn = True
             if is_last_turn:
                 messages.append({"role": "system", "content": _ANSWER_NOW})
-            turn = {"content": "", "calls": [], "done": {}}
+            # The turn's tool calls, filled as the model's answer streams (_stream_agent_turn).
+            calls: list[dict[str, str]] = []
+            turn: dict[str, object] = {"content": "", "calls": calls, "done": {}}
             async with aclosing(self._stream_agent_turn(run=run, messages=messages, tools=tools,
                                                         state=state, turn=turn)) as turn_events:
                 async for event in turn_events:
@@ -242,12 +251,12 @@ class AgentLoopMixin:
                 prompt_tokens=turn_done["usage"]["prompt_tokens"],
             )
             assistant_message: dict[str, object] = {"role": "assistant", "content": turn["content"]}
-            if turn["calls"]:
-                assistant_message["tool_calls"] = turn["calls"]
-            if "provider_state" in turn["done"]:
-                assistant_message["provider_state"] = turn["done"]["provider_state"]
+            if calls:
+                assistant_message["tool_calls"] = calls
+            if "provider_state" in turn_done:
+                assistant_message["provider_state"] = turn_done["provider_state"]
             messages.append(assistant_message)
-            if not turn["calls"]:
+            if not calls:
                 if state.content == "" and not was_asked_to_answer and not is_last_turn:
                     # A model sometimes ends silently after a tool (e.g. a menu opened);
                     # ask once for the answer before reporting a failure.
@@ -270,7 +279,7 @@ class AgentLoopMixin:
                 self._trace_store.complete_run(session_key=run.session_key, run_id=run.run_id)
                 yield state.done_event()
                 return
-            if not state.is_large_send_settled and self._sends_whole_view(calls=turn["calls"], tools=tools):
+            if not state.is_large_send_settled and self._sends_whole_view(calls=calls, tools=tools):
                 # A very large send is asked about first, once (ai-reads-whole-view.md §4).
                 state.is_large_send_settled = True
                 approved: list[bool] = []
@@ -283,7 +292,7 @@ class AgentLoopMixin:
                     yield state.done_event()
                     return
             answered_without_operation = False
-            for operation in self._lone_operation_calls(turn["calls"]):
+            for operation in self._lone_operation_calls(calls):
                 parsed = parse_tool_call(name=operation["name"], arguments=operation["arguments"], tools=tools)
                 if isinstance(parsed, SummarizeViewArguments) and snapshot.note_count == 0:
                     # Nothing to summarize: tell the model instead of asking the user to confirm.
@@ -309,11 +318,11 @@ class AgentLoopMixin:
                     return
             if answered_without_operation:
                 continue
-            if await self._reads_more_than_fits(run=run, calls=turn["calls"], tools=tools, snapshot=snapshot):
+            if await self._reads_more_than_fits(run=run, calls=calls, tools=tools, snapshot=snapshot):
                 # The AI never answers from part of the view (ai-reads-whole-view.md §1): a read of
                 # a view that doesn't fit one read becomes MetaList's batch path, which reads every
                 # note and answers the question for each part, then combines the answers.
-                batch_call = {"id": turn["calls"][0]["id"], "name": SUMMARIZE_VIEW_TOOL_NAME,
+                batch_call = {"id": calls[0]["id"], "name": SUMMARIZE_VIEW_TOOL_NAME,
                               "arguments": json.dumps({"continues_failed_summary": False})}
                 self._record_tool_call(run=run, call=batch_call, result_text="(operation started)")
                 state.record_action(call=batch_call, result_content="{}", is_error=False)
@@ -327,11 +336,11 @@ class AgentLoopMixin:
                         yield event
                 return
             results: list[ToolResult] = []
-            for call in turn["calls"]:
+            for call in calls:
                 result_holder: list[ToolResult] = []
                 async with aclosing(self._run_agent_tool_call(
                     run=run, call=call, tools=tools, snapshot=snapshot, state=state,
-                    typed_text=typed_text, has_other_calls=len(turn["calls"]) > 1, result_holder=result_holder,
+                    typed_text=typed_text, has_other_calls=len(calls) > 1, result_holder=result_holder,
                     messages=messages,
                 )) as call_events:
                     async for event in call_events:

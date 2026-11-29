@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from app.services.server_restart import arguments_for_exec, restart_command
+from app.services import server_restart
+from app.services.server_restart import restart_command
 
 PYTHON = "/usr/bin/python3"
 
@@ -37,8 +38,39 @@ def test_a_server_that_cannot_find_itself_fails_loudly(tmp_path: Path) -> None:
         restart_command(executable=PYTHON, argv=[str(tmp_path / "gone"), "--namespace", "work"], extra_arguments=[])
 
 
-def test_windows_arguments_with_spaces_are_quoted_and_others_left_alone() -> None:
-    # Windows' exec joins the arguments with spaces and quotes nothing itself.
-    command = [r"C:\Users\Sam Rivera\bin\metalist.exe", "--namespace", "work"]
-    assert arguments_for_exec(command, platform="win32") == [r'"C:\Users\Sam Rivera\bin\metalist.exe"', "--namespace", "work"]
-    assert arguments_for_exec(command, platform="darwin") == command
+def test_on_windows_the_new_server_is_started_and_this_one_ends(monkeypatch, tmp_path: Path) -> None:
+    # Windows has no exec: the new server is started as any process is (its arguments quoted by
+    # subprocess, a folder named "Sam Rivera" included), writing to this one's log, then this one ends.
+    launcher = tmp_path / "Sam Rivera" / "metalist.exe"
+    launcher.parent.mkdir()
+    launcher.write_bytes(b"MZ")
+    started: list[dict[str, object]] = []
+    ended: list[int] = []
+
+    def fake_popen(command, **options):
+        started.append({"command": command, **options})
+
+    def fake_exit(code: int) -> None:
+        ended.append(code)
+        raise SystemExit(code)
+
+    monkeypatch.setattr(server_restart.sys, "platform", "win32")
+    monkeypatch.setattr(server_restart.sys, "argv", [str(launcher)[:-len(".exe")], "--namespace", "work"])
+    monkeypatch.setattr(server_restart.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(server_restart.os, "_exit", fake_exit)
+    with pytest.raises(SystemExit):
+        server_restart.restart_in_place(extra_arguments=["--port", "8010"], environ={"PATH": "x"})
+    assert started[0]["command"] == [str(launcher), "--namespace", "work", "--port", "8010"]
+    assert started[0]["env"] == {"PATH": "x"}
+    assert ended == [0]
+
+
+def test_elsewhere_the_process_is_replaced(monkeypatch, tmp_path: Path) -> None:
+    script = tmp_path / "metalist"
+    script.write_text("#!python\n")
+    replaced: list[tuple[str, list[str], dict[str, str]]] = []
+    monkeypatch.setattr(server_restart.sys, "platform", "darwin")
+    monkeypatch.setattr(server_restart.sys, "argv", [str(script), "--namespace", "work"])
+    monkeypatch.setattr(server_restart.os, "execve", lambda path, argv, env: replaced.append((path, argv, env)))
+    server_restart.restart_in_place(extra_arguments=[], environ={"PATH": "x"})
+    assert replaced == [(server_restart.sys.executable, [server_restart.sys.executable, str(script), "--namespace", "work"], {"PATH": "x"})]
