@@ -443,6 +443,16 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   development, it reports only request/response structure; shared mode logging
   discards caller-provided state and payload objects, and direct console calls do
   not serialize raw `Error` objects.
+- `/auth/status` names the server process's run (`server_run_id`, 128 random bits made
+  at start, `app/services/tokens.py`), before sign-in. It says only whether the process
+  restarted. A page signed out under a new run (a restart) signs back in where it
+  stands: with a password, the login screen comes over the page, and the notes already
+  shown stay in the page, hidden, until it is accepted. They were decrypted for that
+  page before the restart, and no one asked to hide them. A page signed out under the
+  same run (Lock, a session timeout, Sign Out of every device) is emptied and goes to
+  Session locked as before (`Auth.forceLogout`). A backup restore re-executes the server
+  but keeps its run (`METALIST_RUN_CONTINUED_AFTER_RESTORE`, set only for that re-exec),
+  so the pages it signs out are emptied too.
 - Browser `sessionStorage` contains opaque tab/client identifiers and transition
   counters only. Legacy authentication keys are removed during authentication
   initialization; legacy preferences and command-palette usage are removed after

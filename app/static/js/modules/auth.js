@@ -21,6 +21,8 @@ import { formatElapsedDuration } from './elapsed-time.js';
 import { MS_PER_SECOND } from './time-units.js';
 import { escapeHtml } from './html-escape.js';
 import { beginStartupTiming, enterStartupStage, finishStartupTiming } from './startup-timing.js';
+import { setLoginOverPage } from './excalidraw/excalidraw-editor-state.js';
+import { NO_RUN_KNOWN, hasLostSignInToRestart } from './lost-sign-in.js';
 
 // Matches the 350 ms slide in main.css (.login-view-leaving).
 const LOGIN_SLIDE_MS = 350;
@@ -59,6 +61,12 @@ export const Auth = {
     _isUpgradePending: false,
     // Counts login-screen fades, so a fade's late finish never hides a login screen shown since.
     _loginFadeCount: 0,
+    // The server's run this page signed in under (GET /auth/status, server_run_id); null before.
+    _signedInServerRunId: NO_RUN_KNOWN,
+    // The login screen shows over the page after a server restart (signBackInAfterRestart).
+    _isSigningBackIn: false,
+    // Where the page stood when the login screen came over it: the scroll position and the caret.
+    _pageBeforeSigningBackIn: null,
     
     // The workspace's code: app-start.js and the ~290 modules under it, loaded once. The login
     // page asks for it only after showing its vaults, so the vault list waits for none of it
@@ -136,14 +144,88 @@ export const Auth = {
                 this.showLoginModal();
                 return false;
             }
+            this.noteSignedInServerRun(status.server_run_id);
             return true;
         }
 
         if (!status.authenticated) {
             await this.claimPasswordlessSession();
         }
+        this.noteSignedInServerRun(status.server_run_id);
 
         return true;
+    },
+
+    // The server's run this page is signed in under, from a status check that found it signed in.
+    noteSignedInServerRun(runId) {
+        if (typeof runId !== 'string' || runId.length === 0) {
+            throw new Error('Auth.noteSignedInServerRun requires the server run id');
+        }
+        if (this._signedInServerRunId !== runId) this._signedInServerRunId = runId;
+    },
+
+    get isSigningBackIn() {
+        return this._isSigningBackIn;
+    },
+
+    // A status check found this page signed out because the server restarted (lost-sign-in.js).
+    hasLostSignInToRestart(status) {
+        return hasLostSignInToRestart({ signedInRunId: this._signedInServerRunId, status });
+    },
+
+    /**
+     * A sign-in lost to a server restart (an update, a crash): the page signs back in where it
+     * stands, and the note being edited keeps its text, sent once signed in (saves that survive a
+     * bad connection, case 4; docs/ui/state-handling.md). Without a password at once; with one,
+     * the login screen shows over the page, which stays as it is underneath. A Lock or a timeout
+     * still sends the page to Session locked (forceLogout).
+     */
+    async signBackInAfterRestart(status) {
+        if (!this.hasLostSignInToRestart(status)) {
+            throw new Error('Auth.signBackInAfterRestart requires a sign-in lost to a restart');
+        }
+        if (this._isSigningBackIn) {
+            throw new Error('The page is already signing back in');
+        }
+        if (this._app === null) {
+            throw new Error('Signing back in requires the running workspace');
+        }
+        console.log('[Auth] The server restarted; signing back in');
+        this._isSigningBackIn = true;
+        if (status.has_password !== true) {
+            await this.claimPasswordlessSession().finally(() => {
+                this._isSigningBackIn = false;
+            });
+            this.noteSignedInServerRun(status.server_run_id);
+            this._app.resumeAfterSigningBackIn();
+            return;
+        }
+        const selection = window.getSelection();
+        const ranges = [];
+        for (let index = 0; index < selection.rangeCount; index++) ranges.push(selection.getRangeAt(index));
+        this._pageBeforeSigningBackIn = { scrollY: window.scrollY, focused: document.activeElement, ranges };
+        setLoginOverPage(true);
+        this._showLoginScreen();
+    },
+
+    // Signed back in after a restart: the page shows again as it was, and the text is sent.
+    _returnToThePage() {
+        const before = this._pageBeforeSigningBackIn;
+        if (before === null) {
+            throw new Error('Returning to the page requires where it stood');
+        }
+        this.revealMainApp();
+        setLoginOverPage(false);
+        window.scrollTo(window.scrollX, before.scrollY);
+        if (before.focused instanceof HTMLElement && before.focused.isConnected) {
+            before.focused.focus({ preventScroll: true });
+        }
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        for (const range of before.ranges) selection.addRange(range);
+        this._pageBeforeSigningBackIn = null;
+        this._isSigningBackIn = false;
+        this._app.resumeAfterSigningBackIn();
     },
 
     async claimPasswordlessSession() {
@@ -436,6 +518,11 @@ export const Auth = {
      */
     showLoginModal() {
         this._closeFloatingNotes();
+        this._showLoginScreen();
+    },
+
+    // The login screen, over the page or alone.
+    _showLoginScreen() {
         const loginPage = this._requireElement('login-page');
         const mainApp = this._requireElement('main-app');
         const passwordInput = this._requireElement('login-password');
@@ -822,6 +909,11 @@ export const Auth = {
             }
             startupPhase = enterStartupStage('hydrating the workspace');
             await this._runHydrationFlow();
+            if (this._isSigningBackIn) {
+                finishStartupTiming();
+                this._returnToThePage();
+                return;
+            }
 
             console.log('[Auth] Login successful, starting the workspace');
             startupPhase = enterStartupStage('loading the workspace code');
@@ -901,10 +993,46 @@ export const Auth = {
             console.log('[Auth] Session ended by the restore; closing its dialog reloads the page');
             return;
         }
+        if (this._isSigningBackIn) {
+            console.log('[Auth] Not signed in while signing back in after a restart');
+            return;
+        }
         if (this._forcingLogout) {
             return;
         }
         this._forcingLogout = true;
+        if (this._signedInServerRunId === NO_RUN_KNOWN) {
+            this._lockPage(message);
+            return;
+        }
+        void this._lockUnlessServerRestarted(message);
+    },
+
+    // A request found this page signed out. Lost to a server restart, the page signs back in
+    // instead of locking. A server that can't be reached fails this check as a lost connection,
+    // which the status check shows, and handles once the server answers.
+    async _lockUnlessServerRestarted(message) {
+        const response = await fetch(CONFIG.API.AUTH.STATUS, { headers: { 'X-Metalist-Tab-Id': getRequiredTabId() } })
+            .finally(() => {
+                this._forcingLogout = false;
+            });
+        if (!response.ok) {
+            this._lockPage(message);
+            return;
+        }
+        const status = await response.json();
+        // The status check found the restart first and is signing the page back in.
+        if (this._isSigningBackIn) return;
+        if (!this.hasLostSignInToRestart(status)) {
+            this._lockPage(message);
+            return;
+        }
+        await this.signBackInAfterRestart(status);
+    },
+
+    _lockPage(message) {
+        // Later answers that the page is signed out find it locking already.
+        if (!this._forcingLogout) this._forcingLogout = true;
         console.warn('[Auth] Forcing logout:', message);
         this.clearSessionState();
 

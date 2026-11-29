@@ -18,6 +18,7 @@ function harness({ secondsSinceTyping }) {
     const ModeContext = {
         isEditing: true,
         isDirty: true,
+        isConnected: true,
         currentNoteId: 'note-1',
         lastContentChangeTime: Date.now() - secondsSinceTyping * 1000,
         isEditingNote: (noteId) => noteId === 'note-1',
@@ -49,7 +50,7 @@ function harness({ secondsSinceTyping }) {
         'ApplicationState', 'ModeContext', 'Logger', 'actionSaveNoteOnIdle', 'CommandGate', 'TypeAhead',
         'prefetchEditingLinkTitles', moduleSource('events/inactivity-events.js', 'checkAndSaveContent'),
     )(ApplicationState, ModeContext, Logger, actionSaveNoteOnIdle, CommandGate, TypeAhead, async () => {});
-    return { checkAndSaveContent, inserted, saves, keptDuringSave, pressed, running };
+    return { checkAndSaveContent, inserted, saves, keptDuringSave, pressed, running, ModeContext };
 }
 
 test('a note saves 10 s after typing stops, not before', async () => {
@@ -60,6 +61,15 @@ test('a note saves 10 s after typing stops, not before', async () => {
     due.checkAndSaveContent();
     await Promise.all(due.running);
     assert.deepEqual(due.saves, ['note-1']);
+});
+
+// While MetaList can't reach its server the note stays open, and its text is sent on reconnecting
+// (reconnect-save-service.js), not by an autosave that would fail.
+test('while disconnected the autosave waits', () => {
+    const h = harness({ secondsSinceTyping: 11 });
+    h.ModeContext.isConnected = false;
+    h.checkAndSaveContent();
+    assert.deepEqual(h.saves, []);
 });
 
 test('letters typed during a save are typed in after it; other keys stay ignored', async () => {

@@ -14,9 +14,17 @@ import { watchFoldArrows } from './mode-manager/services/fold-arrow-alignment-se
 import { watchFoldability } from './mode-manager/services/collapse-affordance-service.js';
 import { queueMermaidDiagramRendering } from './mode-manager/services/mermaid-render-service.js';
 // Loaded with the workspace: it sets window.ErrorHandler for the code that reads it there.
-import './error-handler.js';
+import { ErrorHandler } from './error-handler.js';
+import { sendUnsentTextAfterReconnecting } from './mode-manager/services/reconnect-save-service.js';
 
 export { closeAllFloatingNotes } from './mode-manager/services/floating-note-service.js';
+
+// Signed back in after a server restart (auth.js): the connection card says so, and the note
+// being edited sends the text the server lacks.
+export function resumeAfterSigningBackIn() {
+    ErrorHandler.handleConnectionRestored();
+    sendUnsentTextAfterReconnecting();
+}
 
 // Up to the workspace being shown and ready. onStage(stage) hears each step as it starts.
 export async function startWorkspace({ auth, onStage }) {

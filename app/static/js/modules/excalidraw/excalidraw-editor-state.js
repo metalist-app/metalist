@@ -1,11 +1,24 @@
 // Whether the full-screen Excalidraw editor is open. While it is, MetaList's document-level
 // keyboard, mouse, clipboard and drag handlers stand aside so Excalidraw receives every event.
+// They stand aside the same way while the login screen covers the page after a server restart
+// (auth.js, signBackInAfterRestart), so a press on the login form leaves the edited note alone.
 // This module is a leaf: global event modules import it without creating import cycles.
 import { ApplicationState } from '../application-state.js';
 
 const editorState = ApplicationState.createFields('excalidraw-editor-state', {
     isOpen: false,
+    isLoginOverPage: false,
 });
+
+export function setLoginOverPage(isShown) {
+    if (typeof isShown !== 'boolean') {
+        throw new Error('setLoginOverPage requires a boolean');
+    }
+    if (editorState.isLoginOverPage === isShown) {
+        throw new Error(`The login screen is already ${isShown ? 'over' : 'off'} the page`);
+    }
+    editorState.isLoginOverPage = isShown;
+}
 
 export function isExcalidrawEditorOpen() {
     return editorState.isOpen;
@@ -27,7 +40,7 @@ export function unlessDiagramEditorOpen(handler) {
         throw new Error('unlessDiagramEditorOpen requires a handler function');
     }
     return function handleUnlessDiagramEditorOpen(event) {
-        if (editorState.isOpen) {
+        if (editorState.isOpen || editorState.isLoginOverPage) {
             return undefined;
         }
         return handler.call(this, event);

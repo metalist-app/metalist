@@ -5,6 +5,9 @@ from types import SimpleNamespace
 from starlette.requests import Request
 
 import app.api.routes.auth as auth_route
+import pytest
+
+from app.services.tokens import RESTORED_RUN_VARIABLE, TokenService, environ_for_restart
 
 
 
@@ -147,3 +150,49 @@ def test_auth_status_says_when_the_next_login_upgrades_the_database(monkeypatch)
 
     assert older["database_upgrade_pending"] is True
     assert current["database_upgrade_pending"] is False
+
+
+# A view signed out by a server restart signs back in and keeps its unsent text; one signed out by
+# a Lock or a timeout goes to Session locked. The status names the server's run to tell them apart.
+def test_auth_status_names_the_server_run_which_ending_sign_ins_keeps(monkeypatch) -> None:
+    monkeypatch.setattr(auth_route, "AuthService", lambda db: SimpleNamespace(get_settings=lambda: None))
+    monkeypatch.setattr(auth_route.auth_cache_state, "cache_refresh_needed", lambda: False)
+    monkeypatch.setattr(auth_route, "load_client_preferences", lambda *, token: {})
+
+    before = auth_route.auth_status(request=_status_request(), db=_FakeDb(auth_route.CURRENT_DATABASE_VERSION), token=None)
+    auth_route.token_service.reset()
+    after = auth_route.auth_status(request=_status_request(), db=_FakeDb(auth_route.CURRENT_DATABASE_VERSION), token=None)
+
+    assert isinstance(before["server_run_id"], str) and before["server_run_id"] != ""
+    assert after["server_run_id"] == before["server_run_id"]
+    assert TokenService().run_id != before["server_run_id"]
+
+
+# A restore re-executes the server. The views it signs out must go to Session locked, as after a
+# Lock, not sign back in and send text typed before the restore over the restored notes; any
+# other restart (an update, new ports) starts a new run.
+def test_a_restore_restart_keeps_the_run_and_another_restart_starts_a_new_one() -> None:
+    restored = environ_for_restart(environ={"PATH": "/bin"}, keeps_run="ab" * 16)
+    assert restored == {"PATH": "/bin", RESTORED_RUN_VARIABLE: "ab" * 16}
+    after_restore = TokenService()
+    after_restore.continue_run_after_restore(environ=restored)
+    assert after_restore.run_id == "ab" * 16
+
+    # A later restart of that process (new ports) drops it again.
+    ports = environ_for_restart(environ=restored, keeps_run=None)
+    assert ports == {"PATH": "/bin"}
+    after_ports = TokenService()
+    after_ports.continue_run_after_restore(environ=ports)
+    assert after_ports.run_id != "ab" * 16
+
+
+def test_a_malformed_continued_run_fails_loudly() -> None:
+    with pytest.raises(ValueError):
+        TokenService().continue_run_after_restore(environ={RESTORED_RUN_VARIABLE: "not-a-run"})
+
+
+def test_the_restore_restart_carries_the_run_it_ends(monkeypatch) -> None:
+    scheduled: dict[str, object] = {}
+    monkeypatch.setattr(auth_route, "_schedule_server_restart", lambda **arguments: scheduled.update(arguments))
+    auth_route._schedule_server_restart_after_restore(delay_seconds=0.0)
+    assert scheduled["keeps_run"] == auth_route.token_service.run_id

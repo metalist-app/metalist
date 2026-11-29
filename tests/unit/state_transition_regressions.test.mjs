@@ -222,6 +222,7 @@ test('overlapping connectivity checks clear user activity once', async () => {
         CommandGate: freeGate(),
         Logger: { logDebug() {}, logError() {} },
         ErrorHandler: { handleConnectionRestored() {}, handleApiError() {} },
+        Auth: { isSigningBackIn: false, hasLostSignInToRestart: () => false, noteSignedInServerRun() {} },
         buildSessionHeaders: () => ({}),
         noticeStatusRevisions() {},
         sessionStorage: { getItem: () => null },

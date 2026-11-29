@@ -304,7 +304,8 @@ export function updateTagSuggestions(tagBarInput) {
         if (!noteId) {
             throw new Error('Tag bar note element missing data-note-id');
         }
-        if (!ModeContext.isEditingNote(noteId)) {
+        // The note stays open while MetaList can't reach its server; suggestions wait for it.
+        if (!ModeContext.isEditingNote(noteId) || !ModeContext.isConnected) {
             const { container } = getTagSuggestionsContainer(tagBarInput);
             hideSuggestions(container);
             return;

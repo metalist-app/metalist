@@ -95,6 +95,7 @@ from app.services.agent.scripted_inference import scripted_ai_script_path
 from app.services.native_folder_picker import answered_file_pick, answered_folder_pick
 from app.deployment_profile import backup_reminder_default, deployment_profile
 from app.security.shell_execution import refuse_shell_on_hosted
+from app.services.tokens import token_service
 from .models.database import SafeSession
 from loguru import logger
 import io
@@ -178,6 +179,7 @@ answered_file_pick(environ=os.environ)
 # (docs/ready-to-build/deployment-profiles.md §1 and §2).
 deployment_profile()
 refuse_shell_on_hosted(environ=os.environ)
+token_service.continue_run_after_restore(environ=os.environ)
 
 # Link titles and icons no note links to go, each time the notes have been loaded.
 auth_cache_state.after_page_ready(start_link_row_pruning)

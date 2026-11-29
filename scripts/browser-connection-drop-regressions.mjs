@@ -1,0 +1,289 @@
+import assert from 'node:assert/strict';
+
+import {runThenCleanUp} from './suite-outcome.mjs';
+import {waitForAppFinished} from './browser-app-idle.mjs';
+import {setFirstPasswordAndOpenLogin} from './browser-set-password.mjs';
+
+// Saves that survive a bad connection, steps 1 and 2 (docs/ready-to-build/commit-and-shutdown-protocol.md
+// §3.2; cases agreed 2026-11-28). When MetaList loses its server while a note is being edited,
+// the note stays open: the text stays, typing goes on, and the amber card says it isn't saved.
+// Leaving the note waits for the connection. Once the server answers again, the text is sent,
+// "Reconnected" shows, and the caret and the scroll position stay where they were.
+//
+// The connection is cut in the page: every request to MetaList fails as an unreachable server's
+// does, in Chrome and Firefox alike.
+
+const TAG = 'connectiondropfixture';
+const CONNECTION_LOST_TEXT = 'Not saved, reconnecting…';
+const RECONNECTED_TEXT = 'Reconnected';
+// The status check runs every few seconds; a lost or restored connection shows by the next one.
+const CONNECTION_WAIT_MS = 12000;
+const POLL_MS = 50;
+// Clear of the search controls at the top of the window.
+const ROOM_ABOVE_PX = 250;
+const PASSWORD = 'Connection-drop-only-password!2026';
+const LOGIN_FIELD = '#login-panel[data-revealed="true"] #login-password';
+const LOGIN_TIMEOUT_MS = 60000;
+
+function pause(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function idle(page) {
+  await waitForAppFinished(page);
+}
+
+async function untilReady(page) {
+  await page.waitForSelector('[data-app-ready="true"]');
+  await idle(page);
+}
+
+// "Shopping", tagged.
+async function createFixture(page) {
+  return page.evaluate(async tag => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const shopping = await NotesAPI.createNote(null, '');
+    await NotesAPI.saveNote(shopping.id, '<p>Shopping: a note to edit.</p>', tag);
+    return {shopping: shopping.id};
+  }, TAG);
+}
+
+async function deleteFixture(page, ids) {
+  await page.evaluate(async ids => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    for (const id of ids) await NotesAPI.deleteNote(id);
+  }, Object.values(ids));
+}
+
+async function search(page, query) {
+  await page.click('#search-input');
+  await page.evaluate(() => document.getElementById('search-input').select());
+  await page.keyboard.press('Backspace');
+  if (query.length > 0) await page.keyboard.type(query);
+  await idle(page);
+  await page.keyboard.press('Escape');
+  await idle(page);
+}
+
+function saved(page, noteId) {
+  return page.evaluate(async noteId => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const answer = await NotesAPI.getFloatingNote(noteId, '');
+    const holder = document.createElement('div');
+    holder.innerHTML = answer.notes[noteId].content;
+    // Firefox types a space at a line's end as a non-breaking one.
+    return holder.textContent.replaceAll(' ', ' ');
+  }, noteId);
+}
+
+function editor(page, noteId) {
+  return page.evaluate(async noteId => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    const content = document.querySelector(`#notes-container .note[data-note-id="${noteId}"] > .note-content`);
+    return {
+      editedNoteId: mode.isEditing ? mode.currentNoteId : null,
+      isDirty: mode.isDirty,
+      isEditable: content.isContentEditable,
+      looksDisconnected: content.classList.contains('disconnected-state'),
+      text: content.textContent.replaceAll(' ', ' '),
+    };
+  }, noteId);
+}
+
+// Puts the caret at the end of the note's text and types there.
+async function editNote(page, noteId, typed) {
+  const point = await page.evaluate(({noteId, roomAbove}) => {
+    const paragraph = document.querySelector(`#notes-container .note[data-note-id="${noteId}"] > .note-content p`);
+    window.scrollBy(0, paragraph.getBoundingClientRect().top - roomAbove);
+    const text = document.createRange();
+    text.selectNodeContents(paragraph);
+    const lines = text.getClientRects();
+    const last = lines[lines.length - 1];
+    return {x: last.right - 4, y: last.top + last.height / 2};
+  }, {noteId, roomAbove: ROOM_ABOVE_PX});
+  await page.mouse.click(point.x, point.y);
+  await page.waitForFunction(async () => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return mode.isEditing && !mode.isLoading;
+  });
+  await idle(page);
+  if (typed.length > 0) await page.keyboard.type(typed);
+  await idle(page);
+}
+
+// Where the user's attention is: the caret, the focused element and the scroll position.
+function attention(page) {
+  return page.evaluate(() => {
+    const selection = window.getSelection();
+    const active = document.activeElement;
+    return {
+      caretText: selection.anchorNode === null ? null : selection.anchorNode.textContent.replaceAll(' ', ' '),
+      caretOffset: selection.anchorOffset,
+      focused: `${active.tagName}.${active.className}`,
+      scrollY: window.scrollY,
+    };
+  });
+}
+
+async function cardTexts(page) {
+  return page.evaluate(() => [...document.querySelectorAll('.floating-message .floating-message-text')]
+    .map(text => text.textContent));
+}
+
+async function waitForCard(page, text) {
+  const until = Date.now() + CONNECTION_WAIT_MS;
+  while (Date.now() < until) {
+    if ((await cardTexts(page)).includes(text)) return true;
+    await pause(POLL_MS);
+  }
+  return false;
+}
+
+// Every request to MetaList fails as an unreachable server's does, until restored.
+async function cutConnection(page) {
+  await page.evaluate(() => {
+    const pageFetch = window.fetch;
+    window.connectionDropTest = {restore: () => { window.fetch = pageFetch; }};
+    window.fetch = async (resource, options) => {
+      const url = new URL(resource instanceof Request ? resource.url : String(resource), location.href);
+      if (url.origin === location.origin) throw new TypeError('Failed to fetch');
+      return pageFetch(resource, options);
+    };
+  });
+}
+
+async function restoreConnection(page) {
+  await page.evaluate(() => window.connectionDropTest.restore());
+}
+
+// Case 2: the note stays open with its text, and typing goes on.
+async function dropWhileTyping(page, ids) {
+  await editNote(page, ids.shopping, ' milk');
+  const before = await attention(page);
+  await cutConnection(page);
+  assert.equal(await waitForCard(page, CONNECTION_LOST_TEXT), true, `drop: "${CONNECTION_LOST_TEXT}" shows`);
+  await idle(page);
+  const during = await editor(page, ids.shopping);
+  assert.equal(during.editedNoteId, ids.shopping, 'drop: Shopping is still being edited');
+  assert.equal(during.isEditable, true, 'drop: Shopping can still be typed in');
+  assert.equal(during.looksDisconnected, false, 'drop: Shopping does not look disabled');
+  assert.ok(during.text.includes(' milk'), `drop: the typed text stays on screen (${during.text})`);
+  assert.deepEqual(await attention(page), before, 'drop: the caret, the focus and the scroll position stay');
+  await page.keyboard.type(' eggs');
+  await idle(page);
+  assert.ok((await editor(page, ids.shopping)).text.includes('milk eggs'), 'drop: typing goes on while disconnected');
+}
+
+// Case 6: leaving the note waits for the connection; the note and its text stay.
+async function escapeWhileDisconnected(page, ids) {
+  const before = await attention(page);
+  await page.keyboard.press('Escape');
+  await idle(page);
+  const after = await editor(page, ids.shopping);
+  assert.equal(after.editedNoteId, ids.shopping, 'Escape while disconnected: Shopping is still being edited');
+  assert.ok(after.text.includes('milk eggs'), 'Escape while disconnected: the text stays');
+  assert.deepEqual(await attention(page), before, 'Escape while disconnected: the caret and the scroll position stay');
+}
+
+// Case 3: the text is sent, "Reconnected" shows, and nothing else on screen changes.
+async function reconnectSendsTheText(page, ids) {
+  const before = await attention(page);
+  await restoreConnection(page);
+  assert.equal(await waitForCard(page, RECONNECTED_TEXT), true, `reconnect: "${RECONNECTED_TEXT}" shows`);
+  await idle(page);
+  assert.ok((await saved(page, ids.shopping)).includes('milk eggs'), 'reconnect: the text typed before and during the drop is saved');
+  const after = await editor(page, ids.shopping);
+  assert.equal(after.editedNoteId, ids.shopping, 'reconnect: Shopping is still being edited');
+  assert.equal(after.isDirty, false, 'reconnect: Shopping is no longer marked unsaved');
+  assert.deepEqual(await attention(page), before, 'reconnect: the caret, the focus and the scroll position stay');
+  await page.keyboard.type(' bread');
+  await page.keyboard.press('Escape');
+  await idle(page);
+  assert.ok((await saved(page, ids.shopping)).includes('milk eggs bread'), 'reconnect: typing and leaving work as before');
+}
+
+// Once the page is signed in and connected again and the note being edited holds nothing unsaved.
+async function waitUntilSent(page) {
+  await page.waitForFunction(async () => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return mode.isConnected && !mode.isDirty && !mode.isLoading;
+  }, {timeout: CONNECTION_WAIT_MS, polling: POLL_MS});
+  await idle(page);
+}
+
+// Case 4, no password: the page signs back in by itself, and the text is sent as on a reconnect.
+async function restartWithoutPassword(page, ids, restartServer) {
+  await editNote(page, ids.shopping, ' jam');
+  const before = await attention(page);
+  await restartServer();
+  await waitUntilSent(page);
+  assert.equal(new URL(page.url()).pathname, '/', 'restart: the page stays');
+  assert.ok((await saved(page, ids.shopping)).includes('bread jam'), 'restart: the text typed before the restart is saved');
+  const after = await editor(page, ids.shopping);
+  assert.equal(after.editedNoteId, ids.shopping, 'restart: Shopping is still being edited');
+  assert.equal(after.isDirty, false, 'restart: Shopping is no longer marked unsaved');
+  assert.deepEqual(await attention(page), before, 'restart: the caret, the focus and the scroll position stay');
+  await page.keyboard.press('Escape');
+  await idle(page);
+}
+
+function loginShows(page) {
+  return page.evaluate(() => getComputedStyle(document.getElementById('login-page')).display !== 'none');
+}
+
+// Case 4, a password: the login screen comes over the page; once logged in, the page is as it was
+// and the text is sent.
+async function restartWithPassword(page, ids, restartServer) {
+  await setFirstPasswordAndOpenLogin(page, PASSWORD);
+  await page.type('#login-password', PASSWORD);
+  await page.click('#login-form button[type="submit"]');
+  await page.waitForSelector('[data-app-ready="true"]', {timeout: LOGIN_TIMEOUT_MS});
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('login-page')).display === 'none');
+  await idle(page);
+  await search(page, TAG);
+  await editNote(page, ids.shopping, ' tea');
+  const before = await attention(page);
+  await restartServer();
+  await page.waitForSelector(LOGIN_FIELD, {visible: true, timeout: CONNECTION_WAIT_MS});
+  assert.equal(new URL(page.url()).pathname, '/', 'restart with a password: the page stays, with the login over it');
+  assert.equal(await page.evaluate(id => document.querySelector(`#notes-container .note[data-note-id="${id}"]`) !== null, ids.shopping), true,
+    'restart with a password: the notes stay underneath');
+  await page.type('#login-password', PASSWORD);
+  await page.click('#login-form button[type="submit"]');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('login-page')).display === 'none', {timeout: LOGIN_TIMEOUT_MS});
+  await waitUntilSent(page);
+  assert.equal(await loginShows(page), false, 'restart with a password: the login screen goes');
+  assert.ok((await saved(page, ids.shopping)).includes('jam tea'), 'restart with a password: the text typed before the restart is saved');
+  const after = await editor(page, ids.shopping);
+  assert.equal(after.editedNoteId, ids.shopping, 'restart with a password: Shopping is still being edited');
+  assert.deepEqual(await attention(page), before, 'restart with a password: the caret, the focus and the scroll position stay');
+  await page.keyboard.press('Escape');
+  await idle(page);
+}
+
+export async function checkConnectionDrop(page, restartServer) {
+  if (typeof restartServer !== 'function') throw new Error('checkConnectionDrop needs the server restart');
+  const ids = await createFixture(page);
+  await runThenCleanUp('connection drop', async () => {
+    await page.reload();
+    await untilReady(page);
+    await search(page, TAG);
+    // One story: each case starts where the one before it left the page.
+    await dropWhileTyping(page, ids);
+    await escapeWhileDisconnected(page, ids);
+    await reconnectSendsTheText(page, ids);
+    await restartWithoutPassword(page, ids, restartServer);
+    // Last: the vault keeps its password.
+    await restartWithPassword(page, ids, restartServer);
+  }, async () => {
+    await page.evaluate(() => {
+      if (window.connectionDropTest) window.connectionDropTest.restore();
+    });
+    await page.reload();
+    await untilReady(page);
+    await search(page, '');
+    await deleteFixture(page, ids);
+    await page.reload();
+    await untilReady(page);
+  });
+}

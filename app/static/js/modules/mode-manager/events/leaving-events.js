@@ -21,7 +21,9 @@ function noteWithUnsavedWork() {
 
 // The save waits for a command that is running; one that left edit mode has saved the note.
 // Letters typed while the save runs are kept and typed in after it, as during the autosave.
+// While disconnected nothing is sent: closing still asks, and the text is sent on reconnecting.
 function saveEditedNoteNow(noteId) {
+    if (!ModeContext.isConnected) return;
     let saving = TypeAhead.NONE;
     void CommandGate.runWhenFree('save on leaving', async () => {
         if (!ModeContext.isEditingNote(noteId)) return;

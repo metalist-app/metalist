@@ -54,7 +54,7 @@ from app.server_runtime import resolve_namespaced_database_path
 from app.server_runtime import validate_namespace
 from app.services import safe_log
 from app.services.encryption import EncryptionService
-from app.services.tokens import token_service
+from app.services.tokens import environ_for_restart, token_service
 from app.services.ai_chat import ai_chat_store
 from app.services.agent.web_evidence import web_evidence_store
 from app.services.agent.summary_batch_store import summary_batch_store
@@ -262,9 +262,9 @@ def _active_diagnostics_namespace() -> str:
     return ACTIVE_NAMESPACE
 
 
-def _reexec_server_process(*, extra_arguments: list[str]) -> None:
+def _reexec_server_process(*, extra_arguments: list[str], keeps_run: str | None) -> None:
     argv = [sys.executable, *sys.argv, *extra_arguments]
-    os.execv(sys.executable, argv)
+    os.execve(sys.executable, argv, environ_for_restart(environ=os.environ, keeps_run=keeps_run))
 
 
 def _restart_arguments_for_ports(*, profile: NamespaceLaunchProfile) -> list[str]:
@@ -277,10 +277,11 @@ def _restart_arguments_for_ports(*, profile: NamespaceLaunchProfile) -> list[str
 
 
 def _schedule_server_restart_after_restore(delay_seconds: float) -> None:
-    _schedule_server_restart(delay_seconds=delay_seconds, extra_arguments=[])
+    # The views the restore signed out go to Session locked, as after a Lock (tokens.py).
+    _schedule_server_restart(delay_seconds=delay_seconds, extra_arguments=[], keeps_run=token_service.run_id)
 
 
-def _schedule_server_restart(*, delay_seconds: float, extra_arguments: list[str]) -> None:
+def _schedule_server_restart(*, delay_seconds: float, extra_arguments: list[str], keeps_run: str | None) -> None:
     if not isinstance(delay_seconds, float):
         raise TypeError(f"delay_seconds must be a float, got {type(delay_seconds)}")
     if delay_seconds < 0.0:
@@ -294,7 +295,7 @@ def _schedule_server_restart(*, delay_seconds: float, extra_arguments: list[str]
 
     def _restart_worker() -> None:
         time.sleep(delay_seconds)
-        _reexec_server_process(extra_arguments=extra_arguments)
+        _reexec_server_process(extra_arguments=extra_arguments, keeps_run=keeps_run)
 
     restart_thread = threading.Thread(
         target=_restart_worker,
@@ -817,6 +818,8 @@ def auth_status(
         # The next login backs up and upgrades this database (the login screen says so).
         "database_upgrade_pending": database_user_version < CURRENT_DATABASE_VERSION,
         "authenticated": token is not None,
+        # This server process's run: a new one means a sign-in was lost to a restart (auth.js).
+        "server_run_id": token_service.run_id,
         # Same answer as AuthService.has_password(), from the row already read.
         "has_password": settings is not None and bool(settings.encryption_enabled),
         "encryption_enabled": settings.encryption_enabled if settings else False,
@@ -1080,6 +1083,7 @@ def save_namespace_ports(
         _schedule_server_restart(
             delay_seconds=_RESTART_AFTER_RESTORE_DELAY_SECONDS,
             extra_arguments=_restart_arguments_for_ports(profile=current_profiles[0]),
+            keeps_run=None,
         )
     return {
         "profiles": [

@@ -153,6 +153,8 @@ After a key or a click, and before a step that reloads, reads the server, or che
 
 Ending the session under a running app: a suite that gives the vault its first password calls `setFirstPasswordAndOpenLogin` (`scripts/browser-set-password.mjs`), which sends the request from a page of the server that holds no app and then opens the login screen. Setting a password ends every session; an app page still open is then told it is not logged in and goes to Session locked (`Auth.forceLogout`), which could cancel the suite's own reload and leave the login screen unopened (`core`, Chrome and Firefox, 2026-11-15). The backup restore in `browser-smoke.mjs` is sent the same way, and so is the installed-package check's password.
 
+Restarting the server under a running app: `browser-smoke.mjs` hands the `connection-drop` suite `restartServer`, which stops the run's server and starts a new one on the same vault and port, as an update does; the page then meets a new server run (`docs/ui/state-handling.md`, "A lost connection or a server restart").
+
 The browser smoke waits for `data-app-ready`, verifies rendered edit/undo results and sibling move/delete/undo ordering after reload, uploads/downloads an attachment, creates a password, logs in, creates and restores an encrypted backup, observes the actual server restart, reauthenticates, verifies restored content and the unchanged archive hash, then logs out. HTTPS streaming has a separate deterministic real-TLS test in `test_phase_two_http.py`; the browser suite requires no AI provider.
 
 ### Exit-edit scroll regressions

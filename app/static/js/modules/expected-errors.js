@@ -61,10 +61,21 @@ export class FileEditSessionExpiredError extends HttpRequestError {
     }
 }
 
+// Leaving the note being edited while MetaList cannot reach its server: the note stays open with
+// its text, which is sent once the server answers again (docs/ui/state-handling.md).
+export class KeptWhileDisconnected extends Error {
+    constructor(noteId) {
+        super(`Note ${noteId} stays open until MetaList reaches its server`);
+        this.name = 'KeptWhileDisconnected';
+        ApplicationState.own(this, 'KeptWhileDisconnected', new.target === KeptWhileDisconnected);
+    }
+}
+
 // This whitelist covers expected platform failures, not arbitrary Error,
 // TypeError, or errors whose message merely happens to mention fetch.
 export function rethrowUnexpectedError(error) {
     if (error instanceof UserInputRejected || error instanceof HttpRequestError || isNetworkTransportError(error)) return;
+    if (error instanceof KeptWhileDisconnected) return;
     if (error instanceof DOMException && ['NotAllowedError', 'AbortError', 'NotSupportedError'].includes(error.name)) return;
     throw error;
 }

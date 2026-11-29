@@ -20,7 +20,7 @@ News, errors and lasting conditions float above the page as cards; nothing on th
 
 ## Lasting: the connection
 
-- A lost connection shows "Not saved, reconnecting…" for as long as it lasts, with no ×; editing is locked meanwhile (`docs/ui/state-handling.md`). Its tooltip gives the reason.
+- A lost connection shows "Not saved, reconnecting…" for as long as it lasts, with no ×; the note being edited stays open, and other changes wait (`docs/ui/state-handling.md`, "A lost connection or a server restart"). Its tooltip gives the reason.
 - When the connection is back, "Reconnected" takes its place, then leaves like news.
 - Still lost after `STATUS_ESCALATE_SECONDS` (30), it opens a dialog over the card: "MetaList can't reach its server. Changes can't be saved until it's back; MetaList keeps trying." It has no buttons and closes by itself once the connection is back (`FloatingMessages.escalateAfter` / `endEscalation`). The diagram editor's failed saves escalate the same way (`docs/ui/excalidraw.md`).
 

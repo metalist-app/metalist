@@ -25,7 +25,9 @@ function initContentAutoSave() {
 function checkAndSaveContent() {
     void prefetchEditingLinkTitles();
     
-    if (!ModeContext.isEditing || !ModeContext.isDirty) {
+    // While disconnected the save waits: it is sent once the server answers again
+    // (reconnect-save-service.js).
+    if (!ModeContext.isEditing || !ModeContext.isDirty || !ModeContext.isConnected) {
         return;
     }
     

@@ -27,14 +27,14 @@ An edit is in one of three places when a process stops:
 - A note save sends the whole note (`PUT /notes/{id}/save`), so repeating it gives the same content.
 - Drawings autosave 2 s after drawing stops, one save at a time, with an honest status and a warning before closing the tab (`docs/ui/excalidraw.md`, "Saving and Closing").
 - Anything modal saves and closes the note first (`docs/ui/interaction-principles.md`, principle 6).
-- A transport failure shows "Not saved, reconnecting…" and disables editing (`docs/ui/state-handling.md`).
+- A transport failure shows "Not saved, reconnecting…" (`docs/ui/state-handling.md`). **Since 2026-11-28** the note being edited stays open and sends its text on reconnecting, and a page signed out by a server restart signs back in where it stands, keeping that text (steps 1 and 2 below).
 - Multi-view's Take Over already says the other view saves its typing and shows anything unsaved for copying.
 
 **Gaps:**
 1. **Notes autosave only after 60 s idle,** a value marked "for debugging" (`app/static/js/modules/mode-manager/events/inactivity-events.js:9`). **Changed to 10 s on 2026-10-31** (`CONTENT_INACTIVITY_THRESHOLD`), alone, as a trial: saves still run as before.
 2. **Hiding or closing a tab doesn't save a note.** **Built 2026-11-27** (`events/leaving-events.js`; `docs/ui/state-handling.md`, "Leaving the page"): hiding saves at once, closing with unsaved typing asks and still sends the save. Before: the mode manager's `visibilitychange` handler only logs (`mode-manager-controller.js`, `_handleVisibilityChange`); there is no `beforeunload` for notes.
 3. **A save can mark text typed during the request as saved** (fixed 2026-10-31, see §10). `actionSaveNoteOnIdle` captures the content, awaits the server, then calls `ModeContext.setDirty(false)` unconditionally (`content-actions.js:123`; also line 70). Keystrokes typed while the request was in flight are marked clean without being sent. **Fix this first; it applies today, not only to hosted.**
-4. **No retry, no change IDs.** A failed save stays dirty; nothing resends after a reconnect, leaving edit mode or a restart.
+4. **No retry, no change IDs.** A failed save stays dirty; nothing resends after a reconnect, leaving edit mode or a restart. **Partly built 2026-11-28:** the note being edited resends after a reconnect or a restart (`reconnect-save-service.js`); retries with backoff and change IDs are still to build.
 5. **Every save records an undo step** (`app/usecases/update_content.py:159`). At a 10-second autosave, one editing pass would still become many steps.
 6. **Saves claim the session** (`claimSession` → `X-Metalist-Claim`, `api-client.js`). With multi-view's several sign-ins this should go entirely: saving never claims anything.
 7. **`synchronous=NORMAL`** (`app/models/database.py:90`, `app/db/file_session.py`): safe against a process kill in WAL mode, not against an OS crash or host loss.
@@ -143,7 +143,7 @@ It must finish within `DRAIN_TIMEOUT_SECONDS`, below the container's stop timeou
 
 1. Notes autosave 10 s after typing stops and when the tab is hidden or closed; the 60-second idle save is gone. **Done 2026-11-27.**
 2. Typing during a save is never marked saved (a test reproduces the race and passes).
-3. A save that fails is retried with backoff and the same change ID, and survives a server restart; a repeated change ID applies once.
+3. A save that fails is retried with backoff and the same change ID, and survives a server restart; a repeated change ID applies once. **Built 2026-11-28, for the note being edited:** it stays open while disconnected and is sent on reconnecting, and a restart signs the page back in, keeping the text (`docs/ui/state-handling.md`, "A lost connection or a server restart"). Still to build: change IDs, revisions, backoff, and a pending list for other changes.
 4. `Saving… / Saved / Not saved, reconnecting…` and the close warning behave as in §3.5. **The close warning is done (2026-11-27), for the note being edited; the status is not built, and the warning does not yet cover a pending list, which does not exist (§3.2).**
 5. One editing pass is one undo step.
 6. Saves no longer send the session claim.

@@ -4,6 +4,7 @@ import { rethrowUnexpectedError } from '../../expected-errors.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { ErrorHandler } from '../../error-handler.js';
+import { Auth } from '../../auth.js';
 import { CONFIG } from '../../config.js';
 import { buildSessionHeaders } from '../../session-auth.js';
 import { CommandGate } from './command-gate-service.js';
@@ -13,6 +14,7 @@ import { noticeStatusRevisions } from './live-changes-service.js';
 import { leaveTakenOverEditing } from './edit-lock-service.js';
 import { askOtherTabsToCheckNow, whenAskedToCheckNow } from '../../views-in-this-browser.js';
 import { statusCheckIntervalMs } from '../../status-check-interval.js';
+import { sendUnsentTextAfterReconnecting } from './reconnect-save-service.js';
 
 const moduleState = ApplicationState.createFields('polling-service', {
     pollingInterval: null,
@@ -136,6 +138,10 @@ async function performConnectivityCheck() {
     if (CommandGate.isBusy()) {
         return;
     }
+    // The login screen shows over the page after a restart: the page checks in once signed back in.
+    if (Auth.isSigningBackIn) {
+        return;
+    }
     if (ModeContext.userActivity) {
         const now = Date.now();
         if (now - moduleState.lastTokenRefreshAt >= TOKEN_REFRESH_INTERVAL_MS) {
@@ -173,6 +179,12 @@ async function pingAuthStatus() {
 
     if (response.ok) {
         const status = await response.json();
+        // A sign-in lost to a server restart: the page signs back in and keeps its unsent text.
+        if (Auth.hasLostSignInToRestart(status)) {
+            await Auth.signBackInAfterRestart(status);
+            return;
+        }
+        if (status.authenticated === true) Auth.noteSignedInServerRun(status.server_run_id);
         handleLinkTitleRevision(status);
         handleFirstPageRevision(status);
         handleNotesRevision(status);
@@ -182,7 +194,9 @@ async function pingAuthStatus() {
         if (status.authenticated === true && Object.hasOwn(status.edit_lock, 'takenWhere')) {
             leaveTakenOverEditing(status.edit_lock);
         }
-        ErrorHandler.handleConnectionRestored();
+        const hasReconnected = ErrorHandler.handleConnectionRestored();
+        // The text typed while disconnected is sent (reconnect-save-service.js).
+        if (hasReconnected && status.authenticated === true) sendUnsentTextAfterReconnecting();
         // The server's work beside the user's, shown as it goes (background-work-cards.js).
         if (status.authenticated === true) await checkBackgroundWork();
         return;

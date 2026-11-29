@@ -16,12 +16,21 @@ import { isRootReorderLocked } from '../services/root-sort-service.js';
 import {
     recordNoteInteractionIfNew,
 } from '../services/search-interaction-service.js';
+import { KeptWhileDisconnected } from '../../expected-errors.js';
 
 function getNoteElementIfPresent(noteId) {
     if (typeof noteId !== 'string' || noteId.length === 0) {
         throw new Error('getNoteElementIfPresent requires noteId');
     }
     return findNoteElement(noteId);
+}
+
+// Leaving the note being edited needs its save: while the server can't be reached, the note stays
+// open with its text, nothing on screen changes, and the text is sent once it answers again.
+function refuseLeavingWhileDisconnected(noteId) {
+    if (ModeContext.isConnected) return;
+    Logger.logNoop('Leaving the edited note waits for the connection', { noteId, isConnected: false });
+    throw new KeptWhileDisconnected(noteId);
 }
 
 function applyInitialCaretVisibility(initialCaretVisibility) {
@@ -144,6 +153,7 @@ export async function actionDeselectNote() {
     if (!ModeContext.isEditing) {
         throw new Error('Cannot deselect note: not currently editing');
     }
+    refuseLeavingWhileDisconnected(noteId);
 
     const noteElement = getNoteElementIfPresent(noteId);
     let viewportHold = null;
@@ -206,6 +216,7 @@ export async function actionSaveAndExitEditingWithoutRefreshing() {
     if (!noteId) {
         throw new Error('Cannot save and exit editing locally: currentNoteId is missing');
     }
+    refuseLeavingWhileDisconnected(noteId);
 
     await actionSaveNote(noteId);
     const noteElement = getNoteElementIfPresent(noteId);
@@ -301,6 +312,7 @@ export async function actionSwitchNotes(newNoteId, options) {
         Logger.logDebug('Already on this note, not switching', { noteId: newNoteId });
         return;
 	    }
+    refuseLeavingWhileDisconnected(currentNoteId);
 
     // Keep the clicked note (and so the clicked text) under the pointer while
     // the note being left saves, closes its tag bar, and re-renders above it.

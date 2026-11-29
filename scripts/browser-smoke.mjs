@@ -35,6 +35,7 @@ import {SHARED_AI_CHAT_SCRIPT, SHARED_AI_CHAT_SUITE, checkSharedAiChat} from './
 import {checkListEdges} from './browser-list-edge-regressions.mjs';
 import {checkClickWhileEditing} from './browser-click-while-editing-regressions.mjs';
 import {checkLeaving} from './browser-leaving-regressions.mjs';
+import {checkConnectionDrop} from './browser-connection-drop-regressions.mjs';
 import {checkLinkDrop} from './browser-link-drop-regressions.mjs';
 import {checkMarkdownExport} from './browser-markdown-export-regressions.mjs';
 import {checkSortedTabs} from './browser-sorted-tab-regressions.mjs';
@@ -184,7 +185,14 @@ if (process.env.BROWSER_TEST_SUITE === SHARED_AI_CHAT_SUITE) {
   env.METALIST_SCRIPTED_AI = resolve(SHARED_AI_CHAT_SCRIPT);
 }
 let logs = '';  // shockharness: ignore[STATE001] reason="single-threaded Node: the server output callbacks and the run share one event loop"
-const server = spawn(resolve(python), ['serve_namespace.py','--namespace','default','--port',String(port)], {env, stdio:['ignore','pipe','pipe']});
+function startServer() {
+  const child = spawn(resolve(python), ['serve_namespace.py','--namespace','default','--port',String(port)], {env, stdio:['ignore','pipe','pipe']});
+  child.stdout.on('data', chunk => { logs += chunk; });
+  child.stderr.on('data', chunk => { logs += chunk; });
+  return child;
+}
+// The one server, replaced only when a suite restarts it (restartServer).
+const servers = [startServer()];
 // The tab changes the page sent outside any turn (browser-app-idle.mjs says each in the
 // console), each once, without the time it was said at.
 const OUTSIDE_TURN_MARK = 'TAB-CHANGE-OUTSIDE-TURN ';
@@ -195,25 +203,33 @@ function tabChangesOutsideTurns(diagnostics) {
 }
 
 // Ctrl-C or a kill skips the `finally` below: the server still stops.
-stopChildrenOnExitSignals([server]);
-server.stdout.on('data', chunk => { logs += chunk; });
-server.stderr.on('data', chunk => { logs += chunk; });
-let browser;
-const browserDiagnostics = [];  // shockharness: ignore[STATE001] reason="single-threaded Node: the page event callbacks and the run share one event loop"
-try {
-  let ready = false;
+stopChildrenOnExitSignals(servers);
+
+async function waitUntilServerReady() {
   for (let count=0; count<(isScaleSuite ? SCALE_READINESS_TRIES : READINESS_TRIES); count++) {
-    if (server.exitCode !== null) throw new Error(`Server exited: ${logs}`);
+    if (servers[0].exitCode !== null) throw new Error(`Server exited: ${logs}`);
     let response = null;
     try { response = await fetch(`${origin}/api2/auth/status`, {headers:{"X-Metalist-Tab-Id":"smoke-readiness"}}); }
     catch (error) { if (!(error instanceof TypeError)) throw error; if (error.cause?.code !== 'ECONNREFUSED') throw error; }
     if (response !== null) {
-      if (response.ok) {ready=true; break;}
+      if (response.ok) return true;
       throw new Error(`Readiness failed: ${response.status} ${await response.text()}`);
     }
     await delay(READINESS_TRY_MS);
   }
-  assert(ready, 'Server did not become ready');
+  return false;
+}
+
+// A restart, as an update's: the server stops, and a new one starts on the same vault and port.
+async function restartServer() {
+  await stopAndWait(servers[0], SERVER_STOP_GRACE_MS);
+  servers[0] = startServer();
+  assert(await waitUntilServerReady(), 'Server did not become ready after its restart');
+}
+let browser;
+const browserDiagnostics = [];  // shockharness: ignore[STATE001] reason="single-threaded Node: the page event callbacks and the run share one event loop"
+try {
+  assert(await waitUntilServerReady(), 'Server did not become ready');
   const browserName = process.env.BROWSER_TEST_BROWSER;
   assert(['chrome', 'firefox'].includes(browserName), 'BROWSER_TEST_BROWSER must be chrome or firefox');
   const browserDriver = process.env.BROWSER_TEST_DRIVER_MODULE
@@ -322,6 +338,10 @@ try {
     await checkLeaving(page);
     assert.deepEqual(errors, []);
     console.log(`PASS leaving the page regressions in ${await browser.version()}`);
+  } else if (process.env.BROWSER_TEST_SUITE === 'connection-drop') {
+    await checkConnectionDrop(page, restartServer);
+    assert.deepEqual(errors, []);
+    console.log(`PASS connection drop regressions in ${await browser.version()}`);
   } else if (process.env.BROWSER_TEST_SUITE === 'list-edges') {
     await checkListEdges(page);
     assert.deepEqual(errors, []);
@@ -1151,7 +1171,7 @@ try {
 } finally {
   if (browser) await closeBrowser(browser);
   // Fully exited before its folder goes: a server still stopping could write there again.
-  await stopAndWait(server, SERVER_STOP_GRACE_MS);
+  await stopAndWait(servers[0], SERVER_STOP_GRACE_MS);
 }
 // Only a passing run gets here: a failure was rethrown above.
 await removeRunFolder(directory, RUN_FOLDER_PREFIX);

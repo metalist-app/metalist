@@ -6,7 +6,6 @@ import { parseDecimalInteger } from './decimal-integer.js';
 import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
 import { Auth } from './auth.js';
 import { classifyApiFailure } from './api-failure-classification-service.js';
-import { clearEditingStateForDisconnect } from './disconnect-editing-state-service.js';
 import { MS_PER_SECOND } from './time-units.js';
 import { FloatingMessages } from './floating-messages.js';
 
@@ -37,6 +36,13 @@ function _isRestoreTransitionActive() {
         return false;
     }
     return true;
+}
+
+// The text of the note being edited, in the list or a floating window.
+function isEditedNoteText(element) {
+    if (!ModeContext.isEditing) return false;
+    const note = element.closest('.note');
+    return note !== null && note.dataset.noteId === ModeContext.currentNoteId;
 }
 
 export const ErrorHandler = {
@@ -125,9 +131,11 @@ export const ErrorHandler = {
     },
     
     /**
-     * Handle successful connection - replace the connection card with "Reconnected"
+     * Handle successful connection - replace the connection card with "Reconnected".
+     * Whether the connection had been lost.
      */
     handleConnectionRestored() {
+        const wasLost = [!ModeContext.isConnected, ModeContext.connectionErrorBannerVisible].includes(true);
         // Only process if we were actually disconnected
         if (!ModeContext.isConnected || ModeContext.connectionErrorBannerVisible) {
             console.log('[ErrorHandler] Connection restored');
@@ -152,15 +160,16 @@ export const ErrorHandler = {
             }
         }
         // If already connected, do nothing silently
+        return wasLost;
     },
     
     /**
-     * Disable all contenteditable elements when disconnected
+     * Disable the notes' text while disconnected. The note being edited stays open and editable,
+     * with its text: it is sent once the server answers again (reconnect-save-service.js).
      */
     disableEditingUI() {
-        // Find all potentially editable elements (both active and inactive)
-        const editableElements = document.querySelectorAll('.note-content');
-        
+        const editableElements = [...document.querySelectorAll('.note-content')].filter(element => !isEditedNoteText(element));
+
         editableElements.forEach(element => {
             // Save original state
             if (element.getAttribute('contenteditable') === 'true') {
@@ -174,12 +183,6 @@ export const ErrorHandler = {
             element.style.opacity = '0.7';
             element.style.pointerEvents = 'none'; // Prevent any interaction
         });
-        
-        // Exit edit mode immediately without server calls if currently editing.
-        // currentContent can still be null while note selection awaits its first refresh.
-        if (clearEditingStateForDisconnect(ModeContext)) {
-            console.log('[ErrorHandler] Force-exited edit mode due to disconnection');
-        }
     },
     
     /**
