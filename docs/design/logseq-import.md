@@ -24,13 +24,15 @@ A Logseq graph's Markdown files (the file-based graph; the database version, in 
 | `![x](../assets/a.png){:height 80, :width 120}` | The image, stored as a file and shown; Logseq's size marks are dropped |
 | `id::`, `alias::`, `title::` | Used for links and names, not tags |
 | Flashcard, PDF-highlight, template, `public::`, `icon::`, `filters::` properties | Left out (Logseq's own bookkeeping) |
-| `TODO`, `DOING`, `DONE`, `LATER`, `NOW`… , `SCHEDULED:`, `DEADLINE:`, `[#A]` | Kept as text (§9 item 3, proposed: plain text) |
+| `TODO`, `LATER`, `NOW`, `DOING`, `WAITING`, `IN-PROGRESS` | `@todo`, the word leaving the text (the maintainer, 2026-11-29) |
+| `DONE` | `@done`, the word leaving the text |
+| `CANCELED`, `SCHEDULED:`, `DEADLINE:`, `[#A]` | Kept as text (MetaList has no canceled task) |
 | `{{query …}}`, `#+BEGIN_QUERY` | Kept as text |
 | `[[Page]]` for a page with no file (Logseq makes one by linking) | Stays as written |
 
 Everything else follows the other folder imports: the Write as choice (rich text, or Markdown tagged `@markdown`; there is no split to choose: the blocks are the notes), Changed since, importing again, the prefix folder, images compressed or not, the source tag `imported:source=logseq:at=…`, root notes after the list's last one in the file list's order (`journals/` then `pages/`, each A to Z).
 
-The Summary counts pages and journal days and the notes they become, and says what appears differently: task markers and queries kept as text, links to pages that aren't in the graph.
+The Summary counts pages and journal days and the notes they become, and says what appears differently: canceled tasks and queries kept as text, links to pages that aren't in the graph.
 
 ## Code and tests
 
@@ -42,6 +44,6 @@ The Summary counts pages and journal days and the notes they become, and says wh
 ## Open (for the maintainer)
 
 1. **Folders.** Journal days go in `journals/` under the import's folder; pages go in the import's folder itself, not in `pages/` (a folder every page would share). Namespaced pages (`Projects/Garden`) keep the name, with no folder of their own. Should namespaces become folders?
-2. **Task markers** stay as text (§9 item 3's proposal). MetaList has `@todo` and `@done`: should `TODO`/`LATER`/`NOW` become `@todo` and `DONE` `@done`?
+2. ~~Task markers~~ **Decided 2026-11-29 (the maintainer):** open tasks are `@todo`, done ones `@done`.
 3. **The Markdown step's title** still reads "How should your Markdown files come in?" for a graph.
 4. **Whiteboards and drawings** (`whiteboards/*.edn`, `draws/*.excalidraw`) are not imported; a drawing a page shows is stored as a file.

@@ -428,7 +428,7 @@ class CmdPreviewImport(QueryCommand):
             "filesWithCommentsCount": sum(1 for finding in findings if finding.has_comments),
             "blockIdCount": sum(finding.block_id_count for finding in findings),
             "calloutCount": sum(finding.callout_count for finding in findings),
-            # A Logseq graph's task markers and queries, which stay as text.
+            # A Logseq graph's canceled tasks and queries, which stay as text.
             "taskMarkerCount": sum(finding.task_marker_count for finding in findings),
             "queryCount": sum(finding.query_count for finding in findings),
             "missingLinkCount": sum(1 for item in resolved if _stays_as_written(item, _standing_notes(plan.planned, before))),
@@ -858,7 +858,7 @@ class CmdPreviewFolderOfFiles(QueryCommand):
             "filesWithCommentsCount": sum(1 for finding in findings if finding.has_comments),
             "blockIdCount": sum(finding.block_id_count for finding in findings),
             "calloutCount": sum(finding.callout_count for finding in findings),
-            # A Logseq graph's task markers and queries, which stay as text.
+            # A Logseq graph's canceled tasks and queries, which stay as text.
             "taskMarkerCount": sum(finding.task_marker_count for finding in findings),
             "queryCount": sum(finding.query_count for finding in findings),
             "missingLinkCount": sum(1 for item in resolved if _stays_as_written(item, _standing_notes(plan.planned, before))),

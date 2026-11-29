@@ -138,14 +138,21 @@ def test_block_properties_shape_the_note() -> None:
     assert planned.findings.unread_keys == ["card-ease-factor"]
 
 
-def test_tasks_dates_and_queries_stay_as_text_and_are_counted() -> None:
-    planned = plan("pages/p.md", "- TODO call [#A]\n  SCHEDULED: <2024-01-15 Mon>\n- DONE ship\n- {{query (todo now)}}\n", content_format=CONTENT_RICH)
-    call, ship, query = planned.root.children
-    assert call.content_html == "TODO call [#A]<br>\nSCHEDULED: &lt;2024-01-15 Mon&gt;"
-    assert call.tags == ()
-    assert text(ship) == "DONE ship"
+def test_tasks_are_metalist_tasks_and_dates_and_queries_stay_as_text() -> None:
+    planned = plan("pages/p.md", (
+        "- TODO call [#A]\n  SCHEDULED: <2024-01-15 Mon>\n- DONE ship\n- LATER read\n- NOW\n"
+        "- CANCELED trip\n- TODOS are words\n- {{query (todo now)}}\n"
+    ), content_format=CONTENT_RICH)
+    call, ship, read, now, trip, words, query = planned.root.children
+    assert call.content_html == "call [#A]<br>\nSCHEDULED: &lt;2024-01-15 Mon&gt;"
+    assert call.tags == ("@todo",)
+    assert (text(ship), ship.tags) == ("ship", ("@done",))
+    assert (text(read), read.tags) == ("read", ("@todo",))
+    assert now.tags == ("@todo",)
+    assert (text(trip), trip.tags) == ("CANCELED trip", ())
+    assert (text(words), words.tags) == ("TODOS are words", ())
     assert text(query) == "{{query (todo now)}}"
-    assert (planned.findings.task_marker_count, planned.findings.query_count) == (2, 1)
+    assert (planned.findings.task_marker_count, planned.findings.query_count) == (1, 1)
 
 
 def test_a_tag_in_brackets_is_written_as_the_tag() -> None:
@@ -258,7 +265,7 @@ def test_the_summary_counts_what_the_import_writes(tmp_path: Path, note_store: N
     before = len(note_store.list_note_ids())
     import_graph(tmp_path, content_format=CONTENT_RICH)
     assert len(note_store.list_note_ids()) - before == preview["noteCount"]
-    assert (preview["fileCount"], preview["taskMarkerCount"], preview["missingLinkCount"]) == (4, 1, 1)
+    assert (preview["fileCount"], preview["taskMarkerCount"], preview["missingLinkCount"]) == (4, 0, 1)
     assert (preview["attachmentCount"], preview["unusedAttachmentCount"]) == (1, 1)
 
 

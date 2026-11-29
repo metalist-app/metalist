@@ -3,8 +3,9 @@ each page and journal day a root note titled with its name (a day as the graph t
 that day), each block a note under it in order, nested as indented. `tags::` are tags, other
 properties tag values; `collapsed:: true` writes the note folded; `#tag` and `#[[a tag]]` tag
 their block and stay in its text. `[[Page]]`, `((block))` and `{{embed …}}` become MetaList's
-references once every note has its id (links.py's tokens). Task markers (TODO, DONE…),
-scheduled and deadline dates and queries stay as text (§3; §9 item 3), counted for the summary."""
+references once every note has its id (links.py's tokens). An open task is @todo and a done one
+@done (§9 item 3, the maintainer 2026-11-29); a canceled one, scheduled and deadline dates and
+queries stay as text, counted for the summary."""
 
 from __future__ import annotations
 
@@ -37,6 +38,7 @@ from app.services.obsidian_import.tree import (
     HEADING_TAG,
     MARKDOWN_TAG,
     NUMBERED_TAG,
+    TASK_TAGS,
     NoteNode,
     block_anchor,
 )
@@ -88,7 +90,12 @@ _TAG_PAGE_RE = re.compile(r"(?:(?<=\s)|^)#\[\[(?P<name>[^\]]+)\]\]")
 _TAG_RE = re.compile(r"(?:(?<=\s)|^)#(?P<name>[^\s#+\[\]()\{\},.;:!?\"'][^\s#\[\]()\{\},;!?\"']*)")
 # Logseq's image size after an image: `![x](../assets/a.png){:height 300, :width 400}`.
 _IMAGE_SIZE_RE = re.compile(r"(?<=\))\{:[^}]*\}")
-_TASK_MARKER_RE = re.compile(r"^(?:TODO|DOING|DONE|LATER|NOW|WAITING|WAIT|CANCELED|CANCELLED|IN-PROGRESS)(?:\s|$)")
+# A task's marker opens its block: an open one is MetaList's @todo, a finished one @done (the
+# maintainer, 2026-11-29), the word leaving the text. A canceled task has no MetaList match and
+# keeps its marker as text, counted for the summary.
+_TASK_MARKER_RE = re.compile(r"^(?P<marker>TODO|DOING|DONE|LATER|NOW|WAITING|WAIT|CANCELED|CANCELLED|IN-PROGRESS)(?:[ \t]+|$)")
+_OPEN_TASK_MARKERS = frozenset({"TODO", "DOING", "LATER", "NOW", "WAITING", "WAIT", "IN-PROGRESS"})
+_DONE_TASK_MARKER = "DONE"
 _QUERY_RE = re.compile(r"\{\{query\b|^#\+BEGIN_QUERY\b", re.MULTILINE | re.IGNORECASE)
 # A tag value needs quotes when it holds what a bare value can't (docs/design/tag-properties.md, Quoted values).
 _BARE_VALUE_RE = re.compile(r"^[^\s:,\"\\><=\[\]{}()*|;~`]+$")
@@ -222,12 +229,20 @@ def _is_kept(block: OutlineBlock) -> bool:
 
 def _block_note(block: OutlineBlock, page: _Page, *, content_format: str) -> NoteNode:
     text = _IMAGE_SIZE_RE.sub("", block.text)
-    if _TASK_MARKER_RE.match(text) is not None:
+    task_tags: List[str] = []
+    marker = _TASK_MARKER_RE.match(text)
+    if marker is not None and marker.group("marker") in _OPEN_TASK_MARKERS:
+        task_tags.append(TASK_TAGS[block_kinds.TASK_TODO])
+        text = text[marker.end():]
+    elif marker is not None and marker.group("marker") == _DONE_TASK_MARKER:
+        task_tags.append(TASK_TAGS[block_kinds.TASK_DONE])
+        text = text[marker.end():]
+    elif marker is not None:
         page.task_marker_count += 1
     page.query_count += len(_QUERY_RE.findall(text))
     inline_tags: List[str] = []
     lines = _tokenized(text.split("\n"), page, inline_tags)
-    tags = [*_property_tags(block.properties, page), *inline_tags]
+    tags = [*task_tags, *_property_tags(block.properties, page), *inline_tags]
     is_heading = any(key == _HEADING_KEY and value.strip() != "" and value.strip().casefold() != "false"
                      for key, value in block.properties)
     heading = _ATX_HEADING_RE.match(lines[0])

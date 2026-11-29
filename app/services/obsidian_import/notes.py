@@ -93,7 +93,7 @@ class FileFindings:
     block_id_count: int
     # Callouts (`> [!note] …`), which come in as @quote notes or regions.
     callout_count: int
-    # A Logseq page's task markers (TODO, DONE…) and queries, which stay as text (§3).
+    # A Logseq page's canceled tasks and queries, which stay as text (§3).
     task_marker_count: int
     query_count: int
 
