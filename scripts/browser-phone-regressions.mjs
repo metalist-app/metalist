@@ -409,16 +409,23 @@ async function pageReport(page) {
   return Promise.race([asked, silent]);
 }
 
+// Before the wait for a screen gives up (30 s), the page's report goes to the log.
+const SCREEN_REPORT_AFTER_MS = 20000;
+
+async function logPageReport(page, screen) {
+  console.log(`The ${screen} screen has not shown after ${SCREEN_REPORT_AFTER_MS} ms. The page: ${await pageReport(page)}`);
+}
+
 async function waitForScreen(page, screen) {
-  const shown = page.waitForFunction(wanted => {
-    const others = ['folders', 'ai'].filter(name => name !== wanted);
-    const isOtherShown = others.some(name => document.body.classList.contains(`phone-screen-${name}`));
-    return !isOtherShown && (wanted === 'notes' || document.body.classList.contains(`phone-screen-${wanted}`));
-  }, {}, screen);
-  const outcome = await shown.then(() => null, error => error);
-  if (outcome !== null && outcome.name !== 'TimeoutError') throw outcome;
-  if (outcome !== null) {
-    throw new Error(`The ${screen} screen never showed. The page: ${await pageReport(page)}`, {cause: outcome});
+  const report = setTimeout(() => { void logPageReport(page, screen); }, SCREEN_REPORT_AFTER_MS);
+  try {
+    await page.waitForFunction(wanted => {
+      const others = ['folders', 'ai'].filter(name => name !== wanted);
+      const isOtherShown = others.some(name => document.body.classList.contains(`phone-screen-${name}`));
+      return !isOtherShown && (wanted === 'notes' || document.body.classList.contains(`phone-screen-${wanted}`));
+    }, {}, screen);
+  } finally {
+    clearTimeout(report);
   }
   await waitQuiet(page);
   // The slide's end (250 ms, or at once with Reduce Motion).
