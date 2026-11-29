@@ -127,6 +127,8 @@ export const CONFIG = {
             SERVER_CODE: `${API_AUTH_BASE}/app-update/server-code`,
             STATUS: `${API_AUTH_BASE}/status`,
             LOGIN: `${API_AUTH_BASE}/login`,
+            // The vault's public key settings, for a page that derives its key (vault-key.js).
+            KEY_SETTINGS: `${API_AUTH_BASE}/key-settings`,
             LOGIN_NAMESPACES: {
                 LIST: `${API_AUTH_BASE}/login-namespaces`,
                 OPEN: `${API_AUTH_BASE}/login-namespaces/open`,

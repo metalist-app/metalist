@@ -1,3 +1,4 @@
+import { pagePasswordRequests } from './password-requests.js';
 import { isServerErrorStatus } from './http-status.js';
 import { ApplicationState } from './application-state.js';
 import { HttpRequestError, rethrowUnexpectedError } from './expected-errors.js';
@@ -740,10 +741,12 @@ export const Auth = {
             throw new Error('This vault has a password already');
         }
         await this.runPasswordChange(async () => {
-            const response = await fetch(CONFIG.API.AUTH.SETTINGS.PASSWORD.CREATE, {
-                method: 'POST',
+            // The password itself, or what this page derived from it (password-requests.js).
+            const request = await pagePasswordRequests().create(password, true);
+            const response = await fetch(request.url, {
+                method: request.method,
                 headers: buildSessionHeaders(true),
-                body: JSON.stringify({ password, keeps_window_logged_in: true }),
+                body: JSON.stringify(request.body),
             });
             const answer = await readPasswordOperationResponse(response);
             if (answer.hydrationRequired !== true) {
@@ -867,15 +870,18 @@ export const Auth = {
         this._setLoginSubmitBusy(true);
         beginStartupTiming('checking the password');
 
+        // The password itself, or the vault's key this page derives from it, where the password
+        // must not leave the device (password-requests.js).
+        const request = await pagePasswordRequests().login(password);
         let response;
         try {
-            response = await fetch(CONFIG.API.AUTH.LOGIN, {
-                method: 'POST',
+            response = await fetch(request.url, {
+                method: request.method,
                 headers: {
                     'Content-Type': 'application/json',
                     'X-Metalist-Tab-Id': getRequiredTabId(),
                 },
-                body: JSON.stringify({ password })
+                body: JSON.stringify(request.body)
             });
         } catch (error) {
             rethrowUnexpectedError(error);

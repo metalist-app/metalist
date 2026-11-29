@@ -2,7 +2,7 @@
 
 **Status:** Future plan, a prerequisite for the hosted service (not for the personal install). The design is the maintainer's, confirmed and filed 2026-11-28. Not urgent before the hosted control plane exists (`docs/future-plans/free-accounts.md` §8). Listed with the hosting launch blockers.
 
-**The server's half is built (2026-11-29, the maintainer's go-ahead the same day); the browser's half is not.** §6 says what was built and what was decided on the way.
+**Built 2026-11-29 (the maintainer's go-ahead the same day), both halves, for the hosted profile.** §6 is the server's half and what was decided on the way; §7 the browser's. Still to do before hosted launches: measure the settings on a real phone (§5), and the open points at the end of §6 and §7.
 
 ---
 
@@ -65,7 +65,23 @@ On hosted, **the vault password never leaves the user's device.** The browser de
 **Still open:**
 
 - **The same protocol in every profile?** (§5, proposed.) The server takes keys in every profile; the browser's half decides who uses them. Nothing forces the answer yet.
-- **Argon2id in the browser** (§3 item 2): which library, vendored and pinned, and the page's script policy if it is WebAssembly (`'wasm-unsafe-eval'`). Then the sign-in page and the three password dialogs.
 - **The settings on phones** (§5): still to measure on a real phone.
 - **Restore over a vault with a password** (`target_password`): not changed. Restore is refused on `hosted`.
 - **`key_wrappers`** (§4, last point): not touched; the recovery key and passkeys come with it.
+
+## 7. Built 2026-11-29: the browser's half
+
+- **Argon2id in the page:** hash-wasm 4.13.0 (the maintainer's choice the same day, over a pure JavaScript one that needs no WebAssembly but is several times slower). Only its Argon2 file is shipped, vendored and pinned like the rest (`app/static/js/vendor/hash-wasm-argon2-4.13.0.min.js`, `docs/security/vendor-manifest.json`, `docs/security/supply-chain.md`). Its answers are the server's, byte for byte, including for text outside ASCII (`tests/unit/vault_key.test.mjs` holds the server's answers). The password goes in as its UTF-8 bytes exactly as typed: the server derives from the same bytes.
+- **The script policy:** WebAssembly must be allowed by name (`'wasm-unsafe-eval'`, which does not allow `eval`). Only a server whose page derives keys sends it (`derives_keys_in_the_browser`, hosted today; `app/security/http_headers.py`); everywhere else the policy is unchanged.
+- **Who derives:** the page, where its server is `hosted` (`derivesVaultKey`, `deployment-profile.js`). Elsewhere the page sends the password as before.
+- **The four requests** (`password-requests.js`): sign-in, and setting, changing and removing the password. Where the page derives, each goes to its `/key` route with keys; `vault-key.js` reads the vault's settings (checked before use), derives the key, and for a new password makes two salts and derives the verifier and the key. The sign-in page and the password dialogs call these and nothing else builds such a request.
+- **The page refuses a weak new password itself** where it derives, with the server's limits and words (12 to 72 characters, zxcvbn score 4), before anything is derived or sent: the server never sees the password, so it cannot.
+- **Tried in a browser on a hosted vault:** Add Password, a wrong and a right sign-in, a weak and a good Change Password. Every request carried keys only, and no password was in any log.
+- **Timing:** about 150 ms a derivation on the maintainer's Mac (64 MiB, 3 passes). A sign-in is one derivation; a new password two; a change three.
+
+**Still open:**
+
+- **A real phone** (§5): not measured.
+- **Remove Password on hosted:** the dialog works with a key, but the plan says hosted never has plaintext vaults (`deployment-profiles.md` §3 item 2), so the command should probably not be offered there. Not decided.
+- **The first password on hosted:** a new hosted vault starts without one, as everywhere. Who sets it, and when, belongs with the account's first sign-in.
+- **The new vault walkthrough** sets its password through the same requests (`Auth.setPasswordKeepingThisWindow`), so it derives too; not tried in a browser on hosted.

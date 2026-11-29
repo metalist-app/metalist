@@ -94,7 +94,9 @@ from app.api.transactions import one_step_read_route, transactional_route
 from app.config import API_PREFIX, TEST_MODE, V1_API_PREFIX
 from app.services.agent.scripted_inference import scripted_ai_script_path
 from app.services.native_folder_picker import answered_file_pick, answered_folder_pick
-from app.deployment_profile import backup_reminder_default, deployment_profile, refuse_test_mode_when_hosted
+from app.deployment_profile import (
+    backup_reminder_default, deployment_profile, derives_keys_in_the_browser, refuse_test_mode_when_hosted,
+)
 from app.security.shell_execution import refuse_shell_on_hosted
 from app.services.tokens import token_service
 from .models.database import SafeSession
@@ -616,6 +618,7 @@ async def add_security_headers(request: Request, call_next):
     apply_security_headers(
         response=response, nonce=nonce, is_static_file=request.url.path.startswith(STATIC_URL_PREFIX),
         extra_connect_sources=own_host_on_any_port(scheme=request.url.scheme, hostname=request.url.hostname),
+        compiles_webassembly=derives_keys_in_the_browser(),
     )
     return response
 

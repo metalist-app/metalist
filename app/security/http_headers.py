@@ -29,15 +29,26 @@ def own_host_on_any_port(*, scheme: str, hostname: str | None) -> tuple[str, ...
     return (f"{scheme}://{normalized}:*",)
 
 
-def build_content_security_policy(*, nonce: str, extra_connect_sources: tuple[str, ...]) -> str:
+def build_content_security_policy(
+    *, nonce: str, extra_connect_sources: tuple[str, ...], compiles_webassembly: bool,
+) -> str:
     if not isinstance(nonce, str) or _CSP_NONCE_PATTERN.fullmatch(nonce) is None:
         raise ValueError("CSP nonce must be a 32-character URL-safe token")
     if not isinstance(extra_connect_sources, tuple):
         raise TypeError("extra_connect_sources must be a tuple")
+    if not isinstance(compiles_webassembly, bool):
+        raise TypeError("compiles_webassembly must be a bool")
     connect_sources = " ".join(("'self' data: blob:", *extra_connect_sources))
+    # Where the page derives the vault's key itself (the hosted service: the password never
+    # leaves the device), its Argon2id is WebAssembly, which a script policy must allow by name.
+    # It lets the page's own scripts compile WebAssembly; it does not allow eval. Elsewhere the
+    # policy stays without it.
+    script_sources = f"'self' 'nonce-{nonce}'"
+    if compiles_webassembly:
+        script_sources = f"{script_sources} 'wasm-unsafe-eval'"
     directives = (
         "default-src 'self'",
-        f"script-src 'self' 'nonce-{nonce}'",
+        f"script-src {script_sources}",
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
         "media-src 'self' data: blob:",
@@ -59,11 +70,12 @@ def build_content_security_policy(*, nonce: str, extra_connect_sources: tuple[st
 # downloads none of them. Every other answer is never stored.
 def apply_security_headers(
     *, response: Response, nonce: str, is_static_file: bool, extra_connect_sources: tuple[str, ...],
+    compiles_webassembly: bool,
 ) -> None:
     if not isinstance(response, Response):
         raise TypeError("response must be a Starlette Response")
     response.headers["Content-Security-Policy"] = build_content_security_policy(
-        nonce=nonce, extra_connect_sources=extra_connect_sources,
+        nonce=nonce, extra_connect_sources=extra_connect_sources, compiles_webassembly=compiles_webassembly,
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"

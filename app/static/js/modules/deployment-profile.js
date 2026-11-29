@@ -41,6 +41,13 @@ export function hasNativeFolderDialog(deployment) {
     return deployment === DEPLOYMENTS.PERSONAL;
 }
 
+/** On the hosted service a vault's password never leaves the device: the page derives the
+ * vault's key and sends that (docs/future-plans/browser-derives-vault-key.md; the server's
+ * derives_keys_in_the_browser decides the same, and allows the page its WebAssembly). */
+export function derivesVaultKey(deployment) {
+    return deployment === DEPLOYMENTS.HOSTED;
+}
+
 /** On the hosted service the server is the operator's (deployment-profiles.md §4): a vault's
  * ports and sharing, and the memory view that holds every write while it measures, are not shown. */
 export function hasServersOwnControls(deployment) {

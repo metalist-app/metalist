@@ -150,6 +150,15 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: the collapsed note opens and the linked note comes into sight. A link to a note that was not exported is plain text.
 
+## The hosted profile (before the hosted service launches, not for a personal release)
+
+1. **A hosted vault in a browser:** start one from an empty folder (`METALIST_DEPLOYMENT=hosted METALIST_DATA_DIRECTORY=<folder> metalist --vault default --port <port>`), open it, Add Password…, sign in, Change Password….
+
+   Expected: each works; in the browser's network panel the requests go to `/login/key` and `/password/…/key` and hold long hexadecimal values, never the password. A weak new password is refused by the page.
+2. **On a real phone:** sign in to that vault.
+
+   Expected: the wait after pressing Log In is short enough to live with (it is the key being derived on the phone). Not measured yet.
+
 ## A folder of text files
 
 1. **`.txt` files alone:** Import… → Any folder, choose a folder holding only `.txt` files (a few paragraphs each), go on to the screen "How should your text files come in?", import with what is chosen.

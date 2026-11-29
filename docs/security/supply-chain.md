@@ -84,7 +84,10 @@ Each bundle was compared with an npm archive whose registry integrity digest was
 | dompurify | 3.4.17 | `cd37898f9782adf54820c413191b5691803f0f137c799d6edcfd38523b4c2c31` |
 | mermaid | 11.16.1 | `18327bef70d96fb505fe7287d9f6a7362ebf07ff6576ddfaffb1a06f3e1a2954` |
 | zxcvbn | 4.4.2 | `f42c651f40506acb6b662490f338dd47a5951d3312039c4ab8fe5090484f351a` |
+| hash-wasm (its Argon2 file only) | 4.13.0 | `acfe11b015852f593aaddc51116f71dc7850e4551e6b34d42c1f88cf39635f03` |
 | @excalidraw/excalidraw (built bundle) | 0.18.1 | `98d0fb0b56f3a2b061d643d8040918e09e0ba72ad4208c5d25ff2e43e15b3946` |
+
+hash-wasm was added on 2026-11-29 (the maintainer's choice, over a pure JavaScript Argon2id that needs no WebAssembly but is several times slower): the page derives the vault's key with it where the password must not leave the device (`docs/future-plans/browser-derives-vault-key.md`). Only `dist/argon2.umd.min.js` is shipped. It holds its WebAssembly inside itself and calls nothing but `WebAssembly.compile` and `WebAssembly.instantiate` (no network, no `eval`); its Argon2id was checked against the server's (`argon2-cffi`) on the same inputs, byte for byte (`tests/unit/vault_key.test.mjs`). Compiling WebAssembly needs `'wasm-unsafe-eval'` in the page's script policy, which only a deployment that derives keys in the browser gets (`app/security/http_headers.py`).
 
 markdown-it was removed on 2026-10-17: no page loaded it, and the browser renderer that used it had no caller (`docs/security/html-sinks.md`).
 

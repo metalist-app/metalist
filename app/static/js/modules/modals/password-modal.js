@@ -1,3 +1,4 @@
+import { pagePasswordRequests } from '../password-requests.js';
 import { ApplicationState } from '../application-state.js';
 import { HttpRequestError, UserInputRejected, rethrowUnexpectedError } from '../expected-errors.js';
 /** Three explicit password-management modals backed by shared behavior. */
@@ -813,39 +814,33 @@ class PasswordOperationModal extends BaseModal {
      * Submit password operation to server
      */
     async submitPasswordOperation(mode, formData) {
-        let endpoint, body, method;
-        
+        // Each carries the password itself, or what this page derived from it where the password
+        // must not leave the device (password-requests.js).
+        const requests = pagePasswordRequests();
+        let request;
+
         switch (mode) {
             case 'create':
-                endpoint = this.apiEndpoints.create;
                 // Add Password reloads into the login (the new vault wizard keeps the window).
-                body = { password: formData.newPassword, keeps_window_logged_in: false };
-                method = 'POST';
+                request = await requests.create(formData.newPassword, false);
                 break;
-                
+
             case 'change':
-                endpoint = this.apiEndpoints.change;
-                body = { 
-                    current_password: formData.currentPassword,
-                    new_password: formData.newPassword
-                };
-                method = 'PUT';
+                request = await requests.change(formData.currentPassword, formData.newPassword);
                 break;
-                
+
             case 'remove':
-                endpoint = this.apiEndpoints.remove;
-                body = { current_password: formData.currentPassword };
-                method = 'DELETE';
+                request = await requests.remove(formData.currentPassword);
                 break;
-                
+
             default:
                 throw new Error(`Unknown password operation mode: ${mode}`);
         }
-        
-        const response = await fetch(endpoint, {
-            method,
+
+        const response = await fetch(request.url, {
+            method: request.method,
             headers: buildSessionHeaders(true),
-            body: JSON.stringify(body)
+            body: JSON.stringify(request.body)
         });
         
         return readPasswordOperationResponse(response);

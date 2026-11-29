@@ -15,7 +15,8 @@ test('encrypted login checks the password before anything moves, then completes 
 
     const loginSource = source.slice(loginStart, loginEnd);
     const busyIndex = loginSource.indexOf('this._setLoginSubmitBusy(true);');
-    const loginRequestIndex = loginSource.indexOf('fetch(CONFIG.API.AUTH.LOGIN');
+    // The request, with the key derived for it where the page derives (password-requests.js).
+    const loginRequestIndex = loginSource.indexOf('pagePasswordRequests().login(password)');
     const progressFlowIndex = loginSource.indexOf('await this._runHydrationFlow();');
 
     assert.ok(busyIndex >= 0);

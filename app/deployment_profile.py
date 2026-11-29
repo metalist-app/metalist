@@ -73,6 +73,12 @@ def refuse_servers_own_controls_when_hosted() -> None:
         raise InputRejected("The hosted service looks after this, so it is not available here")
 
 
+def derives_keys_in_the_browser() -> bool:
+    """Whether the page derives the vault's key itself and sends that, never the password: on
+    the hosted service (deployment-profile.js, derivesVaultKey, decides the same on the page)."""
+    return is_hosted()
+
+
 def refuse_passwords_when_hosted() -> None:
     """On the hosted service a vault's password never leaves the person's device
     (docs/future-plans/browser-derives-vault-key.md): the browser derives the vault's key and
