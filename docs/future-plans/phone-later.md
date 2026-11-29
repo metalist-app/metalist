@@ -6,8 +6,7 @@ The phone prototype is built ([docs/ui/phone.md](../ui/phone.md)); these were le
 app on a smaller screen, and its §7 keeps what is still for later.
 
 - **Not checked on a real phone yet:** back in the home-screen app (iOS may give a standalone web
-  app no back swipe; if so, a small ‹ in the search bar), and whether the keyboard covers Save in
-  capture.
+  app no back swipe; if so, a small ‹ in the search bar).
 - **First load is slow on a phone:** before the password, the page fetches about 250 script files
   one at a time with caching off. Bundling or caching them would fix it.
 - **The tag pill switch:** replace or narrow; one is kept and the developer switch removed.

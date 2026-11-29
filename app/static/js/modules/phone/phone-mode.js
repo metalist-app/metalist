@@ -1,14 +1,11 @@
 import { ApplicationState } from '../application-state.js';
 import { CommandPalette } from '../command-palette/command-palette-controller.js';
-import { NotesAPI } from '../api-client.js';
 import { escapeHtml } from '../html-escape.js';
 import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
-import { actionRefreshAndMaybeSelect } from '../mode-manager/actions/ui-actions.js';
+import { createNoteAtTop } from '../mode-manager/actions/note-actions.js';
+import { actionExitSearchMode } from '../mode-manager/actions/search-actions.js';
 import { syncSearchInputValue } from '../mode-manager/services/search-input-service.js';
-import { getSearchSuggestionWindowDays } from '../mode-manager/services/search-suggestion-windows-service.js';
-import { sanitizeTags } from '../mode-manager/services/tag-bar-service.js';
-import { tokenEnd } from '../quoted-values.js';
 import {
     ROOT_SORT_MODES,
     baseRootSortMode,
@@ -20,7 +17,6 @@ import {
     FILE_FILTER_CHOICES, FILE_FILTER_KINDS, LINK_FILTER_CHOICES, fileFilterMenuLabel, isLinkFilterKind,
 } from '../mode-manager/services/file-filter-kinds.js';
 import { searchTermsOf, withoutSearchTerm } from './phone-search-terms.js';
-import { actionRowHtml } from '../modals/action-row.js';
 import { PHONE_MEDIA_QUERY } from '../phone-screen.js';
 import { declarePhoneLayout } from '../session-auth.js';
 import { phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/context-menu-events.js';
@@ -30,13 +26,7 @@ import { phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/con
 // does on the desktop; ☰ acts on the note being edited, with the desktop menu's own actions.
 
 const PHONE_CLASS = 'phone-layout';
-// A capture with no tags is tagged @inbox: a reserved meta tag (the maintainer, 2026-10-24),
-// not inherited by children (docs/ui/search-semantics.md), so search @inbox for what to sort.
-const EMPTY_CAPTURE_REASON = 'Write the note first.';
-const INBOX_TAG = '@inbox';
 const SHEET_MODAL = 'phoneSheet';
-const CAPTURE_MODAL = 'phoneCapture';
-const MAX_CAPTURE_SUGGESTIONS = 6;
 // A typed search counts as one step back once it has stopped changing for this long.
 const SEARCH_SETTLE_MS = 1000;
 
@@ -67,8 +57,6 @@ const phoneState = ApplicationState.createFields('phone-mode', {
     // The search the history entry on top records.
     historyQuery: null,
     settleTimer: null,
-    captureTags: [],
-    captureSuggestionSerial: 0,
 });
 
 function isPhone() {
@@ -305,163 +293,21 @@ function onSheetTap(event) {
     });
 }
 
-// --- Capture ---------------------------------------------------------------------------
+// --- Adding a note ---------------------------------------------------------------------
 
-function captureHtml() {
-    return `
-        <div class="modal-content phone-capture-content">
-            <h3>Capture</h3>
-            <textarea id="phone-capture-text" rows="5" aria-label="Note"></textarea>
-            <label for="phone-capture-tags" class="phone-capture-label">Tags (optional)</label>
-            <div class="phone-capture-tag-line">
-                <span class="phone-capture-tag-pills"></span>
-                <input id="phone-capture-tags" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
-            </div>
-            <div class="phone-capture-suggestions"></div>
-            ${actionRowHtml({
-                alternative: null,
-                cancel: { id: 'phone-capture-cancel', label: 'Cancel', disabled: false, attributes: [] },
-                main: {
-                    id: 'phone-capture-save', label: 'Save', disabled: true, attributes: [],
-                    isDestructive: false, isEnterAction: false, type: 'button',
-                },
-                rowClass: '',
-            })}
-        </div>`;
-}
-
-// Save is dimmed, and says why, until the note has text.
-function syncCaptureSave() {
-    const isEmpty = requireElement('phone-capture-text').value.trim() === '';
-    const save = requireElement('phone-capture-save');
-    save.disabled = isEmpty;
-    save.title = isEmpty ? EMPTY_CAPTURE_REASON : '';
-}
-
-function renderCaptureTags() {
-    const pills = requireElement('phone-capture').querySelector('.phone-capture-tag-pills');
-    pills.innerHTML = phoneState.captureTags.map((tag) => `<span class="phone-capture-tag-pill">${escapeHtml(tag)}</span>`).join('');
-}
-
-function addCaptureTag(tag) {
-    const clean = sanitizeTags(tag).trim();
-    if (clean !== '' && !phoneState.captureTags.includes(clean)) {
-        phoneState.captureTags = [...phoneState.captureTags, clean];
-    }
-    renderCaptureTags();
-}
-
-async function suggestCaptureTags(prefix) {
-    const suggestions = requireElement('phone-capture').querySelector('.phone-capture-suggestions');
-    phoneState.captureSuggestionSerial += 1;
-    const serial = phoneState.captureSuggestionSerial;
-    if (prefix === '') {
-        suggestions.innerHTML = '';
+// ＋ does what Enter does on the desktop with no note edited (phone-same-app.md §3): a blank
+// note at the top, in edit mode, with the current search's tags. From a note being edited too: it
+// is saved first. Refused while disconnected, as the desktop's + is.
+function addNote() {
+    if (!ModeContext.isConnected) {
         return;
     }
-    const response = await NotesAPI.fetchSearchSuggestions(prefix, getSearchSuggestionWindowDays());
-    if (serial !== phoneState.captureSuggestionSerial || !Array.isArray(response.suggestions)) {
-        return;
+    if (ModeContext.isSearching) {
+        actionExitSearchMode();
     }
-    const tags = response.suggestions.filter((tag) => typeof tag === 'string').slice(0, MAX_CAPTURE_SUGGESTIONS);
-    suggestions.innerHTML = tags.map((tag) => `<button type="button" class="phone-tag-pill" data-capture-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join('');
-}
-
-// The tags typed so far that a space has ended, and the one still being typed; a space
-// inside a quoted value (author="Ursula Le Guin") ends nothing.
-function captureTagParts(text) {
-    const parts = [];
-    let index = 0;
-    while (index < text.length) {
-        if (/\s/u.test(text[index])) {
-            index += 1;
-            continue;
-        }
-        const end = tokenEnd(text, index);
-        if (end === text.length) {
-            return { parts, typing: text.slice(index) };
-        }
-        parts.push(text.slice(index, end));
-        index = end;
-    }
-    return { parts, typing: '' };
-}
-
-function onCaptureTagsInput(event) {
-    const input = event.target;
-    const { parts, typing } = captureTagParts(input.value);
-    for (const part of parts) {
-        addCaptureTag(part);
-    }
-    if (input.value !== typing) {
-        input.value = typing;
-    }
-    void suggestCaptureTags(typing);
-}
-
-function onCaptureTagsKeyDown(event) {
-    if (event.key === 'Backspace' && event.target.value === '' && phoneState.captureTags.length > 0) {
-        phoneState.captureTags = phoneState.captureTags.slice(0, -1);
-        renderCaptureTags();
-    }
-}
-
-function openCapture() {
-    const capture = requireElement('phone-capture');
-    capture.innerHTML = captureHtml();
-    if (phoneState.captureTags.length > 0) {
-        phoneState.captureTags = [];
-    }
-    capture.hidden = false;
-    ModeContext.pushModal(CAPTURE_MODAL);
-    requireElement('phone-capture-tags').addEventListener('input', onCaptureTagsInput);
-    requireElement('phone-capture-tags').addEventListener('keydown', onCaptureTagsKeyDown);
-    requireElement('phone-capture-text').addEventListener('input', syncCaptureSave);
-    syncCaptureSave();
-    requireElement('phone-capture-text').focus();
-}
-
-function closeCapture() {
-    const capture = requireElement('phone-capture');
-    capture.hidden = true;
-    capture.innerHTML = '';
-    ModeContext.removeModal(CAPTURE_MODAL);
-}
-
-async function saveCapture() {
-    const text = requireElement('phone-capture-text').value.trim();
-    // Save is dimmed then; some browsers still pass a tap on it to the sheet.
-    if (text === '') {
-        requireElement('phone-capture-text').focus();
-        return;
-    }
-    addCaptureTag(requireElement('phone-capture-tags').value);
-    const tags = phoneState.captureTags.length > 0 ? phoneState.captureTags.join(' ') : INBOX_TAG;
-    const html = `<p>${text.split('\n').map((line) => escapeHtml(line)).join('<br>')}</p>`;
-    closeCapture();
-    await CommandGate.run('phone.capture', async () => {
-        const note = await NotesAPI.createNote(null, '');
-        await NotesAPI.saveNote(note.id, html, tags, note.revision, crypto.randomUUID());
-        await actionRefreshAndMaybeSelect({ context: 'phoneCapture' });
+    void CommandGate.run('phone.add_note', async () => {
+        await createNoteAtTop();
     });
-}
-
-function onCaptureTap(event) {
-    const suggestion = event.target.closest('[data-capture-tag]');
-    if (suggestion !== null) {
-        addCaptureTag(suggestion.dataset.captureTag);
-        requireElement('phone-capture-tags').value = '';
-        requireElement('phone-capture').querySelector('.phone-capture-suggestions').innerHTML = '';
-        requireElement('phone-capture-tags').focus();
-        return;
-    }
-    if (event.target.closest('#phone-capture-cancel') !== null) {
-        closeCapture();
-        return;
-    }
-    if (event.target.closest('#phone-capture-save') !== null) {
-        void saveCapture();
-    }
 }
 
 // --- Setup -----------------------------------------------------------------------------
@@ -480,16 +326,14 @@ function installPhoneElements() {
     document.body.insertAdjacentHTML('beforeend', `
         <nav id="phone-bar" class="phone-bar" aria-label="Phone">
             <button type="button" id="phone-menu-button" class="phone-bar-button" aria-label="Menu">☰</button>
-            <button type="button" id="phone-capture-button" class="phone-bar-capture" aria-label="Capture">+</button>
+            <button type="button" id="phone-add-button" class="phone-bar-capture" aria-label="Add Note">+</button>
         </nav>
         <div id="phone-sheet-backdrop" class="phone-sheet-backdrop" hidden></div>
-        <div id="phone-sheet" class="phone-sheet" role="menu" aria-label="View" hidden></div>
-        <div id="phone-capture" class="phone-capture" role="dialog" aria-label="Capture" hidden></div>`);
+        <div id="phone-sheet" class="phone-sheet" role="menu" aria-label="View" hidden></div>`);
     requireElement('phone-menu-button').addEventListener('click', openSheet);
-    requireElement('phone-capture-button').addEventListener('click', openCapture);
+    requireElement('phone-add-button').addEventListener('click', addNote);
     requireElement('phone-sheet-backdrop').addEventListener('click', closeSheet);
     requireElement('phone-sheet').addEventListener('click', onSheetTap);
-    requireElement('phone-capture').addEventListener('click', onCaptureTap);
 
     window.addEventListener('contextmenu', onContextMenu, { capture: true });
     window.addEventListener('popstate', onHistoryBack);

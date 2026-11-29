@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // The phone (docs/ui/phone.md; docs/ready-to-build/phone-same-app.md): under 640 px with touch,
 // the search bar on top with term and view pills, rows below without tag chips, a bottom bar with
-// the menu sheet and capture; a tap edits a note and ☰ acts on it.
+// the menu sheet and ＋; a tap edits a note, ☰ acts on it, and ＋ adds one as Enter does.
 
 const PHONE = {width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 3};
 const FRAMES_TO_SETTLE = 3;
@@ -102,9 +102,9 @@ async function layoutCase(page) {
   assert(Math.abs(bar.bottom - viewport.height) <= EDGE_PX, 'the bottom bar must sit at the bottom');
   assert(Math.abs(bar.width - viewport.width) <= EDGE_PX, 'the bottom bar must span the screen');
   const menu = await box(page, '#phone-menu-button');
-  const capture = await box(page, '#phone-capture-button');
+  const add = await box(page, '#phone-add-button');
   assert(menu.right < viewport.width / 2, 'the menu button must sit at the left');
-  assert(capture.left > viewport.width / 2, 'the capture button must sit at the right');
+  assert(add.left > viewport.width / 2, 'the ＋ button must sit at the right');
   for (const hidden of ['#tab-hover-zone', '.global-controls']) {
     assert.equal((await box(page, hidden)).shown, false, `${hidden} must be hidden on the phone`);
   }
@@ -279,63 +279,38 @@ async function fileSizeRowCase(page) {
   await waitQuiet(page);
 }
 
-async function saveButtonState(page) {
-  return page.$eval('#phone-capture-save', button => ({disabled: button.disabled, title: button.title}));
-}
-
-// Cancel and Save side by side at the lower right of the sheet, as in the mock, with the
-// shared dialog row's markup (action-row.js): exact edges, no tolerance.
-async function captureRowCase(page) {
-  const row = await page.$eval('#phone-capture .dialog-actions', element => {
-    const content = element.closest('.phone-capture-content');
-    const contentBox = content.getBoundingClientRect();
-    const contentStyle = getComputedStyle(content);
-    const [cancel, save] = [...element.querySelectorAll('button')].map(button => button.getBoundingClientRect());
-    return {
-      innerRight: contentBox.right - parseFloat(contentStyle.paddingRight) - parseFloat(contentStyle.borderRightWidth),
-      gap: parseFloat(getComputedStyle(element).columnGap),
-      cancel: {left: cancel.left, right: cancel.right, top: cancel.top},
-      save: {left: save.left, right: save.right, top: save.top},
-      saveIsMain: element.querySelector('#phone-capture-save').classList.contains('primary-btn'),
-      cancelIsSafe: element.querySelector('#phone-capture-cancel').hasAttribute('data-modal-safe-focus'),
-    };
+// Step 2 (phone-same-app.md §3): ＋ does what Enter does on the desktop with no note edited: a
+// blank note at the top, in edit mode, with the search's tags; from a note being edited too, which
+// is saved first.
+async function addNoteCase(page) {
+  await search(page, 'phonetest');
+  await page.tap('#phone-add-button');
+  await waitQuiet(page);
+  const added = await page.evaluate(async () => {
+    const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
+    const first = document.querySelector('#notes-container .note');
+    return {edited: state.isEditing ? state.currentNoteId : null, first: first.dataset.noteId,
+      tags: first.querySelector('.note-tag-bar-input').value.trim()};
   });
-  assert.equal(row.save.right, row.innerRight, 'Save ends at the sheet\'s right edge');
-  assert.equal(row.cancel.top, row.save.top, 'Cancel and Save side by side');
-  assert.equal(row.cancel.right + row.gap, row.save.left, 'Cancel just left of Save');
-  assert.equal(row.saveIsMain, true, 'Save is the main action');
-  assert.equal(row.cancelIsSafe, true, 'the row is the shared dialog row (Cancel is its safe focus)');
-}
-
-async function captureCase(page) {
-  await search(page, '');
-  for (const [text, typedTags, savedTags] of [['Phone captured thought', '', '@inbox'], ['Phone tagged thought', 'reading', 'reading']]) {
-    await page.tap('#phone-capture-button');
-    await page.waitForSelector('#phone-capture', {visible: true});
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'phone-capture-text', 'capture starts in its text box');
-    const buttons = await page.$$eval('#phone-capture .dialog-actions button', elements => elements.map(element => element.textContent.trim()));
-    assert.deepEqual(buttons, ['Cancel', 'Save'], 'Cancel, then Save at the lower right');
-    await captureRowCase(page);
-    assert.deepEqual(await saveButtonState(page), {disabled: true, title: 'Write the note first.'},
-      'Save is dimmed, and says why, while the note is empty');
-    await page.type('#phone-capture-text', text);
-    assert.deepEqual(await saveButtonState(page), {disabled: false, title: ''}, 'Save is ready once the note has text');
-    if (typedTags !== '') {
-      await page.type('#phone-capture-tags', `${typedTags} `);
-    }
-    await page.tap('#phone-capture-save');
-    await page.waitForFunction(() => document.querySelector('#phone-capture')?.getClientRects().length === 0);
-    // The sheet closes at once; the saved note then appears at the top of the list.
-    await page.waitForFunction(wanted => [...document.querySelectorAll('.note > .note-content')]
-      .some(element => element.textContent.trim() === wanted), {}, text);
-    await waitQuiet(page);
-    const selector = await noteSelector(page, text);
-    assert.equal(await page.$eval(selector, element => element.dataset.noteTags), savedTags, `"${text}" must be tagged ${savedTags}`);
-  }
-  // The reserved tag finds what was captured without tags, and only that.
-  await search(page, '@inbox');
-  const found = await page.$$eval('#notes-container .note > .note-content', elements => elements.map(element => element.textContent.trim()));
-  assert.deepEqual(found, ['Phone captured thought'], 'searching @inbox finds the untagged capture');
+  assert.equal(added.edited, added.first, '＋ edits a new note at the top');
+  assert.equal(added.tags, 'phonetest', "the new note has the search's tags");
+  await page.keyboard.type('Phone added thought');
+  await page.tap('#phone-add-button');
+  await waitQuiet(page);
+  const saved = await page.evaluate(async id => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const answer = await NotesAPI.getFloatingNote(id, '');
+    return answer.notes[id].content;
+  }, added.edited);
+  assert.ok(saved.includes('Phone added thought'), '＋ saves the note being edited first');
+  const second = await page.evaluate(async () => {
+    const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
+    const first = document.querySelector('#notes-container .note');
+    return {edited: state.currentNoteId, first: first.dataset.noteId, text: first.querySelector('.note-content').textContent.trim()};
+  });
+  assert.deepEqual(second, {edited: second.first, first: second.first, text: ''}, '＋ from an edited note edits a blank one at the top');
+  await page.keyboard.press('Escape');
+  await waitQuiet(page);
   await search(page, '');
 }
 
@@ -442,7 +417,7 @@ export async function checkPhone(browser, page, origin) {
     const cases = [
       ['layout', layoutCase], ['search pills', searchPillsCase], ['tapping edits', tapEditsCase],
       ['☰ acts on the note', sheetNoteActionsCase], ['refused routes', refusedRoutesCase],
-      ['menu sheet', sheetCase], ['capture', captureCase],
+      ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['no long-press menu', noMenuCase],
       // Last: it reloads the page.
       ['lock and sign out', signOutCase],

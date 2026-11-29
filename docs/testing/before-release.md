@@ -71,3 +71,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
    Expected: the typing is saved each time.
 2. **☰ while editing:** add a child, move the note up, delete a note (with references: the warning shows).
 3. **A link in a note:** tapping it opens it; tapping beside it edits the note.
+
+## Phone, step 2: ＋
+
+1. **In a search** (say `journal`): tap ＋.
+
+   Expected: a blank note at the top, ready to type in, tagged `journal`. It shows in the desktop's `journal` search.
+2. **While editing a note:** tap ＋.
+
+   Expected: that note is saved, and a new one opens at the top.

@@ -12650,12 +12650,11 @@ iframe.print-frame {
 /* ---------------------------------------------------------------------------------------
    Phone prototype (docs/ui/phone.md, docs/ui/phone-mocks.html):
    under 640 px (the same width phone-mode.js reads), from the first paint. Search alone on top, rows below
-   without tag chips, a bottom bar with the menu sheet and capture. Desktop is unchanged.
+   without tag chips, a bottom bar with the menu sheet and ＋. Desktop is unchanged.
    --------------------------------------------------------------------------------------- */
 .phone-bar,
 .phone-sheet,
 .phone-sheet-backdrop,
-.phone-capture,
 .phone-search-pills {
     display: none;
 }
@@ -12682,15 +12681,6 @@ iframe.print-frame {
     font-size: 15px;
     line-height: 1;
     padding: 2px 4px;
-}
-
-.phone-tag-pill {
-    padding: 3px 10px;
-    border: 1px solid rgba(127, 127, 127, 0.45);
-    border-radius: 999px;
-    background: transparent;
-    color: inherit;
-    font-size: 14px;
 }
 
 .phone-bar-button {
@@ -12767,111 +12757,6 @@ iframe.print-frame {
     background: var(--modal-surface-raised);
     color: var(--modal-text);
     font-size: 16px;
-}
-
-.phone-capture .phone-capture-content {
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    margin: 0;
-    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
-    border-radius: 0;
-}
-
-.phone-capture-content h3 {
-    margin: 0 0 10px;
-    text-align: center;
-}
-
-.phone-capture-content textarea {
-    width: 100%;
-    font-size: 16px;
-}
-
-.phone-capture-label {
-    margin-top: 14px;
-    font-size: 13px;
-    color: var(--modal-text-muted);
-}
-
-.phone-capture-tag-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin-top: 6px;
-    padding: 6px 8px;
-    border: 1px solid var(--modal-border);
-    border-radius: 8px;
-}
-
-.phone-capture-tag-line input {
-    flex: 1 1 80px;
-    min-width: 0;
-    border: none;
-    background: transparent;
-    color: inherit;
-    font-size: 16px;
-}
-
-.phone-capture-tag-pill {
-    padding: 2px 9px;
-    border-radius: 999px;
-    background: #dbe8ff;
-    color: #1d3f7a;
-    font-size: 14px;
-}
-
-.phone-capture-suggestions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 8px;
-}
-
-.phone-capture-content .dialog-actions {
-    margin-top: auto;
-}
-
-/* Capture keeps the mock's look inside the shared dialog styles: Cancel and Save side by side
-   at the lower right,
-a plain text box,
-a borderless tag field,
-suggestions as pills. */
-#phone-capture .phone-capture-content .form-actions {
-    flex-direction: row;
-    justify-content: flex-end;
-    align-items: center;
-}
-
-#phone-capture .phone-capture-content .form-actions button {
-    width: auto;
-    min-width: 96px;
-}
-
-#phone-capture textarea {
-    font-family: inherit;
-}
-
-#phone-capture .phone-capture-tag-line input {
-    padding: 4px 2px;
-    border: none;
-    background: transparent;
-    box-shadow: none;
-}
-
-#phone-capture .phone-tag-pill {
-    width: auto;
-    min-width: 0;
-    padding: 3px 10px;
-    border: 1px solid var(--modal-border);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--modal-text);
-    font-size: 14px;
 }
 
 /* The phone layout: a narrow screen whose main pointer is a finger (phone-mode.js, the same
@@ -13009,15 +12894,6 @@ suggestions as pills. */
         inset: 0;
         z-index: 13500;
         background: rgba(0, 0, 0, 0.4);
-    }
-
-    /* Capture: a full-screen sheet, Cancel and Save at the lower right. */
-    .phone-capture:not([hidden]) {
-        display: block;
-        position: fixed;
-        inset: 0;
-        z-index: 14000;
-        background: var(--modal-surface);
     }
 
     /* Work cards: along the bottom, the page's width. */

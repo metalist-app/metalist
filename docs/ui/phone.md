@@ -1,7 +1,7 @@
 # Phone
 
 On a touch screen under 640 px wide (a phone; a narrow window on a computer keeps the desktop layout, since 2026-11-19) MetaList becomes the notes on a smaller screen: a phone on the
-local Wi-Fi, opened from its home screen. **Being built (2026-11-28) step by step from** [phone-same-app.md](../ready-to-build/phone-same-app.md): step 1, editing, is built; the rest below is still the prototype's. Desktop is unchanged. Built 2026-10-24 as a prototype,
+local Wi-Fi, opened from its home screen. **Being built (2026-11-28) step by step from** [phone-same-app.md](../ready-to-build/phone-same-app.md): steps 1 (editing) and 2 (＋) are built; the rest below is still the prototype's. Desktop is unchanged. Built 2026-10-24 as a prototype,
 "blocked in": what is left is in [phone-later.md](../future-plans/phone-later.md). The decided
 mock: [phone-mocks.html](phone-mocks.html). Agreed, not built (2026-10-27): the phone becomes the desktop app on a smaller screen. It edits (tap a note to edit it, ☰ acts on it, ＋ is Enter), has search contexts, the folders and the AI chat each on a screen of its own (folders · notes · AI, sliding as the desktop's columns sit; bottom bar `folders · ☰ · ＋ · AI`, the button you came in with turning into an arrow back, settled 2026-11-28, §5b) ([phone-same-app.md](../ready-to-build/phone-same-app.md)). It stays signed in beside the desktop, each with its own screen, locked per root note like any view ([multi-view-editing.md](../design/multi-view-editing.md)).
 
@@ -20,7 +20,7 @@ view options) does the job.
   again (`phone-search-terms.js` splits a search into terms).
 - **Rows:** notes as on the desktop, without tag chips; the expand arrow sits inside the row.
 - **Hidden:** search contexts, the floating buttons (≡, ↑, ↓), the pull tabs (virtual folders, chat) and the AI chat.
-- **Bottom bar:** ☰ at the left opens the menu sheet; a black ＋ at the right opens capture.
+- **Bottom bar:** ☰ at the left opens the menu sheet; a black ＋ at the right adds a note.
   Floating notices and reminders sit above it.
 
 ## Tapping
@@ -37,13 +37,8 @@ Files ›, Untagged Notes, then **Lock** and **Sign Out**. Picking an option app
 the sheet; tapping outside closes it. Lock and Sign Out both log out: each vault has its own
 address, so the vault stays picked and getting back in is just the password.
 
-## Capture (＋)
-A full-screen sheet: the text box (focused), "Tags (optional)" where typed tags become pills, with
-suggestions from the vault's tags, and Cancel · Save at the lower right (the shared dialog row,
-`modals/action-row.js`). Save is dimmed, its tooltip saying "Write the note first.", until the note
-has text. Save creates a new note at
-the top with the text and the tags; with no tags it is tagged **`@inbox`**, a reserved meta tag
-(meta tags are not inherited, so search `@inbox` for what to sort). The desktop counterpart, a bookmarklet that copies a web page's title, address and selection for pasting into MetaList, is still being worked out: `docs/future-plans/web-clipper.md`.
+## Adding a note (＋)
+Built 2026-11-28 (phone-same-app.md §3, step 2). ＋ does what Enter does on the desktop with no note edited (`createNoteAtTop`): a blank note at the top of the list, in edit mode, with the current search's tags in its tag bar; from a note being edited too, which is saved first. A note added on the phone is an ordinary note; sort by Created to see recent ones on any device. Refused while disconnected, as the desktop's + is. The web clipper, for adding a web page from a browser, is still being worked out: `docs/future-plans/web-clipper.md`.
 
 ## Logging in on a phone
 - The vault's HTTPS address on the local network, e.g. `https://10.0.0.31:9443` (each vault has
@@ -60,5 +55,5 @@ the top with the text and the tags; with no tags it is tagged **`@inbox`**, a re
 ## Tests
 `BROWSER_TEST_SUITE=phone npm run test:browser` (`scripts/browser-phone-regressions.mjs`) at
 iPhone size with touch: first paint, layout, search pills, tapping edits (switching, leaving), ☰'s note actions, the refused routes, the
-sheet, capture and `@inbox`, no long-press menu, Lock and Sign Out. Unit: `phone_search_terms`,
+sheet, ＋ adding a note, no long-press menu, Lock and Sign Out. Unit: `phone_search_terms`,
 `phone_startup`, and the login form's username (`test_login_page_first_paint.py`).
