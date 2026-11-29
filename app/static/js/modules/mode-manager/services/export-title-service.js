@@ -57,6 +57,9 @@ export async function prepareExportDialog(noteId, aiSettings) {
         defaultTitle: summary.title,
         passwordCount: summary.passwordCount,
         usernameCount: summary.usernameCount,
+        // The files a download would carry inside its page (a print has none).
+        fileCount: summary.fileCount,
+        fileBytes: summary.fileBytes,
         aiTitle: {
             availability,
             suggest: (previousTitles, signal) => askAiForTitle({ noteId, aiSettings, scope, previousTitles, madeFrom, signal }),

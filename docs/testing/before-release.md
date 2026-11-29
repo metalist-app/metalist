@@ -138,6 +138,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: the file ends with "MetaList tag rules" and that rule; rules about tags the note doesn't have aren't there; the Done screen says "and 1 tag rule".
 
+## Files in an HTML export
+
+1. **A note with a PDF:** note menu → Export ▸ Note as HTML…; the dialog says `Include 1 File` with its size, ticked. Export, open the file in a browser, press the PDF's card.
+
+   Expected: the browser saves the PDF under its own name, and it opens. Exported again with the box unticked, the card only names the file.
+
 ## A folder of text files
 
 1. **`.txt` files alone:** Import… → Any folder, choose a folder holding only `.txt` files (a few paragraphs each), go on to the screen "How should your text files come in?", import with what is chosen.

@@ -7,7 +7,8 @@ import { prepareExportDialog } from './export-title-service.js';
 // (docs/ui/controls.md): one self-contained file in the current theme, fully
 // expanded, with MetaList's collapse arrows. A note being edited is saved
 // first and stays in edit mode. The dialog sets its title (the file's heading,
-// tab title and name), with Suggest with AI, and whether passwords show.
+// tab title and name), with Suggest with AI, whether passwords show, and whether
+// its files go inside the page (they do unless unticked; decided 2026-11-29).
 
 const EXPORT_TIMEOUT_MS = 120000;
 
@@ -58,7 +59,7 @@ export async function exportNotes(noteId, aiSettings) {
     const theme = resolveEffectiveTheme();
     await CommandGate.run('export.download', async () => {
         downloadExport(await NotesAPI.exportCurrentViewAsHtml(theme, {
-            noteId, includeCredentials: options.includeCredentials, title: options.title,
+            noteId, includeCredentials: options.includeCredentials, includeFiles: options.includeFiles, title: options.title,
         }));
     }, { timeoutMs: EXPORT_TIMEOUT_MS });
 }

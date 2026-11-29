@@ -4,6 +4,7 @@ import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context
 import { escapeHtml } from '../html-escape.js';
 import { setFieldMessage } from './field-message.js';
 import { actionRowHtml } from './action-row.js';
+import { formatByteSize } from '../byte-sizes.js';
 
 // The most earlier suggestions the server accepts (MAX_PREVIOUS_TITLES in
 // app/services/agent/export_title_suggestions.py).
@@ -50,6 +51,13 @@ function includeCredentialsLabel({ passwordCount, usernameCount }) {
         return 'Include Unredacted Usernames and Passwords';
     }
     return passwordCount > 0 ? 'Include Unredacted Passwords' : 'Include Unredacted Usernames';
+}
+
+// A download carries its files inside the page unless this is unticked (the maintainer,
+// 2026-11-29: an export never leaves information out unasked); the label says how many and how
+// much they add. Pictures are in the page either way.
+function includeFilesLabel({ fileCount, fileBytes }) {
+    return `Include ${fileCount} ${fileCount === 1 ? 'File' : 'Files'} (${formatByteSize(fileBytes)})`;
 }
 
 const moduleState = ApplicationState.createFields('export-options-modal', {
@@ -242,12 +250,16 @@ class ExportOptionsModal extends BaseModal {
                     <label class="export-password-toggle"><input type="checkbox" id="export-passwords-include"><span>${includeCredentialsLabel(state)}</span></label>
                     <p class="export-password-warning">${escapeHtml(purpose.includedWarning)}</p>
                 </fieldset>`;
+        const filesChoice = state.purpose !== 'download' || state.fileCount === 0 ? '' : `
+                <fieldset class="export-password-choice export-files-choice">
+                    <label class="export-password-toggle"><input type="checkbox" id="export-files-include" checked><span>${escapeHtml(includeFilesLabel(state))}</span></label>
+                </fieldset>`;
         modalElement.innerHTML = `
             <div class="modal-content alphabetize-root-notes-modal-content">
                 <div class="prioritize-modal-header">
                     <p class="prioritize-modal-eyebrow">${escapeHtml(purpose.eyebrow)}</p>
                     <h3>${escapeHtml(purpose.heading)}</h3>
-                </div>${this._renderTitleField(state)}${passwordChoice}
+                </div>${this._renderTitleField(state)}${filesChoice}${passwordChoice}
                 ${actionRowHtml({
                     alternative: null,
                     cancel: { id: 'export-options-cancel-btn', label: 'Cancel', disabled: false, attributes: [] },
@@ -293,19 +305,22 @@ class ExportOptionsModal extends BaseModal {
         }
         submitButton.onclick = () => {
             const includeChoice = document.getElementById('export-passwords-include');
+            const filesChoice = document.getElementById('export-files-include');
             this._decision.result = {
                 title: titleInput.value,
                 includeCredentials: includeChoice instanceof HTMLInputElement && includeChoice.checked,
+                // No box: nothing to carry (no files, or a print).
+                includeFiles: filesChoice instanceof HTMLInputElement && filesChoice.checked,
             };
             this.close();
         };
     }
 }
 
-// Resolves to {title, includeCredentials}, or null when cancelled. aiTitle is
+// Resolves to {title, includeCredentials, includeFiles}, or null when cancelled. aiTitle is
 // { availability, suggest }: whether Suggest with AI can ask (see
 // loadExportTitleAvailability), and how (prepareExportDialog).
-export function askExportOptions({ purpose, defaultTitle, passwordCount, usernameCount, aiTitle }) {
+export function askExportOptions({ purpose, defaultTitle, passwordCount, usernameCount, fileCount, fileBytes, aiTitle }) {
     if (!Object.hasOwn(PURPOSES, purpose)) {
         throw new Error(`Unknown export purpose: ${purpose}`);
     }
@@ -315,6 +330,9 @@ export function askExportOptions({ purpose, defaultTitle, passwordCount, usernam
     if (!Number.isInteger(passwordCount) || passwordCount < 0 || !Number.isInteger(usernameCount) || usernameCount < 0) {
         throw new Error('askExportOptions requires password and username counts');
     }
+    if (!Number.isInteger(fileCount) || fileCount < 0 || !Number.isInteger(fileBytes) || fileBytes < 0) {
+        throw new Error('askExportOptions requires the count and size of the files a download would carry');
+    }
     if (!aiTitle || !AI_TITLE_AVAILABILITIES.includes(aiTitle.availability) || typeof aiTitle.suggest !== 'function') {
         throw new Error('askExportOptions requires the AI title availability and a way to ask');
     }
@@ -322,7 +340,7 @@ export function askExportOptions({ purpose, defaultTitle, passwordCount, usernam
         moduleState.modal = new ExportOptionsModal();
     }
     return moduleState.modal.ask(
-        { purpose, defaultTitle, passwordCount, usernameCount, aiTitle: aiTitle.availability },
+        { purpose, defaultTitle, passwordCount, usernameCount, fileCount, fileBytes, aiTitle: aiTitle.availability },
         aiTitle.suggest,
     );
 }

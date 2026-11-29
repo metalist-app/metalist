@@ -197,6 +197,8 @@ from app.services.html_export import EXPORT_PURPOSES
 from app.services.html_export import build_notes_export_document
 from app.services.html_export import default_export_title
 from app.services.html_export import exported_credential_counts
+from app.services.html_export import exported_file_facts
+from app.services.html_export import notes_export_chunks
 from app.services.html_export import build_notes_export_filename
 from app.services.markdown_export.document import LAYOUTS, METADATA_CHOICES, ExportOptions
 from app.services.markdown_export.vault_export import (
@@ -1212,7 +1214,7 @@ def search_tag_details(request: Request, payload: SearchTagDetailsRequest) -> Di
 def export_summary(request: Request) -> Dict[str, object]:
     """What an export or print of a note (with its children) or of the view holds,
     for its dialog: the title it starts with, and how many passwords and usernames it shows."""
-    _require_bearer_token(request)
+    token = _require_bearer_token(request)
     search_query = _required_query_param(request, "search_query")
     tab_id = _required_query_param(request, "tab_id")
     is_untagged_view = _required_query_param(request, "is_untagged_view")
@@ -1230,12 +1232,21 @@ def export_summary(request: Request) -> Dict[str, object]:
         file_filter=_resolve_tab_file_filter(tab_id),
         is_untagged_view=is_untagged_view == "true", root_note_id=note_id,
     )
+    # The files a download would carry inside its page, for the choice to leave them out.
+    files = exported_file_facts(
+        search=normalized_search, sort_mode=_resolve_tab_sort_mode(tab_id),
+        date_filter=_resolve_tab_date_filter(tab_id),
+        file_filter=_resolve_tab_file_filter(tab_id),
+        is_untagged_view=is_untagged_view == "true", root_note_id=note_id, token=token,
+    )
     return {
         "title": default_export_title(
             search=search_query, is_untagged_view=is_untagged_view == "true", root_note_id=note_id,
         ),
         "password_count": counts.passwords,
         "username_count": counts.usernames,
+        "file_count": files.file_count,
+        "file_bytes": files.file_bytes,
     }
 
 
@@ -1288,6 +1299,36 @@ def export_notes_html(request: Request) -> Response:
     else:
         _require_note_present(editing_note_id, context="notes.export-html")
 
+    # A download carries its files inside the page unless the user left them out; a print has none.
+    include_files = _required_query_param(request, "include_files")
+    if include_files not in {"true", "false"}:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="include_files query parameter must be 'true' or 'false'")
+    if include_files == "true" and purpose != "download":
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="include_files is for a download: a print carries no files")
+    filename = build_notes_export_filename(title)
+    headers = {
+        "Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(filename)}",
+        "X-MetaList-Export": "notes-html-v1",
+    }
+    if include_files == "true":
+        # Sent as it is made: the files are read from the store a piece at a time.
+        chunks = notes_export_chunks(
+            search=normalized_search,
+            sort_mode=_resolve_tab_sort_mode(tab_id),
+            date_filter=_resolve_tab_date_filter(tab_id),
+            file_filter=_resolve_tab_file_filter(tab_id),
+            is_untagged_view=is_untagged_view == "true",
+            theme=normalized_theme,
+            stats_style=stats_style,
+            token=token,
+            root_note_id=note_id,
+            purpose=purpose,
+            title=title,
+            include_credentials=include_credentials == "true",
+            editing_note_id=editing_note_id,
+            include_files=True,
+        )
+        return StreamingResponse(chunks, media_type="text/html", headers={**headers, "Cache-Control": "no-store"})
     document = build_notes_export_document(
         search=normalized_search,
         sort_mode=_resolve_tab_sort_mode(tab_id),
@@ -1303,16 +1344,7 @@ def export_notes_html(request: Request) -> Response:
         include_credentials=include_credentials == "true",
         editing_note_id=editing_note_id,
     )
-    filename = build_notes_export_filename(title)
-    quoted_filename = urllib.parse.quote(filename)
-    return Response(
-        content=document,
-        media_type="text/html",
-        headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quoted_filename}",
-            "X-MetaList-Export": "notes-html-v1",
-        },
-    )
+    return Response(content=document, media_type="text/html", headers=headers)
 
 
 # --- The Markdown export (docs/design/markdown-export.md) --------------------------------------

@@ -1757,16 +1757,19 @@ def _render_static_file_body(
 ) -> str:
     if is_embed and thumbnail_kind == "image":
         export_data_url = getattr(record, "export_data_url")
-        if not isinstance(export_data_url, str) or export_data_url == "":
-            raise TypeError("static export image file must provide a non-empty export_data_url")
-        escaped_data_url = html.escape(export_data_url, quote=True)
-        return (
-            '<div class="note-file-image-embed note-file-image-static" data-preview-state="loaded">'
-            '<div class="note-file-image-preview-frame">'
-            f'<img class="note-file-image-preview" src="{escaped_data_url}" alt="{escaped_title_attribute}" loading="lazy" decoding="async" />'
-            "</div>"
-            "</div>"
-        )
+        if not isinstance(export_data_url, str):
+            raise TypeError("static export image file must provide an export_data_url string")
+        # A picture too large to hold in memory has no address: it is drawn as a card, below
+        # (it raised here, and the export answered 500; found 2026-11-29).
+        if export_data_url != "":
+            escaped_data_url = html.escape(export_data_url, quote=True)
+            return (
+                '<div class="note-file-image-embed note-file-image-static" data-preview-state="loaded">'
+                '<div class="note-file-image-preview-frame">'
+                f'<img class="note-file-image-preview" src="{escaped_data_url}" alt="{escaped_title_attribute}" loading="lazy" decoding="async" />'
+                "</div>"
+                "</div>"
+            )
 
     if is_embed and thumbnail_kind == "excalidraw":
         export_data_url = getattr(record, "export_data_url")
@@ -1785,8 +1788,16 @@ def _render_static_file_body(
     classes = "note-file-reference-link note-file-reference-link-static"
     if is_embed:
         classes = f"{classes} note-file-reference-link-embed"
+    # An export that carries its files inside the page names the card's file: pressing the card
+    # saves it (html_export.py, notes_export_chunks). '' everywhere else.
+    export_block_id = getattr(record, "export_block_id")
+    if not isinstance(export_block_id, str):
+        raise TypeError("static export file must provide an export_block_id string")
+    carried = ""
+    if export_block_id != "":
+        carried = f' data-export-file="{html.escape(export_block_id, quote=True)}" role="button" tabindex="0"'
     return (
-        f'<div class="{classes}">'
+        f'<div class="{classes}"{carried}>'
         f'<span class="note-file-reference-header">'
         f'<span class="note-file-reference-badge">{badge_text}</span>'
         f'<span class="note-file-reference-title">{escaped_title}</span>'

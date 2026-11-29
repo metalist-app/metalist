@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 import html
@@ -26,7 +27,7 @@ from app.services.embedded_references import resolve_held_source
 from app.services.markdown_rendering import strip_latex_source_attributes
 from app.services.file_registry import file_registry
 from app.upload_limits import MAX_IN_MEMORY_FILE_BYTES
-from app.services.file_storage import download_file, find_file_preview
+from app.services.file_storage import download_file, find_file_preview, open_file_range
 from app.services.file_storage import get_file_reference_record
 from app.services.note_store import store as note_store
 from app.services.reference_presentation import decorate_note_references
@@ -100,6 +101,10 @@ html[data-theme="dark"] .html-export-body .note:not(.editing):not(.locked):hover
 
 .html-export-body .note-file-reference-link-static .note-file-reference-title {
     text-decoration: none;
+}
+
+.html-export-body .note-file-reference-link-static[data-export-file] {
+    cursor: pointer;
 }
 
 /* Collapsing (downloads): the first line rendered ahead replaces the text, and
@@ -198,6 +203,9 @@ class _ExportFileRecord:
     # shows the PDF's badge and name whatever it is. Without it, exporting a gallery that
     # held a PDF answered 500 (2026-11-18).
     first_page_revision: int
+    # The block of the page that holds this file's bytes, for its cards to save from; '' in a
+    # page that carries no files.
+    export_block_id: str
 
 
 def _indent_block(text: str, spaces: int) -> str:
@@ -218,6 +226,15 @@ EXPORT_PURPOSES = frozenset({"download", "print"})
 # A download's arrow, by whether its note starts collapsed: aria-expanded and label.
 _ARROW_STATES = {True: ("false", "Expand note"), False: ("true", "Collapse note")}
 _DEFAULT_TITLE = "MetaList"
+_LINE_END = "\n"
+# The blocks of a page that carries its files: file-1, file-2, ... as its cards name them.
+_CARRIED_BLOCK_PREFIX = "file-"
+_CARRIED_CARD_RE = re.compile(r' data-export-file="([^"]+)"')
+# A carried file's base64 goes in lines of this many bytes: whole groups of three, so each line
+# decodes by itself.
+_BASE64_GROUP_BYTES = 3
+_CARRIED_LINE_GROUPS = 16384
+_CARRIED_LINE_BYTES = _BASE64_GROUP_BYTES * _CARRIED_LINE_GROUPS
 _MAX_TITLE_CHARACTERS = 120
 
 # Exported files (downloads) work like MetaList where a file can: they start
@@ -285,7 +302,45 @@ function showFolded(toggle, collapsed) {
   toggle.setAttribute('aria-label', collapsed ? 'Expand note' : 'Collapse note');
 }
 
+// A file carried inside this page: its bytes are in a block of base64 lines, each line whole by
+// itself, so a large file is never joined as one text.
+function saveCarriedFile(card) {
+  var block = document.querySelector('script[data-export-file-data="' + card.getAttribute('data-export-file') + '"]');
+  if (!block) {
+    return;
+  }
+  var parts = block.textContent.split('\n').filter(function (line) { return line !== ''; }).map(function (line) {
+    var binary = atob(line);
+    var bytes = new Uint8Array(binary.length);
+    for (var index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
+  });
+  var address = URL.createObjectURL(new Blob(parts, { type: block.getAttribute('data-type') }));
+  var link = document.createElement('a');
+  link.href = address;
+  link.download = block.getAttribute('data-name');
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(function () { URL.revokeObjectURL(address); }, 60000);
+}
+
+document.addEventListener('keydown', function (event) {
+  var card = event.target.closest('.note-file-reference-link-static[data-export-file]');
+  if (card && (event.key === 'Enter' || event.key === ' ')) {
+    event.preventDefault();
+    saveCarriedFile(card);
+  }
+});
+
 document.addEventListener('click', function (event) {
+  var carried = event.target.closest('.note-file-reference-link-static[data-export-file]');
+  if (carried) {
+    saveCarriedFile(carried);
+    return;
+  }
   var toggle = event.target.closest('.note-collapse-toggle');
   if (toggle) {
     showFolded(toggle, toggle.parentElement.classList.toggle('collapsed'));
@@ -330,6 +385,95 @@ def build_notes_export_document(
     include_credentials: bool,
     editing_note_id: str | None,
 ) -> str:
+    """The page with no file carried inside it: a print, or a download whose files were left
+    out (their cards then show their names)."""
+    page = _export_page(
+        search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter,
+        is_untagged_view=is_untagged_view, theme=theme, stats_style=stats_style, token=token, root_note_id=root_note_id,
+        purpose=purpose, title=title, include_credentials=include_credentials, editing_note_id=editing_note_id,
+        include_files=False,
+    )
+    assert not page.carried
+    return page.before + _LINE_END + page.after
+
+
+def notes_export_chunks(
+    *,
+    search: str | None,
+    sort_mode: str,
+    date_filter: RootDateFilter | None, file_filter: str | None,
+    is_untagged_view: bool,
+    theme: str,
+    stats_style: str,
+    token: str,
+    root_note_id: str | None,
+    purpose: str,
+    title: str,
+    include_credentials: bool,
+    editing_note_id: str | None,
+    include_files: bool,
+) -> Iterator[bytes]:
+    """The page as it is sent. With its files included (the maintainer, 2026-11-29: an export
+    never leaves information out unasked), every file drawn as a card is inside the page, after
+    the notes, as base64 read from the encrypted store a piece at a time: the server never holds
+    a file whole, however large. Pressing a card saves its file (the page's own script)."""
+    page = _export_page(
+        search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter,
+        is_untagged_view=is_untagged_view, theme=theme, stats_style=stats_style, token=token, root_note_id=root_note_id,
+        purpose=purpose, title=title, include_credentials=include_credentials, editing_note_id=editing_note_id,
+        include_files=include_files,
+    )
+    yield (page.before + _LINE_END).encode("utf-8")
+    for record in page.carried:
+        yield (
+            f'<script type="application/octet-stream" data-export-file-data="{html.escape(record.export_block_id, quote=True)}" '
+            f'data-name="{html.escape(record.original_filename, quote=True)}" '
+            f'data-type="{html.escape(record.mime_type, quote=True)}">{_LINE_END}'
+        ).encode("utf-8")
+        stored = open_file_range(file_id=record.id, token=token, start=0, length=record.size_bytes)
+        yield from _base64_lines(stored.pieces)
+        yield f"</script>{_LINE_END}".encode("utf-8")
+    yield page.after.encode("utf-8")
+
+
+def _base64_lines(pieces: Iterator[bytes]) -> Iterator[bytes]:
+    """Bytes as lines of base64, each line whole by itself (no group split between two lines)."""
+    waiting = b""
+    for piece in pieces:
+        waiting += piece
+        whole = len(waiting) - len(waiting) % _CARRIED_LINE_BYTES
+        for start in range(0, whole, _CARRIED_LINE_BYTES):
+            yield base64.b64encode(waiting[start:start + _CARRIED_LINE_BYTES]) + _LINE_END.encode("ascii")
+        waiting = waiting[whole:]
+    if waiting:
+        yield base64.b64encode(waiting) + _LINE_END.encode("ascii")
+
+
+@dataclass(frozen=True, slots=True)
+class _ExportPage:
+    """The page in two parts, and the files that go between them."""
+
+    before: str
+    carried: tuple[_ExportFileRecord, ...]
+    after: str
+
+
+def _export_page(
+    *,
+    search: str | None,
+    sort_mode: str,
+    date_filter: RootDateFilter | None, file_filter: str | None,
+    is_untagged_view: bool,
+    theme: str,
+    stats_style: str,
+    token: str,
+    root_note_id: str | None,
+    purpose: str,
+    title: str,
+    include_credentials: bool,
+    editing_note_id: str | None,
+    include_files: bool,
+) -> _ExportPage:
     """A note with its children, or the view as it is shown (its search, sort order
     and kind), with the user's title as its heading and page title (blank: no
     heading, and "MetaList"). A download has collapse arrows and starts collapsed
@@ -344,8 +488,10 @@ def build_notes_export_document(
         raise TypeError("search must be a string or null")
     if not isinstance(sort_mode, str) or not isinstance(is_untagged_view, bool):
         raise TypeError("sort_mode must be a string and is_untagged_view a bool")
-    if not isinstance(include_credentials, bool):
-        raise TypeError("include_credentials must be a bool")
+    if not isinstance(include_credentials, bool) or not isinstance(include_files, bool):
+        raise TypeError("include_credentials and include_files must be bools")
+    if include_files and purpose != "download":
+        raise ValueError("A print carries no files: paper holds none")
     if not isinstance(theme, str):
         raise TypeError("theme must be a string")
     if stats_style not in STATS_STYLES:
@@ -366,13 +512,14 @@ def build_notes_export_document(
         search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter, is_untagged_view=is_untagged_view,
         root_note_id=root_note_id,
     )
-    notes_markup = _render_exported_notes_markup(
+    notes_markup, carried = _render_exported_notes_markup(
         root_ids=root_ids,
         allowed_note_ids=allowed_note_ids,
         token=token,
         collapsible=is_download,
         open_note_ids=_open_while_editing(editing_note_id),
         credentials=_export_credentials(include_credentials),
+        carries_files=include_files,
     )
     stylesheet = _load_export_stylesheet()
     document_title = title.strip()
@@ -406,10 +553,10 @@ def build_notes_export_document(
         # Note markup is never indented: inside a code block every added space would show.
         lines.append(notes_markup)
     lines.append("  </main>")
+    closing = ["</body>", "</html>"]
     if is_download:
-        lines.append(f"  <script>{script_text}</script>")
-    lines.extend(["</body>", "</html>"])
-    return "\n".join(lines)
+        closing.insert(0, f"  <script>{script_text}</script>")
+    return _ExportPage(before=_LINE_END.join(lines), carried=carried, after=_LINE_END.join(closing))
 
 
 def _first_line_title(note_id: str) -> str:
@@ -555,6 +702,73 @@ def exported_credential_counts(
     return CredentialCounts(passwords=len(passwords), usernames=len(usernames))
 
 
+@dataclass(frozen=True, slots=True)
+class CarriedFileFacts:
+    """The files an export would carry inside its page: how many, and their size together."""
+
+    file_count: int
+    file_bytes: int
+
+
+def _notes_drawn_whole(root_ids: list[str], allowed_note_ids: set[str] | None) -> Iterator[str]:
+    """Every note an export draws with its text: the exported notes, and the notes embedded in
+    them with all their children (as exported_credential_counts walks them)."""
+    pending = [(root_id, True) for root_id in root_ids]
+    visited: set[tuple[str, bool]] = set()
+    while pending:
+        visit = pending.pop()
+        if visit in visited:
+            continue
+        visited.add(visit)
+        note_id, in_scope = visit
+        yield note_id
+        pending.extend(
+            (child, in_scope) for child in note_store.get_children(note_id)
+            if not in_scope or allowed_note_ids is None or child in allowed_note_ids
+        )
+        pending.extend(
+            (reference.note_id, False) for reference in collect_active_reference_tokens(note_store.get_note(note_id).content)
+            if reference.is_embed and note_store.has_note(reference.note_id)
+        )
+
+
+def _is_drawn_in_the_page(*, is_embed: bool, thumbnail_kind: str, size_bytes: int, file_id: str, token: str) -> bool:
+    """Whether a file shows in the page as a picture (and so is in it already), not as a card:
+    the rule of _render_exported_notes_markup and embedded_references._render_static_file_body."""
+    if not is_embed:
+        return False
+    if thumbnail_kind == "image":
+        return size_bytes <= MAX_IN_MEMORY_FILE_BYTES
+    if thumbnail_kind == "excalidraw":
+        return find_file_preview(file_id=file_id, variant="light", token=token) is not None
+    return False
+
+
+def exported_file_facts(
+    *, search: str | None, sort_mode: str, date_filter: RootDateFilter | None, file_filter: str | None, is_untagged_view: bool,
+    root_note_id: str | None, token: str,
+) -> CarriedFileFacts:
+    """What an export's files would add to its page: every file some note shows as a card, each
+    once. Worked out from the notes' references, without drawing the page."""
+    if not isinstance(token, str) or token == "":
+        raise TypeError("token must be a non-empty string")
+    root_ids, allowed_note_ids = resolve_export_scope(
+        search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter, is_untagged_view=is_untagged_view,
+        root_note_id=root_note_id,
+    )
+    size_of_carried: dict[str, int] = {}
+    for note_id in _notes_drawn_whole(root_ids, allowed_note_ids):
+        for reference in collect_active_reference_tokens(note_store.get_note(note_id).content):
+            file_id = reference.note_id
+            if file_id in size_of_carried or not file_registry.has_file(file_id):
+                continue
+            record = get_file_reference_record(file_id, token=token)
+            if not _is_drawn_in_the_page(is_embed=reference.is_embed, thumbnail_kind=record.thumbnail_kind,
+                                         size_bytes=record.size_bytes, file_id=file_id, token=token):
+                size_of_carried[file_id] = record.size_bytes
+    return CarriedFileFacts(file_count=len(size_of_carried), file_bytes=sum(size_of_carried.values()))
+
+
 def _open_while_editing(editing_note_id: str | None) -> frozenset[str]:
     """The notes MetaList shows open whatever their saved state: the note being
     edited and its ancestors."""
@@ -580,12 +794,14 @@ def _export_credentials(include_credentials: bool) -> CredentialDisplay:
 
 def _render_exported_notes_markup(
     *, root_ids: list[str], allowed_note_ids: set[str] | None, token: str, collapsible: bool,
-    open_note_ids: frozenset[str], credentials: CredentialDisplay,
-) -> str:
+    open_note_ids: frozenset[str], credentials: CredentialDisplay, carries_files: bool,
+) -> tuple[str, tuple[_ExportFileRecord, ...]]:
+    """The notes as the page draws them, and the files its cards name (none unless files are
+    carried): every file drawn as a card, each once, in the order first met."""
     if not isinstance(token, str) or token == "":
         raise TypeError("token must be a non-empty string")
 
-    file_record_cache: dict[str, object] = {}
+    file_record_cache: dict[str, _ExportFileRecord] = {}
 
     def _get_file_record(file_id: str) -> object:
         if file_id not in file_record_cache:
@@ -611,6 +827,9 @@ def _render_exported_notes_markup(
                         content_bytes=preview.content_bytes,
                     )
 
+            export_block_id = ""
+            if carries_files:
+                export_block_id = f"{_CARRIED_BLOCK_PREFIX}{len(file_record_cache) + 1}"
             file_record_cache[file_id] = _ExportFileRecord(
                 id=record.id,
                 title=record.title,
@@ -620,6 +839,7 @@ def _render_exported_notes_markup(
                 thumbnail_kind=thumbnail_kind,
                 export_data_url=export_data_url,
                 first_page_revision=record.first_page_revision,
+                export_block_id=export_block_id,
             )
         return file_record_cache[file_id]
 
@@ -647,7 +867,11 @@ def _render_exported_notes_markup(
                 credentials=credentials,
             )
         )
-    return "\n".join(parts)
+    markup = "\n".join(parts)
+    # A picture drawn in the page got a block id too and no card: only the cards' files are carried.
+    named = set(_CARRIED_CARD_RE.findall(markup))
+    carried = tuple(record for record in file_record_cache.values() if record.export_block_id in named)
+    return markup, carried
 
 
 def _build_file_data_url(*, mime_type: str, content_bytes: bytes) -> str:

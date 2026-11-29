@@ -196,7 +196,7 @@ def test_export_notes_html_route_passes_note_id(
             "method": "GET",
             "path": "/api2/notes/export-html",
             "headers": [],
-            "query_string": b"search_query=tag&theme=dark&stats_style=ledger&note_id=note-123&tab_id=tab-1&is_untagged_view=true&purpose=print&title=Trip&include_credentials=true&editing_note_id=note-123",
+            "query_string": b"include_files=false&search_query=tag&theme=dark&stats_style=ledger&note_id=note-123&tab_id=tab-1&is_untagged_view=true&purpose=print&title=Trip&include_credentials=true&editing_note_id=note-123",
         }
     )
 
@@ -230,7 +230,7 @@ def test_export_notes_html_route_rejects_missing_note_id(
             "method": "GET",
             "path": "/api2/notes/export-html",
             "headers": [],
-            "query_string": b"search_query=&theme=light&stats_style=strip&note_id=missing&tab_id=tab-1&is_untagged_view=false&purpose=download&title=&include_credentials=false&editing_note_id=",
+            "query_string": b"include_files=false&search_query=&theme=light&stats_style=strip&note_id=missing&tab_id=tab-1&is_untagged_view=false&purpose=download&title=&include_credentials=false&editing_note_id=",
         }
     )
 
@@ -653,11 +653,18 @@ def test_the_export_summary_route(monkeypatch: pytest.MonkeyPatch) -> None:
             "type": "http", "method": "GET", "path": "/api2/notes/export-summary", "headers": [], "query_string": query,
         }))
 
-    assert summary(b"search_query=&tab_id=tab-1&is_untagged_view=false&note_id=note-123") == {"title": "Trip", "password_count": 2, "username_count": 1}
+    monkeypatch.setattr(notes_route, "exported_file_facts",
+                        lambda **kwargs: calls.append(("files", kwargs)) or export_module.CarriedFileFacts(file_count=3, file_bytes=4096))  # shockharness: ignore[DEF003] reason="the stub records its call, then answers"
+    assert summary(b"search_query=&tab_id=tab-1&is_untagged_view=false&note_id=note-123") == {
+        "title": "Trip", "password_count": 2, "username_count": 1, "file_count": 3, "file_bytes": 4096}
     assert calls == [
         ("count", {
             "search": None, "sort_mode": "alphabetical", "date_filter": None, "file_filter": None,
             "is_untagged_view": False, "root_note_id": "note-123",
+        }),
+        ("files", {
+            "search": None, "sort_mode": "alphabetical", "date_filter": None, "file_filter": None,
+            "is_untagged_view": False, "root_note_id": "note-123", "token": "token",
         }),
         ("title", {"search": "", "is_untagged_view": False, "root_note_id": "note-123"}),
     ]
@@ -1069,3 +1076,151 @@ def test_an_embedded_gallery_exports_its_grid(monkeypatch: pytest.MonkeyPatch, p
     assert "note-embed-root note-embed-gallery" in body
     assert '<section class="meta-gallery"' in body
     assert '<span class="meta-gallery-file-name">tickets.pdf</span>' in body
+
+
+# --- Files inside the page (docs/ui/controls.md, "Files in an HTML export"; decided 2026-11-29) ---
+
+REPORT_ID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
+PHOTO_ID = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
+REPORT_BYTES = bytes(range(256)) * 3
+CARRIED_FILES = {
+    REPORT_ID: ("report <final>.pdf", "application/pdf", "pdf", REPORT_BYTES),
+    PHOTO_ID: ("photo.png", "image/png", "image", b"\x89PNG photo"),
+}
+
+
+def _files_tree() -> tuple[dict, dict]:
+    notes = {
+        ROOT_ID: _Note(ROOT_ID, None, None, LINKED_ID, False,
+                       f"<div>Read [[{REPORT_ID}]], and here ![[{REPORT_ID}]] with ![[{PHOTO_ID}]]</div>", ""),
+        LINKED_ID: _Note(LINKED_ID, None, ROOT_ID, None, False, "<div>No files here</div>", ""),
+    }
+    return notes, {None: [ROOT_ID, LINKED_ID]}
+
+
+def _with_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, children = _files_tree()
+    store = _FakeNoteStore(notes=notes, children_by_parent=children)
+    monkeypatch.setattr(export_module, "note_store", store)
+    monkeypatch.setattr(snapshot_module, "note_store", store)
+    monkeypatch.setattr(export_module, "file_registry", _FakeFileRegistry(set(CARRIED_FILES)))
+
+    def record(file_id: str, token: Optional[str]) -> SimpleNamespace:
+        name, mime_type, kind, content = CARRIED_FILES[file_id]
+        return SimpleNamespace(id=file_id, title=name, original_filename=name, mime_type=mime_type,
+                               size_bytes=len(content), thumbnail_kind=kind, first_page_revision=0)
+
+    monkeypatch.setattr(export_module, "get_file_reference_record", record)
+    monkeypatch.setattr(export_module, "download_file", lambda file_id, token: SimpleNamespace(
+        record=record(file_id, token), content_bytes=CARRIED_FILES[file_id][3]))
+    # Read from the store a piece at a time, the pieces of no particular size.
+    monkeypatch.setattr(export_module, "open_file_range", lambda *, file_id, token, start, length: SimpleNamespace(
+        pieces=iter([CARRIED_FILES[file_id][3][:100], CARRIED_FILES[file_id][3][100:101], CARRIED_FILES[file_id][3][101:]])))
+
+
+def _page(*, purpose: str, include_files: bool) -> str:
+    chunks = export_module.notes_export_chunks(
+        purpose=purpose, title="Trip", sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False,
+        search=None, theme="light", stats_style="strip", token="token", root_note_id=None, include_credentials=False,
+        editing_note_id=None, include_files=include_files)
+    return b"".join(chunks).decode("utf-8")
+
+
+_FILE_BLOCK_RE = re.compile(
+    r'<script type="application/octet-stream" data-export-file-data="(?P<block>[^"]+)" data-name="(?P<name>[^"]*)" '
+    r'data-type="(?P<type>[^"]*)">\n(?P<data>[A-Za-z0-9+/=\n]*)</script>')
+
+
+def test_a_download_carries_its_files_inside_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_files(monkeypatch)
+    page = _page(purpose="download", include_files=True)
+
+    blocks = list(_FILE_BLOCK_RE.finditer(page))
+    # The report shows twice and is carried once; the photo is a picture in the page already.
+    assert [(block["name"], block["type"]) for block in blocks] == [("report &lt;final&gt;.pdf", "application/pdf")]
+    assert base64.b64decode(blocks[0]["data"]) == REPORT_BYTES
+    # Each line decodes by itself, so the page's script never joins the whole file as text.
+    lines = blocks[0]["data"].strip("\n").split("\n")
+    assert b"".join(base64.b64decode(line) for line in lines) == REPORT_BYTES
+    cards = re.findall(r'<div class="note-file-reference-link note-file-reference-link-static[^"]*" data-export-file="([^"]+)" role="button" tabindex="0">', page)
+    # Every card of the report, wherever the page draws it, names that one block.
+    assert len(cards) >= 2 and set(cards) == {blocks[0]["block"]}
+    # After the notes, before the page's own script, which the policy still names by hash.
+    assert page.index("</main>") < blocks[0].start() < page.index("  <script>\n")
+    script = re.search(r"  <script>(.*?)</script>\n</body>", page, flags=re.DOTALL)
+    assert script is not None
+    digest = base64.b64encode(hashlib.sha256(script.group(1).encode("utf-8")).digest()).decode("ascii")
+    assert f"script-src 'sha256-{digest}'" in page
+    assert "function saveCarriedFile(" in script.group(1)
+
+
+def test_files_left_out_leave_their_cards_as_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_files(monkeypatch)
+    page = _page(purpose="download", include_files=False)
+
+    assert "data-export-file" not in _notes_markup(page) and _FILE_BLOCK_RE.search(page) is None
+    assert page.count("report &lt;final&gt;.pdf") >= 2
+    # The same page as before files could be carried.
+    assert page == export_module.build_notes_export_document(
+        purpose="download", title="Trip", sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False,
+        search=None, theme="light", stats_style="strip", token="token", root_note_id=None, include_credentials=False,
+        editing_note_id=None)
+
+
+def test_a_print_carries_no_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_files(monkeypatch)
+    with pytest.raises(ValueError, match="A print carries no files"):
+        _page(purpose="print", include_files=True)
+
+
+def test_the_files_an_export_would_carry_are_counted_once_with_their_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_files(monkeypatch)
+    carried = export_module.exported_file_facts(
+        search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False, root_note_id=None,
+        token="token")
+    assert (carried.file_count, carried.file_bytes) == (1, len(REPORT_BYTES))
+    nothing = export_module.exported_file_facts(
+        search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False,
+        root_note_id=LINKED_ID, token="token")
+    assert (nothing.file_count, nothing.file_bytes) == (0, 0)
+
+
+def test_a_picture_too_large_to_draw_is_a_card_and_carried_like_any_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_files(monkeypatch)
+    monkeypatch.setattr(export_module, "MAX_IN_MEMORY_FILE_BYTES", len(CARRIED_FILES[PHOTO_ID][3]) - 1)
+
+    page = _page(purpose="download", include_files=True)
+
+    assert sorted(block["name"] for block in _FILE_BLOCK_RE.finditer(page)) == ["photo.png", "report &lt;final&gt;.pdf"]
+    assert "note-file-image-static" not in _notes_markup(page)
+    carried = export_module.exported_file_facts(
+        search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False, root_note_id=None,
+        token="token")
+    assert (carried.file_count, carried.file_bytes) == (2, len(REPORT_BYTES) + len(CARRIED_FILES[PHOTO_ID][3]))
+
+
+def _html_export_request(query: bytes) -> Request:
+    return Request({"type": "http", "method": "GET", "path": "/api2/notes/export-html", "headers": [], "query_string": query})
+
+
+_DOWNLOAD_QUERY = (b"search_query=&theme=light&stats_style=strip&tab_id=tab-1&is_untagged_view=false&title=Trip"
+                   b"&include_credentials=false&editing_note_id=")
+
+
+def test_the_export_route_sends_a_download_with_its_files_as_it_is_made(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_files(monkeypatch)
+    monkeypatch.setattr(notes_route, "_require_bearer_token", lambda request: "token")
+    monkeypatch.setattr(notes_route, "_resolve_tab_sort_mode", lambda tab_id: "normal")
+    monkeypatch.setattr(notes_route, "_resolve_tab_date_filter", lambda tab_id: None)
+    monkeypatch.setattr(notes_route, "_resolve_tab_file_filter", lambda tab_id: None)
+
+    response = notes_route.export_notes_html(_html_export_request(_DOWNLOAD_QUERY + b"&purpose=download&include_files=true"))
+
+    assert isinstance(response, notes_route.StreamingResponse)
+    assert response.headers["content-disposition"] == "attachment; filename*=UTF-8''Trip.html"
+    plain = notes_route.export_notes_html(_html_export_request(_DOWNLOAD_QUERY + b"&purpose=download&include_files=false"))
+    assert "data-export-file" not in _notes_markup(plain.body.decode("utf-8"))
+    for refused in (b"&purpose=print&include_files=true", b"&purpose=download&include_files=yes", b"&purpose=download"):
+        with pytest.raises(notes_route.HTTPException) as failure:
+            notes_route.export_notes_html(_html_export_request(_DOWNLOAD_QUERY + refused))
+        assert failure.value.status_code == 400

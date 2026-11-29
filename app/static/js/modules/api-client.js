@@ -50,6 +50,18 @@ const SECOND_CHANGE_RETRY_PAUSE_MS = 2000;
 const LAST_CHANGE_RETRY_PAUSE_MS = 5000;
 const CHANGE_RETRY_PAUSES_MS = Object.freeze([FIRST_CHANGE_RETRY_PAUSE_MS, SECOND_CHANGE_RETRY_PAUSE_MS, LAST_CHANGE_RETRY_PAUSE_MS]);
 
+// How much of an exported page is read to check it is one: its first two lines.
+const EXPORT_HEAD_BYTES = 512;
+const EXPORT_PAGE_START_RE = /^<!DOCTYPE html>\n<html lang="en" data-theme="(?:dark|light)" data-stats-style="/;
+
+// An exported page opens as no page of the app does (html_export.py): the server's answer is
+// the export and not, say, the app's own page after a redirect.
+function requireStandaloneExport(head) {
+    if (!EXPORT_PAGE_START_RE.test(head)) {
+        throw new Error('HTML export response was not a standalone HTML document');
+    }
+}
+
 function pause(ms) {
     return new Promise((resolve) => { setTimeout(resolve, ms); });
 }
@@ -1601,20 +1613,20 @@ export const NotesAPI = {
         if (options === null || typeof options !== 'object') {
             throw new Error('NotesAPI.exportCurrentViewAsHtml requires options object');
         }
-        const { noteId, includeCredentials, title } = options;
+        const { noteId, includeCredentials, includeFiles, title } = options;
         if (noteId !== null && (typeof noteId !== 'string' || noteId.length === 0)) {
             throw new Error('NotesAPI.exportCurrentViewAsHtml requires noteId string or null');
         }
-        if (typeof includeCredentials !== 'boolean' || typeof title !== 'string') {
-            throw new Error('NotesAPI.exportCurrentViewAsHtml requires includeCredentials boolean and title string');
+        if (typeof includeCredentials !== 'boolean' || typeof includeFiles !== 'boolean' || typeof title !== 'string') {
+            throw new Error('NotesAPI.exportCurrentViewAsHtml requires includeCredentials and includeFiles booleans and title string');
         }
-        const { htmlText, filename } = await this._fetchExportDocument({
-            theme, noteId, purpose: 'download', title, includeCredentials,
+        const { response, filename } = await this._fetchExportDocument({
+            theme, noteId, purpose: 'download', title, includeCredentials, includeFiles,
         });
-        return {
-            blob: new Blob([htmlText], { type: 'text/html' }),
-            filename,
-        };
+        // Kept as it arrives, never as one text: a page that carries its files can be large.
+        const blob = await response.blob();
+        requireStandaloneExport(await blob.slice(0, EXPORT_HEAD_BYTES).text());
+        return { blob: new Blob([blob], { type: 'text/html' }), filename };
     },
 
     // Print: the same document, light, without collapse arrows, carrying title.
@@ -1625,9 +1637,14 @@ export const NotesAPI = {
         if (typeof title !== 'string' || typeof includeCredentials !== 'boolean') {
             throw new Error('NotesAPI.fetchPrintDocument requires title string and includeCredentials boolean');
         }
-        const { htmlText } = await this._fetchExportDocument({
-            theme: 'light', noteId, purpose: 'print', title, includeCredentials,
+        const { response } = await this._fetchExportDocument({
+            theme: 'light', noteId, purpose: 'print', title, includeCredentials, includeFiles: false,
         });
+        const htmlText = await response.text();
+        requireStandaloneExport(htmlText);
+        if (htmlText.includes('id="login-page"') || htmlText.includes('id="main-app"')) {
+            throw new Error('HTML export response included app shell markup');
+        }
         return htmlText;
     },
 
@@ -1647,10 +1664,14 @@ export const NotesAPI = {
         }
         const payload = await this._apiCall(`${CONFIG.API.NOTES.EXPORT_SUMMARY}?${params.toString()}`, { method: 'GET' });
         if (!payload || typeof payload.title !== 'string'
-            || !Number.isInteger(payload.password_count) || !Number.isInteger(payload.username_count)) {
-            throw new Error('Export summary response missing title, password_count or username_count');
+            || !Number.isInteger(payload.password_count) || !Number.isInteger(payload.username_count)
+            || !Number.isInteger(payload.file_count) || !Number.isInteger(payload.file_bytes)) {
+            throw new Error('Export summary response missing title, password_count, username_count, file_count or file_bytes');
         }
-        return { title: payload.title, passwordCount: payload.password_count, usernameCount: payload.username_count };
+        return {
+            title: payload.title, passwordCount: payload.password_count, usernameCount: payload.username_count,
+            fileCount: payload.file_count, fileBytes: payload.file_bytes,
+        };
     },
 
     // The view as it is shown: the tab's search as last run (a references view
@@ -1664,7 +1685,7 @@ export const NotesAPI = {
         return { tabId, searchQuery };
     },
 
-    async _fetchExportDocument({ theme, noteId, purpose, title, includeCredentials }) {
+    async _fetchExportDocument({ theme, noteId, purpose, title, includeCredentials, includeFiles }) {
         const { tabId, searchQuery } = this._exportViewScope();
         const params = new URLSearchParams();
         params.set('theme', theme);
@@ -1680,6 +1701,8 @@ export const NotesAPI = {
         params.set('purpose', purpose);
         params.set('title', title);
         params.set('include_credentials', includeCredentials ? 'true' : 'false');
+        // A download carries its files inside the page unless they were left out; a print has none.
+        params.set('include_files', includeFiles ? 'true' : 'false');
         if (noteId !== null) {
             params.set('note_id', noteId);
         }
@@ -1715,14 +1738,7 @@ export const NotesAPI = {
             throw new Error('HTML export response missing filename');
         }
 
-        const htmlText = await response.text();
-        if (!htmlText.startsWith('<!DOCTYPE html>')) {
-            throw new Error('HTML export response was not a standalone HTML document');
-        }
-        if (htmlText.includes('id="login-page"') || htmlText.includes('id="main-app"')) {
-            throw new Error('HTML export response included app shell markup');
-        }
-        return { htmlText, filename };
+        return { response, filename };
     },
 
     // --- The Markdown export (docs/design/markdown-export.md) ---------------------------------

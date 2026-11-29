@@ -138,6 +138,8 @@ class _DrawnFile:
     thumbnail_kind: str
     export_data_url: str
     first_page_revision: int | None
+    # A Markdown export's files go beside the document, never inside a card.
+    export_block_id: str
 
 
 def _scope_notes(root_ids: list[str], allowed_note_ids: set[str] | None) -> list[str]:
@@ -300,7 +302,7 @@ class _VaultSource:
             self._files[file_id] = _DrawnFile(
                 id=record.id, title=record.title, original_filename=record.original_filename,
                 mime_type=record.mime_type, size_bytes=record.size_bytes, thumbnail_kind=record.thumbnail_kind,
-                export_data_url=address, first_page_revision=record.first_page_revision,
+                export_data_url=address, first_page_revision=record.first_page_revision, export_block_id="",
             )
         return self._files[file_id]
 

@@ -48,6 +48,9 @@ RENDERER_ATTRIBUTES: dict[str, frozenset[str]] = {
         "data-ref-section",
         # An audio or video file's player (embedded_references._render_media_embed).
         "data-media-kind", "data-media-state",
+        # A file card in an export that carries its files: the block holding its bytes, and the
+        # card pressed as a button to save it (embedded_references._render_static_file_body).
+        "data-export-file", "role", "tabindex",
         # A PDF's first page shown as its picture (embedded_references._render_first_page_picture).
         "data-picture-source",
         # An embedded search and each of its results (embedded_references._render_search_embed).
@@ -84,6 +87,8 @@ _FIXED_VALUES: dict[tuple[str, str], frozenset[str]] = {
     ("div", "aria-live"): frozenset({"polite"}),
     ("div", "contenteditable"): frozenset({"false"}),
     ("div", "data-picture-source"): frozenset({"first-page"}),
+    ("div", "role"): frozenset({"button"}),
+    ("div", "tabindex"): frozenset({"0"}),
     ("img", "decoding"): frozenset({"async"}),
     ("img", "draggable"): frozenset({"true", "false"}),
     ("details", "open"): frozenset({"", "open"}),
@@ -138,6 +143,10 @@ def _sanitize_renderer_style(tag_name: str, value: str) -> str | None:
     return "; ".join(kept)
 
 
+# The block a carried file's card names: file-1, file-2, ... (html_export._CARRIED_BLOCK_PREFIX).
+_EXPORT_FILE_BLOCK_RE = re.compile(r"file-[0-9]+")
+
+
 def _sanitize_rendered_attribute(tag_name: str, attribute_name: str, value: str) -> str | None:
     # Renderer class names and the size factor go on any tag the renderers write.
     if attribute_name == "class":
@@ -151,6 +160,8 @@ def _sanitize_rendered_attribute(tag_name: str, attribute_name: str, value: str)
             return None
         return value
     if attribute_name == "data-remote-image-proxy-src" and not value.startswith(_REMOTE_IMAGE_PROXY_PATH_PREFIX):
+        return None
+    if attribute_name == "data-export-file" and _EXPORT_FILE_BLOCK_RE.fullmatch(value) is None:
         return None
     # Identifiers, labels and titles: plain text, escaped when the cleaner writes it out.
     return value

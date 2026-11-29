@@ -49,7 +49,7 @@ async function createTrip(page) {
 async function exportedFileCase(browser, page, ids) {
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, title: ''});
     return blob.text();
   }, ids.trip);
   const file = await browser.newPage();
@@ -602,7 +602,7 @@ async function wrappingCase(browser, page) {
 
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: true, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: true, includeFiles: false, title: ''});
     return blob.text();
   }, created.root);
   const file = await browser.newPage();
@@ -698,7 +698,7 @@ async function imageBoundsCase(browser, page) {
 
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, title: ''});
     return blob.text();
   }, created.root);
   const file = await browser.newPage();
@@ -741,7 +741,7 @@ async function exportedEmbedCase(browser, page) {
   await reloadApp(page);
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, title: ''});
     return blob.text();
   }, ids.holder);
   const file = await browser.newPage();
@@ -793,6 +793,86 @@ async function exportedEmbedCase(browser, page) {
   }, ids);
 }
 
+// A download carries its files inside the page unless the dialog's box is unticked (decided
+// 2026-11-29; docs/ui/controls.md, "Files in an HTML export"): pressing a file's card in the
+// exported page saves the file, byte for byte; a print is asked nothing about files.
+const CARRIED_NAME = 'lease terms.bin';
+const CARRIED_BYTE_VALUES = 256;
+const CARRIED_REPEATS = 300;
+
+async function carriedFilesCase(browser, page) {
+  const noteId = await page.evaluate(async ({name, values, repeats}) => {
+    const {NotesAPI, FilesAPI} = await import('/static/js/modules/api-client.js');
+    const bytes = new Uint8Array(values * repeats).map((_, index) => index % values);
+    const fileId = (await FilesAPI.uploadFile(new File([bytes], name, {type: 'application/octet-stream'}))).file_id;
+    const note = await NotesAPI.createNote(null, '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>The lease</p><p>![[${fileId}]]</p>`, '');
+    return note.id;
+  }, {name: CARRIED_NAME, values: CARRIED_BYTE_VALUES, repeats: CARRIED_REPEATS});
+  await reloadApp(page);
+  await catchDownloads(page);
+  const filesBox = () => page.evaluate(() => {
+    const box = document.getElementById('export-files-include');
+    return box === null ? null : {checked: box.checked, label: box.closest('label').textContent};
+  });
+  const exportWith = async tick => {
+    await page.evaluate(async id => {
+      const {exportNotes} = await import('/static/js/modules/mode-manager/services/export-service.js');
+      const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+      window.exporting = exportNotes(id, CommandPalette.getAiSettings());
+    }, noteId);
+    await waitForAppFinished(page);
+    const asked = await filesBox();
+    if (!tick) await page.click('#export-files-include');
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => window.exporting);
+    await idle(page);
+    return {asked, html: (await caughtDownloads(page)).at(-1)};
+  };
+
+  const carried = await exportWith(true);
+  assert.deepEqual(carried.asked, {checked: true, label: 'Include 1 File (75.0 KB)'}, 'the files are included unless unticked, their size said');
+  const file = await browser.newPage();
+  try {
+    await file.setContent(carried.html, {waitUntil: 'load'});
+    const saved = await file.evaluate(async () => {
+      const caught = [];
+      const createObjectURL = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = blob => { caught.push({blob}); return createObjectURL(blob); };
+      HTMLAnchorElement.prototype.click = function () { caught.at(-1).name = this.download; };
+      const card = document.querySelector('.note-file-reference-link-static[data-export-file]');
+      card.click();
+      const bytes = new Uint8Array(await caught[0].blob.arrayBuffer());
+      return {
+        name: caught[0].name, length: bytes.length, type: caught[0].blob.type,
+        isSame: bytes.every((value, index) => value === index % 256),
+        cursor: getComputedStyle(card).cursor, saves: caught.length,
+      };
+    });
+    assert.deepEqual(saved, {name: CARRIED_NAME, length: CARRIED_BYTE_VALUES * CARRIED_REPEATS, type: 'application/octet-stream',
+      isSame: true, cursor: 'pointer', saves: 1}, 'pressing the card in the exported page saves the file as it was');
+  } finally {
+    await file.close();
+  }
+
+  const leftOut = await exportWith(false);
+  assert.ok(!leftOut.html.includes(' data-export-file="file-') && !leftOut.html.includes('<script type="application/octet-stream"'),
+    'unticked: the page carries no file');
+  assert.ok(leftOut.html.includes(CARRIED_NAME), 'unticked: the card still names the file');
+
+  // A print is asked nothing about files.
+  await openNoteMenu(page, noteId);
+  await chooseFromMenu(page, ['Print', 'Note…']);
+  assert.equal(await filesBox(), null, 'a print has no box for files');
+  await page.keyboard.press('Escape');
+  await idle(page);
+  await page.evaluate(async id => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    await NotesAPI.deleteNote(id);
+  }, noteId);
+  await reloadApp(page);
+}
+
 export async function checkExportAndPrint(browser, page) {
   await reloadApp(page);
   const ids = await createTrip(page);
@@ -814,6 +894,8 @@ export async function checkExportAndPrint(browser, page) {
   await page.removeScriptToEvaluateOnNewDocument(printDialog.identifier);
   await wrappingCase(browser, page);
   await imageBoundsCase(browser, page);
+  // Last: it reloads the page, and with it what the cases above set up on the page to catch downloads.
+  await carriedFilesCase(browser, page);
   await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     await NotesAPI.deleteNote(id);
