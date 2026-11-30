@@ -60,6 +60,7 @@ from app.security.validation_errors import summarize_validation_errors
 from app.server_runtime import resolve_https_redirect_url
 from app.server_runtime import resolve_request_host_for_https_redirect
 from app.server_runtime import validate_namespace
+from app.services.fetch_pace import stop_waiting_fetches
 from app.services.exception_capture import CapturedExceptionContext
 from app.services.namespace_deletion_jobs import load_namespace_deletion_job
 from app.services.namespace_rename_jobs import load_namespace_rename_job
@@ -948,6 +949,11 @@ async def shell_capacity_error(request: Request, exc: ShellCapacityError):
 @app.on_event('shutdown')
 async def stop_shell_runs():
     await run_in_threadpool(shell_session_service.reset)
+
+
+@app.on_event('shutdown')
+async def drop_fetches_waiting_their_turn():
+    stop_waiting_fetches()
 
 
 @app.exception_handler(ClipboardCapacityError)

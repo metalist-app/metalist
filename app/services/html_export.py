@@ -103,7 +103,8 @@ html[data-theme="dark"] .html-export-body .note:not(.editing):not(.locked):hover
     text-decoration: none;
 }
 
-.html-export-body .note-file-reference-link-static[data-export-file] {
+.html-export-body .note-file-reference-link-static[data-export-file],
+.html-export-body .note-file-excalidraw-static[data-export-file] {
     cursor: pointer;
 }
 
@@ -361,7 +362,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.note-reference-link-sta
 });
 
 document.addEventListener('keydown', function (event) {
-  var card = event.target.closest('.note-file-reference-link-static[data-export-file]');
+  var card = event.target.closest('[data-export-file]');
   if (card && (event.key === 'Enter' || event.key === ' ')) {
     event.preventDefault();
     saveCarriedFile(card);
@@ -375,7 +376,7 @@ document.addEventListener('keydown', function (event) {
 });
 
 document.addEventListener('click', function (event) {
-  var carried = event.target.closest('.note-file-reference-link-static[data-export-file]');
+  var carried = event.target.closest('[data-export-file]');
   if (carried) {
     saveCarriedFile(carried);
     return;
@@ -776,24 +777,19 @@ def _notes_drawn_whole(root_ids: list[str], allowed_note_ids: set[str] | None) -
         )
 
 
-def _is_drawn_in_the_page(*, is_embed: bool, thumbnail_kind: str, size_bytes: int, file_id: str, token: str) -> bool:
-    """Whether a file shows in the page as a picture (and so is in it already), not as a card:
-    the rule of _render_exported_notes_markup and embedded_references._render_static_file_body."""
-    if not is_embed:
-        return False
-    if thumbnail_kind == "image":
-        return size_bytes <= MAX_IN_MEMORY_FILE_BYTES
-    if thumbnail_kind == "excalidraw":
-        return find_file_preview(file_id=file_id, variant="light", token=token) is not None
-    return False
+def _is_whole_in_the_page(*, is_embed: bool, thumbnail_kind: str, size_bytes: int) -> bool:
+    """Whether the page already holds all of a file by drawing it: a picture shown as itself (the
+    rule of _render_exported_notes_markup and embedded_references._render_static_file_body). A
+    diagram's picture is not its scene, so a diagram is carried however it is drawn."""
+    return is_embed and thumbnail_kind == "image" and size_bytes <= MAX_IN_MEMORY_FILE_BYTES
 
 
 def exported_file_facts(
     *, search: str | None, sort_mode: str, date_filter: RootDateFilter | None, file_filter: str | None, is_untagged_view: bool,
     root_note_id: str | None, token: str,
 ) -> CarriedFileFacts:
-    """What an export's files would add to its page: every file some note shows as a card, each
-    once. Worked out from the notes' references, without drawing the page."""
+    """What an export's files would add to its page: every file some note shows as a card, and
+    every diagram's scene, each once. Worked out from the notes' references, without drawing the page."""
     if not isinstance(token, str) or token == "":
         raise TypeError("token must be a non-empty string")
     root_ids, allowed_note_ids = resolve_export_scope(
@@ -807,8 +803,7 @@ def exported_file_facts(
             if file_id in size_of_carried or not file_registry.has_file(file_id):
                 continue
             record = get_file_reference_record(file_id, token=token)
-            if not _is_drawn_in_the_page(is_embed=reference.is_embed, thumbnail_kind=record.thumbnail_kind,
-                                         size_bytes=record.size_bytes, file_id=file_id, token=token):
+            if not _is_whole_in_the_page(is_embed=reference.is_embed, thumbnail_kind=record.thumbnail_kind, size_bytes=record.size_bytes):
                 size_of_carried[file_id] = record.size_bytes
     return CarriedFileFacts(file_count=len(size_of_carried), file_bytes=sum(size_of_carried.values()))
 
@@ -912,7 +907,8 @@ def _render_exported_notes_markup(
             )
         )
     markup = "\n".join(parts)
-    # A picture drawn in the page got a block id too and no card: only the cards' files are carried.
+    # A picture drawn in the page got a block id too and names none: only the files the page names
+    # (the cards' and the diagrams') are carried.
     named = set(_CARRIED_CARD_RE.findall(markup))
     carried = tuple(record for record in file_record_cache.values() if record.export_block_id in named)
     return markup, carried

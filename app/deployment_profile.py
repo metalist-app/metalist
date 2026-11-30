@@ -87,6 +87,13 @@ def refuse_passwords_when_hosted() -> None:
         raise InputRejected("This MetaList takes a vault's key, never its password; reload the page and try again")
 
 
+def refuse_removing_the_password_when_hosted() -> None:
+    """A vault on the hosted service always has a password (the maintainer, 2026-11-29): Remove
+    Password refuses there, and the page leaves the command out (canRemovePassword)."""
+    if is_hosted():
+        raise InputRejected("A vault on the hosted service always has a password, so it cannot be removed")
+
+
 def refuse_test_mode_when_hosted(*, is_test_mode: bool, environ: Mapping[str, str]) -> None:
     """A hosted server never starts in TEST_MODE (§4), which mounts routes that need no sign-in."""
     if is_test_mode and resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT:

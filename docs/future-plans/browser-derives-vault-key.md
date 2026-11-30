@@ -82,6 +82,7 @@ On hosted, **the vault password never leaves the user's device.** The browser de
 **Still open:**
 
 - **A real phone** (§5): not measured.
-- **Remove Password on hosted:** the dialog works with a key, but the plan says hosted never has plaintext vaults (`deployment-profiles.md` §3 item 2), so the command should probably not be offered there. Not decided.
-- **The first password on hosted:** a new hosted vault starts without one, as everywhere. Who sets it, and when, belongs with the account's first sign-in.
+- **Remove Password on hosted: left out** (decided 2026-11-29, the maintainer). Hosted never has a vault without a password. Built 2026-11-30: the command is not offered and its route refuses.
+- **The first password on hosted** (decided 2026-11-29, the maintainer): the account's first sign-in sets the vault password before anything else is shown, through the key route. It is separate from the account's own sign-in credential. Not built.
+- **The same protocol in every profile:** to be decided after the phone measurement, which the maintainer runs on a real phone from a small page that times one derivation at these settings. The page is not built.
 - **The new vault walkthrough** sets its password through the same requests (`Auth.setPasswordKeepingThisWindow`), so it derives too; not tried in a browser on hosted.

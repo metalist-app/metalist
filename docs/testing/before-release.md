@@ -143,6 +143,9 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 1. **A note with a PDF:** note menu → Export ▸ Note as HTML…; the dialog says `Include 1 File` with its size, ticked. Export, open the file in a browser, press the PDF's card.
 
    Expected: the browser saves the PDF under its own name, and it opens. Exported again with the box unticked, the card only names the file.
+2. **A note with a diagram** (one MetaList has drawn): Export ▸ Note as HTML…; the dialog says `Include 1 File`. Export, open the file, rest the pointer on the diagram's picture, then press it.
+
+   Expected: the tooltip says `Save <name>.excalidraw`, and pressing saves the scene file, which opens in Excalidraw. Unticked, the picture is there and nothing is saved by pressing it.
 
 ## Links in an HTML export
 
@@ -158,6 +161,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 2. **On a real phone:** sign in to that vault.
 
    Expected: the wait after pressing Log In is short enough to live with (it is the key being derived on the phone). Not measured yet.
+3. **Remove Password on that vault:** open the command palette and the app menu, and look for Remove Password….
+
+   Expected: it is not offered; Change Password… is.
+4. **Many links at once on that vault:** paste a note with about 100 different web addresses.
+
+   Expected: the first 60 or so get their titles and icons within the first minute, and the rest follow in the next; nothing is lost.
 
 ## A folder of text files
 

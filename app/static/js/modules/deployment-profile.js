@@ -54,6 +54,12 @@ export function hasServersOwnControls(deployment) {
     return deployment !== DEPLOYMENTS.HOSTED;
 }
 
+/** A vault on the hosted service always has a password (the maintainer, 2026-11-29): Remove
+ * Password is left out there, and the server refuses it (refuse_removing_the_password_when_hosted). */
+export function canRemovePassword(deployment) {
+    return deployment !== DEPLOYMENTS.HOSTED;
+}
+
 /** The hosted service backs up to no folder (docs/future-plans/hosted-own-copy.md). */
 export function hasFolderBackups(deployment) {
     return deployment !== DEPLOYMENTS.HOSTED;

@@ -22,7 +22,7 @@ from app.config import (
     API_PREFIX, KDF_MEMORY_COST_KIB, KDF_PARALLELISM, KDF_TIME_COST, LOGIN_RATE_LIMIT_BLOCK_SECONDS,
     LOGIN_RATE_LIMIT_MAX_ATTEMPTS, LOGIN_RATE_LIMIT_WINDOW_SECONDS,
 )
-from app.deployment_profile import DEPLOYMENT_VARIABLE_NAME, refuse_passwords_when_hosted
+from app.deployment_profile import DEPLOYMENT_VARIABLE_NAME, refuse_passwords_when_hosted, refuse_removing_the_password_when_hosted
 from app.services.input_errors import InputRejected
 from app.services.login_rate_limit import LoginRateLimiter
 from app.db.file_session import FileSession
@@ -242,6 +242,24 @@ def test_on_hosted_every_route_that_takes_a_password_refuses_and_the_key_routes_
     refuse_passwords_when_hosted()
     monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "hosted")
     with pytest.raises(InputRejected, match="takes a vault's key, never its password"):
+        refuse_passwords_when_hosted()
+
+
+def test_on_hosted_a_vault_keeps_its_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hosted never has a vault without a password: neither way of removing one is open there."""
+    guarded = {
+        route.path for route in auth_route.router.routes
+        if refuse_removing_the_password_when_hosted in [dependency.call for dependency in route.dependant.dependencies]
+    }
+    assert guarded == {"/auth/settings/password/remove/key"}
+    refuse_removing_the_password_when_hosted()
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "self-hosted")
+    refuse_removing_the_password_when_hosted()
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "hosted")
+    with pytest.raises(InputRejected, match="always has a password"):
+        refuse_removing_the_password_when_hosted()
+    # The route that takes the password itself refuses there too, as every password route does.
+    with pytest.raises(InputRejected):
         refuse_passwords_when_hosted()
 
 

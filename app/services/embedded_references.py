@@ -1746,6 +1746,17 @@ def _render_excalidraw_embed(*, record: object, escaped_note_id: str, escaped_ti
     )
 
 
+def _carried_file_attributes(record: object) -> str:
+    """An export that carries its files inside the page names the file where it is drawn:
+    pressing that saves it (html_export.py, notes_export_chunks). '' everywhere else."""
+    export_block_id = getattr(record, "export_block_id")
+    if not isinstance(export_block_id, str):
+        raise TypeError("static export file must provide an export_block_id string")
+    if export_block_id == "":
+        return ""
+    return f' data-export-file="{html.escape(export_block_id, quote=True)}" role="button" tabindex="0"'
+
+
 def _render_static_file_body(
     *,
     record: object,
@@ -1777,8 +1788,14 @@ def _render_static_file_body(
             raise TypeError("static export excalidraw file must provide an export_data_url string")
         if export_data_url != "":
             escaped_data_url = html.escape(export_data_url, quote=True)
+            # The picture is not the diagram: where the export carries its files, pressing the
+            # picture saves the scene file, and its tooltip says so.
+            carried_scene = _carried_file_attributes(record)
+            if carried_scene != "":
+                saved_name = html.escape(f"Save {getattr(record, 'original_filename')}", quote=True)
+                carried_scene = f'{carried_scene} title="{saved_name}"'
             return (
-                '<div class="note-file-excalidraw-embed note-file-excalidraw-static" data-preview-state="loaded">'
+                f'<div class="note-file-excalidraw-embed note-file-excalidraw-static" data-preview-state="loaded"{carried_scene}>'
                 '<div class="note-file-excalidraw-frame">'
                 f'<img class="note-file-excalidraw-preview" src="{escaped_data_url}" alt="{escaped_title_attribute}" decoding="async" />'
                 "</div>"
@@ -1788,14 +1805,7 @@ def _render_static_file_body(
     classes = "note-file-reference-link note-file-reference-link-static"
     if is_embed:
         classes = f"{classes} note-file-reference-link-embed"
-    # An export that carries its files inside the page names the card's file: pressing the card
-    # saves it (html_export.py, notes_export_chunks). '' everywhere else.
-    export_block_id = getattr(record, "export_block_id")
-    if not isinstance(export_block_id, str):
-        raise TypeError("static export file must provide an export_block_id string")
-    carried = ""
-    if export_block_id != "":
-        carried = f' data-export-file="{html.escape(export_block_id, quote=True)}" role="button" tabindex="0"'
+    carried = _carried_file_attributes(record)
     return (
         f'<div class="{classes}"{carried}>'
         f'<span class="note-file-reference-header">'

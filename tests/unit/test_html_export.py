@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import html as html_module
 import re
@@ -1197,6 +1198,57 @@ def test_a_picture_too_large_to_draw_is_a_card_and_carried_like_any_file(monkeyp
         search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False, root_note_id=None,
         token="token")
     assert (carried.file_count, carried.file_bytes) == (2, len(REPORT_BYTES) + len(CARRIED_FILES[PHOTO_ID][3]))
+
+
+DIAGRAM_ID = "00000000-0000-0000-0000-00000000d1a9"
+DIAGRAM_SCENE = b'{"type": "excalidraw", "elements": []}'
+DIAGRAM_PICTURE = b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"
+
+
+def _with_a_diagram(monkeypatch: pytest.MonkeyPatch, *, is_drawn: bool) -> None:
+    """The files tree, its second note showing a diagram: drawn as its picture once MetaList has
+    rendered it, a card until then."""
+    monkeypatch.setitem(CARRIED_FILES, DIAGRAM_ID, ("plan.excalidraw", "application/json", "excalidraw", DIAGRAM_SCENE))
+    _with_files(monkeypatch)
+    notes = export_module.note_store._notes
+    notes[LINKED_ID] = dataclasses.replace(notes[LINKED_ID], content=f"<div>The plan ![[{DIAGRAM_ID}]]</div>")
+    picture = None
+    if is_drawn:
+        picture = SimpleNamespace(mime_type="image/svg+xml", content_bytes=DIAGRAM_PICTURE)
+    monkeypatch.setattr(export_module, "find_file_preview", lambda *, file_id, variant, token: picture)
+
+
+@pytest.mark.parametrize("is_drawn", [True, False])
+def test_a_diagram_brings_its_scene_file_whether_drawn_or_not(monkeypatch: pytest.MonkeyPatch, is_drawn: bool) -> None:
+    """An export never leaves information out unasked (the maintainer, 2026-11-29): the picture
+    of a diagram is not the diagram, so its scene file is carried and counted too."""
+    _with_a_diagram(monkeypatch, is_drawn=is_drawn)
+
+    page = _page(purpose="download", include_files=True)
+
+    blocks = {block["name"]: block for block in _FILE_BLOCK_RE.finditer(page)}
+    assert sorted(blocks) == ["plan.excalidraw", "report &lt;final&gt;.pdf"]
+    assert base64.b64decode(blocks["plan.excalidraw"]["data"]) == DIAGRAM_SCENE
+    pictures = re.findall(
+        r'<div class="note-file-excalidraw-embed note-file-excalidraw-static" data-preview-state="loaded" '
+        r'data-export-file="([^"]+)" role="button" tabindex="0" title="([^"]+)">', page)
+    if is_drawn:
+        # Pressing the picture saves the scene, and its tooltip says so, wherever the page draws it.
+        assert set(pictures) == {(blocks["plan.excalidraw"]["block"], "Save plan.excalidraw")}
+    else:
+        assert pictures == []
+        assert f'data-export-file="{blocks["plan.excalidraw"]["block"]}" role="button"' in _notes_markup(page)
+    carried = export_module.exported_file_facts(
+        search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False, root_note_id=None,
+        token="token")
+    assert (carried.file_count, carried.file_bytes) == (2, len(REPORT_BYTES) + len(DIAGRAM_SCENE))
+
+
+def test_a_drawn_diagram_left_out_is_its_picture_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_a_diagram(monkeypatch, is_drawn=True)
+    page = _page(purpose="download", include_files=False)
+    assert "data-export-file" not in _notes_markup(page) and _FILE_BLOCK_RE.search(page) is None
+    assert '<div class="note-file-excalidraw-embed note-file-excalidraw-static" data-preview-state="loaded">' in page
 
 
 def _html_export_request(query: bytes) -> Request:

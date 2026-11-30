@@ -163,7 +163,7 @@ Decided with the maintainer the same day: a click on a card outside its buttons 
 
 **F. Convert to Note**
 28. In a `.md`/`.txt` card's right-click menu and its viewer; `.txt` at once, `.md` through the Markdown screen.
-29. (Proposed) A card alone in its note: that note gets the text (or the first split note, the others after it as siblings), keeping its tags and place. A card among other text: the text replaces the card's line.
+29. **Agreed 2026-11-29 (the maintainer).** A card alone in its note: the note's content becomes the file's text, keeping its place and tags; a `.md` adds `@markdown`. A card among other text: the file's text replaces the card where it stands, with no `@markdown` tag (chosen over a separate note below).
 30. One Undo puts the card back; the file stays stored until Trim Unused Files.
 
 **G. Search and cleanup**

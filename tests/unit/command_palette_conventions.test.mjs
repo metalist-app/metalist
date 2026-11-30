@@ -136,9 +136,9 @@ test('commands with a key show it', () => {
 });
 
 test('commands that cannot apply are hidden', () => {
-    const withPassword = { hasPassword: true, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true };
-    const withoutPassword = { hasPassword: false, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true };
-    const sorted = { hasPassword: false, isRootReorderLocked: true, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true };
+    const withPassword = { hasPassword: true, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true };
+    const withoutPassword = { hasPassword: false, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true };
+    const sorted = { hasPassword: false, isRootReorderLocked: true, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true };
     assert.equal(isCommandAvailable('form.add_password', withPassword), false);
     assert.equal(isCommandAvailable('form.add_password', withoutPassword), true);
     for (const id of ['form.change_password', 'form.remove_password']) {
@@ -164,6 +164,9 @@ test('commands that cannot apply are hidden', () => {
         assert.equal(isCommandAvailable(id, withoutPassword), true);
         assert.equal(isCommandAvailable(id, { ...withoutPassword, hasFolderBackups: false }), false);
     }
+    // A vault on the hosted service keeps its password: Remove Password is left out, Change stays.
+    assert.equal(isCommandAvailable('form.remove_password', { ...withPassword, canRemovePassword: false }), false);
+    assert.equal(isCommandAvailable('form.change_password', { ...withPassword, canRemovePassword: false }), true);
     // The server is the operator's on the hosted service (deployment-profiles.md §4).
     for (const id of ['form.manage_namespace_ports', 'form.memory_usage']) {
         assert.equal(isCommandAvailable(id, withoutPassword), true);

@@ -107,7 +107,11 @@ from app.services.client_state_service import save_client_preferences
 from app.services.client_state_service import save_command_palette_usage
 from app.services.ai_credentials import clear_ai_credential_sessions, reset_ai_credentials
 from app.services.input_errors import NamespaceInputRejected
-from app.deployment_profile import refuse_passwords_when_hosted, refuse_servers_own_controls_when_hosted
+from app.deployment_profile import (
+    refuse_passwords_when_hosted,
+    refuse_removing_the_password_when_hosted,
+    refuse_servers_own_controls_when_hosted,
+)
 from app.services.link_title_retry import stop_link_title_retry
 
 
@@ -1536,7 +1540,7 @@ def _password_changed(*, token: str, success: bool, message: str) -> dict[str, o
     return {"message": message}
 
 
-@router.delete("/settings/password/remove/key")
+@router.delete("/settings/password/remove/key", dependencies=[Depends(refuse_removing_the_password_when_hosted)])
 @transactional_route
 def remove_password_from_browser(
     payload: KeyPasswordRemoveRequest,

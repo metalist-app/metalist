@@ -28,7 +28,8 @@ Opening or dismissing the command palette does not clear undo/redo. Global actio
 - The suggested keywords sit on a grey strip, so they don't read as choices. Choices use the app's
   normal font at the right-click menus' size, and the pointer over one is a hand.
 - Commands that cannot apply are left out: `Add Password…` once the vault has a password,
-  `Change Password…` and `Remove Password…` until it has one, and the root-note reorderings
+  `Change Password…` and `Remove Password…` until it has one (`Remove Password…` always on the
+  hosted service, where a vault keeps its password), and the root-note reorderings
   (`Prioritize…`, `Alphabetize…`) in a sorted search context.
 - Booleans toggle with `Enter`.
 - Boolean labels describe the next action: `Show …` while hidden and `Hide …` while visible.
