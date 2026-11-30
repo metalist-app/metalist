@@ -168,7 +168,9 @@ test('commands that cannot apply are hidden', () => {
     assert.equal(isCommandAvailable('form.remove_password', { ...withPassword, canRemovePassword: false }), false);
     assert.equal(isCommandAvailable('form.change_password', { ...withPassword, canRemovePassword: false }), true);
     // The server is the operator's on the hosted service (deployment-profiles.md §4).
-    for (const id of ['form.manage_namespace_ports', 'form.memory_usage']) {
+    // A container there runs one vault, so the vault commands are left out with them.
+    for (const id of ['form.manage_namespace_ports', 'form.memory_usage', 'form.open_namespace', 'form.create_namespace',
+        'form.rename_current_namespace', 'form.delete_current_namespace']) {
         assert.equal(isCommandAvailable(id, withoutPassword), true);
         assert.equal(isCommandAvailable(id, { ...withoutPassword, hasServersOwnControls: false }), false);
     }

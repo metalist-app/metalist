@@ -68,7 +68,9 @@ def refuse_native_dialog_off_the_persons_computer() -> None:
 def refuse_servers_own_controls_when_hosted() -> None:
     """On the hosted service the server is the operator's (§4): which ports a vault has, updating
     MetaList, and a memory measurement that holds every write for seconds are not a user's to
-    run. Each such route refuses; the page leaves their commands out."""
+    run. Nor is a vault as a process: a container runs one vault, and MetaList never opens,
+    creates, renames or deletes one there. Each such route refuses; the page leaves their
+    commands out."""
     if is_hosted():
         raise InputRejected("The hosted service looks after this, so it is not available here")
 

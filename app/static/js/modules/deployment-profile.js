@@ -49,7 +49,8 @@ export function derivesVaultKey(deployment) {
 }
 
 /** On the hosted service the server is the operator's (deployment-profiles.md §4): a vault's
- * ports and sharing, and the memory view that holds every write while it measures, are not shown. */
+ * ports and sharing, and the memory view that holds every write while it measures, are not shown.
+ * Nor are the commands that open, create, rename or delete a vault: a container runs one vault. */
 export function hasServersOwnControls(deployment) {
     return deployment !== DEPLOYMENTS.HOSTED;
 }

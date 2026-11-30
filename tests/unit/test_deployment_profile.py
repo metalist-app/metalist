@@ -6,6 +6,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from types import SimpleNamespace
+
 import pytest
 
 import app.api.routes.app_updates as app_updates_route
@@ -155,21 +157,41 @@ def test_a_hosted_vault_listens_beyond_its_container_whatever_its_own_choice(tmp
         assert server_runtime.is_vault_shared_on_network(environ=elsewhere, namespace="work") is False
 
 
-def test_on_hosted_every_vault_is_shown_through_the_proxy(tmp_path, monkeypatch) -> None:
+def test_on_hosted_a_container_shows_its_one_vault_to_everyone(tmp_path, monkeypatch) -> None:
+    """One vault per container (the maintainer, 2026-11-29): another vault's folder in the data
+    directory, shared or not, is in no list, even for a request from inside the container."""
     monkeypatch.setattr(server_runtime, "_DEFAULT_DATABASE_DIRECTORY", tmp_path)
     for name, port in (("home", 9100), ("work", 9200)):
         save_namespace_launch_profile(namespace=name, port=port, https_port=None, mcp_port=None)
-    assert namespace_switcher.namespaces_shown_to_other_computers(current_namespace="home") == frozenset({"home"})
-    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "hosted")
+    server_runtime.save_namespace_network_sharing(namespace="work", shared=True)
+    monkeypatch.setattr(auth_route, "ACTIVE_NAMESPACE", "home")
+    from_this_computer = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={})
     assert namespace_switcher.namespaces_shown_to_other_computers(current_namespace="home") == frozenset({"home", "work"})
+    assert auth_route.namespaces_shown_to_requester(from_this_computer) is None
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "hosted")
+    assert namespace_switcher.namespaces_shown_to_other_computers(current_namespace="home") == frozenset({"home"})
+    assert auth_route.namespaces_shown_to_requester(from_this_computer) == frozenset({"home"})
+    # The sign-in page's list is that vault, without a look at what else the data folder holds.
+    (server_runtime.resolve_namespaces_directory() / "left-behind").mkdir(parents=True)
+    assert namespace_switcher.build_login_namespace_catalog(current_namespace="home") == {
+        "current_namespace": "home", "namespaces": ["home"]}
 
 
 def test_the_servers_own_controls_refuse_on_hosted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Vault ports, an update from the browser and the memory breakdown are the operator's."""
+    """Vault ports, an update from the browser and the memory breakdown are the operator's. So is
+    every vault as a process: a container runs one vault, and MetaList never starts, stops,
+    renames or deletes one there (the maintainer, 2026-11-29)."""
     guarded = [
         (auth_route.router, "/auth/namespaces/ports"), (app_updates_route.router, "/auth/app-update"),
         (notes_route.router, "/notes/memory-usage/breakdown"),
+        (auth_route.router, "/auth/namespaces/open"), (auth_route.router, "/auth/login-namespaces/open"),
+        (auth_route.router, "/auth/namespaces/delete/preflight"), (auth_route.router, "/auth/namespaces/delete"),
+        (auth_route.router, "/auth/namespaces/delete-current"), (auth_route.router, "/auth/namespaces/rename-current"),
+        (auth_route.router, "/auth/namespaces"),
     ]
+    # Every route that changes or starts a vault is among them: the two lists are left to read.
+    changing = {route.path for route in auth_route.router.routes if "namespaces" in route.path and "POST" in route.methods}
+    assert changing | {"/auth/namespaces"} == {path for router, path in guarded if router is auth_route.router}
     for router, path in guarded:
         routes = [route for route in router.routes if route.path == path]
         assert routes, path

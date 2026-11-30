@@ -79,8 +79,12 @@ export const COMMAND_ICONS = Object.freeze({
 const PASSWORD_COMMANDS_WITHOUT_ONE = new Set(['form.add_password']);
 // Backing up to a folder and restoring from one: not on the hosted service (deployment-profile.js).
 const FOLDER_BACKUP_COMMANDS = new Set(['action.create_backup', 'pref.backup_reminder', 'form.restore_backup']);
-// The server's own controls: the operator's on the hosted service (deployment-profile.js).
-const SERVERS_OWN_COMMANDS = new Set(['form.manage_namespace_ports', 'form.memory_usage']);
+// The server's own controls: the operator's on the hosted service (deployment-profile.js). A
+// container there runs one vault, so opening, creating, renaming and deleting vaults are too.
+const SERVERS_OWN_COMMANDS = new Set([
+    'form.manage_namespace_ports', 'form.memory_usage',
+    'form.open_namespace', 'form.create_namespace', 'form.rename_current_namespace', 'form.delete_current_namespace',
+]);
 const REMOVE_PASSWORD_ID = 'form.remove_password';
 const PASSWORD_COMMANDS_WITH_ONE = new Set(['form.change_password', REMOVE_PASSWORD_ID]);
 const ROOT_REORDER_COMMANDS = new Set([

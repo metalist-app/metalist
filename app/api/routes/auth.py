@@ -108,6 +108,7 @@ from app.services.client_state_service import save_command_palette_usage
 from app.services.ai_credentials import clear_ai_credential_sessions, reset_ai_credentials
 from app.services.input_errors import NamespaceInputRejected
 from app.deployment_profile import (
+    is_hosted,
     refuse_passwords_when_hosted,
     refuse_removing_the_password_when_hosted,
     refuse_servers_own_controls_when_hosted,
@@ -1020,8 +1021,9 @@ def require_vaults_shown_to_requester(*, request: Request, namespaces: list[str]
 
 
 def namespaces_shown_to_requester(request: Request) -> frozenset[str] | None:
-    """None when the request came from this computer, which sees every vault."""
-    if _is_from_this_computer(request):
+    """None when the request came from this computer, which sees every vault. On the hosted
+    service a container runs one vault and nobody sits at it: every requester sees that vault alone."""
+    if not is_hosted() and _is_from_this_computer(request):
         return None
     return _namespaces_shown_to_other_computers_here()
 
@@ -1057,7 +1059,7 @@ def login_namespace_catalog(request: Request):
     return LoginNamespaceCatalogResponse(**payload)
 
 
-@router.post("/login-namespaces/open", response_model=LoginNamespaceOpenResponse)
+@router.post("/login-namespaces/open", response_model=LoginNamespaceOpenResponse, dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @transactional_route
 def open_login_namespace_route(payload: LoginNamespaceOpenRequest, request: Request):
     require_vaults_shown_to_requester(request=request, namespaces=[payload.namespace])
@@ -1082,7 +1084,8 @@ def open_login_namespace_route(payload: LoginNamespaceOpenRequest, request: Requ
     )
 
 
-@router.get("/namespaces")
+# Not on the hosted service: the list names every vault's ports, and a container runs one vault.
+@router.get("/namespaces", dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @one_step_read_route
 def namespace_catalog(request: Request, token: Annotated[str, Depends(_require_auth)]):
     catalog = build_namespace_catalog(
@@ -1096,7 +1099,7 @@ def namespace_catalog(request: Request, token: Annotated[str, Depends(_require_a
     return catalog
 
 
-@router.post("/namespaces/open")
+@router.post("/namespaces/open", dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @transactional_route
 def open_namespace(
     payload: dict[str, object],
@@ -1255,7 +1258,7 @@ def _delete_namespace_from_body(*, body: dict[str, object], target_namespace: st
     }
 
 
-@router.post("/namespaces/delete/preflight")
+@router.post("/namespaces/delete/preflight", dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @transactional_route
 def namespace_delete_preflight(
     payload: dict[str, object],
@@ -1298,7 +1301,7 @@ def namespace_delete_preflight(
     }
 
 
-@router.post("/namespaces/delete")
+@router.post("/namespaces/delete", dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @transactional_route
 def delete_named_namespace(
     payload: dict[str, object],
@@ -1316,7 +1319,7 @@ def delete_named_namespace(
     )
 
 
-@router.post("/namespaces/delete-current")
+@router.post("/namespaces/delete-current", dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @transactional_route
 def delete_active_namespace(
     payload: dict[str, object],
@@ -1331,7 +1334,7 @@ def delete_active_namespace(
     )
 
 
-@router.post("/namespaces/rename-current")
+@router.post("/namespaces/rename-current", dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @transactional_route
 def rename_active_namespace(
     payload: dict[str, object],

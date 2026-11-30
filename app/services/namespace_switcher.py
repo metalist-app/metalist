@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.deployment_profile import is_hosted
 from app.db.version import EXIT_VAULT_NEEDS_NEWER_METALIST, VaultNeedsNewerMetaList
 from app.utils.tcp_ports import PORT_RANGE_TEXT, is_tcp_port
 from http import HTTPStatus
@@ -739,6 +740,9 @@ def namespaces_shown_to_other_computers(*, current_namespace: str) -> frozenset[
     maintainer, 2026-11-13)."""
     if not isinstance(current_namespace, str) or current_namespace == "":
         raise RuntimeError("Shown vaults need the current namespace")
+    if is_hosted():
+        # One vault per container (deployment-profiles.md §4): whatever else the data folder holds.
+        return frozenset({current_namespace})
     saved_profiles = _load_saved_profiles_by_namespace()
     shown = {current_namespace}
     for namespace in _discover_namespaces(saved_profiles=saved_profiles, current_namespace=current_namespace):
@@ -753,6 +757,9 @@ def build_login_namespace_catalog(*, current_namespace: str | None) -> dict[str,
     which made the vault list take 2.7 s (the maintainer's dad's problem report, 2026-11-12)."""
     if not isinstance(current_namespace, str) or current_namespace == "":
         raise RuntimeError("Namespace catalog missing current_namespace")
+    if is_hosted():
+        # One vault per container (deployment-profiles.md §4): the data folder is not searched.
+        return {"current_namespace": current_namespace, "namespaces": [current_namespace]}
     namespaces = list(_discover_namespaces(
         saved_profiles=_load_saved_profiles_by_namespace(),
         current_namespace=current_namespace,

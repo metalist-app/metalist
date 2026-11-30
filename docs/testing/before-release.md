@@ -161,9 +161,9 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 2. **On a real phone:** sign in to that vault.
 
    Expected: the wait after pressing Log In is short enough to live with (it is the key being derived on the phone). Not measured yet.
-3. **Remove Password on that vault:** open the command palette and the app menu, and look for Remove Password….
+3. **Remove Password and the vault commands on that vault:** open the command palette (≡) and type "password", then "vault".
 
-   Expected: it is not offered; Change Password… is.
+   Expected: Remove Password… is not offered and Change Password… is; no Open/Switch Vault…, Create Vault…, Rename Current Vault…, Delete Vault… or Manage Vault Ports….
 4. **Many links at once on that vault:** paste a note with about 100 different web addresses.
 
    Expected: the first 60 or so get their titles and icons within the first minute, and the rest follow in the next; nothing is lost.
