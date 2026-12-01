@@ -1,7 +1,9 @@
 import { pagePasswordRequests } from './password-requests.js';
 import { isServerErrorStatus } from './http-status.js';
 import { ApplicationState } from './application-state.js';
-import { HttpRequestError, rethrowUnexpectedError } from './expected-errors.js';
+import { HttpRequestError, UserInputRejected, rethrowUnexpectedError } from './expected-errors.js';
+import { settleResult } from './async-result.js';
+import { pageDeployment, setsFirstPasswordAtSignIn } from './deployment-profile.js';
 import { FloatingMessages } from './floating-messages.js';
 /**
  * Authentication module for handling login/logout and password management
@@ -141,6 +143,8 @@ export const Auth = {
         console.log('[Auth] Status response received');
 
         if (this.hasPassword) {
+            // Given its password meanwhile (another window): this page signs in like any other.
+            if (this._createsFirstPassword()) this._becomeSignInForm();
             if (!status.authenticated) {
                 this.showLoginModal();
                 return false;
@@ -149,12 +153,39 @@ export const Auth = {
             return true;
         }
 
+        // On the hosted service a vault has a password before anything of it is shown.
+        if (setsFirstPasswordAtSignIn(pageDeployment())) {
+            if (!this._createsFirstPassword()) {
+                throw new Error('A hosted vault without a password must be served the form that creates one');
+            }
+            this.showLoginModal();
+            return false;
+        }
+
         if (!status.authenticated) {
             await this.claimPasswordlessSession();
         }
         this.noteSignedInServerRun(status.server_run_id);
 
         return true;
+    },
+
+    // Whether the sign-in form is the one that creates a hosted vault's password: the server
+    // renders it so (index.html, data-first-password), and it becomes the sign-in form after.
+    _createsFirstPassword() {
+        return this._requireElement('login-form').dataset.firstPassword === 'true';
+    },
+
+    _becomeSignInForm() {
+        const password = this._requireElement('login-password');
+        this._requireElement('login-form').dataset.firstPassword = 'false';
+        this._requireElement('login-first-password-note').remove();
+        this._requireElement('login-password-confirm').remove();
+        password.value = '';
+        password.placeholder = 'Password';
+        password.setAttribute('aria-label', 'Password');
+        password.autocomplete = 'current-password';
+        this._setLoginSubmitBusy(false);
     },
 
     // The server's run this page is signed in under, from a status check that found it signed in.
@@ -508,10 +539,10 @@ export const Auth = {
         // A login that upgrades the database takes longer; say why (PLAN.md case 7).
         this._requireElement('login-note').hidden = !(isBusy && this._isUpgradePending);
         if (isBusy) {
-            button.textContent = 'Checking…';
+            button.textContent = this._createsFirstPassword() ? 'Creating…' : 'Checking…';
             return;
         }
-        button.textContent = 'Log In';
+        button.textContent = this._createsFirstPassword() ? 'Create Password' : 'Log In';
     },
 
     /**
@@ -856,6 +887,10 @@ export const Auth = {
      */
     async handleLogin(event) {
         event.preventDefault();
+        if (this._createsFirstPassword()) {
+            await this._createFirstPassword();
+            return;
+        }
 
         const passwordInput = this._requireElement('login-password');
         const password = passwordInput.value;
@@ -900,19 +935,74 @@ export const Auth = {
             return;
         }
 
-        const responseText = await response.text();
-        let startupPhase = enterStartupStage('reading the login response');
-        try {
-            const data = JSON.parse(responseText);
-
-            if (!data || typeof data !== 'object') {
-                throw new Error('Login response missing body');
-            }
+        await this._openWorkspaceSignedIn(await response.text(), (data) => {
             console.log('[Auth] Login successful');
-
             if (data.hydration_required !== true) {
                 throw new Error('Login response must require the progress flow');
             }
+        });
+    },
+
+    // A hosted vault's first password (the maintainer, 2026-11-29): typed twice, derived here,
+    // and set through the key route, which signs this window in. Then the vault opens as after
+    // any sign-in.
+    async _createFirstPassword() {
+        const passwordInput = this._requireElement('login-password');
+        const confirmInput = this._requireElement('login-password-confirm');
+        const password = passwordInput.value;
+        if (!password) {
+            this.showLoginError('Please enter a password');
+            return;
+        }
+        if (confirmInput.value !== password) {
+            this.showLoginError('The two passwords don\'t match.');
+            return;
+        }
+        this._clearLoginError();
+        this._setLoginSubmitBusy(true);
+        beginStartupTiming('creating the password');
+        // The page itself refuses a weak password: the server never sees it (password-requests.js).
+        const built = await settleResult(() => pagePasswordRequests().create(password, true));
+        if (!built.ok) {
+            if (!(built.error instanceof UserInputRejected)) throw built.error;
+            this._rejectFirstPassword(built.error.message);
+            return;
+        }
+        const response = await fetch(built.value.url, {
+            method: built.value.method,
+            headers: { 'Content-Type': 'application/json', 'X-Metalist-Tab-Id': getRequiredTabId() },
+            body: JSON.stringify(built.value.body),
+        });
+        if (!response.ok) {
+            this._rejectFirstPassword(await this._readResponseDetail(response, 'The password could not be created'));
+            return;
+        }
+        this.hasPassword = true;
+        await this._openWorkspaceSignedIn(await response.text(), (data) => {
+            if (data.hydrationRequired !== true) {
+                throw new Error('Creating the password did not sign this window in');
+            }
+        });
+        // The form is the sign-in form from here on (a later lock shows it).
+        this._becomeSignInForm();
+    },
+
+    _rejectFirstPassword(message) {
+        this._setLoginSubmitBusy(false);
+        this.showLoginError(message);
+        this._requireElement('login-password').focus();
+    },
+
+    // After the server accepted a sign-in: its answer is read and checked by `checkAnswer`, then
+    // the notes load and the workspace starts, each stage named if it fails.
+    async _openWorkspaceSignedIn(responseText, checkAnswer) {
+        let startupPhase = enterStartupStage('reading the login response');
+        try {
+            const data = JSON.parse(responseText);
+            if (!data || typeof data !== 'object') {
+                throw new Error('Login response missing body');
+            }
+            checkAnswer(data);
             startupPhase = enterStartupStage('hydrating the workspace');
             await this._runHydrationFlow();
             if (this._isSigningBackIn) {

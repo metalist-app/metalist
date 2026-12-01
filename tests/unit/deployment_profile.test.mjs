@@ -8,6 +8,7 @@ import {
     hasNativeFolderDialog,
     hasServersOwnControls,
     canRemovePassword,
+    setsFirstPasswordAtSignIn,
     pageDeployment,
     serverBackupReminderDefault,
 } from '../../app/static/js/modules/deployment-profile.js';
@@ -49,6 +50,12 @@ test('only the person\'s own computer opens a folder dialog; only the hosted ser
     assert.equal(hasFolderBackups(DEPLOYMENTS.PERSONAL), true);
     assert.equal(hasFolderBackups(DEPLOYMENTS.SELF_HOSTED), true);
     assert.equal(hasFolderBackups(DEPLOYMENTS.HOSTED), false);
+});
+
+test('only the hosted service opens a vault without a password on the form that creates one', () => {
+    assert.equal(setsFirstPasswordAtSignIn(DEPLOYMENTS.PERSONAL), false);
+    assert.equal(setsFirstPasswordAtSignIn(DEPLOYMENTS.SELF_HOSTED), false);
+    assert.equal(setsFirstPasswordAtSignIn(DEPLOYMENTS.HOSTED), true);
 });
 
 test('a vault on the hosted service keeps its password', () => {

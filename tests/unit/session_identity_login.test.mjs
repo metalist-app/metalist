@@ -14,6 +14,8 @@ test('login and workspace requests retain the authenticated tab identity when br
         getElementById: id => {
             // The page says where its server runs: on the person's own computer the password is sent.
             if (id === 'deployment-profile') return {dataset: {deployment: 'personal', backupReminderDefault: 'weekly'}};
+            // The sign-in form as the server renders it for a vault that has its password.
+            if (id === 'login-form') return {dataset: {firstPassword: 'false'}};
             assert.equal(id, 'login-password');
             return {value: 'fixture-password'};
         },

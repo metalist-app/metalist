@@ -155,16 +155,19 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 ## The hosted profile (before the hosted service launches, not for a personal release)
 
-1. **A hosted vault in a browser:** start one from an empty folder (`METALIST_DEPLOYMENT=hosted METALIST_DATA_DIRECTORY=<folder> metalist --vault default --port <port>`), open it, Add Password…, sign in, Change Password….
+1. **A hosted vault in a browser:** start one from an empty folder (`METALIST_DEPLOYMENT=hosted METALIST_DATA_DIRECTORY=<folder> metalist --vault default --port <port>`) and open it.
+
+   Expected: no notes, only the MetaList logo with "Create your vault's password…", New password, Confirm password and Create Password. Two different passwords, or a weak one, are refused under the button. A good one opens the empty vault at once, signed in.
+2. **Then on that vault:** Log Out…, sign in, Change Password….
 
    Expected: each works; in the browser's network panel the requests go to `/login/key` and `/password/…/key` and hold long hexadecimal values, never the password. A weak new password is refused by the page.
-2. **On a real phone:** sign in to that vault.
+3. **On a real phone:** sign in to that vault.
 
    Expected: the wait after pressing Log In is short enough to live with (it is the key being derived on the phone). Not measured yet.
-3. **Remove Password and the vault commands on that vault:** open the command palette (≡) and type "password", then "vault".
+4. **Remove Password and the vault commands on that vault:** open the command palette (≡) and type "password", then "vault".
 
    Expected: Remove Password… is not offered and Change Password… is; no Open/Switch Vault…, Create Vault…, Rename Current Vault…, Delete Vault… or Manage Vault Ports….
-4. **Many links at once on that vault:** paste a note with about 100 different web addresses.
+5. **Many links at once on that vault:** paste a note with about 100 different web addresses.
 
    Expected: the first 60 or so get their titles and icons within the first minute, and the rest follow in the next; nothing is lost.
 

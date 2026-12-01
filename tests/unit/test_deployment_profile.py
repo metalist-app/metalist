@@ -26,8 +26,10 @@ from app.deployment_profile import (
     DEPLOYMENT_VARIABLE_NAME,
     backup_reminder_default,
     refuse_backup_folders_when_hosted,
+    refuse_opening_a_vault_without_a_password_when_hosted,
     refuse_servers_own_controls_when_hosted,
     refuse_test_mode_when_hosted,
+    sets_first_password_at_sign_in,
     resolve_deployment_profile,
 )
 from app.server_runtime import save_namespace_launch_profile
@@ -201,6 +203,25 @@ def test_the_servers_own_controls_refuse_on_hosted(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "hosted")
     with pytest.raises(InputRejected, match="The hosted service looks after this"):
         refuse_servers_own_controls_when_hosted()
+
+
+def test_on_hosted_a_vault_without_a_password_serves_nothing_but_the_way_to_set_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every vault route needs a session, and the one a vault without a password hands out is
+    refused there: until the password is set, only the routes that set it answer."""
+    sessions = [route for route in auth_route.router.routes if route.path == "/auth/session" and "POST" in route.methods]
+    assert len(sessions) == 1
+    assert refuse_opening_a_vault_without_a_password_when_hosted in [
+        dependency.call for dependency in sessions[0].dependant.dependencies]
+    assert AuthMiddleware.is_public_path(path=f"{API_PREFIX}/auth/session")
+    assert not AuthMiddleware.is_public_path(path=f"{API_PREFIX}/notes/view")
+    for elsewhere in ("personal", "self-hosted"):
+        monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, elsewhere)
+        refuse_opening_a_vault_without_a_password_when_hosted()
+        assert sets_first_password_at_sign_in() is False
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "hosted")
+    assert sets_first_password_at_sign_in() is True
+    with pytest.raises(InputRejected, match="Create this vault's password first"):
+        refuse_opening_a_vault_without_a_password_when_hosted()
 
 
 def test_hosted_answers_the_update_check_itself_and_never_asks_pypi(monkeypatch: pytest.MonkeyPatch) -> None:

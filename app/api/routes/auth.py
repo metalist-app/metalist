@@ -109,6 +109,7 @@ from app.services.ai_credentials import clear_ai_credential_sessions, reset_ai_c
 from app.services.input_errors import NamespaceInputRejected
 from app.deployment_profile import (
     is_hosted,
+    refuse_opening_a_vault_without_a_password_when_hosted,
     refuse_passwords_when_hosted,
     refuse_removing_the_password_when_hosted,
     refuse_servers_own_controls_when_hosted,
@@ -864,7 +865,7 @@ def restore_from_backup(
     )
 
 
-@router.post("/session", response_model=SessionResponse)
+@router.post("/session", response_model=SessionResponse, dependencies=[Depends(refuse_opening_a_vault_without_a_password_when_hosted)])
 @transactional_route
 def create_passwordless_session(
     request: Request,

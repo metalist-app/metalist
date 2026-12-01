@@ -55,7 +55,7 @@ def test_an_empty_session_cookie_shows_the_login_screen_at_once() -> None:
 def test_the_page_renders_each_way() -> None:
     template = TEMPLATES.get_template("index.html")
     shared = {"version": "0", "asset_version": "0", "page_title": "MetaList", "needs_auth": True, "vault_name": "thomas",
-              "deployment": "personal", "backup_reminder_default": "weekly"}
+              "deployment": "personal", "backup_reminder_default": "weekly", "creates_first_password": False}
 
     request = _request(query="", cookie="")
     request.state.csp_nonce = "n" * 32
@@ -75,10 +75,43 @@ def test_the_login_form_names_the_vault_so_a_phone_can_save_its_password() -> No
     request.state.csp_nonce = "n" * 32
     page = template.render(request=request, version="0", asset_version="0", page_title="MetaList", needs_auth=True,
                            shows_login_at_once=True, vault_name="thomas&co",
-                           deployment="personal", backup_reminder_default="weekly")
+                           deployment="personal", backup_reminder_default="weekly", creates_first_password=False)
     username = page.index('autocomplete="username"')
     assert page.index('id="login-form"') < username < page.index('id="login-password"')
     field = page[page.rindex("<input", 0, username):page.index(">", username)]
     assert 'value="thomas&amp;co"' in field
     assert 'class="login-username"' in field
     assert "readonly" in field and 'tabindex="-1"' in field
+
+
+def _login_form(*, creates_first_password: bool, deployment: str) -> str:
+    request = _request(query="", cookie="")
+    request.state.csp_nonce = "n" * 32
+    page = TEMPLATES.get_template("index.html").render(
+        request=request, version="0", asset_version="0", page_title="MetaList", needs_auth=not creates_first_password,
+        shows_login_at_once=True, vault_name="notes", deployment=deployment, backup_reminder_default="off",
+        creates_first_password=creates_first_password)
+    start = page.index('<form id="login-form"')
+    return page[start:page.index("</form>", start)]
+
+
+def test_a_hosted_vault_without_a_password_opens_on_the_form_that_creates_one() -> None:
+    """The account's first sign-in sets the vault's password before anything else is shown
+    (the maintainer, 2026-11-29): the sign-in form, with a second field and what to know."""
+    form = _login_form(creates_first_password=True, deployment="hosted")
+    assert 'data-first-password="true"' in form
+    assert "MetaList can't recover a forgotten password." in form
+    assert 'id="login-password" placeholder="New password" autocomplete="new-password"' in form
+    assert 'id="login-password-confirm" placeholder="Confirm password" autocomplete="new-password"' in form
+    assert '<button type="submit" id="login-submit">Create Password</button>' in form
+    assert form.index('id="login-password"') < form.index('id="login-password-confirm"') < form.index('id="login-submit"')
+
+
+def test_every_other_page_has_the_sign_in_form_alone() -> None:
+    """No second password field, shown or hidden: a password manager must see a sign-in form."""
+    form = _login_form(creates_first_password=False, deployment="personal")
+    assert 'data-first-password="false"' in form
+    assert form.count('type="password"') == 1
+    assert 'id="login-password" placeholder="Password" autocomplete="current-password"' in form
+    assert "login-password-confirm" not in form and "login-first-password-note" not in form
+    assert '<button type="submit" id="login-submit">Log In</button>' in form

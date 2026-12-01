@@ -96,6 +96,20 @@ def refuse_removing_the_password_when_hosted() -> None:
         raise InputRejected("A vault on the hosted service always has a password, so it cannot be removed")
 
 
+def sets_first_password_at_sign_in() -> bool:
+    """On the hosted service a vault without a password shows nothing but the screen that sets
+    one (the maintainer, 2026-11-29): the account's first sign-in creates the vault's password
+    before anything else, through the key route. Elsewhere such a vault simply opens."""
+    return is_hosted()
+
+
+def refuse_opening_a_vault_without_a_password_when_hosted() -> None:
+    """The session a vault without a password hands out is refused on the hosted service, so
+    nothing of the vault is served until its password is set."""
+    if is_hosted():
+        raise InputRejected("Create this vault's password first; reload the page to do so")
+
+
 def refuse_test_mode_when_hosted(*, is_test_mode: bool, environ: Mapping[str, str]) -> None:
     """A hosted server never starts in TEST_MODE (§4), which mounts routes that need no sign-in."""
     if is_test_mode and resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT:

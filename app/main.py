@@ -97,6 +97,7 @@ from app.services.agent.scripted_inference import scripted_ai_script_path
 from app.services.native_folder_picker import answered_file_pick, answered_folder_pick
 from app.deployment_profile import (
     backup_reminder_default, deployment_profile, derives_keys_in_the_browser, refuse_test_mode_when_hosted,
+    sets_first_password_at_sign_in,
 )
 from app.security.shell_execution import refuse_shell_on_hosted
 from app.services.tokens import token_service
@@ -639,6 +640,7 @@ async def home(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
             page_title=_resolve_page_title(base_title="MetaList"),
             needs_auth=True,
             shows_login_at_once=login_is_certainly_needed(request),
+            creates_first_password=False,
             shows_ai_cost_estimate=is_development_environment(),
             vault_name=ACTIVE_NAMESPACE,
             deployment=deployment_profile(),
@@ -651,7 +653,9 @@ async def home(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
         asset_version=static_files_version.for_page(),
         page_title=_resolve_page_title(base_title="MetaList"),
         needs_auth=False,
-        shows_login_at_once=False,
+        # On the hosted service the page opens on the screen that sets the vault's password.
+        shows_login_at_once=sets_first_password_at_sign_in(),
+        creates_first_password=sets_first_password_at_sign_in(),
         shows_ai_cost_estimate=is_development_environment(),
         vault_name=ACTIVE_NAMESPACE,
         deployment=deployment_profile(),

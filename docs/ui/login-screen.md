@@ -121,3 +121,13 @@ with a username, keeps one password per vault (`docs/ui/phone.md`).
 - Behaviour: `app/static/js/modules/auth.js` (form, busy state, slide, progress,
   elapsed time), `app/static/js/locked.js`.
 - Styles: the login section at the top of `app/static/css/main.css`.
+
+## Creating the password on the hosted service
+
+A hosted vault without a password opens on this screen with the form that creates one (decided
+2026-11-29, built 2026-11-30): a line of text ("Create your vault's password. Write it down:
+MetaList can't recover a forgotten password."), `New password`, `Confirm password` and
+`Create Password`. Nothing of the vault shows behind it. Two different passwords or a weak one
+are refused under the button; a good one opens the vault, signed in, and the form is the sign-in
+form from then on. Only that page carries the note and the second field. Details:
+`docs/future-plans/browser-derives-vault-key.md` §7.

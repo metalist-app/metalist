@@ -61,6 +61,12 @@ export function canRemovePassword(deployment) {
     return deployment !== DEPLOYMENTS.HOSTED;
 }
 
+/** On the hosted service a vault without a password shows only the screen that creates one (the
+ * maintainer, 2026-11-29; the server's sets_first_password_at_sign_in renders the form so). */
+export function setsFirstPasswordAtSignIn(deployment) {
+    return deployment === DEPLOYMENTS.HOSTED;
+}
+
 /** The hosted service backs up to no folder (docs/future-plans/hosted-own-copy.md). */
 export function hasFolderBackups(deployment) {
     return deployment !== DEPLOYMENTS.HOSTED;
