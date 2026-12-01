@@ -35,6 +35,8 @@ import { NotesAPI } from '../../api-client.js';
 import { isContextMenuInteractionTarget } from '../../context-menu/context-menu-target-service.js';
 import { downloadEmailAttachment, downloadFileReference } from '../services/file-reference-service.js';
 import { openFileViewer, opensInViewer } from '../services/file-viewer-service.js';
+import { cardPlaceOf } from '../services/file-to-note.js';
+import { convertFileCardToNote } from '../services/file-to-note-service.js';
 import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../services/file-click-policy-service.js';
 import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../services/reference-click-policy-service.js';
 import { TASK_BOX_PRESS, decideTaskBoxPress } from '../services/task-box-press-policy-service.js';
@@ -2435,7 +2437,8 @@ function showGalleryFullScreen(clickedTile) {
     const hasFile = clickedTile.hasAttribute('data-file-ref-id');
     if (hasFile && (isPdf || index === -1)) {
         void CommandGate.run('mouse.open_file_viewer', async () => {
-            await openFileViewer(clickedTile.dataset.fileRefId);
+            // A gallery tile is no card: nothing to convert.
+            await openFileViewer(clickedTile.dataset.fileRefId, null);
         });
         return;
     }
@@ -2459,7 +2462,7 @@ function showGalleryFullScreen(clickedTile) {
                 return;
             }
             void CommandGate.run('mouse.open_file_viewer', async () => {
-                await openFileViewer(picture.openFileId);
+                await openFileViewer(picture.openFileId, null);
             });
         },
     });
@@ -2539,8 +2542,12 @@ function handleFileReferenceClick(event) {
     }
     if (action === FILE_CLICK.OPEN) {
         void CommandGate.run('mouse.open_file_viewer', async () => {
+            // Found before editing is left, which redraws the note and the button with it.
+            const place = cardPlaceOf(button);
             await leaveEditing(leavesEditing);
-            await openFileViewer(fileId);
+            let convertToNote = null;
+            if (place !== null) convertToNote = () => convertFileCardToNote(fileId, place);
+            await openFileViewer(fileId, convertToNote);
         });
         return true;
     }

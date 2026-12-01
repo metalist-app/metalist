@@ -68,6 +68,7 @@ from app.api.note_requests import (
     ToggleMarkdownTaskRequest,
     UnformatNoteContentRequest,
     ResizeNoteImageRequest,
+    ConvertFileToNoteRequest,
     EditingImageSizesRequest,
     RunShellEndpointRequest,
     MoveNoteEndpointRequest,
@@ -129,6 +130,7 @@ from app.services.link_title_retry import (
     stop_link_title_retry,
 )
 from app.usecases.add_selected_text_tag import CmdAddSelectedTextTag
+from app.usecases.convert_file_to_note import CmdConvertFileToNote
 from app.usecases.tag_proposals import (
     CmdAcceptTagProposal,
     CmdAddTagProposals,
@@ -1986,6 +1988,25 @@ def unformat_note_content(request: Request, note_id: str, body: UnformatNoteCont
         note_id=note_id,
         token=token,
         client_id=client_id,
+        undo_context=body["undoContext"],
+        viewport=viewport,
+    )
+    return cmd.execute()
+
+
+@router.post("/notes/{note_id}/convert-file-to-note")
+@transactional_route
+def convert_file_to_note(request: Request, note_id: str, body: ConvertFileToNoteRequest):
+    """A text or Markdown file's card in this note becomes the file's text (Convert to Note)."""
+    viewport = _require_viewport(body)
+    token = _require_bearer_token(request)
+    _require_note_present(note_id, context="notes.convert-file-to-note")
+    cmd = CmdConvertFileToNote(
+        note_id=note_id,
+        file_id=body["fileId"],
+        occurrence_index=body["occurrenceIndex"],
+        token=token,
+        client_id=body["clientId"],
         undo_context=body["undoContext"],
         viewport=viewport,
     )

@@ -1,6 +1,6 @@
 # Files shown, not copied: no preview notes
 
-**Status:** Agreed with the maintainer 2026-11-03. Part 1 (§2 to §4, §7) and §5's drops (checks 22 to 26) built the same day, in an early look; still to build: the Markdown screen's sample from the dropped file (it shows the built-in sample), and Convert to Note (§6). A folder import's `.txt` files follow the Markdown screen (check 27) since 2026-11-29. Ready to build; §9 and the open points of §11 decided the same day. **Replaces the preview notes** of `docs/design/folder-import-and-file-previews.md` §5 and its later preview decisions ("Which previews start ticked", "Dropped files preview every type", the preview half of "Text and preview versions"). Keeps its searchable file text and extends it.
+**Status:** Agreed with the maintainer 2026-11-03. Part 1 (§2 to §4, §7) and §5's drops (checks 22 to 26) built the same day, in an early look; still to build: the Markdown screen's sample from the dropped file (it shows the built-in sample). Convert to Note (§6) built 2026-11-30. A folder import's `.txt` files follow the Markdown screen (check 27) since 2026-11-29. Ready to build; §9 and the open points of §11 decided the same day. **Replaces the preview notes** of `docs/design/folder-import-and-file-previews.md` §5 and its later preview decisions ("Which previews start ticked", "Dropped files preview every type", the preview half of "Text and preview versions"). Keeps its searchable file text and extends it.
 
 Written from a read-only look at the repo; filed from `docs/inbox/` on 2026-11-03, with the references checked and what it meets in the code recorded (§11).
 
@@ -165,6 +165,13 @@ Decided with the maintainer the same day: a click on a card outside its buttons 
 28. In a `.md`/`.txt` card's right-click menu and its viewer; `.txt` at once, `.md` through the Markdown screen.
 29. **Agreed 2026-11-29 (the maintainer).** A card alone in its note: the note's content becomes the file's text, keeping its place and tags; a `.md` adds `@markdown`. A card among other text: the file's text replaces the card where it stands, with no `@markdown` tag (chosen over a separate note below).
 30. One Undo puts the card back; the file stays stored until Trim Unused Files.
+
+    **Built 2026-11-30** (checks 28 to 30; `app/services/file_to_note.py`, `app/usecases/convert_file_to_note.py`, `POST /notes/{id}/convert-file-to-note`; the page: `file-to-note.js`, `file-to-note-service.js`, the card's menu in `context-menu-registry.js`, the viewer's bar in `file-viewer-service.js`).
+    - **`Convert to Note`, without `…`:** both kinds convert at once since the 2026-11-29 decision, and a label ends in `…` only when a dialog asks first (`docs/ui/modals.md`).
+    - **Offered for `.txt`, `.md` and `.markdown`,** after `Rename File…` in the card's menu and after Download in the viewer. The viewer has it only when opened from a card (a gallery tile and a floating window have no card to replace).
+    - **A note being edited is saved and left first,** as before any action that redraws it.
+    - **Refused, in plain words, with nothing changed:** a file over 5 MB (the viewer's limit for text: a note holds all of it or none), a file with no text, and a card that is no longer where the page drew it.
+    - **Found on the way, and fixed:** a right-click on an embedded card's name or badge offered no `Rename File…` (documented since 2026-11-03). The card takes the pointer only on its Open and Download buttons, so the press reached the note alone; the menu now finds the card by its place (`cardAtPoint`). Covered by the `file-link-clicks` browser suite.
 
 **G. Search and cleanup**
 31. `Cmd+F` and quoted searches find words in text, Markdown, code, CSV, JSON and web-page files, with a snippet; files already in MetaList are read once in the background ("Reading document text").

@@ -46,6 +46,8 @@ import {
 import { writeRenderedNoteToSystemClipboard } from '../services/note-clipboard-write-service.js';
 import { downloadFileReference } from '../services/file-reference-service.js';
 import { renameFileFromMenu } from '../services/file-rename-service.js';
+import { cardAtPoint, cardFileName, cardPlaceOf, convertsToNote } from '../services/file-to-note.js';
+import { convertFileCardToNote } from '../services/file-to-note-service.js';
 import { referenceInsertRange, rememberSelectionAtRightPress } from '../services/reference-insert-point-service.js';
 import { insertFormatAt } from '../services/insert-format-service.js';
 import { insertKindsFor } from '../services/insert-format-plan.js';
@@ -1041,12 +1043,23 @@ function showTagProposalsContextMenu(event, robot) {
     showContextMenu({ items, position: { x: event.clientX, y: event.clientY }, onClose: null });
 }
 
-// The file a right-click on a file card ([[id]]) names, or null elsewhere.
-function fileCardFileIdAt(target) {
-    if (!(target instanceof Element)) {
+// The file card ([[id]]) a right-click is on, or null. The press reaches an embedded card only
+// on its buttons (file-to-note.js, cardAtPoint): anywhere else on it, it is found by its place.
+const FILE_CARD = '.note-file-reference-link[data-file-ref-id]';
+
+function fileCardAt(event, noteElement) {
+    if (!(event.target instanceof Element)) {
         return null;
     }
-    const card = target.closest('.note-file-reference-link[data-file-ref-id]');
+    const pressed = event.target.closest(FILE_CARD);
+    if (pressed !== null) {
+        return pressed;
+    }
+    return cardAtPoint(noteElement.querySelectorAll(FILE_CARD), event.clientX, event.clientY);
+}
+
+// The file a right-clicked file card names, or null with no card.
+function fileCardFileIdAt(card) {
     if (card === null) {
         return null;
     }
@@ -1055,6 +1068,19 @@ function fileCardFileIdAt(target) {
         throw new Error('File card is missing its file id');
     }
     return fileId;
+}
+
+// A right-clicked card of a text or Markdown file, as Convert to Note needs it: the file and
+// where its card stands. Null with no card, and for any other file's card.
+function fileCardToConvertAt(card) {
+    if (card === null || !convertsToNote(cardFileName(card))) {
+        return null;
+    }
+    const place = cardPlaceOf(card);
+    if (place === null) {
+        return null;
+    }
+    return { fileId: card.getAttribute('data-file-ref-id'), place };
 }
 
 // The file a right-click on an audio or video player names, or null elsewhere.
@@ -1087,6 +1113,7 @@ function showNoteContextMenu(event, noteId, imageContext, selectedTextRange, ref
     if (!(noteElement instanceof HTMLElement)) {
         throw new Error(`Context menu note element missing: ${noteId}`);
     }
+    const fileCard = fileCardAt(event, noteElement);
     const createdTimestamp = noteElement.dataset.noteCreatedDisplay;
     const updatedTimestamp = noteElement.dataset.noteUpdatedDisplay;
     if (typeof createdTimestamp !== 'string' || createdTimestamp.length === 0) {
@@ -1120,7 +1147,8 @@ function showNoteContextMenu(event, noteId, imageContext, selectedTextRange, ref
             updated: updatedTimestamp,
         },
         imageContext,
-        fileCardFileId: fileCardFileIdAt(event.target),
+        fileCardFileId: fileCardFileIdAt(fileCard),
+        fileCardToConvert: fileCardToConvertAt(fileCard),
         filePlayerFileId: filePlayerFileIdAt(event.target),
         hasSelectedText,
         hasNoteClipboard,
@@ -1244,6 +1272,9 @@ function showNoteContextMenu(event, noteId, imageContext, selectedTextRange, ref
             },
             onRenameFile: (fileId) => {
                 void renameFileFromMenu(fileId);
+            },
+            onConvertFileToNote: (card) => {
+                void convertFileCardToNote(card.fileId, card.place);
             },
             onDownloadFile: (fileId) => {
                 void CommandGate.run('contextMenu.download_file', () => downloadFileReference(fileId));

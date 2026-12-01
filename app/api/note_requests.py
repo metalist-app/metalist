@@ -494,6 +494,15 @@ class UnformatNoteContentRequest(TypedDict):
     undoContext: UndoContext
     viewport: Viewport
 
+# Convert to Note: the file whose card it is, and which of the note's references that card is.
+@with_config(ConfigDict(strict=True))
+class ConvertFileToNoteRequest(TypedDict):
+    clientId: Identifier
+    fileId: Identifier
+    occurrenceIndex: Nonnegative
+    undoContext: UndoContext
+    viewport: Viewport
+
 @with_config(ConfigDict(strict=True))
 class ResizeNoteImageRequest(TypedDict):
     clientId: Identifier

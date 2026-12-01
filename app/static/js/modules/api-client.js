@@ -889,6 +889,22 @@ export const NotesAPI = {
         });
     },
 
+    // Convert to Note: the text or Markdown file's card that is the note's occurrenceIndex-th
+    // reference becomes the file's text (docs/ready-to-build/files-shown-not-copied.md §6).
+    async convertFileToNote(noteId, fileId, occurrenceIndex) {
+        if (typeof noteId !== 'string' || noteId.length === 0 || typeof fileId !== 'string' || fileId.length === 0) {
+            throw new Error('NotesAPI.convertFileToNote requires the note id and the file id');
+        }
+        if (!Number.isInteger(occurrenceIndex) || occurrenceIndex < 0) {
+            throw new Error('NotesAPI.convertFileToNote requires non-negative occurrenceIndex');
+        }
+        return this._apiCall(CONFIG.API.NOTES.CONVERT_FILE_TO_NOTE(noteId), {
+            method: 'POST',
+            isUserChange: true,
+            body: JSON.stringify({ fileId, occurrenceIndex }),
+        });
+    },
+
     // The size each inline image shows at in the editor, for unsaved text and tags.
     async fetchEditingImageSizes(noteId, content, tags) {
         if (typeof noteId !== 'string' || noteId.length === 0) {

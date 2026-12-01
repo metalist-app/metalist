@@ -354,6 +354,46 @@ async function collapse(page, hostId) {
     'the host is collapsed');
 }
 
+// Convert to Note (files-shown-not-copied.md §6, checks 28 to 30). The card takes the pointer only
+// on its buttons, so a right-click on its name reaches the note: the menu finds the card by its
+// place (found 2026-11-30: there it had no Rename File…). Then the card alone in its note becomes
+// the file's Markdown, and one Undo puts the card back.
+async function convertToNoteCase(page, ids) {
+  const state = () => page.$eval(`.note[data-note-id="${ids.hostId}"]`, note => ({
+    cards: note.querySelectorAll('.note-file-reference-link').length,
+    heading: note.querySelector(':scope > .note-content :is(h1, h2)')?.textContent ?? '',
+    tags: note.dataset.noteTags.split(/\s+/).filter(tag => tag !== ''),
+    isEditing: note.classList.contains('editing'),
+  }));
+  const before = await state();
+  assert.deepEqual({cards: before.cards, isEditing: before.isEditing}, {cards: 1, isEditing: false}, 'the card shows, its note not edited');
+
+  const name = centerOf((await linkGeometry(page, ids.hostId)).firstLine);
+  await page.mouse.click(name.x, name.y, {button: 'right'});
+  await page.waitForSelector('[role="menuitem"]', {visible: true});
+  const labels = await page.$$eval('[role="menuitem"]', items => items.map(item => item.textContent.trim()));
+  assert.deepEqual(labels.slice(0, 2), ['Rename File…', 'Convert to Note'], 'a right-click on the card\'s name offers the card\'s commands first');
+  await page.evaluate(() => {
+    [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === 'Convert to Note').click();
+  });
+  await idle(page);
+  await page.waitForFunction(id => document.querySelector(`.note[data-note-id="${id}"] .note-file-reference-link`) === null, {}, ids.hostId);
+  const converted = await state();
+  assert.deepEqual(
+    {cards: converted.cards, heading: converted.heading, isEditing: converted.isEditing, isMarkdown: converted.tags.includes('@markdown')},
+    {cards: 0, heading: 'Notes', isEditing: false, isMarkdown: true},
+    'the card alone in its note became the file\'s Markdown, drawn as Markdown',
+  );
+  assert.deepEqual(converted.tags.filter(tag => tag !== '@markdown'), before.tags, 'the note keeps its own tags');
+
+  await page.keyboard.down('Meta');
+  await page.keyboard.press('z');
+  await page.keyboard.up('Meta');
+  await idle(page);
+  await page.waitForSelector(`.note[data-note-id="${ids.hostId}"] .note-file-reference-link`, {visible: true});
+  assert.deepEqual(await state(), before, 'one Undo puts the card and the tags back');
+}
+
 // Every case runs, and their assertion failures are reported together.
 async function runCases(page, cases) {
   const failures = [];
@@ -387,6 +427,7 @@ export async function checkFileLinkClicks(page) {
       ['editing another note', () => editingAnotherNoteCase(page, short)],
       ['floating window', () => floatingWindowCase(page, short)],
       ['drag', () => dragBesideNameCase(page, short)],
+      ['convert to note', () => convertToNoteCase(page, short)],
     ]);
     failures.push(...await runCases(page, [
       ['collapsed note', async () => {

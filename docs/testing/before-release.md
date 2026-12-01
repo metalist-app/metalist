@@ -147,6 +147,18 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: the tooltip says `Save <name>.excalidraw`, and pressing saves the scene file, which opens in Excalidraw. Unticked, the picture is there and nothing is saved by pressing it.
 
+## Convert to Note
+
+1. **A text file among other text:** make a note with a line of text, drop a `.txt` file into it as a File, add another line, leave edit mode. Right-click the card's name → Convert to Note.
+
+   Expected: the menu starts with Rename File… and Convert to Note; the file's text stands where the card was, between the two lines; the note's tags are unchanged. Undo puts the card back.
+2. **A Markdown file alone in its note:** drop a `.md` file on the list as a File, click Open on its card, then Convert to Note in the viewer.
+
+   Expected: the viewer closes and the note shows the file drawn as Markdown, tagged `@markdown`. Undo puts the card back and removes the tag.
+3. **Any other file's card** (a PDF, a `.csv`): right-click it.
+
+   Expected: Rename File… and no Convert to Note.
+
 ## Links in an HTML export
 
 1. **A link inside the export:** export as HTML a note whose child links to another of its children, one far down and inside a collapsed note. Open the file and press the link.

@@ -5831,7 +5831,8 @@ html[data-theme="dark"] .note-reference-block.note-reference-file-excalidraw {
 }
 
 .note-file-action,
-.file-viewer-download {
+.file-viewer-download,
+.file-viewer-convert {
     padding: 0 10px;
     border: 1px solid #cbd5e1;
     border-radius: 6px;
@@ -5846,7 +5847,9 @@ html[data-theme="dark"] .note-reference-block.note-reference-file-excalidraw {
 .note-file-action:hover,
 .note-file-action:focus-visible,
 .file-viewer-download:hover,
-.file-viewer-download:focus-visible {
+.file-viewer-download:focus-visible,
+.file-viewer-convert:hover,
+.file-viewer-convert:focus-visible {
     border-color: #94a3b8;
     background: #f1f5f9;
     outline: none;
@@ -10699,6 +10702,7 @@ html[data-theme="dark"] .note-file-image-preview-placeholder {
 
 html[data-theme="dark"] .note-file-action,
 html[data-theme="dark"] .file-viewer-download,
+html[data-theme="dark"] .file-viewer-convert,
 html[data-theme="dark"] .note-file-media-play {
     border-color: var(--app-border-strong);
     background: var(--app-surface-2);
@@ -10709,6 +10713,8 @@ html[data-theme="dark"] .note-file-action:hover,
 html[data-theme="dark"] .note-file-action:focus-visible,
 html[data-theme="dark"] .file-viewer-download:hover,
 html[data-theme="dark"] .file-viewer-download:focus-visible,
+html[data-theme="dark"] .file-viewer-convert:hover,
+html[data-theme="dark"] .file-viewer-convert:focus-visible,
 html[data-theme="dark"] .note-file-media-play:hover,
 html[data-theme="dark"] .note-file-media-play:focus-visible,
 html[data-theme="dark"] .file-viewer-close:hover,

@@ -54,6 +54,7 @@ export const CONFIG = {
             PASSWORD_REPLACE: (noteId) => `${API_NOTES_BASE}/${encodeURIComponent(noteId)}/password-replace`,
             UNFORMAT: (noteId) => `${API_NOTES_BASE}/${noteId}/unformat`,
             RESIZE_IMAGE: (noteId) => `${API_NOTES_BASE}/${noteId}/resize-image`,
+            CONVERT_FILE_TO_NOTE: (noteId) => `${API_NOTES_BASE}/${noteId}/convert-file-to-note`,
             EDITING_IMAGE_SIZES: (noteId) => `${API_NOTES_BASE}/${noteId}/editing-image-sizes`,
             RUN_SHELL: (noteId) => `${API_NOTES_BASE}/${noteId}/run-shell`,
             RUN_SHELL_STATUS: (noteId, runId) => `${API_NOTES_BASE}/${noteId}/run-shell/${runId}`,
