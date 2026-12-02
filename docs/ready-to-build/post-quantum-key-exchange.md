@@ -1,6 +1,6 @@
 # Post-quantum key exchange: connections that a recording can't open later (decided)
 
-**Status:** Decided by the maintainer 2026-12-02. Filed and measured the same day (§2, §6). **Nothing in MetaList needed changing for the key exchange itself** (§2). To build: the warning (§3), the install docs (§4). Open questions in §6.
+**Status:** Decided by the maintainer 2026-12-02. Filed and measured the same day (§2, §6). **Nothing in MetaList needed changing for the key exchange itself** (§2). To build: the warning (§3; the check it rests on is built, the startup line and the Version Info rows are not), the install docs (§4). Open questions in §6.
 
 ---
 
@@ -52,7 +52,7 @@ Agreed shape (from the decision; details open in §6):
 - **When:** the vault can be reached from other machines and its TLS doesn't choose `X25519MLKEM768`. Not for a vault that listens on this computer only.
 - **Where:** at startup, on the terminal; and in Version Info, two rows: the OpenSSL version, and whether post-quantum key exchange is available.
 - **Never refused:** the vault starts and serves as before.
-- **How it's known:** the handshake in memory (§2), run once at start with the listener's own certificate, not a comparison of version numbers.
+- **How it's known:** the handshake in memory (§2), run once at start with the listener's own certificate, not a comparison of version numbers. **Built 2026-12-02, used by nothing yet:** `app/security/tls_key_exchange.py` (`groups_offered_by` for what an outbound call offers, `group_chosen_by` for what a listener chooses; `tests/unit/test_tls_key_exchange.py`). It opens no socket. On this Mac it reads `X25519` on the python.org 3.12.3 and `X25519MLKEM768` on Homebrew's 3.11 and 3.14, as measured by hand in §2. A listener held to TLS 1.2 reads as no group at all.
 
 Acceptance checks, to agree before the code:
 

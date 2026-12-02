@@ -313,6 +313,12 @@ exception = "ValueError"
 reason = "Parse external host, URL, IP or date input at the named boundary."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/security/tls_key_exchange.py"
+language = "python"
+exception = "ssl.SSLWantReadError"
+reason = "Python's in-memory TLS (ssl.MemoryBIO) reports 'first message sent, waiting for the answer' only by raising; the key exchange check reads that first message and asserts the raise happened"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/server_runtime.py"
 language = "python"
 exception = "OSError"

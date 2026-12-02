@@ -20,6 +20,9 @@ CAPTURE_BOUNDARIES = {
     'app/services/obsidian_import/notes.py:_read_frontmatter:yaml_capture': ('YAMLError',),
     # A key that is not the vault's cannot unwrap its data key: a wrong password, said plainly.
     'app/services/auth_service.py:unwrap_dek_for_key:tag_capture': ('InvalidTag',),
+    # Python's in-memory TLS says "I have sent my message and need the answer" by raising: the
+    # key exchange check reads that first message (docs/ready-to-build/post-quantum-key-exchange.md).
+    'app/security/tls_key_exchange.py:_first_flight:want_read': ('SSLWantReadError',),
     # A PDF that can't be read keeps no searchable text; it matches by name only.
     'app/services/file_text_worker.py:read_pages:pdf_capture': ('PdfiumError', 'ValueError'),
     'app/services/file_text_worker.py:read_document:document_capture': ('UnreadableDocument',),
