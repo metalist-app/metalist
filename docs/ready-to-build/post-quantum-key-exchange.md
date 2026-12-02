@@ -1,0 +1,86 @@
+# Post-quantum key exchange: connections that a recording can't open later (decided)
+
+**Status:** Decided by the maintainer 2026-12-02. Filed and measured the same day (§2, §6). **Nothing in MetaList needed changing for the key exchange itself** (§2). To build: the warning (§3), the install docs (§4). Open questions in §6.
+
+---
+
+## 0. The decision
+
+- **Hosted connections use hybrid post-quantum key exchange before launch:** ML-KEM with a classical curve, in TLS 1.3 the group `X25519MLKEM768`. The hosted service sets up its load balancer, proxy and container image for it.
+- **Someone who runs MetaList themselves is told when their setup can't,** if their vault can be reached from other machines. It is said, never refused.
+- **Why now:** the connection carries what signs a person in (the password, or the key the browser derives from it) and every note read or saved. A recording made today can be opened by a quantum computer built later. Stored data doesn't have this problem (§1).
+- **No "post-quantum" claim in the app or the docs** until §3 and §4 are built and the hosted service has verified its side. Even then the claim is about encryption in transit and at rest, never "end-to-end".
+
+## 1. Where MetaList uses public-key cryptography
+
+Only the key exchange is at risk from a recording made today. A signature can't be forged afterwards, so the certificate's key can wait.
+
+| Where | What it is | What it protects | Change now? |
+|---|---|---|---|
+| The HTTPS listener (`main.py:_start_https_proxy_server`) | Python's `ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)` with the certificate loaded and nothing else set: OpenSSL's default groups, TLS 1.2 and later | Sign-in and all notes, for a vault opened over HTTPS directly (a shared vault, a self-hosted one without a proxy) | No code change: the group comes from Python's OpenSSL (§2) |
+| MetaList's own certificate (`app/server_runtime.py:_write_default_tls_pair`) | Self-signed, RSA-2048, SHA-256 | Which server the browser is talking to | No. A signature; browsers take no post-quantum certificates yet |
+| Outbound HTTPS: AI providers (`app/services/agent/*_inference.py`), link titles, icons, web fetches and remote images (`app/services/public_http.py` and their callers), the leaked-password check, the update check and download (`self_update.py`, `update_installer.py`) | `httpx` and `urllib` with Python's default client context; `public_http.py` builds `httpx.create_ssl_context(verify=True, trust_env=True)`, which is the same default | Note text sent to an AI provider; the addresses of links; five characters of a password's hash | No code change (§2) |
+| The hosted service's proxy and a self-hoster's own reverse proxy | Not MetaList's code | Sign-in and all notes, when the proxy ends TLS | Theirs to set up; MetaList can't see it (§6) |
+
+Not public-key, and not at risk:
+
+- **Stored data:** AES-256-GCM under a key derived with Argon2id (`app/security/streaming_blob.py`, `app/security/encryption.py`).
+- **Sessions:** random tokens checked against the database (`app/services/tokens.py`).
+- **The update installer:** pinned by SHA-256 (`app/services/update_installer.py`).
+- **No passkeys and no signature code** exist today; `app/db/schema.py` only names them as a later addition.
+
+## 2. What was measured (2026-12-02, on the maintainer's Mac)
+
+Nothing in MetaList, `uvicorn` or `httpx` sets the key exchange groups (`set_ecdh_curve` is called nowhere), so the group is whatever Python's OpenSSL offers.
+
+| Python | Its OpenSSL | The HTTPS listener chose, with a client offering everything | Outbound to a server that takes only `X25519MLKEM768` |
+|---|---|---|---|
+| Homebrew 3.11.11 and 3.14.7 | 3.6.3 | `X25519MLKEM768` | Connects (`httpx`, the `public_http.py` context, `urllib`) |
+| python.org 3.12.3 | 3.0.13 | `X25519` | Refused: handshake failure |
+
+- **The listener** was a throwaway MetaList started under each Python and read with `openssl s_client` (OpenSSL 4.1). On OpenSSL 3.6 it still serves a client that offers only `X25519`, and a TLS 1.2 client: nothing is refused.
+- **The services MetaList calls** were asked for a handshake only: the two AI providers, PyPI and the leaked-password service chose `X25519MLKEM768`; GitHub (the updater's download, pinned by SHA-256) chose `X25519`.
+- **A uv-managed Python on this Mac** (3.10.20) reports OpenSSL 3.5.7.
+- **The maintainer's own MetaList** runs on the python.org 3.12.3, so today it can't.
+
+**Python can't be asked which group a connection used** before 3.15 (no `SSLSocket.group()`), and `set_ecdh_curve("X25519MLKEM768")` is refused on every Python tried. What does work, on all three: a handshake in memory between the listener's kind of context and a default client. The server's first message is sent in the clear and names the chosen group (`0x11EC` for `X25519MLKEM768`). That observes what this install really does, including an OpenSSL whose configuration narrows the groups, where a version comparison would guess.
+
+## 3. To build: say when a reachable vault can't
+
+Agreed shape (from the decision; details open in §6):
+
+- **When:** the vault can be reached from other machines and its TLS doesn't choose `X25519MLKEM768`. Not for a vault that listens on this computer only.
+- **Where:** at startup, on the terminal; and in Version Info, two rows: the OpenSSL version, and whether post-quantum key exchange is available.
+- **Never refused:** the vault starts and serves as before.
+- **How it's known:** the handshake in memory (§2), run once at start with the listener's own certificate, not a comparison of version numbers.
+
+Acceptance checks, to agree before the code:
+
+1. A shared vault started on a Python with OpenSSL 3.0 prints one plain line at start saying connections to it aren't protected against a later quantum computer, and that a Python with OpenSSL 3.5 or later fixes it.
+2. The same vault on OpenSSL 3.5 or later prints nothing about it.
+3. A vault that isn't shared prints nothing, on either.
+4. Version Info shows the OpenSSL version and Yes or No for post-quantum key exchange, on every install, shared or not.
+5. On the hosted service MetaList has no HTTPS listener (the proxy ends TLS), so there's no startup line; Version Info still shows the two rows, which there speak for outbound calls only.
+
+Version Info reads `GET /auth/status`, which answers before sign-in. The OpenSSL version would join the app version there; whether that's acceptable for a server on the internet is in §6.
+
+## 4. To build: the install docs
+
+- **MetaList is installed with `uv tool install metalist`** (`README.md`). uv uses a Python it finds on the computer before one of its own, and the in-app updater keeps the Python the install started with (`app/services/update_preflight.py`, `--python sys._base_executable`). So an install that began on an old python.org Python stays on its OpenSSL through every update.
+- **`uv tool install --managed-python metalist`** makes uv use its own Python (the flag exists in uv 0.11.23, checked here). The one uv-managed Python on this Mac carries OpenSSL 3.5.7; which of uv's Pythons do, by version and date, is still to look up.
+- **Still to look up, not from memory:** python.org installers by version (Windows and macOS), Homebrew, and the common Linux distributions and container images.
+- **A release check** that the tested Pythons carry OpenSSL 3.5 or later is worth adding only once the docs name a recommended install, since the CI matrix uses whatever GitHub's runners provide.
+
+## 5. Not needed now
+
+- **The certificate's RSA key** stays (§1).
+- **Protecting the vault key above TLS** (so a broken connection alone doesn't give it away) stays after launch.
+- **Raising the listener's minimum to TLS 1.3 or refusing classical-only clients** is not asked for: an older phone or browser must still get in.
+
+## 6. Found when filed, and open
+
+- **The note this came from was right about the code:** the certificate is RSA-2048 in `app/server_runtime.py`; stored data is AES-256-GCM with an Argon2id key. One correction: TLS is ended by the small HTTPS listener in `main.py`, not by `uvicorn`, which serves plain HTTP behind it.
+- **Open: outbound calls from a vault that isn't shared.** Note text sent to an AI provider crosses the internet from every install with an AI set up, shared or not. By the rule in §3 such a vault gets no startup line. Version Info would still say No. Is that enough?
+- **Open: a vault behind someone's own reverse proxy** listens on this computer only, so it gets no warning, yet it's reachable from anywhere and the proxy decides the key exchange. MetaList can't see the proxy's handshake. The self-hosting page (`self-hosting-page.md`) should say what the proxy needs.
+- **Open: the OpenSSL version in `GET /auth/status`,** readable before sign-in (§3).
+- **The hosted container's Python** decides outbound calls there too, so the image needs a Python with OpenSSL 3.5 or later even though the proxy ends inbound TLS. Told to the hosted service 2026-12-02.

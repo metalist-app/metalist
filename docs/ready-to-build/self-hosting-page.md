@@ -14,6 +14,7 @@ Filed from `docs/inbox/2026-10-27-self-hosting-community-only.md`.
 - **No Docker or installer files exist,** and the README doesn't mention self-hosting.
 - **`Back Up Now…`** is the palette's name for it. S3 is `docs/future-plans/backups-s3.md`.
 - **Open:** where the page lives (proposed `docs/self-hosting.md`) and its wording.
+- **Added 2026-12-02:** the page should say what post-quantum key exchange needs: a Python with OpenSSL 3.5 or later when MetaList serves HTTPS itself, and a reverse proxy that offers `X25519MLKEM768` when a proxy does, which MetaList can't check (`post-quantum-key-exchange.md` §4, §6).
 
 ---
 
