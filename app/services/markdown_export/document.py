@@ -20,6 +20,7 @@ from app.services.markdown_export.note_markdown import (
     AttachedFile, Block, Conversion, Losses, NoteMarkdown, link_destination, list_item, note_to_markdown,
     without_blank_line_indents, wrap_inline,
 )
+from app.services.markdown_inline_tags import inline_tag_names
 from app.services.search_index import own_tag_tokens
 from app.services.tag_ontology import FOLDER_TAG_END
 
@@ -307,10 +308,16 @@ class _Builder:
     def _visible_tags(self, entry: _Entry) -> str:
         if not self.options.shows_tags:
             return ""
+        # A tag the note's own text says (`#meeting`, as an imported note keeps it) is there
+        # already: writing it again would say it twice (obsidian-mapping.md G1).
+        said_in_text = {name.casefold() for name in inline_tag_names("\n".join(block.text for block in entry.markdown.blocks))}
         written = []
         for name, _as_written in own_tag_tokens(self.source.tags(entry.note_id)):
             tag = name.removesuffix(FOLDER_TAG_END)
             if tag == "":
+                continue
+            if tag.casefold() in said_in_text:
+                self.tags_written.add(name)
                 continue
             if _STANDARD_TAG_RE.match(tag) is None and tag not in self.tags_not_standard:
                 self.tags_not_standard.append(tag)

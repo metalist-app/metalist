@@ -126,6 +126,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: the file's name and the time inside it are the new clock's.
 
+## Tags written in an Obsidian note (2026-12-02)
+
+1. **A vault with `#tags` in its text:** Import… → Obsidian vault, choose a vault whose notes say tags in their text (`Talked about the #budget`), split at paragraphs, import. Search for one of those tags.
+
+   Expected: the search finds the paragraph that says the tag (the whole file's note when the file was kept whole), and its text still says `#budget`. A `#` in code, in a link or in a heading's marks made no tag. Exported as Markdown with tags shown, that paragraph says `#budget` once.
+
 ## Logseq import
 
 1. **A real graph:** Import… → Logseq graph, choose a Logseq graph's folder, Write as Rich text, import.

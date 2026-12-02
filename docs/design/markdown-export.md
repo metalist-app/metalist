@@ -60,7 +60,7 @@ One question to a screen, each with a default, and beside it **a few of the expo
 
 ### Tags, dates and what is hidden
 
-- **Tags after each note:** the note's own tags as `#tags` at the end of its first line, without their values (`jogging:miles=3` is `#jogging`); a folder tag without its last `/` (`#Travel/Europe`). Each note carries only its own: nesting shows inheritance, as in MetaList. A note that starts with a table, code or a list gets a first line for them.
+- **Tags after each note:** the note's own tags as `#tags` at the end of its first line, without their values (`jogging:miles=3` is `#jogging`); a folder tag without its last `/` (`#Travel/Europe`). Each note carries only its own: nesting shows inheritance, as in MetaList. A tag the note's own text already says as `#tag` (as an imported note keeps it, `obsidian-mapping.md` G1) is not written again; the hidden tags still list it (2026-12-02, `app/services/markdown_inline_tags.py`). A note that starts with a table, code or a list gets a first line for them.
 - **Not written:** inherited tags, meta tags (`@…`, which become formatting), tags inside a scope, suggested tags and whether a note is collapsed.
 - **Tags other apps may not read as a tag** (anything but letters, digits, `_`, `-` and `/`, or digits alone: `#node.js`, `#c++`, `#2024`) are written as typed and listed on the Done screen. (Open in the plan as §9 item 10: this is what was built; the list of cases is what the screen shows.)
 - **Tag rules** (built 2026-11-29; `import-export-launch.md` §6.4): the export carries the vault's tag rules about its own tags, in MetaList's syntax, for people to read. Not asked: there is nothing to choose.

@@ -1049,3 +1049,22 @@ def test_an_imported_file_is_its_card_alone_with_no_preview_note(tmp_path: Path,
     roots = imported_roots(note_store)
     assert len(roots) == 4
     assert all(note_store.get_children(note_id) == [] for note_id in roots)
+
+
+# A tag written in the text is the note's (mapping G1; tests/unit/test_obsidian_inline_tags.py
+# holds the cases): here through the import itself, into stored notes.
+def test_an_import_stores_the_tags_written_in_each_notes_text(tmp_path: Path, note_store: NoteStore) -> None:
+    (tmp_path / "Call.md").write_text("Talked about the #budget with Ada.\n\n- Pack the #gear\n- Book the hut\n", encoding="utf-8")
+    CmdImportObsidianVault(
+        source="obsidian", folder_path=str(tmp_path), split_mode=SPLIT_PARAGRAPHS, content_format=CONTENT_RICH,
+        folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=IMPORTED_AT,
+        folder_name="vault", changed_since="", earlier_notes="keep",
+    ).execute()
+    call = note_store.get_children(None)[1]
+    (talked,) = note_store.get_children(call)
+    pack, book = note_store.get_children(talked)
+    assert "budget" not in note_store.get_note(call).tags.split()
+    assert "budget" in note_store.get_note(talked).tags.split()
+    assert "gear" in note_store.get_note(pack).tags.split()
+    assert "gear" not in note_store.get_note(book).tags.split()
+    assert "#budget" in first_line(note_store, talked)
