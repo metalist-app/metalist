@@ -190,10 +190,14 @@ def test_the_servers_own_controls_refuse_on_hosted(monkeypatch: pytest.MonkeyPat
         (auth_route.router, "/auth/namespaces/delete/preflight"), (auth_route.router, "/auth/namespaces/delete"),
         (auth_route.router, "/auth/namespaces/delete-current"), (auth_route.router, "/auth/namespaces/rename-current"),
         (auth_route.router, "/auth/namespaces"),
+        # A backup in the vault's own folder, and a restore from one, which restarts the server
+        # (found 2026-12-01: the folder backup routes refused, these two older ones did not).
+        (auth_route.router, "/auth/backup/create"), (auth_route.router, "/auth/backup/restore"),
     ]
     # Every route that changes or starts a vault is among them: the two lists are left to read.
     changing = {route.path for route in auth_route.router.routes if "namespaces" in route.path and "POST" in route.methods}
-    assert changing | {"/auth/namespaces"} == {path for router, path in guarded if router is auth_route.router}
+    backups = {route.path for route in auth_route.router.routes if "/backup/" in route.path}
+    assert changing | backups | {"/auth/namespaces"} == {path for router, path in guarded if router is auth_route.router}
     for router, path in guarded:
         routes = [route for route in router.routes if route.path == path]
         assert routes, path

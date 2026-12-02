@@ -1,6 +1,7 @@
 from http import HTTPStatus
 from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI, Request, Depends
+from app.db.cache_size import cache_size_pragma
 from app.db.files_sql import AttachmentSizeExceeded
 from app.services import import_uploads
 from app.services.file_storage import FileNotEditable, FilePreviewMissing, FileRevisionConflict, InvalidFileContent
@@ -186,6 +187,8 @@ answered_file_pick(environ=os.environ)
 deployment_profile()
 refuse_shell_on_hosted(environ=os.environ)
 refuse_test_mode_when_hosted(is_test_mode=TEST_MODE, environ=os.environ)
+# A cache size the container wrote wrongly stops the start here, not at the first connection.
+cache_size_pragma(environ=os.environ)
 token_service.continue_run_after_restore(environ=os.environ)
 
 # Link titles and icons no note links to go, each time the notes have been loaded.

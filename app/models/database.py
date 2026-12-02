@@ -10,6 +10,7 @@ from threading import RLock
 from typing import Iterator, Optional
 
 from app.config import DATABASE_URL, SQL_TRACE_ENABLED
+from app.db.cache_size import cache_size_pragma
 from app.db.live_recovery import recover_pending_change
 from app.db.schema import initialize_schema
 from app.services import safe_log
@@ -80,7 +81,7 @@ class SafeSession:
         conn.execute("PRAGMA secure_delete=ON")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA temp_store=MEMORY")
-        conn.execute("PRAGMA cache_size=500000")
+        conn.execute(cache_size_pragma(environ=os.environ))
         with cls._schema_lock:
             if cls._use_memory:
                 key = ('memory', id(cls._memory_anchor))

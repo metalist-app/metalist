@@ -823,7 +823,8 @@ def logout(
     return {"message": "Logout successful"}
 
 
-@router.post("/backup/create", response_model=BackupCreateResponse)
+# Not on the hosted service: its backups, and the restart a restore ends in, are the operator's.
+@router.post("/backup/create", response_model=BackupCreateResponse, dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @transactional_route
 def create_backup(token: Annotated[str, Depends(_require_auth)]):
     backup_file = create_timestamped_backup()
@@ -833,7 +834,7 @@ def create_backup(token: Annotated[str, Depends(_require_auth)]):
     )
 
 
-@router.post("/backup/restore", response_model=BackupRestoreResponse)
+@router.post("/backup/restore", response_model=BackupRestoreResponse, dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @transactional_route
 def restore_from_backup(
     payload: BackupRestoreRequest,
