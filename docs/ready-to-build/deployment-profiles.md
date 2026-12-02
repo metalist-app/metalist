@@ -100,7 +100,9 @@ Written from a read-only look at the code, without running it. A sweep found the
 | Synced-folder suggestions (built: `Back Up Now…` in `docs/ui/command-palette.md`) | Yes | No | No |
 | Backup Reminder default | Weekly | Weekly | Off, per `hosted-own-copy.md`. The server supplies the default instead of the browser constant |
 
-### 2.1 `@shell` on self-hosted (proposed)
+### 2.1 `@shell` on self-hosted (proposed; not for launch)
+
+**Decided 2026-12-02 (the maintainer, as passed on that afternoon): for launch, `--enable-shell` is refused on `self-hosted`, as on `hosted`.** The guarded version below gets built only if someone asks for it. Not built yet.
 
 - **At startup,** `--enable-shell` on `self-hosted` makes the person confirm that `@shell` runs commands on this server for anyone who can sign in. With no terminal, it needs an explicit second flag or variable.
 - **A small indicator** shows in the app while `@shell` is on.
@@ -112,13 +114,13 @@ Written from a read-only look at the code, without running it. A sweep found the
 In rough priority order:
 
 1. **The first visitor can claim a vault** ✓. Startup creates a passwordless `default` vault (`_bootstrap_default_namespace_if_empty`, `main.py`). Setting the first password needs no sign-in while there is none (`app/api/middleware/auth.py`, the `password/create` exception).
-   - On `self-hosted`, require a one-time setup code: printed at startup, or written to a file in the data directory, and needed to create the first password. Proposed.
+   - On `self-hosted`, require a one-time setup code, printed at startup and written to a file in the data directory, and needed to create the first password. **Decided 2026-12-02 (the maintainer, as passed on that afternoon); before launch. Not built yet.**
    - Personal stays as today.
 2. **Passwordless vaults hand out full sessions** (`POST /auth/session`; the no-login render in `app/main.py`).
-   - On `self-hosted`, require a vault password. Proposed, not yet ruled on.
+   - A vault without a password serves nothing: the hosted refusal is widened to every profile but `personal`. **Decided 2026-12-02 (the maintainer, as passed on that afternoon); before launch. Not built yet.**
    - `hosted` never has plaintext vaults.
 3. **Vault names and vault launching are public** ✓ (`/auth/login-namespaces`, `/auth/login-namespaces/open`, `/namespace-deleted/open` in `PUBLIC_EXACT_PATHS`).
-   - On `self-hosted`, hide the list until signed in, or require the setup code.
+   - Listing vault names and starting a stopped vault need a sign-in to some vault on that server; a visitor sees only the vault whose address they opened. **Decided 2026-12-02 (the maintainer, as passed on that afternoon); before launch. Not built yet.**
    - On `hosted`, the account login sits in front of everything.
 4. **Terminal prompts at startup** (`_prompt_for_missing_namespace_launch_profiles`, `input()` in `main.py`). Never prompt outside `personal`: assign or fail with a clear message. **Built 2026-11-29:** outside `personal` a vault with no saved ports gets the suggested ones, as `default` always did, and the startup says so; `personal` still asks.
 5. **"Today" is the server's day** ✓. It's used by `local_today()` (`root_date_filter.py`), day groups (`root_sorting.py`), search-history dates (`search_history.py`) and export filenames (`html_export.py`). A cloud server runs in UTC.
@@ -136,8 +138,10 @@ In rough priority order:
    - Default to no self-signed certificate.
    - Trust a configured proxy.
    - Take one public base URL setting and use it for redirects, vault links and the startup message.
+
+   **Decided 2026-12-02 (the maintainer, as passed on that afternoon); after launch:** no self-signed certificate unless asked for, and one public-address setting used for redirects, vault links and the startup message.
 9. **Login rate limits are per IP**, and behind a proxy everyone shares one. Use the forwarded client address from trusted proxies. **Checked 2026-11-29: this already holds** once the proxy is named in `METALIST_FORWARDED_ALLOW_IPS`: the server then takes the client's address from the proxy's forwarded header (`proxy_headers`, `_run_main_listener`), and the limit's key is that address (`_login_rate_limit_key`, `app/api/routes/auth.py`). With the proxy not named, every visitor shares the proxy's address.
-10. ~~**Network settings persist in `network-settings.json`**~~ Done differently (2026-11-13): the file and `METALIST_HOST` are retired; each vault says whether it is shared, in its launch profile (`docs/security/README.md`, "Sharing on the Network"). **Open for self-hosting:** a container must listen beyond its own loopback before anyone can reach Manage Vault Ports to share a vault, so a server deployment needs a way to share its first vault without the UI.
+10. ~~**Network settings persist in `network-settings.json`**~~ Done differently (2026-11-13): the file and `METALIST_HOST` are retired; each vault says whether it is shared, in its launch profile (`docs/security/README.md`, "Sharing on the Network"). **Open for self-hosting:** a container must listen beyond its own loopback before anyone can reach Manage Vault Ports to share a vault, so a server deployment needs a way to share its first vault without the UI. **Decided 2026-12-02 (the maintainer, as passed on that afternoon):** a start option that sets a vault's own Shared setting, which then shows in Manage Vault Ports like any other, so nothing is shared without showing it. Not built yet.
 
 ## 4. Hosted (direction only; with the hosted build)
 
@@ -190,4 +194,4 @@ With one container per user, a signed-in user controlling "the server" controls 
 - **Wrong path:** `http_error_diagnostics.py` is `app/security/http_error_diagnostics.py`.
 - **Already filed, so build them once:** the hosted backup mode (`docs/future-plans/hosted-own-copy.md`, which §4 belongs with) and several sessions per vault (`docs/design/multi-view-editing.md`, §3 item 6). The synced-folder suggestions (§2) were built 2026-10-29 (`Back Up Now…` in `docs/ui/command-palette.md`).
 - **When built:** a server-supplied Backup Reminder default (§2) and any new setting stored in a vault database are schema changes under AGENTS.md's "Database Schema Changes Require a Version Bump"; an environment variable is not.
-- **Open (proposed, for the maintainer):** §2.1's confirmation, indicator and password rule for `@shell` on self-hosted; §3's one-time setup code (item 1), passwords required on self-hosted (item 2, "not yet ruled on"), hiding the vault list (item 3) and the proxy and base-URL settings (items 8 and 9). The idle-timeout default (item 7) was decided 2026-12-02.
+- **No longer open (decided 2026-12-02 (the maintainer, as passed on that afternoon); each is marked where it stands, none built yet):** before launch on `self-hosted`, the one-time setup code for the first password (§3 item 1), no serving of a vault without a password (item 2), and a sign-in before vault names are listed or a stopped vault is started (item 3); for launch, `--enable-shell` refused on `self-hosted` (§2.1); after launch, no self-signed certificate unless asked for and one public-address setting (item 8); and a start option that shares a vault (item 10). The idle-timeout default (item 7) was decided and built 2026-12-02.
