@@ -22,8 +22,8 @@ The command requires a clean `main` checkout exactly synchronized with
 `origin/main`, the requested version in `app/version.py`, and GitHub credentials
 available through `GITHUB_TOKEN` or the configured git credential helper. It:
 
-1. waits for the exact main commit's complete 25-job release matrix;
-2. requires Python 3.11 and 3.14 on Windows, macOS, and Linux, including all
+1. waits for the exact main commit's complete 30-job release matrix;
+2. requires Python 3.11 and 3.14 on Windows, macOS, and Linux (x64 and arm64), including all
    browser smoke and soak jobs;
    a job GitHub never started (cancelled with no runner and no step, when no
    machine was free) has no result: the driver reruns it, up to three times, and

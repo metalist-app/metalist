@@ -31,7 +31,8 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 REPOSITORY = "metalist-app/metalist"
 WORKFLOW = "publish-pypi.yml"
 WORKFLOW_NAME = "Publish to PyPI"
-SUPPORTED_SYSTEMS = ("ubuntu-latest", "macos-latest", "windows-latest")
+# ubuntu-24.04-arm: Linux on arm64, which the hosted service's servers run (2026-12-02).
+SUPPORTED_SYSTEMS = ("ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest")
 SUPPORTED_PYTHONS = ("3.11", "3.14")
 POLL_SECONDS = 15
 WORKFLOW_TIMEOUT_SECONDS = 3 * 60 * 60
@@ -40,7 +41,7 @@ HTTP_REQUEST_TIMEOUT_SECONDS = 30
 ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS = 60
 # Jobs in the publish workflow: build and publish; per system, JavaScript and sanity plus
 # Python and Package-and-update per Python version; smoke and soak per browser leg.
-PUBLISH_WORKFLOW_JOB_COUNT = 25
+PUBLISH_WORKFLOW_JOB_COUNT = 30
 SHORT_COMMIT_LENGTH = 12
 # Notes the maintainer drops into inbox/ at any time (AGENTS.md, "Design Inbox") are not
 # part of a release: they do not count as uncommitted work (as in full_checks.py).
@@ -200,7 +201,7 @@ def validate_jobs(jobs: list[dict[str, object]], *, is_tag: bool) -> None:
         extra = sorted(set(actual) - set(expected))
         wrong = sorted(name for name in expected.keys() & actual.keys() if actual[name] != expected[name])
         raise ReleaseError(
-            "Main release job matrix did not match the required 25 jobs. "
+            f"Main release job matrix did not match the required {PUBLISH_WORKFLOW_JOB_COUNT} jobs. "
             f"Missing={missing}; extra={extra}; wrong conclusions="
             f"{[(name, actual[name], expected[name]) for name in wrong]}"
         )
