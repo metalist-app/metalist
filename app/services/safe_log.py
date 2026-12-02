@@ -104,6 +104,7 @@ UNDO_OP_TYPES = frozenset({
 LOOP_STALL_STATES = frozenset({"held", "over"})
 PROXY_STAGES = frozenset({"upstream", "response"})
 DATABASES = frozenset({"notes", "files"})
+SNAPSHOT_REASONS = frozenset({"hourly", "graceful_stop", "after_abrupt_stop", "before_upgrade", "on_request"})
 DEV_DATABASES = frozenset({"test", "file"})
 SQL_VERBS = frozenset({"SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER",
                        "PRAGMA", "BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE", "WITH", "OTHER"})
@@ -361,6 +362,11 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "namespace_guard.failed": {},
     "dev.database_switched": {"database": _choice("dev database", DEV_DATABASES)},
     "dev.notes_cleared": {},
+    # A hosted vault's snapshots (hosted_snapshot.py)
+    "snapshot.taken": {"reason": _choice("snapshot reason", SNAPSHOT_REASONS), "seconds": SECONDS},
+    "snapshot.hourly_stopped": {"waiting": COUNT},
+    "snapshot.hourly_resumed": {"waiting": COUNT},
+    "snapshot.request_ignored": {},
     # Start-up and the note cache
     "startup.step": {"step": _choice("startup step", STARTUP_STEPS), "seconds": SECONDS},
     "startup.waiting_for_login": {},

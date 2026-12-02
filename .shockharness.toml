@@ -319,6 +319,18 @@ exception = "ssl.SSLWantReadError"
 reason = "Python's in-memory TLS (ssl.MemoryBIO) reports 'first message sent, waiting for the answer' only by raising; the key exchange check reads that first message and asserts the raise happened"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/snapshot_area.py"
+language = "python"
+exception = "FileNotFoundError"
+reason = "The hosted service's uploader removes a snapshot folder from the snapshot area while MetaList lists it, and a stop leaves a folder with no manifest: a folder without a manifest is not a finished snapshot"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/snapshot_area.py"
+language = "python"
+exception = "NotADirectoryError"
+reason = "The snapshot area can hold a plain file where MetaList looks for a snapshot folder (left by the hosted service): it is not a finished snapshot"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/server_runtime.py"
 language = "python"
 exception = "OSError"

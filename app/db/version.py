@@ -83,6 +83,14 @@ def database_version_of(connection: sqlite3.Connection) -> int:
     return _checked_version(connection.execute("PRAGMA user_version").fetchone()[0])
 
 
+def database_file_of(connection: sqlite3.Connection) -> Path | None:
+    """The file an open database is kept in; None for one in memory."""
+    database_file = connection.execute("PRAGMA database_list").fetchall()[_MAIN_DATABASE_ROW][_DATABASE_FILE_COLUMN]
+    if database_file == "":
+        return None
+    return Path(database_file)
+
+
 def vault_name_of(connection: sqlite3.Connection) -> str:
     """The vault an open database belongs to: its folder's name ('' for one in memory)."""
     database_file = connection.execute("PRAGMA database_list").fetchall()[_MAIN_DATABASE_ROW][_DATABASE_FILE_COLUMN]

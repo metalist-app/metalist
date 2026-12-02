@@ -23,6 +23,8 @@ CAPTURE_BOUNDARIES = {
     # Python's in-memory TLS says "I have sent my message and need the answer" by raising: the
     # key exchange check reads that first message (docs/ready-to-build/post-quantum-key-exchange.md).
     'app/security/tls_key_exchange.py:_first_flight:want_read': ('SSLWantReadError',),
+    # A snapshot folder with no manifest: unfinished, or removed by the hosted service's uploader a moment ago.
+    'app/db/snapshot_area.py:_finished_snapshot_in:no_manifest': ('FileNotFoundError', 'NotADirectoryError'),
     # A PDF that can't be read keeps no searchable text; it matches by name only.
     'app/services/file_text_worker.py:read_pages:pdf_capture': ('PdfiumError', 'ValueError'),
     'app/services/file_text_worker.py:read_document:document_capture': ('UnreadableDocument',),

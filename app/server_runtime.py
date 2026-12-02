@@ -28,6 +28,7 @@ from app.db.schema import NAMESPACE_LAUNCH_PROFILE_TABLE
 from app.db.schema import SHARED_ON_NETWORK_COLUMN
 from app.db.schema import initialize_schema
 from app.db.live_recovery import recover_pending_change
+from app.services.hosted_snapshot import snapshot_at_start_if_vault_changed, this_process_starts
 from app.db.settings_sql import insert_default_settings
 from app.services.exception_capture import CapturedExceptionContext
 from app.security.trusted_proxies import NO_TRUSTED_PROXIES, TrustedProxies, read_trusted_proxies
@@ -230,6 +231,11 @@ def _connect_namespace_database(
     # Nor, on the hosted service, in an older vault the deploy took no snapshot of.
     require_snapshot_before_upgrade(database_path=database_path, environ=os.environ)
     recover_pending_change(database_path)
+    # On hosted, before this start's first write: a vault changed since its last snapshot was
+    # stopped without one, so one is taken now (hosted_snapshot.py).
+    snapshot_at_start_if_vault_changed(
+        database_path=database_path, environ=os.environ, now=datetime.now(timezone.utc), starts=this_process_starts,
+    )
     database_was_missing = not database_path.exists()
     if database_was_missing:
         if not create_if_missing:

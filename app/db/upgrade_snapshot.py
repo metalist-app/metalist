@@ -22,7 +22,7 @@ from pathlib import Path
 import sqlite3
 
 from app.db.version import CURRENT_DATABASE_VERSION, NO_DATABASE_VERSION
-from app.db.version import database_version_of, database_version_on_disk, vault_name_of
+from app.db.version import database_file_of, database_version_of, database_version_on_disk
 from app.deployment_profile import DEPLOYMENT_VARIABLE_NAME, HOSTED_DEPLOYMENT, resolve_deployment_profile
 from app.version import __version__
 
@@ -36,7 +36,13 @@ EXIT_UPGRADE_NEEDS_SNAPSHOT = 4
 
 class UpgradeNeedsSnapshot(Exception):
     """A hosted vault that would upgrade, with no confirmed snapshot of it: an expected refusal,
-    its message for the hosted service."""
+    its message for the hosted service. It names the vault's database, so the start that stops
+    here can write that snapshot (hosted_snapshot.snapshot_before_upgrade); None for a database
+    in memory."""
+
+    def __init__(self, message: str, *, database_path: Path | None) -> None:
+        super().__init__(message)
+        self.database_path = database_path
 
 
 def makes_its_own_safety_backups(*, environ: Mapping[str, str]) -> bool:
@@ -64,7 +70,7 @@ def require_snapshot_before_upgrade(*, database_path: Path, environ: Mapping[str
     of it at its version is confirmed. Reads the vault without writing to it."""
     if makes_its_own_safety_backups(environ=environ):
         return
-    _require_snapshot(vault=database_path.parent.name, database_version=database_version_on_disk(database_path), environ=environ)
+    _require_snapshot(database_path=database_path, database_version=database_version_on_disk(database_path), environ=environ)
 
 
 def require_snapshot_before_setting_up_tables(connection: sqlite3.Connection, *, environ: Mapping[str, str]) -> None:
@@ -72,14 +78,21 @@ def require_snapshot_before_setting_up_tables(connection: sqlite3.Connection, *,
     adds this release's tables and columns to an older vault, which is the upgrade's first step."""
     if makes_its_own_safety_backups(environ=environ):
         return
-    _require_snapshot(vault=vault_name_of(connection), database_version=database_version_of(connection), environ=environ)
+    _require_snapshot(database_path=database_file_of(connection), database_version=database_version_of(connection), environ=environ)
 
 
-def _require_snapshot(*, vault: str, database_version: int, environ: Mapping[str, str]) -> None:
+def _require_snapshot(*, database_path: Path | None, database_version: int, environ: Mapping[str, str]) -> None:
     if not waits_for_upgrade(database_version):
         return
+    vault = ""
+    if database_path is not None:
+        vault = database_path.parent.name
     if SNAPSHOT_VARIABLE_NAME not in environ:
-        raise UpgradeNeedsSnapshot(_refusal(vault=vault, database_version=database_version, found="it is not set"))
+        raise UpgradeNeedsSnapshot(
+            _refusal(vault=vault, database_version=database_version, found="it is not set"), database_path=database_path,
+        )
     confirmed = environ[SNAPSHOT_VARIABLE_NAME].strip()
     if confirmed != str(database_version):
-        raise UpgradeNeedsSnapshot(_refusal(vault=vault, database_version=database_version, found=f"it says {confirmed!r}"))
+        raise UpgradeNeedsSnapshot(
+            _refusal(vault=vault, database_version=database_version, found=f"it says {confirmed!r}"), database_path=database_path,
+        )

@@ -1,4 +1,6 @@
 from http import HTTPStatus
+from datetime import datetime, timezone
+from functools import partial
 from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI, Request, Depends
 from app.db.cache_size import cache_size_pragma
@@ -28,6 +30,8 @@ from .db.schema import initialize_schema
 from .db.migrations import CURRENT_DATABASE_VERSION
 from .db.version import require_database_not_newer
 from .db.upgrade_snapshot import require_snapshot_before_upgrade
+from .services.hosted_snapshot import served_vault_snapshots, snapshot_at_graceful_stop, snapshot_at_start_if_vault_changed
+from .services.hosted_snapshot import this_process_starts
 from .db.migrations import read_database_version
 from .db.migrations import run_database_migrations
 from .db.notes_sql import clear_encryption_metadata_for_empty_notes
@@ -209,6 +213,8 @@ configure_process_diagnostics(
 )
 
 app = FastAPI()
+# A hosted vault's hourly and requested snapshots, from the server's start (below); None elsewhere.
+app.state.hosted_snapshots = None
 app.add_middleware(UploadLimitMiddleware)
 
 
@@ -346,6 +352,11 @@ if not SafeSession._use_memory:
     require_database_not_newer(SafeSession._db_path)
     # On hosted the deploy's snapshot is the safety copy: without one, no upgrade and no start.
     require_snapshot_before_upgrade(database_path=SafeSession._db_path, environ=os.environ)
+    # On hosted, before anything is set up: a vault changed since its last snapshot was stopped
+    # without one (a kill, a lost host), so one is taken now (hosted_snapshot.py).
+    snapshot_at_start_if_vault_changed(
+        database_path=SafeSession._db_path, environ=os.environ, now=datetime.now(timezone.utc), starts=this_process_starts,
+    )
     passwordless_upgrade_backed_up = back_up_before_passwordless_upgrade(SafeSession._db_path)
 with begin_writer() as connection:
     initialize_schema(connection.raw_connection)
@@ -969,6 +980,28 @@ async def stop_shell_runs():
 @app.on_event('shutdown')
 async def drop_fetches_waiting_their_turn():
     stop_waiting_fetches()
+
+
+@app.on_event("startup")
+async def start_hosted_snapshots():
+    if SafeSession._use_memory:
+        return
+    app.state.hosted_snapshots = served_vault_snapshots(database_path=SafeSession._db_path, environ=os.environ)
+    if app.state.hosted_snapshots is not None:
+        app.state.hosted_snapshots.start()
+
+
+@app.on_event('shutdown')
+async def take_the_last_hosted_snapshot():
+    """The last shutdown step: uvicorn has ended the requests, so the snapshot holds everything
+    the vault acknowledged (commit-and-shutdown-protocol.md §4). Nothing here keeps data safe:
+    a stop that never reaches this loses no saved change, and the next start takes the snapshot."""
+    if app.state.hosted_snapshots is None:
+        return
+    await run_in_threadpool(app.state.hosted_snapshots.stop)
+    await run_in_threadpool(
+        partial(snapshot_at_graceful_stop, database_path=SafeSession._db_path, environ=os.environ, now=datetime.now(timezone.utc)),
+    )
 
 
 @app.exception_handler(ClipboardCapacityError)

@@ -11,6 +11,7 @@ from typing import Iterator, Optional
 
 from app.config import DATABASE_URL, SQL_TRACE_ENABLED
 from app.db.cache_size import cache_size_pragma
+from app.db.durability import synchronous_pragma
 from app.db.live_recovery import recover_pending_change
 from app.db.schema import initialize_schema
 from app.services import safe_log
@@ -79,7 +80,7 @@ class SafeSession:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA secure_delete=ON")
-        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute(synchronous_pragma(environ=os.environ))
         conn.execute("PRAGMA temp_store=MEMORY")
         conn.execute(cache_size_pragma(environ=os.environ))
         with cls._schema_lock:

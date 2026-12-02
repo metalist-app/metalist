@@ -179,7 +179,7 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 ## The hosted profile (before the hosted service launches, not for a personal release)
 
-1. **A hosted vault in a browser:** start one from an empty folder (`METALIST_DEPLOYMENT=hosted METALIST_NOTE_LIMIT=10 METALIST_FILE_BYTES_LIMIT=1048576 METALIST_DATA_DIRECTORY=<folder> metalist --vault default --port <port>`) and open it. (Without the two limits it must refuse to start and say which is missing.)
+1. **A hosted vault in a browser:** start one from an empty folder (`METALIST_DEPLOYMENT=hosted METALIST_NOTE_LIMIT=10 METALIST_FILE_BYTES_LIMIT=1048576 METALIST_DATA_DIRECTORY=<folder> METALIST_SNAPSHOT_DIR=<another folder that exists> metalist --vault default --port <port>`) and open it. (Without the two limits or the snapshot folder it must refuse to start and say which is missing.)
 
    Expected: no notes, only the MetaList logo with "Create your vault's password…", New password, Confirm password and Create Password. Two different passwords, or a weak one, are refused under the button. A good one opens the empty vault at once, signed in.
 2. **Then on that vault:** Log Out…, sign in, Change Password….
@@ -206,6 +206,11 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 8. **A database upgrade on hosted** (when the release raises the database version): stop a hosted vault made by the release before, start it with this release and no `METALIST_UPGRADE_SNAPSHOT_CONFIRMED`, then with `METALIST_UPGRADE_SNAPSHOT_CONFIRMED=<the vault's database version, which the first start says>`, and sign in.
 
    Expected: the first start stops with exit status 4 and one line saying the vault's database version and the variable it needs, and the vault's database file is unchanged; the second starts, the sign-in opens the vault, and the vault's folder has no `backups` folder.
+
+9. **Snapshots on that vault** (2026-12-02; tried in a throwaway vault, not in a container): with the vault running, make an empty file `.request-try-1` in the snapshot folder and wait 30 seconds; stop the server with its stop signal (Ctrl-C, or `kill <pid>`); start it again; kill it (`kill -9 <pid>`); start it again.
+
+   Expected: a folder appears for the request, holding the two databases and a `manifest.json` whose `reason` is `on_request` and `request` is `try-1`; the stop adds one whose reason is `graceful_stop`; the start after it adds none; the start after the kill adds one whose reason is `after_abrupt_stop`. `/api2/health` says `"hourly_snapshots": "running"`. Nothing in the snapshot folder is ever changed or removed by MetaList.
+10. **Still to try where the hosted service runs** (not possible on this computer): a stop of the real container with a large vault, to see the last snapshot finishes before the container is killed (`METALIST_DRAIN_SECONDS` against the container's stop timeout); losing the host in the middle of a save, to see every acknowledged save is there (`synchronous=FULL` on the service's storage); what the page shows while the service's proxy answers for a stopped vault.
 
 ## A folder of text files
 

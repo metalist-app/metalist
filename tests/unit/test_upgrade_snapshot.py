@@ -183,7 +183,7 @@ def test_the_start_asks_for_the_snapshot_before_anything_opens_the_vault_for_wri
 def test_the_command_says_it_plainly_and_stops_with_a_status_of_its_own(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """The hosted service tells "waiting for a confirmed snapshot" from a failure by the status."""
     def refuse(argv: list[str]) -> None:
-        raise UpgradeNeedsSnapshot("Vault default is at database version 22. The vault was not upgraded.")
+        raise UpgradeNeedsSnapshot("Vault default is at database version 22. The vault was not upgraded.", database_path=None)
 
     monkeypatch.setattr(main_module, "main", refuse)
     monkeypatch.setattr(sys, "argv", ["metalist"])

@@ -361,7 +361,7 @@ async function collapse(page, hostId) {
 async function convertToNoteCase(page, ids) {
   const state = () => page.$eval(`.note[data-note-id="${ids.hostId}"]`, note => ({
     cards: note.querySelectorAll('.note-file-reference-link').length,
-    heading: note.querySelector(':scope > .note-content :is(h1, h2)')?.textContent ?? '',
+    headings: [...note.querySelectorAll(':scope > .note-content :is(h1, h2)')].map(heading => heading.textContent),
     tags: note.dataset.noteTags.split(/\s+/).filter(tag => tag !== ''),
     isEditing: note.classList.contains('editing'),
   }));
@@ -380,8 +380,8 @@ async function convertToNoteCase(page, ids) {
   await page.waitForFunction(id => document.querySelector(`.note[data-note-id="${id}"] .note-file-reference-link`) === null, {}, ids.hostId);
   const converted = await state();
   assert.deepEqual(
-    {cards: converted.cards, heading: converted.heading, isEditing: converted.isEditing, isMarkdown: converted.tags.includes('@markdown')},
-    {cards: 0, heading: 'Notes', isEditing: false, isMarkdown: true},
+    {cards: converted.cards, headings: converted.headings, isEditing: converted.isEditing, isMarkdown: converted.tags.includes('@markdown')},
+    {cards: 0, headings: ['Notes'], isEditing: false, isMarkdown: true},
     'the card alone in its note became the file\'s Markdown, drawn as Markdown',
   );
   assert.deepEqual(converted.tags.filter(tag => tag !== '@markdown'), before.tags, 'the note keeps its own tags');

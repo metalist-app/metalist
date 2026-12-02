@@ -97,7 +97,13 @@ plaintext snapshots remain plaintext. The tar/gzip container's manifest and
 structural metadata are readable. Historical archives keep their original state
 and password; adding/changing the live password never rewrites them. See the
 immutability and recovery sections for historical copies and temporary rollback
-images. At-rest encryption does not imply protection of unlocked process memory,
+images. On the hosted service a snapshot for the service's uploader is the same
+kind of copy (`docs/ready-to-build/commit-and-shutdown-protocol.md` §4.1): the two
+databases as they are, encrypted payloads still encrypted, needing no key. Its
+`manifest.json` is readable and holds the vault's name, the database and MetaList
+versions, each database's size and checksum, and the stored files' random names;
+the vault's own `current-snapshot` file holds a snapshot's id and each database
+file's size and time. Neither holds note content. At-rest encryption does not imply protection of unlocked process memory,
 exported HTML, downloaded files, clipboard copies, or every historical disk byte.
 Exports and prints hide `@password` and `@username` values as a fixed `••••••••`
 (no length) unless the user checks Include Unredacted ... in their dialog;

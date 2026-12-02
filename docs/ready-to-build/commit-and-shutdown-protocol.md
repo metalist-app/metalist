@@ -1,6 +1,6 @@
 # Commit and shutdown protocol: nothing shown as Saved is ever lost (decided)
 
-**Status:** Agreed with the maintainer 2026-10-24, brought up to date 2026-10-31 for multi-view editing (`docs/design/multi-view-editing.md`) and the phone that edits (`docs/design/phone-same-app.md`). **The client parts (§3) are built (2026-11-28):** keeping the note through a lost connection or a restart, change IDs, revisions, "Saving…" for a slow save, one undo step per editing pass; the pending list was dropped (§3.2). The server's hosted parts (§2.2, §2.3, §4) go with the hosted deployment.
+**Status:** Agreed with the maintainer 2026-10-24, brought up to date 2026-10-31 for multi-view editing (`docs/design/multi-view-editing.md`) and the phone that edits (`docs/design/phone-same-app.md`). **The client parts (§3) are built (2026-11-28):** keeping the note through a lost connection or a restart, change IDs, revisions, "Saving…" for a slow save, one undo step per editing pass; the pending list was dropped (§3.2). **The server's hosted parts (§2.2, §2.3, §4, §4.1) are built (2026-12-02):** commits that wait for storage, the snapshots for the hosted service's uploader, the snapshot at a stop and the one at a start after a stop that took none. Left: deleting an unfinished snapshot folder at a start (§4.1), and what the page shows while the operator's proxy answers for a stopped vault (§2.3).
 
 Written from a read-only look at the repo; filed 2026-10-31 after checking the references (§10, Found when filed).
 
@@ -37,8 +37,8 @@ An edit is in one of three places when a process stops:
 4. **No retry, no change IDs.** A failed save stays dirty; nothing resends after a reconnect, leaving edit mode or a restart. **Partly built 2026-11-28:** the note being edited resends after a reconnect or a restart (`reconnect-save-service.js`); retries with backoff and change IDs are still to build.
 5. **Every save records an undo step** (`app/usecases/update_content.py:159`). At a 10-second autosave, one editing pass would still become many steps. **Fixed 2026-11-28** (§9, item 5).
 6. **Saves claim the session** (`claimSession` → `X-Metalist-Claim`, `api-client.js`). With multi-view's several sign-ins this should go entirely: saving never claims anything. **Gone** with multi-view editing (§9, item 6).
-7. **`synchronous=NORMAL`** (`app/models/database.py:90`, `app/db/file_session.py`): safe against a process kill in WAL mode, not against an OS crash or host loss.
-8. **The shutdown hook only stops shell runs** (`app/main.py`, `stop_shell_runs`). No draining state, no final snapshot.
+7. **`synchronous=NORMAL`** (`app/models/database.py:90`, `app/db/file_session.py`): safe against a process kill in WAL mode, not against an OS crash or host loss. **Built 2026-12-02 for hosted** (§2.2).
+8. **The shutdown hook only stops shell runs** (`app/main.py`, `stop_shell_runs`). No draining state, no final snapshot. **Built 2026-12-02 for hosted** (§2.3, §4).
 
 ## 2. Server
 
@@ -51,12 +51,17 @@ The server returns success only when:
 Keep today's structure: commit inside `@transactional_route`, then respond.
 
 ### 2.2 Durability in hosted
-- **Hosted runs `PRAGMA synchronous=FULL`:** each commit waits for storage, so an acknowledged save survives losing the host. A few milliseconds per commit; a typing user saves every few seconds at most. Self-hosted and personal keep `NORMAL`.
+- **Hosted runs `PRAGMA synchronous=FULL`:** each commit waits for storage, so an acknowledged save survives losing the host. A few milliseconds per commit; a typing user saves every few seconds at most. Self-hosted and personal keep `NORMAL`. **Built 2026-12-02** (`app/db/durability.py`, read by every notes-database connection; the files catalog has always waited, everywhere). Test: `tests/unit/test_database_durability.py`.
 - **WAL on network storage needs proving before launch.** SQLite's documentation says WAL doesn't work over a network filesystem (the `-shm` index assumes one host). One process per vault on one host might be fine; don't assume it. Candidate: `PRAGMA locking_mode=EXCLUSIVE` (WAL index in process memory). Decide after the host-loss test (§5).
 - **Two processes never write one database.** On a deploy, a spare taking over or a failed start, the old process is fenced off before the new one opens the file (the hosted control plane's job; required here).
 
 ### 2.3 Draining
 A process told to stop enters **draining**: new mutations get `503` with `{"restarting": true}` (the client keeps and resends them, §3.2); transactions already running finish and are acknowledged; reads keep working until exit.
+
+**As built (2026-12-02):** draining is the web server's own stop. On the stop signal (SIGTERM) it takes no new connection and no new request on an open one, and waits for the requests running; on hosted for at most `METALIST_DRAIN_SECONDS` (10 unless the container sets it), after which it ends them. A change ended there is rolled back, was never acknowledged, and the page sends it again with its change ID (§3.3). Then the shutdown steps run, the snapshot last (§4).
+
+- **No `503` is sent,** because no request reaches a stopping server: there is nothing for it to answer. The page sees a lost connection, which it already handles (`docs/ui/state-handling.md`, "A lost connection or a server restart").
+- **Found, not built: an answer from the proxy.** The page treats only a failed request (no answer at all) as a lost connection. On hosted the operator's proxy answers in a stopped vault's place, with a status of its own (502 or 503), which the page would show as an error. Either the proxy answers `503` with `{"restarting": true}` and the page takes that as a lost connection, or the proxy drops the connection. Sent to the hosted service 2026-12-02; the page's part is not built.
 
 ## 3. Client: keep it until acknowledged
 
@@ -105,9 +110,18 @@ One code path for every trigger: Lock, lock-on-close, lock after inactivity, dor
 
 It must finish within `DRAIN_TIMEOUT_SECONDS`, below the container's stop timeout (SIGTERM, wait, then SIGKILL; *check* the platform's limits), sized for the largest vault's snapshot. **If killed first,** nothing acknowledged is lost; only the final snapshot is missing, so the next start takes one before serving (`SNAPSHOT_ON_START_IF_MISSED`). Lock while editing saves the note first, then stops.
 
-### 4.1 The snapshot hand-off (agreed with the hosted service 2026-12-02; one point open)
+**As built (2026-12-02), for the stop signal:** steps 2 and 4, and the start after a stop that took no snapshot (`app/services/hosted_snapshot.py`; `take_the_last_hosted_snapshot` in `app/main.py`, the last shutdown step).
 
-How a snapshot gets from MetaList to the hosted service's uploader. The hosted service proposed the shape; MetaList answered the same day with the changes marked *asked* below, and the hosted service agreed to all four that afternoon. Nothing here is built. Still open: the maintainer's ruling on unfinished folders.
+- **Step 1 is not built:** views are told nothing; they see the connection go and reconnect (§2.3).
+- **Step 5:** the process ends, and its memory with it; nothing is zeroed by hand.
+- **The triggers:** only a stop of the process. Lock, lock after inactivity and dormancy end sessions without stopping the process today; if the hosted service stops the container for dormancy, that is this stop.
+- **How a start knows the stop before took no snapshot:** the stop writes a file `current-snapshot` in the vault's folder, naming its snapshot, with the size and time of each database file. A start reads it before its first write to the vault (the launcher writes the vault's port, so the look is in `_connect_namespace_database`, `app/server_runtime.py`, and again in `app/main.py`; only a process's first look counts) and removes it. No file, or a database file not as the file says, means the vault changed since its last snapshot: one is taken, reason `after_abrupt_stop`, before anything is set up. An interrupted change to the vault's storage is undone first (`recover_pending_change`). Any write changes a database file's time or leaves a write-ahead log, so a `current-snapshot` left by mistake proves nothing. A vault no server has served yet (no files catalog) has nothing to copy.
+- **The time it takes** is the copy of the two databases: under a second for a small vault (tried: 0.02 s for an empty one). Not measured for a large one, so `METALIST_DRAIN_SECONDS` plus the copy against the container's stop timeout is still to size.
+- **Tried for real 2026-12-02** in a throwaway hosted vault: a stop signal left a `graceful_stop` snapshot and the next start took none; a kill left none and the next start took `after_abrupt_stop`; the health answer said `"hourly_snapshots": "running"`. The first try found two faults the unit tests had missed: a new vault has a notes database and no catalog yet (the start failed on it), and the launcher's write of the vault's port made every start look abrupt.
+
+### 4.1 The snapshot hand-off (agreed with the hosted service 2026-12-02; built the same day)
+
+How a snapshot gets from MetaList to the hosted service's uploader. The hosted service proposed the shape; MetaList answered the same day with the changes marked *asked* below, and the hosted service agreed to all four that afternoon. **Built 2026-12-02** as agreed (`app/services/hosted_snapshot.py` writes, `app/db/snapshot_area.py` reads the area; tests `tests/unit/test_hosted_snapshot.py`), with what building it settled under "As built" below. Not built: deleting an unfinished folder at a start.
 
 - **Where:** a snapshot area named by `METALIST_SNAPSHOT_DIR`, a mount of its own, not a folder in the vault's data. The uploader has the snapshot areas read-write and the vaults' data read-only, and holds no key.
 - **One snapshot is a folder `<snapshot id>/`:** the notes database and the files catalog, each from `VACUUM INTO` after a checkpoint, both taken while MetaList holds its one writer, plus `manifest.json`. A locked vault can be snapshotted: copying needs no key.
@@ -116,13 +130,27 @@ How a snapshot gets from MetaList to the hosted service's uploader. The hosted s
 - **Who removes it:** the uploader, once the upload is confirmed. MetaList never removes a finished snapshot. The control plane sets `METALIST_UPGRADE_SNAPSHOT_CONFIRMED` (`app/db/upgrade_snapshot.py`) from the uploader's record.
 - **Asked, agreed: a stored file must outlive its snapshot's upload.** Editing a drawing deletes the old stored file from the vault after the commit (`blob_store.retire`), so a snapshot could list a file that is gone before it's uploaded, and a hard link can't cross to another mount. Proposed: on hosted, MetaList keeps a stored file while any finished snapshot still in the area lists it; the uploader uploads a snapshot's stored files before removing its folder.
 - **Asked, agreed: no publishing by rename.** The proposal wrote into `.<snapshot id>.partial/` and renamed the folder. AGENTS.md ("Backup Immutability") forbids rename-style publication. Proposed instead: write into `<snapshot id>/` with exclusive creates, sync each file, and publish `manifest.json` last by the approved hard link; a snapshot is complete when it holds `manifest.json`, and the uploader ignores a folder without one and never removes it.
-- **Open, for the maintainer:** may MetaList delete an unfinished snapshot folder (no `manifest.json`) at the next start? It needs a named deletion path beside `delete_partial_archives`.
+- **Unfinished folders:** may MetaList delete an unfinished snapshot folder (no `manifest.json`) at the next start? It needs a named deletion path beside `delete_partial_archives`. **Answered 2026-12-02 (the maintainer's ruling, as passed on that afternoon): yes.** At a start MetaList may delete a folder with no `manifest.json`, through a deletion path of its own named beside `delete_partial_archives`, and nothing else in the area; request files stay the uploader's. **Not built yet:** it waits for the maintainer's word in the session that builds it. Until then an unfinished folder stays, and the uploader ignores it.
 - **Asked, agreed: the uploader never opens a live database.** Both are in WAL mode, safe only when every process opening them is on one host.
 - **Asked, agreed: `before_upgrade` is written by the start that stops with status 4** (reading only, no tables set up), unless a finished snapshot at that database version is already in the area. On status 4 the control plane waits until the uploader reports a confirmed snapshot at the vault's database version, then starts it with the variable set. If one is already confirmed when the new release first starts, it sets the variable from the start and status 4 never happens.
 - **`hourly`:** MetaList's own timer, skipping an hour in which nothing was written (agreed).
 - **`on_request`:** no route and no signal (anything on the container's address is reachable through the proxy too, and its container service can't send an arbitrary signal). The control plane, through the uploader, leaves a file in the vault's snapshot area; MetaList looks for it about every 30 seconds and takes an `on_request` snapshot. Looking costs MetaList nothing that matters. The file is named `.request-<request id>`, the id the hosted service's (letters, digits and dashes); the snapshot's manifest carries that id (`request`); a request is served once a finished snapshot in the area names it; the uploader removes the request file before it removes that snapshot's folder. MetaList deletes nothing there (agreed 2026-12-02; the hosted service first proposed an empty `.request` that MetaList removed, which would have needed a deletion rule here). The area doesn't bill per look, so the interval needs no setting.
 - **When the area fills:** the area has no fixed size, so the limit is a count. At **6 finished snapshots** in the area (the uploader removes confirmed ones, so all are unconfirmed), MetaList stops taking `hourly` ones and says so in its log and its health answer. It keeps taking `graceful_stop`, `after_abrupt_stop` and `before_upgrade`. An `on_request` one is taken at the limit too (agreed).
 - **`TMPDIR`** in the container is a small memory-backed `tmpfs`, never the vault's storage (the hosted service, 2026-12-02).
+
+**As built (2026-12-02):**
+
+- **`METALIST_SNAPSHOT_DIR` is the vault's own snapshot area** (one process serves one vault) and is required on hosted: a full path to a folder that exists, or the start fails saying so. Elsewhere it is not read.
+- **In a snapshot folder** the two databases keep their place in the vault's folder (`<vault>.metalist.db` and `files/catalog.db`), so the manifest's `files` and `stored_files` are all paths under the vault's folder. `VACUUM INTO` writes straight into the folder and needs no room in `TMPDIR`.
+- **The manifest always has `request`:** the request's id for `on_request`, `null` otherwise. `stored_files` is sorted. A stored file the catalog names is listed whether or not it is on disk: MetaList does not check.
+- **`manifest.json.partial` stays beside the manifest.** The manifest is written under that name, synced, and given its own by a hard link; MetaList removes nothing in the area, so the first name stays, the same file under two names.
+- **"Both at one instant"** is held by MetaList's one writer: the copies wait for the change running, hold the others off (a request's change, and the work beside the requests), and take well under a second each for a small vault. Saves made meanwhile wait and then go through.
+- **`before_upgrade`:** the start that stops with status 4 prints the snapshot's id on a second line. It writes none when the snapshot `current-snapshot` names is still in the area and the vault is unchanged since, which is narrower than "a finished snapshot at that database version": an hourly snapshot from before the vault's last writes does not count. It copies the vault as it is, an interrupted storage change included (that is undone only by a start that serves).
+- **A stored file a finished snapshot names stays** when the vault retires it (`blob_store.py`), also when it is retired while the snapshot is being written. Once the uploader has removed the snapshot it is a leftover no catalog row names, and the sweep at the next start deletes it (after its hour's grace).
+- **`hourly`:** an hour counts as written when either database had a commit (SQLite's `data_version`, on connections kept open), which includes a view's saved scroll position. The schedule looks every 30 seconds, on a thread of its own.
+- **At 6 finished snapshots** the log says `snapshot.hourly_stopped` once, and `snapshot.hourly_resumed` when the count falls. `GET /api2/health` on hosted has `"hourly_snapshots"`: `running`, `stopped`, or `failed` when the schedule's thread ended on an error (the log has it).
+- **A request file whose name after `.request-` is not letters, digits and dashes** is passed over, said once in the log (`snapshot.request_ignored`).
+- **Another process opening a served vault** (a second `metalist` command on it) would look like a start and could take a snapshot without holding the server's writer. Invariant 7 already forbids it.
 
 ## 5. Tests
 
@@ -141,9 +169,10 @@ How a snapshot gets from MetaList to the hosted service's uploader. The hosted s
 | `SAVE_RETRY_BACKOFF` | 1 s, 2 s, 5 s, then every 10 s |
 | `NOT_SAVED_WARN_SECONDS` | 30 |
 | `CHANGE_ID_RETENTION_DAYS` | 7 |
-| `DRAIN_TIMEOUT_SECONDS` | below the container stop timeout; sized by measurement |
-| `SNAPSHOT_ON_START_IF_MISSED` | on |
+| `DRAIN_TIMEOUT_SECONDS` | below the container stop timeout; sized by measurement. Built as `METALIST_DRAIN_SECONDS`: how long the requests running get, 10 on hosted unless set; the snapshot's own time comes after it |
+| `SNAPSHOT_ON_START_IF_MISSED` | on (always, on hosted; not a setting) |
 | SQLite `synchronous` | `FULL` hosted; `NORMAL` self-hosted and personal |
+| `METALIST_SNAPSHOT_DIR` | required on hosted (§4.1) |
 
 ## 7. Invariants
 

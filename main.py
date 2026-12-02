@@ -4,6 +4,7 @@ from functools import partial
 import uvicorn
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 import logging
 import errno
 import os
@@ -68,6 +69,7 @@ from app.services.namespace_switcher import build_namespace_catalog
 from app.services.namespace_switcher import NamespaceOpenResult
 from app.services.namespace_switcher import ORCHESTRATED_CHILD_ENV_NAME
 from app.db.upgrade_snapshot import EXIT_UPGRADE_NEEDS_SNAPSHOT, UpgradeNeedsSnapshot
+from app.services.hosted_snapshot import drain_seconds, snapshot_before_upgrade
 from app.db.version import (
     EXIT_VAULT_NEEDS_NEWER_METALIST, VaultNeedsNewerMetaList,
 )
@@ -631,6 +633,9 @@ def _run_main_listener(
         access_log=False,
         # uvicorn's own handlers would print its records as they are: they reach the safe log instead.
         log_config=None,
+        # Asked to stop, uvicorn takes no new request and waits for the ones running: on the hosted
+        # service only so long, so the last snapshot is taken before the container is killed.
+        timeout_graceful_shutdown=drain_seconds(environ=os.environ),
     )
 
 
@@ -772,8 +777,16 @@ def run_refusing_newer_vaults_plainly(run: Callable[[], None]) -> None:
     if needs_newer_capture.captured_exception is not None:
         print(needs_newer_capture.captured_exception, file=sys.stderr, flush=True)
         raise SystemExit(EXIT_VAULT_NEEDS_NEWER_METALIST)
-    if needs_snapshot_capture.captured_exception is not None:
-        print(needs_snapshot_capture.captured_exception, file=sys.stderr, flush=True)
+    refusal = needs_snapshot_capture.captured_exception
+    if refusal is not None:
+        assert isinstance(refusal, UpgradeNeedsSnapshot)
+        print(refusal, file=sys.stderr, flush=True)
+        # This start writes the snapshot the hosted service waits for (hosted_snapshot.py).
+        if refusal.database_path is not None:
+            snapshot_id = snapshot_before_upgrade(
+                database_path=refusal.database_path, environ=os.environ, now=datetime.now(timezone.utc),
+            )
+            print(f"Snapshot {snapshot_id} in the snapshot area holds the vault as it is.", file=sys.stderr, flush=True)
         raise SystemExit(EXIT_UPGRADE_NEEDS_SNAPSHOT)
 
 

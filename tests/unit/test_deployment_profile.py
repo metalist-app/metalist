@@ -273,9 +273,19 @@ def test_on_hosted_the_proxy_ends_tls_so_the_vault_makes_no_certificate_and_redi
 
 def test_the_health_path_answers_without_a_session_and_says_nothing_of_the_vault() -> None:
     assert AuthMiddleware.is_public_path(path=f"{API_PREFIX}/health") is True
-    answer = health()
+    answer = health(_request_to(hosted_snapshots=None))
     assert json.loads(answer.body) == {"status": "ok", "version": __version__}
     assert answer.headers["cache-control"] == "no-store"
+
+
+def _request_to(*, hosted_snapshots: object) -> SimpleNamespace:
+    """A request as far as the health route reads it: the app's note of its hosted snapshots."""
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(hosted_snapshots=hosted_snapshots)))
+
+
+def test_on_the_hosted_service_the_health_answer_says_whether_hourly_snapshots_are_taken() -> None:
+    answer = health(_request_to(hosted_snapshots=SimpleNamespace(hourly_state=lambda: "stopped")))
+    assert json.loads(answer.body) == {"status": "ok", "version": __version__, "hourly_snapshots": "stopped"}
 
 
 IMPORTED_AT = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)

@@ -9,6 +9,11 @@ bytes as they are. A blob's key, real size and checksum are its seal, kept in th
 A blob nothing needs is retired. A blob still being read or backed up is pinned, and goes when the
 last pin is released: Windows refuses to delete an open file, and a backup must find every blob
 its catalog snapshot names.
+
+On the hosted service a blob also stays while a finished snapshot in the snapshot area names it
+(snapshot_area.py): the service's uploader has not taken it yet. Once the uploader has removed
+the snapshot, the blob is a leftover no catalog row names, and the sweep at the next start
+deletes it.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from threading import RLock
 import time
 from typing import IO, BinaryIO
 
+from app.db.snapshot_area import stored_file_names_snapshots_need
 from app.security.crypto_sizes import AES_256_KEY_BYTES, GCM_TAG_BYTES
 from app.security.streaming_blob import StreamingBlobReader, StreamingBlobWriter
 from app.utils.byte_sizes import MIB
@@ -160,7 +166,7 @@ class _BlobPins:
                     del self._counts[path]
                     if path in self._retired:
                         self._retired.remove(path)
-                        path.unlink()
+                        self._delete_unless_a_snapshot_needs_it(path)
 
     def retire(self, paths: Iterable[Path]) -> None:
         with self.lock:
@@ -168,7 +174,15 @@ class _BlobPins:
                 if self._counts[path] > 0:
                     self._retired.add(path)
                 else:
-                    path.unlink()
+                    self._delete_unless_a_snapshot_needs_it(path)
+
+    @staticmethod
+    def _delete_unless_a_snapshot_needs_it(path: Path) -> None:
+        """A blob a finished snapshot names stays for the uploader; the sweep at a later start
+        deletes it once that snapshot is gone."""
+        if path.name in stored_file_names_snapshots_need(environ=os.environ):
+            return
+        path.unlink()
 
 
 # One per process: pins are by full path, so two stores for one folder share them.
@@ -379,11 +393,13 @@ class BlobStore:
 
     def sweep(self, *, referenced_blob_ids: Collection[str], grace_seconds: int) -> int:
         """Delete what no catalog row names and is older than the grace period: a crash's
-        leftovers. Needs no key: blob IDs and file ages are all it reads. Returns how many went."""
+        leftovers, and on the hosted service what a snapshot needed until the uploader took it.
+        Needs no key: blob IDs and file ages are all it reads. Returns how many went."""
         if not self.directory.exists():
             return 0
         oldest_kept = time.time() - grace_seconds
         referenced_names = {f"{blob_id}{BLOB_FILE_SUFFIX}" for blob_id in referenced_blob_ids}
+        referenced_names |= stored_file_names_snapshots_need(environ=os.environ)
         removed_count = 0
         with _pins.lock:
             for path in sorted(self.directory.glob(f"*/*{BLOB_FILE_SUFFIX}*")):
