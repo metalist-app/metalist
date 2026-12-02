@@ -32,6 +32,10 @@
     - **Link titles and site icons: 60 fetches a minute per vault on hosted,** the rest waiting. **Built 2026-11-30** (`app/services/fetch_pace.py`): every title and icon lookup takes a turn before it starts, and one still waiting when the server stops is dropped, so a stop is never held up.
     - **The database cache:** sized from the container's memory, set through the environment; personal installs unchanged (`PRAGMA cache_size=500000`, up to about 2 GB a connection). For scale: a typical process uses about 150 MB, and the plan limits are meant to keep a full base vault under about 400 MB and a full larger one near 1.6 GB. The container's memory is the hosted service's figure.
     - The restart after a restore needs nothing: restore is refused on hosted.
+- **The hosted service's own code lives in another repository (decided 2026-11-28, the maintainer):** the control plane and all hosted infrastructure are together in one public repository of their own (`metalist-hosted`, under the Functional Source License, FSL-1.1-MIT; MetaList stays MIT). None of it goes in this repository, and no doc here plans any of it.
+  - The hosted service runs only tagged MetaList releases from PyPI, as anyone else would.
+  - **What MetaList offers it is an interface between two repositories:** how a container starts a vault, the health route, the environment variables, lock and unlock, backups, and the timing of deploys and restarts. Keep it written down here and compatible from one release to the next.
+  - Account IDs, state and secrets go in neither repository.
 - **Self-hosting is community-only (agreed 2026-10-27):** one short page, no Docker image or installer; the §3 fixes still happen. The page: `self-hosting-page.md`.
 
 Everything not marked *agreed* is proposed; adjust what reads badly.
