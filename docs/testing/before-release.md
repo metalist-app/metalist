@@ -188,9 +188,9 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 7. **Many links at once on that vault:** paste a note with about 100 different web addresses.
 
    Expected: the first 60 or so get their titles and icons within the first minute, and the rest follow in the next; nothing is lost.
-8. **A database upgrade on hosted** (when the release raises the database version): stop a hosted vault made by the release before, start it with this release and no `METALIST_SNAPSHOT_TAKEN_FOR`, then with `METALIST_SNAPSHOT_TAKEN_FOR=<this release>`, and sign in.
+8. **A database upgrade on hosted** (when the release raises the database version): stop a hosted vault made by the release before, start it with this release and no `METALIST_UPGRADE_SNAPSHOT_CONFIRMED`, then with `METALIST_UPGRADE_SNAPSHOT_CONFIRMED=<the vault's database version, which the first start says>`, and sign in.
 
-   Expected: the first start stops and says the vault's database version and the variable it needs, and the vault's database file is unchanged; the second starts, the sign-in opens the vault, and the vault's folder has no `backups` folder.
+   Expected: the first start stops with exit status 4 and one line saying the vault's database version and the variable it needs, and the vault's database file is unchanged; the second starts, the sign-in opens the vault, and the vault's folder has no `backups` folder.
 
 ## A folder of text files
 

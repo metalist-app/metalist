@@ -711,6 +711,12 @@ reason = "A vault saved by a newer MetaList is an expected refusal: the command 
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "main.py"
 language = "python"
+exception = "app.db.upgrade_snapshot.UpgradeNeedsSnapshot"
+reason = "On the hosted service a vault that would upgrade with no confirmed snapshot is an expected refusal: the command prints its message and stops with a status the hosted service reads, without a traceback."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "main.py"
+language = "python"
 exception = "ProcessLookupError"
 reason = "Handle expected external I/O, provider, image or LaTeX parsing failure."
 

@@ -9,18 +9,23 @@ from contextlib import closing
 import hashlib
 from pathlib import Path
 import sqlite3
+import sys
 
 import pytest
 
+import main as main_module
+
 from app.db.schema import initialize_schema
 from app.db.upgrade_snapshot import (
+    EXIT_UPGRADE_NEEDS_SNAPSHOT,
     SNAPSHOT_VARIABLE_NAME,
+    UpgradeNeedsSnapshot,
     makes_its_own_safety_backups,
     require_snapshot_before_setting_up_tables,
     require_snapshot_before_upgrade,
     waits_for_upgrade,
 )
-from app.db.version import CURRENT_DATABASE_VERSION, NO_DATABASE_VERSION
+from app.db.version import CURRENT_DATABASE_VERSION, EXIT_VAULT_NEEDS_NEWER_METALIST, NO_DATABASE_VERSION
 from app.deployment_profile import DEPLOYMENT_VARIABLE_NAME, DEPLOYMENT_PROFILES, HOSTED_DEPLOYMENT
 from app.services import backup_service
 from app.services.auth_service import AuthService
@@ -62,29 +67,30 @@ def test_a_hosted_start_stops_when_no_snapshot_was_said_and_leaves_the_vault_as_
     database_path = _vault_at(tmp_path, OLDER)
     before = _sha256(database_path)
 
-    with pytest.raises(RuntimeError) as refusal:
+    with pytest.raises(UpgradeNeedsSnapshot) as refusal:
         require_snapshot_before_upgrade(database_path=database_path, environ=HOSTED)
 
     message = str(refusal.value)
-    assert f"Vault fixture is at database version {OLDER}" in message
-    assert f"{SNAPSHOT_VARIABLE_NAME}={__version__}" in message
+    assert f"Vault fixture is at database version {OLDER}, and MetaList {__version__} would upgrade it" in message
+    assert f"{SNAPSHOT_VARIABLE_NAME}={OLDER} " in message
     assert "it is not set" in message
     assert _sha256(database_path) == before
     assert sorted(path.name for path in database_path.parent.iterdir()) == ["fixture.metalist.db"]
 
 
-@pytest.mark.parametrize("written", ["0.0.1", "1", "true", ""])
-def test_a_snapshot_taken_for_another_release_allows_nothing(tmp_path: Path, written: str) -> None:
+@pytest.mark.parametrize("written", [str(OLDER - 1), str(CURRENT_DATABASE_VERSION), "1", "true", "yes", __version__, ""])
+def test_a_snapshot_of_the_vault_at_another_version_allows_nothing(tmp_path: Path, written: str) -> None:
+    """One left set from an earlier upgrade, or a plain yes, upgrades nothing."""
     database_path = _vault_at(tmp_path, OLDER)
 
-    with pytest.raises(RuntimeError, match=f"it names {written!r}"):
+    with pytest.raises(UpgradeNeedsSnapshot, match=f"it says {written!r}"):
         require_snapshot_before_upgrade(database_path=database_path, environ={**HOSTED, SNAPSHOT_VARIABLE_NAME: written})
 
 
-def test_a_snapshot_taken_for_this_release_lets_the_vault_upgrade(tmp_path: Path) -> None:
+def test_a_confirmed_snapshot_of_the_vault_at_its_version_lets_it_upgrade(tmp_path: Path) -> None:
     database_path = _vault_at(tmp_path, OLDER)
 
-    require_snapshot_before_upgrade(database_path=database_path, environ={**HOSTED, SNAPSHOT_VARIABLE_NAME: f" {__version__}\n"})
+    require_snapshot_before_upgrade(database_path=database_path, environ={**HOSTED, SNAPSHOT_VARIABLE_NAME: f" {OLDER}\n"})
 
 
 def test_a_current_or_new_hosted_vault_starts_without_a_snapshot(tmp_path: Path) -> None:
@@ -114,11 +120,11 @@ def test_no_opening_of_an_older_hosted_vault_sets_up_this_releases_tables(tmp_pa
     monkeypatch.delenv(SNAPSHOT_VARIABLE_NAME, raising=False)
 
     with closing(sqlite3.connect(database_path)) as connection:
-        with pytest.raises(RuntimeError, match="The vault was not upgraded"):
+        with pytest.raises(UpgradeNeedsSnapshot, match="The vault was not upgraded"):
             initialize_schema(connection)
     assert _tables(database_path) == ["counter"]
 
-    monkeypatch.setenv(SNAPSHOT_VARIABLE_NAME, __version__)
+    monkeypatch.setenv(SNAPSHOT_VARIABLE_NAME, str(OLDER))
     with closing(sqlite3.connect(database_path)) as connection:
         initialize_schema(connection)
         connection.commit()
@@ -172,3 +178,20 @@ def test_the_start_asks_for_the_snapshot_before_anything_opens_the_vault_for_wri
     first_write = source.index("with begin_writer() as connection:")
     assert newer_check < snapshot_check < first_write
     assert snapshot_check < source.index("back_up_before_passwordless_upgrade(SafeSession._db_path)")
+
+
+def test_the_command_says_it_plainly_and_stops_with_a_status_of_its_own(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The hosted service tells "waiting for a confirmed snapshot" from a failure by the status."""
+    def refuse(argv: list[str]) -> None:
+        raise UpgradeNeedsSnapshot("Vault default is at database version 22. The vault was not upgraded.")
+
+    monkeypatch.setattr(main_module, "main", refuse)
+    monkeypatch.setattr(sys, "argv", ["metalist"])
+    monkeypatch.delenv("METALIST_ORCHESTRATED_CHILD", raising=False)
+
+    with pytest.raises(SystemExit) as stopped:
+        main_module.cli()
+
+    assert stopped.value.code == EXIT_UPGRADE_NEEDS_SNAPSHOT
+    assert EXIT_UPGRADE_NEEDS_SNAPSHOT not in (0, 1, EXIT_VAULT_NEEDS_NEWER_METALIST)
+    assert capsys.readouterr().err.strip() == "Vault default is at database version 22. The vault was not upgraded."

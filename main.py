@@ -67,6 +67,7 @@ from app.services.exception_capture import CapturedExceptionContext
 from app.services.namespace_switcher import build_namespace_catalog
 from app.services.namespace_switcher import NamespaceOpenResult
 from app.services.namespace_switcher import ORCHESTRATED_CHILD_ENV_NAME
+from app.db.upgrade_snapshot import EXIT_UPGRADE_NEEDS_SNAPSHOT, UpgradeNeedsSnapshot
 from app.db.version import (
     EXIT_VAULT_NEEDS_NEWER_METALIST, VaultNeedsNewerMetaList,
 )
@@ -761,13 +762,19 @@ def main(argv: list[str]) -> None:
 def run_refusing_newer_vaults_plainly(run: Callable[[], None]) -> None:
     """Run an entry point (the `metalist` command, `python main.py`, a vault's server). A vault saved
     by a newer MetaList is an expected refusal: its message and its own exit status, which the
-    launcher reports for a vault's server, not a traceback."""
+    launcher reports for a vault's server, not a traceback. So is a hosted vault that would
+    upgrade with no confirmed snapshot of it (upgrade_snapshot.py): the hosted service reads its
+    status."""
     needs_newer_capture = CapturedExceptionContext(VaultNeedsNewerMetaList, boundary='main.py:run_refusing_newer_vaults_plainly:needs_newer_capture')
-    with needs_newer_capture:
+    needs_snapshot_capture = CapturedExceptionContext(UpgradeNeedsSnapshot, boundary='main.py:run_refusing_newer_vaults_plainly:needs_snapshot_capture')
+    with needs_newer_capture, needs_snapshot_capture:
         run()
     if needs_newer_capture.captured_exception is not None:
         print(needs_newer_capture.captured_exception, file=sys.stderr, flush=True)
         raise SystemExit(EXIT_VAULT_NEEDS_NEWER_METALIST)
+    if needs_snapshot_capture.captured_exception is not None:
+        print(needs_snapshot_capture.captured_exception, file=sys.stderr, flush=True)
+        raise SystemExit(EXIT_UPGRADE_NEEDS_SNAPSHOT)
 
 
 def cli() -> None:
