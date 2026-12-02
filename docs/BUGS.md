@@ -2,6 +2,24 @@
 
 ----
 
+## A drawing over 1 MiB is written unencrypted to the temp folder while it is saved (open, found 2026-12-02)
+
+Saving a drawing (`PUT /files/{id}/content`) or its previews (`PUT /files/{id}/previews`)
+sends the file as a form upload. The web framework (Starlette's `MultiPartParser`,
+`spool_max_size`, 1 MiB) holds a form file larger than that in a temp file until the request
+ends, and that file is not encrypted. The route then reads it whole into memory
+(`read_attachment`, up to 100 MiB) and stores it encrypted, so the temp file is the only
+place a password vault's content reaches the disk unencrypted. It is gone when the request
+ends; a crash during the request could leave it. Every other new file streams straight into
+its encrypted blob (`app/api/streaming_upload.py`).
+
+Found while answering what a hosted process uses the temp directory for; the hosted service
+was told to keep its temp directory off the vault's persistent storage. Not fixed: holding
+these uploads in memory instead costs up to the file's size again for the moment of the save,
+which matters on a hosted server's fixed memory, so the choice is the maintainer's.
+
+----
+
 ## Text dictated or autocorrected while a save ran was skipped by the autosave (fixed 2026-10-31, found 2026-10-31)
 
 While any command runs (an autosave, opening a note), MetaList ignores input. Keys are
