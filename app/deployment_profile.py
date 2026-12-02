@@ -23,6 +23,11 @@ DEPLOYMENT_PROFILES = (PERSONAL_DEPLOYMENT, SELF_HOSTED_DEPLOYMENT, HOSTED_DEPLO
 WEEKLY_BACKUP_REMINDER = "weekly"
 OFF_BACKUP_REMINDER = "off"
 
+NO_IDLE_TIMEOUT_MINUTES = 0
+_MINUTES_IN_A_DAY = 1_440
+# The longest timeout the Session Idle Timeout… dialog takes (session_timeout_service.py).
+SERVER_IDLE_TIMEOUT_MINUTES = _MINUTES_IN_A_DAY
+
 
 def resolve_deployment_profile(*, environ: Mapping[str, str]) -> str:
     """The profile environ names; personal when it names none. An unknown value is a
@@ -50,6 +55,16 @@ def runs_on_the_persons_computer() -> bool:
     """Whether the server's own screen is the person's: only then can it open the operating
     system's folder dialog or look for the person's synced folders."""
     return deployment_profile() == PERSONAL_DEPLOYMENT
+
+
+def idle_timeout_default_minutes() -> int:
+    """A vault's idle timeout until its owner chooses one (§3 item 7, decided 2026-12-02): none
+    on the person's own computer; a day on a server, where a vault should not stay open for
+    ever on a lost or shared device. The owner's saved choice, off included, wins
+    (session_timeout_service.py)."""
+    if runs_on_the_persons_computer():
+        return NO_IDLE_TIMEOUT_MINUTES
+    return SERVER_IDLE_TIMEOUT_MINUTES
 
 
 def backup_reminder_default() -> str:

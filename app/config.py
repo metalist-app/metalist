@@ -54,7 +54,7 @@ TAG_SUGGESTION_SUPPRESS_REDUNDANT_CONTENT_VARIANTS = _env_flag(
 )
 
 # Authentication configuration
-DEFAULT_TOKEN_EXPIRY_MINUTES = 0  # Disabled unless a namespace explicitly enables idle expiry
+# A vault's idle timeout until its owner chooses one: deployment_profile.idle_timeout_default_minutes.
 DEFAULT_KDF_TIME_COST = 3
 KDF_TIME_COST = _env_int("KDF_TIME_COST", DEFAULT_KDF_TIME_COST)
 KDF_MIN_TIME_COST = 1

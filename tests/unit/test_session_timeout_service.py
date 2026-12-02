@@ -4,9 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from app.config import DEFAULT_TOKEN_EXPIRY_MINUTES
 from app.db.session import begin_request_transaction
-from app.db.settings_sql import fetch_settings
+from app.db.session import begin_writer
+from app.db.settings_sql import fetch_settings, insert_default_settings
+from app.deployment_profile import DEPLOYMENT_VARIABLE_NAME, HOSTED_DEPLOYMENT, PERSONAL_DEPLOYMENT, SELF_HOSTED_DEPLOYMENT
 from app.models.database import SafeSession
 from app.security.encryption import set_encryption_required
 from app.services import request_recovery
@@ -41,8 +42,49 @@ def test_get_session_timeout_minutes_returns_default_when_settings_row_missing(
 ) -> None:
     del memory_settings_db
 
-    assert DEFAULT_TOKEN_EXPIRY_MINUTES == 0
-    assert get_session_timeout_minutes() == DEFAULT_TOKEN_EXPIRY_MINUTES
+    assert get_session_timeout_minutes() == 0
+
+
+# Decided 2026-12-02 (docs/ready-to-build/deployment-profiles.md §3 item 7): on a server a
+# vault starts with a 24-hour idle timeout; the person's own computer keeps none; a choice
+# the owner saved, off included, wins.
+DAY_MINUTES = 24 * 60
+
+
+@pytest.mark.parametrize(
+    ("profile", "minutes"),
+    [(PERSONAL_DEPLOYMENT, 0), (SELF_HOSTED_DEPLOYMENT, DAY_MINUTES), (HOSTED_DEPLOYMENT, DAY_MINUTES)],
+)
+def test_a_vault_that_never_chose_starts_with_its_profiles_timeout(memory_settings_db, monkeypatch, profile: str, minutes: int) -> None:
+    del memory_settings_db
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, profile)
+
+    assert get_session_timeout_minutes() == minutes
+
+
+def test_a_vault_with_settings_but_no_chosen_timeout_gets_the_profiles(memory_settings_db, monkeypatch) -> None:
+    """Setting a password makes the settings row; the timeout in it stays unchosen."""
+    del memory_settings_db
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, HOSTED_DEPLOYMENT)
+    with begin_writer() as connection:
+        insert_default_settings(connection)
+
+    assert get_session_timeout_minutes() == DAY_MINUTES
+
+
+@pytest.mark.parametrize("chosen", [0, 45])
+def test_the_owners_saved_choice_wins_on_a_server_off_included(memory_settings_db, monkeypatch, chosen: int) -> None:
+    del memory_settings_db
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, HOSTED_DEPLOYMENT)
+
+    save_session_timeout_minutes(timeout_minutes=chosen)
+    reset_session_timeout_cache()
+
+    assert get_session_timeout_minutes() == chosen
+
+
+def test_the_longest_timeout_the_dialog_takes_is_the_servers_default() -> None:
+    assert MAX_SESSION_TIMEOUT_MINUTES == DAY_MINUTES
 
 
 def test_save_session_timeout_minutes_round_trips_through_app_settings(

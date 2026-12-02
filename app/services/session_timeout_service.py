@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from app.config import DEFAULT_TOKEN_EXPIRY_MINUTES
 from app.db.session import begin_writer
 from app.db.settings_sql import fetch_settings
 from app.db.settings_sql import insert_default_settings
 from app.db.settings_sql import update_session_timeout_minutes
+from app.deployment_profile import idle_timeout_default_minutes
 from app.models.database import SafeSession
 
 
@@ -15,8 +15,9 @@ _cached_session_timeout_minutes: int | None = None  # shockharness: ignore[STATE
 
 
 def _validate_session_timeout_minutes(*, timeout_minutes: object, source: str) -> int:
+    # Never chosen: the deployment's default (none on a personal install, a day on a server).
     if timeout_minutes is None:
-        return DEFAULT_TOKEN_EXPIRY_MINUTES
+        return idle_timeout_default_minutes()
     if not isinstance(timeout_minutes, int):
         raise RuntimeError(f"session_timeout_minutes from {source} must be an integer")
     if timeout_minutes < MIN_SESSION_TIMEOUT_MINUTES:
@@ -41,7 +42,7 @@ def get_session_timeout_minutes() -> int:
         with SafeSession.allow_reads("session_timeout:load"):
             settings = fetch_settings(session.connection())
         if settings is None:
-            timeout_minutes = DEFAULT_TOKEN_EXPIRY_MINUTES
+            timeout_minutes = idle_timeout_default_minutes()
         else:
             timeout_minutes = _validate_session_timeout_minutes(
                 timeout_minutes=settings["session_timeout_minutes"],

@@ -160,7 +160,7 @@ is not submitting. An encryption explanation alone does not request a form or a
 password change. Never ask for an actual password or API key in chat.
 
 Session Idle Timeout… controls inactivity before reauthentication and can be
-disabled. Explicit logout clears session AI state. The random password
+disabled. It starts off on your own computer and at 24 hours on a server. Explicit logout clears session AI state. The random password
 generator is a local dialog; do not invent or expose actual saved passwords.
 
 @password is a special view-only credential field shown as eight dots, with an eye
