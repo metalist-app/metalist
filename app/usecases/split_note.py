@@ -9,6 +9,7 @@ from app.usecases.create_note import apply_insert_note
 from app.usecases.update_content import apply_update_content
 from app.services.store import NodeRecord
 from app.services.store import store
+from app.services.storage_limits import require_room_for_notes
 from app.services.sync import generate_new_uuid
 from app.services.undo_state import record_split_note
 from app.security.note_html import sanitize_note_html
@@ -38,6 +39,8 @@ class CmdSplitNote(QueryCommand):
 
     def execute(self) -> Dict[str, object]:
         _validate_split_segments(self.segments)
+        # The first part stays in the note split; each other part is a new note (storage_limits.py).
+        require_room_for_notes(len(self.segments[1:]))
         if not isinstance(self.tags, str):
             raise TypeError("tags must be a string")
 

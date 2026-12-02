@@ -1860,6 +1860,19 @@ export const NotesAPI = {
     // Note locks removed: single-tab session ownership enforces exclusivity.
 };
 
+// The server's words when it refused what was sent as input (app/main.py, InputRejected), or
+// null for any other answer.
+async function inputRefusalOf(response) {
+    if (response.status !== HTTP_STATUS.BAD_REQUEST || !response.headers.get('content-type')?.includes('application/json')) {
+        return null;
+    }
+    const rejection = await response.clone().json();
+    if (rejection.inputRejected === true && typeof rejection.detail === 'string') {
+        return rejection.detail;
+    }
+    return null;
+}
+
 export const FilesAPI = {
     async uploadFile(file) {
         if (!(file instanceof File)) {
@@ -1867,7 +1880,7 @@ export const FilesAPI = {
         }
 
         // A few at a time (file-transfer-slots.js).
-        const { response, answer } = await inTransferSlot(async () => {
+        const { response, answer, refusal } = await inTransferSlot(async () => {
             const formData = new FormData();
             formData.append('file', file);
             const sent = await fetch(CONFIG.API.FILES.UPLOAD, {
@@ -1875,10 +1888,16 @@ export const FilesAPI = {
                 headers: buildAuthHeaders(false),
                 body: formData,
             });
-            if (!sent.ok) return { response: sent, answer: null };
-            return { response: sent, answer: await sent.json() };
+            if (!sent.ok) return { response: sent, answer: null, refusal: await inputRefusalOf(sent) };
+            return { response: sent, answer: await sent.json(), refusal: null };
         });
         if (!response.ok) {
+            // Refused in the server's own words (no room on the disk, or past the vault's limit of
+            // files): said as they are, where the upload was asked for. Before, every refusal
+            // read "File upload failed: 400 Bad Request".
+            if (refusal !== null) {
+                throw new ServerInputRejectedError(refusal);
+            }
             ErrorHandler.handleApiError(null, response);
             throw new HttpRequestError(`File upload failed: ${response.status} ${response.statusText}`);
         }

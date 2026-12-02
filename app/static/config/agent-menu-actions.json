@@ -78,6 +78,12 @@
     "presentation": "dialog"
   },
   {
+    "id": "form.storage",
+    "label": "Storage…",
+    "selector": "#storage-modal",
+    "presentation": "dialog"
+  },
+  {
     "id": "form.recent_messages",
     "label": "Recent Messages",
     "selector": "#recent-messages-modal",

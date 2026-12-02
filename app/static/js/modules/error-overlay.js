@@ -62,6 +62,8 @@ export function checkServerCodeIsStale() {
 }
 
 
+const SENTENCE_END = /[.!?]$/;
+
 // Input the server rejected (e.g. a search that does not parse) is an expected
 // failure: a polite warning, not the fatal overlay. Null for anything else,
 // which still fails fast and loud.
@@ -71,6 +73,10 @@ export function rejectedInputWarning(reason) {
     return reason.message;
   }
   if (reason instanceof ServerInputRejectedError) {
+    // A message that is whole sentences ends itself (2026-12-01: it read "… to make room..").
+    if (SENTENCE_END.test(reason.message)) {
+      return `That could not be used: ${reason.message}`;
+    }
     return `That could not be used: ${reason.message}.`;
   }
   return null;

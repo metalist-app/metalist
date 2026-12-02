@@ -46,6 +46,11 @@ test('input the server rejected becomes a polite warning, other failures do not'
         rejectedInputWarning(new ServerInputRejectedError("Unclosed quote '\"' in search query")),
         "That could not be used: Unclosed quote '\"' in search query.",
     );
+    // A refusal that is whole sentences keeps its own full stop, and gets no second one.
+    assert.equal(
+        rejectedInputWarning(new ServerInputRejectedError('This vault has room for 0 more. Delete notes to make room.')),
+        'That could not be used: This vault has room for 0 more. Delete notes to make room.',
+    );
     // Unexpected failures stay fatal and loud.
     assert.equal(rejectedInputWarning(new HttpRequestError('API call failed: 500 Internal Server Error')), null);
     assert.equal(rejectedInputWarning(new Error('Malformed response payload')), null);

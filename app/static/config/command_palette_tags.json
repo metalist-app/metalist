@@ -197,6 +197,10 @@
       "tags": ["memory", "ram", "megabytes", "mb", "usage", "server", "process", "resident", "notes", "decrypted", "performance", "stats", "statistics", "debug", "about", "info"]
     },
     {
+      "id": "form.storage",
+      "tags": ["storage", "space", "limit", "limits", "quota", "notes", "files", "gb", "plan", "usage", "room", "full"]
+    },
+    {
       "id": "form.recent_messages",
       "tags": ["messages", "message", "notifications", "notification", "history", "log", "status", "errors", "error", "banner", "missed", "toast"]
     },

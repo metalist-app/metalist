@@ -2,6 +2,7 @@ from http import HTTPStatus
 from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI, Request, Depends
 from app.db.cache_size import cache_size_pragma
+from app.services.storage_limits import resolve_storage_limits
 from app.db.files_sql import AttachmentSizeExceeded
 from app.services import import_uploads
 from app.services.file_storage import FileNotEditable, FilePreviewMissing, FileRevisionConflict, InvalidFileContent
@@ -81,6 +82,7 @@ from app.api.routes.notes import router as api2_router
 from app.api.routes.auth import router as api2_auth_router
 from app.api.routes.app_updates import router as api2_app_updates_router
 from app.api.routes.health import router as api2_health_router
+from app.api.routes.storage import router as api2_storage_router
 from app.api.routes.files import router as api2_files_router
 from app.api.routes.ontology import router as api2_ontology_router
 from app.api.routes.backups import router as api2_backup_router
@@ -189,6 +191,8 @@ refuse_shell_on_hosted(environ=os.environ)
 refuse_test_mode_when_hosted(is_test_mode=TEST_MODE, environ=os.environ)
 # A cache size the container wrote wrongly stops the start here, not at the first connection.
 cache_size_pragma(environ=os.environ)
+# A hosted vault never runs without its limits of notes and files (storage_limits.py).
+resolve_storage_limits(environ=os.environ)
 token_service.continue_run_after_restore(environ=os.environ)
 
 # Link titles and icons no note links to go, each time the notes have been loaded.
@@ -473,6 +477,7 @@ app.include_router(api2_router, prefix=API_PREFIX, tags=["api2"])
 app.include_router(api2_auth_router, prefix=API_PREFIX)
 app.include_router(api2_app_updates_router, prefix=API_PREFIX)
 app.include_router(api2_health_router, prefix=API_PREFIX)
+app.include_router(api2_storage_router, prefix=API_PREFIX)
 app.include_router(api2_backup_router, prefix=API_PREFIX)
 app.include_router(api2_files_router, prefix=API_PREFIX)
 app.include_router(api2_ontology_router, prefix=API_PREFIX)

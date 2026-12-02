@@ -60,11 +60,12 @@ from app.services.logseq_import.page_notes import CONFIG_PATH, graph_pages, plan
 from app.services.obsidian_import.tree import CONTENT_FORMATS, SPLIT_MODES, NoteNode, count_notes
 from app.services.obsidian_import.vault import NOT_UTF8_REASON, VaultContents, VaultFile, read_text_file, read_vault
 from app.services.store import store
+from app.services.storage_limits import require_room_for_notes
 from app.services.virtual_folders import all_folder_tags
 from app.services.disk_space import full_disk_is_rejected, require_room_for_files
 from app.upload_limits import MAX_IN_MEMORY_FILE_BYTES
 from app.usecases.base import QueryCommand
-from app.usecases.delete_subtree import apply_delete_subtree, apply_restore_records
+from app.usecases.delete_subtree import _collect_subtree_ids, apply_delete_subtree, apply_restore_records
 from app.usecases.import_again import (
     NO_NOTE,
     ImportedBefore,
@@ -146,6 +147,7 @@ class CmdImportObsidianVault(QueryCommand):
         )
         if nothing_to_bring_in(before, list(plan.fingerprints)):
             raise InputRejected(NOTHING_TO_BRING_IN)
+        _require_room_for_import(_with_earlier_root_ids(plan.planned, before), plan.kept_paths, before)
         folder, vault, source_tag = plan.folder, plan.vault, plan.source_tag
         linked = _linked(
             folder, vault, _with_earlier_root_ids(plan.planned, before), source=plan.source, source_tag=source_tag,
@@ -329,6 +331,21 @@ def _stays_as_written(item: "_Resolved", standing: Dict[str, str]) -> bool:
     if item.note is None:
         return item.file_path is None
     return item.note.note_id in standing and standing[item.note.note_id] == NO_NOTE
+
+
+def _require_room_for_import(planned: List[PlannedNote], file_paths: List[PurePosixPath], before: ImportedBefore) -> None:
+    """Refuse an import that would take a hosted vault past its limit of notes (storage_limits.py),
+    whole, before any of its files is stored: the notes it writes (each file kept as a file is
+    one), less the notes of an earlier import it replaces."""
+    written = [note for note in planned if before.is_written(note.source_path)]
+    file_notes = [str(path) for path in file_paths if before.is_written(str(path))]
+    incoming = sum(count_notes(note.root) for note in written) + len(file_notes)
+    replaced_roots = [
+        before.met[path].earlier.file.root_id
+        for path in [*(note.source_path for note in written), *file_notes] if before.is_replaced(path)
+    ]
+    outgoing = sum(len(_collect_subtree_ids(root_id)) for root_id in replaced_roots)
+    require_room_for_notes(max(incoming - outgoing, 0))
 
 
 def _write_roots(roots: List[Tuple[str, "WrittenRoot"]], before: ImportedBefore, token: str) -> None:
@@ -910,6 +927,7 @@ class CmdImportFolderOfFiles(QueryCommand):
         )
         if nothing_to_bring_in(before, list(plan.fingerprints)):
             raise InputRejected(NOTHING_TO_BRING_IN)
+        _require_room_for_import(plan.planned, plan.attached, before)
         attached_paths = [path for path in plan.attached if before.is_written(str(path))]
         stored = _store_files(plan.folder, attached_paths, images=self.images, token=self.token, progress=progress)
         file_ids = stored.file_ids

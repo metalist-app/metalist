@@ -10,6 +10,7 @@ from app.usecases.base import QueryCommand
 from app.services.undo_state import record_create
 from app.usecases.search_comment_autofill import compute_initial_tags_for_new_note
 from app.services.store import store
+from app.services.storage_limits import require_room_for_notes
 from app.db.schema import FIRST_NOTE_REVISION
 from app.services.sync import generate_new_uuid
 from app.services.content_cache import (
@@ -26,6 +27,10 @@ from app.security.encryption import encrypt
 from app.security.note_html import sanitize_note_html
 from app.services.tag_characters import clean_tag_text
 from app.utils.text_utils import strip_html
+
+
+# What one of the Add commands adds.
+NEW_NOTE = 1
 
 
 def apply_insert_note(
@@ -146,6 +151,8 @@ class CmdCreateNote(QueryCommand):
     viewport: Dict[str, object]
 
     def execute(self) -> Dict[str, str]:
+        # A hosted vault at its limit of notes takes no new one (storage_limits.py).
+        require_room_for_notes(NEW_NOTE)
         siblings = store.children(None)
         next_id = None
         prev_id = None

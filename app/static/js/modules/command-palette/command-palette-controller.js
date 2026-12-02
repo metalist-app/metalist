@@ -79,6 +79,9 @@ import { bookmarksFileChoices } from '../wizard/bookmarks-file.js';
 import { droppedFilesChoices, droppedFilesStartStep, droppedFolderChoices } from '../wizard/import-wizard-steps.js';
 import { holdDroppedFolder } from '../mode-manager/services/dropped-folders.js';
 import { MemoryUsageModal } from '../modals/memory-usage-modal.js';
+import { StorageModal } from '../modals/storage-modal.js';
+import { StorageWarnings } from '../storage/storage-warnings.js';
+import { readStorageUse } from '../storage/storage-use.js';
 import { showErrorDialogFor } from '../modals/error-dialog.js';
 import { RecentMessagesModal } from '../modals/recent-messages-modal.js';
 import { NoteLayoutAppearanceModal } from '../modals/note-layout-appearance-modal.js';
@@ -180,7 +183,7 @@ import {
 import { formatMenuShortcut } from '../context-menu/context-menu-registry.js';
 import { contextMenuIconMarkup } from '../context-menu/context-menu-service.js';
 import { Auth } from '../auth.js';
-import { canRemovePassword, hasFolderBackups, hasServersOwnControls, pageDeployment } from '../deployment-profile.js';
+import { canRemovePassword, hasFolderBackups, hasServersOwnControls, hasStorageLimits, pageDeployment } from '../deployment-profile.js';
 import { PreferencesStore } from './preferences-store.js';
 import {
     collectCommandPaletteTags,
@@ -498,6 +501,7 @@ class CommandPaletteController {
         this._deleteFolderModal = null;
         this._logOutModal = null;
         this._memoryUsageModal = null;
+        this._storageModal = null;
         this._problemReportModal = null;
         this._problemReportsExportModal = null;
         // Whether a problem report is kept, for Export Problem Reports… (asked at start, then
@@ -612,6 +616,7 @@ class CommandPaletteController {
                 openVersionInfo: this.openVersionInfo.bind(this),
                 openImportWizard: this.openImportWizard.bind(this),
                 openMemoryUsage: this.openMemoryUsage.bind(this),
+                openStorage: this.openStorage.bind(this),
                 openRecentMessages: this.openRecentMessages.bind(this),
                 openNoteLayoutAppearance: this.openNoteLayoutAppearance.bind(this),
                 openVisualCues: this.openVisualCues.bind(this),
@@ -1386,6 +1391,7 @@ class CommandPaletteController {
             hasFolderBackups: hasFolderBackups(pageDeployment()),
             hasServersOwnControls: hasServersOwnControls(pageDeployment()),
             canRemovePassword: canRemovePassword(pageDeployment()),
+            hasStorageLimits: hasStorageLimits(pageDeployment()),
         };
         return this._endpoints.filter((endpoint) => isCommandAvailable(endpoint.id, state));
     }
@@ -3114,6 +3120,14 @@ class CommandPaletteController {
             fetchPasswordCount: () => NotesAPI.passwordCount(),
             openAudit: () => this.openPasswordAudit(),
         });
+        // Only a hosted vault has limits to warn about (storage-warnings.js).
+        if (hasStorageLimits(pageDeployment())) {
+            await StorageWarnings.start({
+                preferences: this._preferences,
+                fetchStorage: () => this._authRequest(CONFIG.API.STORAGE, 'GET', null),
+                openStorage: () => this.openStorage(),
+            });
+        }
     }
 
     async notifyAppUpdate() {
@@ -3128,6 +3142,19 @@ class CommandPaletteController {
             rethrowUnexpectedError(error);
             showFatalError('The update notice could not be shown', error.stack, error.name);
         });
+    }
+
+    // Storage… (the hosted service): what the vault holds against its limits, read as it opens.
+    async openStorage() {
+        const isReady = await this._prepareForModalOpen('commandPalette.openStorage');
+        if (!isReady) {
+            return;
+        }
+        const use = readStorageUse(await this._authRequest(CONFIG.API.STORAGE, 'GET', null));
+        if (this._storageModal === null) {
+            this._storageModal = new StorageModal();
+        }
+        this._storageModal.openWith(use);
     }
 
     async openMemoryUsage() {

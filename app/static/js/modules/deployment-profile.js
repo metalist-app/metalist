@@ -67,6 +67,12 @@ export function setsFirstPasswordAtSignIn(deployment) {
     return deployment === DEPLOYMENTS.HOSTED;
 }
 
+/** A vault on the hosted service has a limit of notes and of files, by its plan: only there is
+ * there a Storage… command and its warnings (deployment-profiles.md §4). */
+export function hasStorageLimits(deployment) {
+    return deployment === DEPLOYMENTS.HOSTED;
+}
+
 /** The hosted service backs up to no folder (docs/future-plans/hosted-own-copy.md). */
 export function hasFolderBackups(deployment) {
     return deployment !== DEPLOYMENTS.HOSTED;

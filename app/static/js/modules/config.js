@@ -167,6 +167,8 @@ export const CONFIG = {
                 SESSION_TIMEOUT: `${API_AUTH_BASE}/settings/session-timeout`,
             }
         },
+        // What a hosted vault holds against its limits (app/api/routes/storage.py).
+        STORAGE: `${API_BASE}/storage`,
         BACKUP: {
             SETTINGS: `${API_BASE}/backup/settings`,
             RUN: `${API_BASE}/backup/run`,

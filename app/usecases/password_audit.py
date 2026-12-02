@@ -46,6 +46,7 @@ from app.services.exception_capture import CapturedExceptionContext
 from app.services.input_errors import InputRejected
 from app.services.note_store import NoteRecord
 from app.services.store import store
+from app.services.storage_limits import require_room_for_notes
 from app.services.sync import generate_new_uuid
 from app.services.undo_state import record_split_note
 from app.usecases.base import QueryCommand
@@ -366,6 +367,9 @@ def kept_password_content(old_password: str, on: date) -> str:
     return f"{_REPLACED_PREFIX}{on.isoformat()}: {_KEPT_OPENER}{html.escape(old_password, quote=False)}{_KEPT_CLOSER}"
 
 
+_KEPT_PASSWORD_NOTE = 1
+
+
 @dataclass
 class CmdReplacePassword(QueryCommand):
     """One password replaced: the new one in its note, the old one in a new note under it."""
@@ -394,6 +398,8 @@ class CmdReplacePassword(QueryCommand):
         if self.new_password == "" or self.new_password != self.new_password.strip():
             raise InputRejected("The new password can't be empty or start or end with a space.")
         password = matching[0]
+        # The password replaced is kept in a note of its own: a new note (storage_limits.py).
+        require_room_for_notes(_KEPT_PASSWORD_NOTE)
         new_content = _replaced_content(record, password, self.new_password)
         apply_update_note_sources(note_id=record.id, content=new_content, tags=record.tags,
                                   proposed_tags=record.proposed_tags, token=self.token)

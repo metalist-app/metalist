@@ -77,6 +77,7 @@ const LABELS = {
     'form.reminders': 'Open Reminders',
     'form.version_info': 'Version Info',
     'form.memory_usage': 'Memory Usage',
+    'form.storage': 'Storage…',
     'form.recent_messages': 'Recent Messages',
     'form.note_layout_appearance': 'Note Layout & Appearance…',
     'form.visual_cues': 'Visual Cues…',
@@ -136,9 +137,9 @@ test('commands with a key show it', () => {
 });
 
 test('commands that cannot apply are hidden', () => {
-    const withPassword = { hasPassword: true, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true };
-    const withoutPassword = { hasPassword: false, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true };
-    const sorted = { hasPassword: false, isRootReorderLocked: true, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true };
+    const withPassword = { hasPassword: true, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false };
+    const withoutPassword = { hasPassword: false, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false };
+    const sorted = { hasPassword: false, isRootReorderLocked: true, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false };
     assert.equal(isCommandAvailable('form.add_password', withPassword), false);
     assert.equal(isCommandAvailable('form.add_password', withoutPassword), true);
     for (const id of ['form.change_password', 'form.remove_password']) {
@@ -164,6 +165,9 @@ test('commands that cannot apply are hidden', () => {
         assert.equal(isCommandAvailable(id, withoutPassword), true);
         assert.equal(isCommandAvailable(id, { ...withoutPassword, hasFolderBackups: false }), false);
     }
+    // Storage… is offered only where a vault has limits: on the hosted service.
+    assert.equal(isCommandAvailable('form.storage', withPassword), false);
+    assert.equal(isCommandAvailable('form.storage', { ...withPassword, hasStorageLimits: true }), true);
     // A vault on the hosted service keeps its password: Remove Password is left out, Change stays.
     assert.equal(isCommandAvailable('form.remove_password', { ...withPassword, canRemovePassword: false }), false);
     assert.equal(isCommandAvailable('form.change_password', { ...withPassword, canRemovePassword: false }), true);

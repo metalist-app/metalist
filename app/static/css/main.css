@@ -708,6 +708,23 @@ html:has(> body > .login-page[style*="display: flex"]:not(.login-page-covering):
     width: min(480px, 92vw);
 }
 
+/* Storage… on the hosted service: two figures, then one sentence on why there is a limit. */
+.storage-modal-content {
+    width: min(420px, 92vw);
+}
+
+.storage-modal-line {
+    margin: 0 0 6px;
+    font-size: 17px;
+    font-variant-numeric: tabular-nums;
+}
+
+.storage-modal-why {
+    margin: 14px 0 0;
+    font-size: 13px;
+    opacity: 0.7;
+}
+
 .file-rename-name-row {
     display: flex;
     align-items: center;

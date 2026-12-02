@@ -9,6 +9,7 @@ import {
     hasServersOwnControls,
     canRemovePassword,
     setsFirstPasswordAtSignIn,
+    hasStorageLimits,
     pageDeployment,
     serverBackupReminderDefault,
 } from '../../app/static/js/modules/deployment-profile.js';
@@ -56,6 +57,12 @@ test('only the hosted service opens a vault without a password on the form that 
     assert.equal(setsFirstPasswordAtSignIn(DEPLOYMENTS.PERSONAL), false);
     assert.equal(setsFirstPasswordAtSignIn(DEPLOYMENTS.SELF_HOSTED), false);
     assert.equal(setsFirstPasswordAtSignIn(DEPLOYMENTS.HOSTED), true);
+});
+
+test('only a vault on the hosted service has storage limits', () => {
+    assert.equal(hasStorageLimits(DEPLOYMENTS.PERSONAL), false);
+    assert.equal(hasStorageLimits(DEPLOYMENTS.SELF_HOSTED), false);
+    assert.equal(hasStorageLimits(DEPLOYMENTS.HOSTED), true);
 });
 
 test('a vault on the hosted service keeps its password', () => {

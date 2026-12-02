@@ -19,6 +19,7 @@ from typing import Dict, List, Tuple
 
 from app.services.bookmark_import import Bookmark, BookmarksFile, read_bookmarks
 from app.services.input_errors import InputRejected
+from app.services.storage_limits import require_room_for_notes
 from app.services.note_store import store as note_store
 from app.services.obsidian_import.notes import (
     SOURCE_TAG_FORMAT, folder_tag_of_names, import_folder_prefix, source_tag_for, tag_of_name,
@@ -188,6 +189,9 @@ class CmdImportBookmarks(QueryCommand):
                 where = "MetaList"
             raise InputRejected(_ALL_ALREADY_THERE.format(folder=where))
         roots = [_written(bookmark, plan=plan, imported_at=self.imported_at) for bookmark in bookmarks]
-        apply_restore_records(root_records(roots), self.token)
+        records = root_records(roots)
+        # Refused whole where the vault has a limit of notes (storage_limits.py).
+        require_room_for_notes(len(records))
+        apply_restore_records(records, self.token)
         return {"status": "success", "noteCount": len(roots), "skippedCount": skipped, "sourceTag": plan.source_tag,
                 "firstRootId": first_root_id(roots), "prefixFolder": plan.folder_prefix, "isNewFolder": is_new_folder}

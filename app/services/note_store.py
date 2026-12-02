@@ -765,6 +765,11 @@ class NoteStore:
         with self._lock:
             return self._revision
 
+    def note_count(self) -> int:
+        """How many notes the vault holds."""
+        with self._lock:
+            return len(self._note_map)
+
     def snapshot(self) -> Dict[str, NoteRecord]:
         """Return a shallow copy of the current note map."""
         with self._lock:

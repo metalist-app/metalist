@@ -167,7 +167,7 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 ## The hosted profile (before the hosted service launches, not for a personal release)
 
-1. **A hosted vault in a browser:** start one from an empty folder (`METALIST_DEPLOYMENT=hosted METALIST_DATA_DIRECTORY=<folder> metalist --vault default --port <port>`) and open it.
+1. **A hosted vault in a browser:** start one from an empty folder (`METALIST_DEPLOYMENT=hosted METALIST_NOTE_LIMIT=10 METALIST_FILE_BYTES_LIMIT=1048576 METALIST_DATA_DIRECTORY=<folder> metalist --vault default --port <port>`) and open it. (Without the two limits it must refuse to start and say which is missing.)
 
    Expected: no notes, only the MetaList logo with "Create your vault's password…", New password, Confirm password and Create Password. Two different passwords, or a weak one, are refused under the button. A good one opens the empty vault at once, signed in.
 2. **Then on that vault:** Log Out…, sign in, Change Password….
@@ -179,7 +179,10 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 4. **Remove Password and the vault commands on that vault:** open the command palette (≡) and type "password", then "vault".
 
    Expected: Remove Password… is not offered and Change Password… is; no Open/Switch Vault…, Create Vault…, Rename Current Vault…, Delete Vault… or Manage Vault Ports….
-5. **Many links at once on that vault:** paste a note with about 100 different web addresses.
+5. **The limits on that vault** (10 notes, 1 MB of files): add notes until there are 8, reload; add two more, reload; press Enter for an eleventh; drop a file over 1 MB; open Storage… from the menu.
+
+   Expected: at 8 notes a card says 80% of the room for notes is used, with a Storage… button, and it doesn't show again on the next reload; at 10 a card says 95%; the eleventh note and the large file are each refused in a calm card that says how much was needed and how much room is left; Storage… shows "10 of 10 notes" and the files figure. Deleting a note, editing and Undo all still work.
+6. **Many links at once on that vault:** paste a note with about 100 different web addresses.
 
    Expected: the first 60 or so get their titles and icons within the first minute, and the rest follow in the next; nothing is lost.
 

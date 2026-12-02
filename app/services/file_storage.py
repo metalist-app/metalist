@@ -65,6 +65,7 @@ from app.services.file_text_search import (
 from app.services.input_errors import InputRejected
 from app.services.pdf_first_pages import DrawnPage, FirstPageStorage, NO_PICTURE_MIME_TYPE, pdf_first_pages
 from app.services.note_store import store as note_store
+from app.services.storage_limits import require_room_for_file_bytes
 from app.utils.file_names import MAX_FILE_NAME_CHARACTERS, replace_unsafe_filename_characters, split_extension
 
 _ALLOWED_THUMBNAIL_KINDS = {"pdf", "image", "audio", "video", "text", "archive", "excalidraw", "other"}
@@ -317,6 +318,9 @@ class FileUpload:
         title = Path(original_filename).name
         if title == "":
             raise ValueError("original_filename must resolve to a non-empty basename")
+        # Every new file is listed here, so this holds the vault's limit of files whatever brought
+        # the file (storage_limits.py). Refused before it is sealed: nothing of it remains.
+        require_room_for_file_bytes(self._size_bytes)
         sealed = _sealed_for_catalog(stored=self._writer.finish(), encryption_service=self._encryption_service)
         return _list_new_file(
             title=title, mime_type=mime_type, size_bytes=self._size_bytes, sealed=sealed, encryption_service=self._encryption_service,

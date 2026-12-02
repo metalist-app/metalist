@@ -85,6 +85,8 @@ const SERVERS_OWN_COMMANDS = new Set([
     'form.manage_namespace_ports', 'form.memory_usage',
     'form.open_namespace', 'form.create_namespace', 'form.rename_current_namespace', 'form.delete_current_namespace',
 ]);
+// What the vault holds against its plan's limits: only where it has limits, on the hosted service.
+const STORAGE_ID = 'form.storage';
 const REMOVE_PASSWORD_ID = 'form.remove_password';
 const PASSWORD_COMMANDS_WITH_ONE = new Set(['form.change_password', REMOVE_PASSWORD_ID]);
 const ROOT_REORDER_COMMANDS = new Set([
@@ -96,8 +98,8 @@ const ROOT_REORDER_COMMANDS = new Set([
 
 /**
  * Whether a command can apply now; one that cannot is left out of the palette (rule 5).
- * `state` is { hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups, hasServersOwnControls, canRemovePassword }
- * (a sorted tab orders its root notes itself; the File size order needs a Files filter on; Export
+ * `state` is { hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups, hasServersOwnControls, canRemovePassword,
+ * hasStorageLimits } (a sorted tab orders its root notes itself; the File size order needs a Files filter on; Export
  * Problem Reports… needs a kept report; the hosted service has no folder backups, and a vault there
  * keeps its password).
  */
@@ -108,8 +110,8 @@ export function isCommandAvailable(commandId, state) {
     if (typeof state.hasPassword !== 'boolean' || typeof state.isRootReorderLocked !== 'boolean'
         || typeof state.hasFileFilter !== 'boolean' || typeof state.hasProblemReports !== 'boolean'
         || typeof state.hasFolderBackups !== 'boolean' || typeof state.hasServersOwnControls !== 'boolean'
-        || typeof state.canRemovePassword !== 'boolean') {
-        throw new Error('isCommandAvailable requires boolean hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups, hasServersOwnControls and canRemovePassword');
+        || typeof state.canRemovePassword !== 'boolean' || typeof state.hasStorageLimits !== 'boolean') {
+        throw new Error('isCommandAvailable requires boolean hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups, hasServersOwnControls, canRemovePassword and hasStorageLimits');
     }
     if (FOLDER_BACKUP_COMMANDS.has(commandId)) {
         return state.hasFolderBackups;
@@ -122,6 +124,9 @@ export function isCommandAvailable(commandId, state) {
     }
     if (PASSWORD_COMMANDS_WITHOUT_ONE.has(commandId)) {
         return !state.hasPassword;
+    }
+    if (commandId === STORAGE_ID) {
+        return state.hasStorageLimits;
     }
     if (commandId === REMOVE_PASSWORD_ID && !state.canRemovePassword) {
         return false;
@@ -200,6 +205,7 @@ export function buildCommandPaletteEndpoints(deps) {
     const openImportWizard = requireAction(actions, 'openImportWizard');
     const toggleVirtualFolders = requireAction(actions, 'toggleVirtualFolders');
     const openMemoryUsage = requireAction(actions, 'openMemoryUsage');
+    const openStorage = requireAction(actions, 'openStorage');
     const openRecentMessages = requireAction(actions, 'openRecentMessages');
     const openNoteLayoutAppearance = requireAction(actions, 'openNoteLayoutAppearance');
     const openVisualCues = requireAction(actions, 'openVisualCues');
@@ -574,6 +580,12 @@ export function buildCommandPaletteEndpoints(deps) {
             kind: 'form',
             label: 'Memory Usage',
             execute: async () => openMemoryUsage(),
+        },
+        {
+            id: STORAGE_ID,
+            kind: 'form',
+            label: 'Storage…',
+            execute: async () => openStorage(),
         },
         {
             id: 'form.recent_messages',

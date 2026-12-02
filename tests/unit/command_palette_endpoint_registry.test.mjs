@@ -26,6 +26,7 @@ test('buildCommandPaletteEndpoints includes utility action endpoints', async () 
             deleteNotesInView: noop,
             tagNotesInView: noop,
             openMemoryUsage: noop,
+            openStorage: noop,
             openRecentMessages: noop,
             openNoteLayoutAppearance: noop,
             openVisualCues: noop,

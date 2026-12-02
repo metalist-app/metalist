@@ -52,6 +52,11 @@ _MAX_SEARCH_SUGGESTION_WINDOW_DAYS = 365
 
 COPIED_NOTE_PREFERENCE_KEY = "pref.copied_note_id"
 
+# The shares (percent) of a storage limit at which a hosted vault says so; 0 is none yet.
+_NEARING_MARK = 80
+_NEARLY_FULL_MARK = 95
+_STORAGE_MARKS = (0, _NEARING_MARK, _NEARLY_FULL_MARK)
+_STORAGE_MARKS_SHOWN = {f"notes:{notes},files:{files}" for notes in _STORAGE_MARKS for files in _STORAGE_MARKS}
 _ALLOWED_CLIENT_PREFERENCES = {
     "pref.ai.tagging.vocabulary": {"existing", "new"},
     "pref.ai.tagging.focus": {"existing", "new", "both"},
@@ -93,6 +98,9 @@ _ALLOWED_CLIENT_PREFERENCES = {
     # comes back after a month at most.
     "pref.password_audit.open_issues": "whole_number",
     "pref.password_audit_reminder_hidden_until": "utc_timestamp",
+    # On the hosted service: the shares of its limits of notes and of files the vault has
+    # already said it reached, so each is said once (storage/storage-use.js).
+    "pref.storage.marks_shown": _STORAGE_MARKS_SHOWN,
     # Whether a card offers to trim files no note uses (trim-reminder-service.js).
     "pref.trim_reminder": {"on", "off"},
     # How many bytes of unused files there were when its card was last dismissed.
