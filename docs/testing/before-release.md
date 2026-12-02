@@ -147,6 +147,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: the tooltip says `Save <name>.excalidraw`, and pressing saves the scene file, which opens in Excalidraw. Unticked, the picture is there and nothing is saved by pressing it.
 
+## A large drawing saves (2026-12-02)
+
+1. **A drawing with a photo in it:** add a drawing to a note, paste or drop a photo of a few megabytes into it, wait for `Saved`, press Done, then reload the page.
+
+   Expected: the note shows the drawing with the photo, and opening it again shows the same. (The save is read into memory with no temporary file, `docs/BUGS.md`; the automatic tests hold that part.)
+
 ## Convert to Note
 
 1. **A text file among other text:** make a note with a line of text, drop a `.txt` file into it as a File, add another line, leave edit mode. Right-click the card's name → Convert to Note.

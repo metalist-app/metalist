@@ -2,7 +2,7 @@
 
 ----
 
-## A drawing over 1 MiB is written unencrypted to the temp folder while it is saved (open, found 2026-12-02)
+## A drawing over 1 MiB was written unencrypted to the temp folder while it was saved (fixed 2026-12-02, found 2026-12-02)
 
 Saving a drawing (`PUT /files/{id}/content`) or its previews (`PUT /files/{id}/previews`)
 sends the file as a form upload. The web framework (Starlette's `MultiPartParser`,
@@ -14,9 +14,28 @@ ends; a crash during the request could leave it. Every other new file streams st
 its encrypted blob (`app/api/streaming_upload.py`).
 
 Found while answering what a hosted process uses the temp directory for; the hosted service
-was told to keep its temp directory off the vault's persistent storage. Not fixed: holding
-these uploads in memory instead costs up to the file's size again for the moment of the save,
-which matters on a hosted server's fixed memory, so the choice is the maintainer's.
+was told to keep its temp directory off the vault's persistent storage.
+
+Fix (the maintainer, 2026-12-02: "Yes, fix it"): the two routes read their form with
+MetaList's own reader, as it arrives, into memory (`app/api/held_upload.py`, on
+`streaming_upload.py`, which now takes a form of several files). The save holds no more
+memory than before: the route already read the whole file into memory, and the temp file was
+an extra copy on disk. The form is read before the route's transaction opens, as it was, so a
+slow upload holds up nobody else's change. A file the route has no use for, or one sent
+twice, is now refused (422) before it is held; before, it was parsed and ignored. No route
+uses the framework's form parser any more, and a test fails if one declares a form field or
+file again. The size limit's refusal of a request that doesn't say its size
+(`UploadLimitMiddleware`) is now an HTTP 413 of its own, not an error the form parser turned
+into one.
+
+Tests: `tests/unit/test_held_upload.py`, which failed before the fix (a 3 MB drawing and its
+previews saved while every way to make a temporary file fails the test, with and without a
+password). Tried in a throwaway: a 3 MB drawing uploaded slowly and 2 MB previews saved and
+came back the same, and the server had no file open outside its vault during the upload.
+
+ShockHarness: no rule proposed. The shape is a web framework's default (a form file over a
+size goes to a temp file), which only matters where files must never be on disk unencrypted;
+a rule for it would be this project's, not a general one.
 
 ----
 
