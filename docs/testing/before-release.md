@@ -182,7 +182,10 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 5. **The limits on that vault** (10 notes, 1 MB of files): add notes until there are 8, reload; add two more, reload; press Enter for an eleventh; drop a file over 1 MB; open Storage… from the menu.
 
    Expected: at 8 notes a card says 80% of the room for notes is used, with a Storage… button, and it doesn't show again on the next reload; at 10 a card says 95%; the eleventh note and the large file are each refused in a calm card that says how much was needed and how much room is left; Storage… shows "10 of 10 notes" and the files figure. Deleting a note, editing and Undo all still work.
-6. **Many links at once on that vault:** paste a note with about 100 different web addresses.
+6. **The encrypted hop** (a certificate and `--https-port` added to the start, with `METALIST_SSL_CERTFILE`, `METALIST_SSL_KEYFILE` and `METALIST_FORWARDED_ALLOW_IPS=<the proxy's range>`): ask `/api2/health` over plain HTTP at the machine's network address, then over HTTPS; send six wrong sign-ins through the HTTPS port with `X-Forwarded-For: 203.0.113.9`, then one with `203.0.113.10`.
+
+   Expected: plain HTTP answers on `127.0.0.1` only; HTTPS answers; the sixth sign-in for `.9` says too many attempts, and the one for `.10` is only told its password is wrong.
+7. **Many links at once on that vault:** paste a note with about 100 different web addresses.
 
    Expected: the first 60 or so get their titles and icons within the first minute, and the rest follow in the next; nothing is lost.
 

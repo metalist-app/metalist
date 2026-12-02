@@ -29,6 +29,7 @@ from app.db.schema import initialize_schema
 from app.db.live_recovery import recover_pending_change
 from app.db.settings_sql import insert_default_settings
 from app.services.exception_capture import CapturedExceptionContext
+from app.security.trusted_proxies import NO_TRUSTED_PROXIES, TrustedProxies, read_trusted_proxies
 from app.security.shell_execution import enable_shell_execution_for_launch
 from app.security.shell_execution import SHELL_EXECUTION_ENV_NAME
 from app.services.input_errors import NamespaceInputRejected
@@ -402,6 +403,40 @@ def is_vault_shared_on_network(*, environ: Mapping[str, str], namespace: str) ->
     if resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT:
         return True
     return load_namespace_network_sharing(namespace=namespace)
+
+
+def plain_listener_host(*, environ: Mapping[str, str], bind_host: str, https_port: int | None) -> str:
+    """Where the plain HTTP listener listens. On the hosted service with a certificate, on this
+    computer alone: the container then serves HTTPS only on its own address, and MetaList's HTTPS
+    listener reaches the plain one from inside (the maintainer, 2026-12-01). Everywhere else,
+    where the vault's server listens."""
+    if https_port is not None and resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT:
+        return LOOPBACK_BIND_HOST
+    return bind_host
+
+
+_FORWARDED_ALLOW_IPS_NAME = "METALIST_FORWARDED_ALLOW_IPS"
+_TRUST_EVERY_PROXY = "*"
+_THIS_COMPUTER = "127.0.0.1,::1"
+
+
+def https_listener_trusted_proxies(*, environ: Mapping[str, str]) -> TrustedProxies:
+    """The proxies MetaList's HTTPS listener believes about the real client: those the setting
+    names outright. Unset it believes nobody (the plain listener's unset trust in this computer
+    is for a proxy on the same machine), so a person's own computer behaves as it always has."""
+    written = _read_optional_text(environ=environ, name=_FORWARDED_ALLOW_IPS_NAME)
+    if written is None:
+        return NO_TRUSTED_PROXIES
+    return read_trusted_proxies(written)
+
+
+def plain_listener_forwarded_allow_ips(*, configured: str, has_https_listener: bool) -> str:
+    """Whose forwarded headers the plain listener believes. Behind MetaList's own HTTPS listener
+    it must believe that listener, which hands requests on from this computer: with named proxies
+    alone it did not, and every client looked like this computer itself."""
+    if not has_https_listener or configured.strip() == _TRUST_EVERY_PROXY:
+        return configured
+    return f"{configured},{_THIS_COMPUTER}"
 
 
 def resolve_vault_bind_host(*, environ: Mapping[str, str], namespace: str | None) -> str:

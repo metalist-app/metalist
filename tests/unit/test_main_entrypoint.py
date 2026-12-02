@@ -10,6 +10,7 @@ from types import ModuleType
 from types import SimpleNamespace
 
 import main as main_entrypoint
+from app.security.trusted_proxies import NO_TRUSTED_PROXIES
 import errno
 
 import pytest
@@ -1024,6 +1025,7 @@ def test_https_proxy_binding_does_not_require_reverse_dns(monkeypatch) -> None:
         backend_port=18000,
         ssl_certfile="/unused/cert.pem",
         ssl_keyfile="/unused/key.pem",
+        trusted_proxies=NO_TRUSTED_PROXIES,
     )
 
     assert bind_calls == [("localhost", 18443)]
@@ -1082,6 +1084,7 @@ def test_start_https_proxy_server_evicts_port_conflicts_before_bind(monkeypatch)
         backend_port=8000,
         ssl_certfile="/tmp/cert.pem",
         ssl_keyfile="/tmp/key.pem",
+        trusted_proxies=NO_TRUSTED_PROXIES,
     )
 
     assert calls == [
@@ -1161,6 +1164,8 @@ def test_https_proxy_replaces_caller_supplied_forwarding_headers() -> None:
             ("Connection", "keep-alive"),
         ),
         client_ip="10.0.0.52",
+        # No proxy is named: nobody is believed about another client (test_encrypted_hop.py has the rest).
+        trusted_proxies=NO_TRUSTED_PROXIES,
     )
 
     assert forwarded_headers == {

@@ -1,4 +1,5 @@
 import asyncio
+from functools import partial
 from email.message import Message
 from types import SimpleNamespace
 import sqlite3
@@ -31,6 +32,7 @@ from app.api.note_requests import ViewDiffRequest, ResizeNoteImageRequest
 from app.security.request_boundary import RequestBoundaryMiddleware
 from app.services import file_storage
 from main import _build_https_proxy_forward_headers
+from app.security.trusted_proxies import NO_TRUSTED_PROXIES
 
 
 def test_https_delivers_first_chunk_before_backend_finishes(tmp_path):
@@ -56,7 +58,7 @@ def test_https_delivers_first_chunk_before_backend_finishes(tmp_path):
     cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     key_path.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     backend = ThreadingHTTPServer(('127.0.0.1', 0), Backend)
-    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=_build_https_proxy_forward_headers))
+    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES)))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert_path, key_path)
     proxy.socket = context.wrap_socket(proxy.socket, server_side=True, do_handshake_on_connect=False)
@@ -144,7 +146,7 @@ def transport_proxy():
         def log_message(self, *args):
             return
     backend = ThreadingHTTPServer(('127.0.0.1', 0), Backend)
-    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=_build_https_proxy_forward_headers))
+    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES)))
     threads = [Thread(target=server.serve_forever, kwargs={'poll_interval': .01}, daemon=True) for server in (backend, proxy)]
     for thread in threads:
         thread.start()
@@ -234,7 +236,7 @@ def test_proxy_retries_one_bodyless_get_after_upstream_reset(monkeypatch):
     )
     handler_type = make_proxy_handler(
         backend_host="127.0.0.1", backend_port=1,
-        forward_headers=_build_https_proxy_forward_headers,
+        forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES),
     )
     handler = object.__new__(handler_type)
     handler.headers = Message()
@@ -284,7 +286,7 @@ def test_proxy_does_not_replay_post_and_logs_sanitized_failure(monkeypatch):
     )
     handler_type = make_proxy_handler(
         backend_host="127.0.0.1", backend_port=1,
-        forward_headers=_build_https_proxy_forward_headers,
+        forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES),
     )
     handler = object.__new__(handler_type)
     handler.headers = Message()
@@ -414,7 +416,7 @@ def test_proxy_closes_upstream_when_transfer_disconnects(monkeypatch, disconnect
     response = SimpleNamespace(length=10, status=200, reason='OK', headers=Message(), getheaders=lambda:[], getheader=lambda name:None, read1=read_chunk)
     connection = SimpleNamespace(putrequest=lambda *a,**k:None, putheader=lambda *a:None, endheaders=lambda:None, getresponse=lambda:response, close=closed.set)
     monkeypatch.setattr(http.client, 'HTTPConnection', lambda *a,**k:connection)
-    handler_type = make_proxy_handler(backend_host='127.0.0.1', backend_port=1, forward_headers=_build_https_proxy_forward_headers)
+    handler_type = make_proxy_handler(backend_host='127.0.0.1', backend_port=1, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES))
     handler = object.__new__(handler_type)
     handler.headers = Message()
     handler.headers['Host'] = 'localhost'

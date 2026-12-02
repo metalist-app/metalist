@@ -1,5 +1,6 @@
 # First: the launch clock starts before every other import (app/launch_clock.py).
 from app.launch_clock import seconds_since_launch
+from functools import partial
 import uvicorn
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
@@ -19,7 +20,11 @@ from pathlib import Path
 from socketserver import TCPServer
 
 from app.https_proxy import BoundedProxyServer, make_proxy_handler
+from app.security.trusted_proxies import TrustedProxies, is_trusted_proxy
 from app.server_runtime import apply_main_cli_args_to_environ
+from app.server_runtime import https_listener_trusted_proxies
+from app.server_runtime import plain_listener_forwarded_allow_ips
+from app.server_runtime import plain_listener_host
 from app.server_runtime import CHOSEN_BIND_HOST_ENV_NAME
 from app.server_runtime import detect_network_ip
 from app.server_runtime import ensure_default_tls_pair
@@ -107,6 +112,9 @@ _EXPLICIT_NAMESPACE_LAUNCH_ENV_NAMES = (
     "METALIST_PORT",
     "METALIST_HTTPS_PORT",
 )
+_FORWARDED_FOR = "x-forwarded-for"
+_FORWARDED_PROTO = "x-forwarded-proto"
+_HTTPS_SCHEME = "https"
 _HTTPS_PROXY_STRIPPED_REQUEST_HEADERS = frozenset(
     {
         "connection",
@@ -629,22 +637,36 @@ def _build_https_proxy_forward_headers(
     *,
     incoming_headers: Iterable[tuple[str, str]],
     client_ip: str,
+    trusted_proxies: TrustedProxies,
 ) -> dict[str, str]:
+    """The request's headers as the plain listener gets them. What the caller says about where
+    the request came from is dropped and written anew, naming the caller. A trusted proxy
+    (app/security/trusted_proxies.py) is believed about the client before it: its
+    X-Forwarded-For is kept, with the proxy's own address added after it, and its
+    X-Forwarded-Proto is kept. So the web server, reading from the right past every trusted
+    address, finds the real client."""
     if not isinstance(client_ip, str) or client_ip.strip() == "":
         raise TypeError("client_ip must be a non-empty string")
 
+    is_trusted = is_trusted_proxy(trusted_proxies, client_ip)
     forwarded_headers: dict[str, str] = {}
+    clients_before: list[str] = []
+    scheme = _HTTPS_SCHEME
     for key, value in incoming_headers:
         if not isinstance(key, str) or key.strip() == "":
             raise TypeError("Incoming proxy header names must be non-empty strings")
         if not isinstance(value, str):
             raise TypeError("Incoming proxy header values must be strings")
+        if is_trusted and key.casefold() == _FORWARDED_FOR and value.strip() != "":
+            clients_before.append(value.strip())
+        if is_trusted and key.casefold() == _FORWARDED_PROTO and value.strip() != "":
+            scheme = value.strip()
         if key.casefold() in _HTTPS_PROXY_STRIPPED_REQUEST_HEADERS:
             continue
         forwarded_headers[key] = value
 
-    forwarded_headers["X-Forwarded-For"] = client_ip
-    forwarded_headers["X-Forwarded-Proto"] = "https"
+    forwarded_headers["X-Forwarded-For"] = ", ".join([*clients_before, client_ip])
+    forwarded_headers["X-Forwarded-Proto"] = scheme
     return forwarded_headers
 
 
@@ -675,10 +697,11 @@ def _start_https_proxy_server(
     backend_port: int,
     ssl_certfile: str,
     ssl_keyfile: str,
+    trusted_proxies: TrustedProxies,
 ) -> None:
     ProxyHandler = make_proxy_handler(
         backend_host=backend_host, backend_port=backend_port,
-        forward_headers=_build_https_proxy_forward_headers,
+        forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=trusted_proxies),
     )
 
     _evict_processes_listening_on_port(port=https_port)
@@ -825,6 +848,10 @@ def _run_namespace_server_for_current_env(*, argv: list[str]) -> None:
         f"ssl_certfile={main_server_config.ssl_certfile!r} "
         f"ssl_keyfile={main_server_config.ssl_keyfile!r}"
     )
+    # On the hosted service with a certificate, on this computer alone (plain_listener_host).
+    plain_host = plain_listener_host(
+        environ=os.environ, bind_host=main_server_config.host, https_port=main_server_config.https_port,
+    )
     if main_server_config.https_port is not None:
         assert main_server_config.ssl_certfile is not None
         assert main_server_config.ssl_keyfile is not None
@@ -835,9 +862,10 @@ def _run_namespace_server_for_current_env(*, argv: list[str]) -> None:
             backend_port=main_server_config.port,
             ssl_certfile=main_server_config.ssl_certfile,
             ssl_keyfile=main_server_config.ssl_keyfile,
+            trusted_proxies=https_listener_trusted_proxies(environ=os.environ),
         )
         print(
-            f"MetaList HTTP listener: http://{main_server_config.host}:{main_server_config.port}"
+            f"MetaList HTTP listener: http://{plain_host}:{main_server_config.port}"
         )
     print(
         "MetaList local URL: "
@@ -845,10 +873,12 @@ def _run_namespace_server_for_current_env(*, argv: list[str]) -> None:
     )
     _run_main_listener(
         app_object=metalist_app,
-        host=main_server_config.host,
+        host=plain_host,
         port=main_server_config.port,
         proxy_headers=main_server_config.proxy_headers,
-        forwarded_allow_ips=main_server_config.forwarded_allow_ips,
+        forwarded_allow_ips=plain_listener_forwarded_allow_ips(
+            configured=main_server_config.forwarded_allow_ips, has_https_listener=main_server_config.https_port is not None,
+        ),
         ssl_certfile=None,
         ssl_keyfile=None,
     )
