@@ -134,7 +134,7 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 ## Logseq import
 
-1. **A real graph:** Import… → Logseq graph, choose a Logseq graph's folder, Write as Rich text, import.
+1. **A real graph:** Import… → Logseq graph, choose a Logseq graph's folder, Write as Rich text, import. The third step is named Pages and asks "How should your pages come in?", with Write as alone.
 
    Expected: each page and journal day is a note with its blocks nested under it; links, block references and embeds lead to their notes; images show; folded blocks are folded; tags and properties are on their notes; `TODO` blocks are `@todo` tasks and `DONE` blocks `@done`. Nothing from the graph's `logseq/` folder comes in.
 

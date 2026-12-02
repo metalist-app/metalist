@@ -1,6 +1,6 @@
 # Logseq import
 
-**Status:** Developer version built 2026-11-29 (`docs/ready-to-build/import-export-launch.md` §3, build order step 6), reached from `Import…` as a fourth folder source, **Logseq graph**. Tried in a throwaway MetaList on a sample graph; not yet on a real one. The polished flow (step 7) is not built. Open points: the end of this page.
+**Status:** Developer version built 2026-11-29 (`docs/ready-to-build/import-export-launch.md` §3, build order step 6), reached from `Import…` as a fourth folder source, **Logseq graph**. Tried in a throwaway MetaList on a sample graph; not yet on a real one. **The polished flow (step 7) is the walkthrough itself** (2026-12-02): a graph goes through the same screens as a vault, with its own screen, Pages ("How should your pages come in?"), asking Write as on a page's sample. Walked end to end in a browser that day on a small graph (pages, a journal day, tasks, a folded block, links, a code block, a canceled task and a query). Open points: the end of this page.
 
 ## What comes in
 
@@ -45,5 +45,5 @@ The Summary counts pages and journal days and the notes they become, and says wh
 
 1. **Folders.** Journal days go in `journals/` under the import's folder; pages go in the import's folder itself, not in `pages/` (a folder every page would share). Namespaced pages (`Projects/Garden`) keep the name, with no folder of their own. **Decided 2026-11-29 (the maintainer):** they keep the name only; a namespace does not become a folder.
 2. ~~Task markers~~ **Decided 2026-11-29 (the maintainer):** open tasks are `@todo`, done ones `@done`.
-3. **The Markdown step's title** still reads "How should your Markdown files come in?" for a graph.
+3. ~~The Markdown step's title~~ **Built 2026-12-02:** a graph has its own step, **Pages**, titled "How should your pages come in?", its sample captioned "A page's notes, while you edit them" (`GRAPH_STEP` in `wizard/import-wizard-steps.js`; `tests/unit/import_wizard_graph_step.test.mjs`). The wording is the builder's, in the pattern of the Markdown and Text screens.
 4. **Whiteboards and drawings** (`whiteboards/*.edn`, `draws/*.excalidraw`) are not imported; a drawing a page shows is stored as a file.

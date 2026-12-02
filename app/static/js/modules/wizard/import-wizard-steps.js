@@ -551,6 +551,7 @@ function turnsMarkdownIntoNotes(choices) {
 
 function sampleCaption(choices) {
     if (bringsInTextAlone(choices)) return 'A text file\'s notes, while you edit them';
+    if (bringsInGraph(choices)) return 'A page\'s notes, while you edit them';
     return turnsMarkdownIntoNotes(choices) ? 'A Markdown file\'s notes, while you edit them' : 'A Markdown file, as it will show';
 }
 
@@ -1039,6 +1040,7 @@ export async function droppedFilesChoices(files, intoFolder) {
 
 export const MARKDOWN_STEP = 'markdown';
 const TEXT_STEP = 'text';
+const GRAPH_STEP = 'graph';
 const IMAGES_STEP = 'images';
 
 /** The screen a drop of files opens at: Markdown's when there is any, then images'. */
@@ -1296,6 +1298,16 @@ function bringsInMarkdown(choices) {
     return tickedTextKind(choices) === TICKED_MARKDOWN;
 }
 
+// A Logseq graph's Markdown is its pages: asked about under its own screen and words
+// (docs/design/logseq-import.md).
+function bringsInGraph(choices) {
+    return choices.source === LOGSEQ_SOURCE;
+}
+
+function bringsInMarkdownFiles(choices) {
+    return bringsInMarkdown(choices) && !bringsInGraph(choices);
+}
+
 // A folder of files whose ticked text is .txt files alone: asked how to split and write them
 // too, under the screen's own title (decided 2026-11-29; files-shown-not-copied.md, check 27).
 function bringsInTextAlone(choices) {
@@ -1551,7 +1563,8 @@ export function importSteps({ withSourceStep, withSummaryAndRun }) {
             onChoice: null, onNext: null,
             problems: null, missing: (choices) => (isUploaded(choices) ? '' : 'Your files are still being copied.'),
         }),
-        textFilesStep(MARKDOWN_STEP, 'Markdown', 'How should your Markdown files come in?', bringsInMarkdown),
+        textFilesStep(MARKDOWN_STEP, 'Markdown', 'How should your Markdown files come in?', bringsInMarkdownFiles),
+        textFilesStep(GRAPH_STEP, 'Pages', 'How should your pages come in?', bringsInGraph),
         textFilesStep(TEXT_STEP, 'Text', 'How should your text files come in?', bringsInTextAlone),
         makeStep({
             key: 'images', label: 'Images', title: 'Should images be compressed?',
