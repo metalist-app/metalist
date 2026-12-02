@@ -27,7 +27,9 @@ from app.db.snapshot_area import (
     MANIFEST_FILE_NAME,
     REQUEST_FILE_PREFIX,
     SNAPSHOT_DIRECTORY_VARIABLE_NAME,
+    delete_unfinished_snapshot_folders,
     finished_snapshots,
+    is_snapshot_id,
     snapshot_directory,
     stored_file_names_listed,
     stored_file_names_snapshots_need,
@@ -54,7 +56,9 @@ from app.services.hosted_snapshot import (
     ON_REQUEST,
     SnapshotSchedule,
     StartsLookedAt,
+    delete_unfinished_snapshots_at_start,
     drain_seconds,
+    new_snapshot_id,
     served_vault_snapshots,
     snapshot_at_graceful_stop,
     snapshot_at_start_if_vault_changed,
@@ -235,6 +239,94 @@ def test_a_stop_before_the_manifest_leaves_an_unfinished_folder(tmp_path: Path, 
     later = _take(database_path, area, reason=HOURLY, at=NOON.replace(hour=13))
     assert [snapshot.snapshot_id for snapshot in finished_snapshots(area)] == [later]
     assert left.items() <= _every_file(area).items()
+
+
+# --- Unfinished folders go at a start (the maintainer, 2026-12-02) ---
+
+
+def _unfinished(database_path: Path, area: Path, monkeypatch: pytest.MonkeyPatch, *, at: datetime) -> Path:
+    """A snapshot a stop interrupted before its manifest had its name."""
+    before = set(area.iterdir())
+
+    def stopped(folder: Path, manifest: dict) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(hosted_snapshot, "_publish_manifest", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        _take(database_path, area, reason=HOURLY, at=at)
+    monkeypatch.undo()
+    (folder,) = set(area.iterdir()) - before
+    return folder
+
+
+def test_a_start_deletes_the_unfinished_folders_and_nothing_else_in_the_area(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    database_path, _ = _vault(tmp_path, {})
+    area = _area(tmp_path)
+    finished = _take(database_path, area, reason=HOURLY, at=NOON)
+    unfinished = _unfinished(database_path, area, monkeypatch, at=NOON.replace(hour=13))
+    assert (unfinished / "files" / "catalog.db").is_file()
+    # A manifest written, synced and not yet given its name: still unfinished.
+    (unfinished / f"{MANIFEST_FILE_NAME}.partial").write_text("{}", encoding="utf-8")
+    (area / f"{REQUEST_FILE_PREFIX}try-1").write_bytes(b"")
+    # Not named as a snapshot is: not MetaList's, whatever it holds.
+    (area / "kept-by-the-uploader").mkdir()
+    (area / "kept-by-the-uploader" / "notes.txt").write_text("its own", encoding="utf-8")
+    # Named as a snapshot is, and no folder.
+    (area / new_snapshot_id(now=NOON.replace(hour=14))).write_text("a plain file", encoding="utf-8")
+    kept = {name: content for name, content in _every_file(area).items() if not name.startswith(f"{unfinished.name}/")}
+    logged: list[tuple[str, dict]] = []
+    monkeypatch.setattr(safe_log, "log_event", lambda level, event, **fields: logged.append((event, fields)))
+
+    delete_unfinished_snapshots_at_start(environ=_hosted(area))
+
+    assert not unfinished.exists()
+    assert _every_file(area) == kept
+    assert (area / "kept-by-the-uploader").is_dir()
+    assert [snapshot.snapshot_id for snapshot in finished_snapshots(area)] == [finished]
+    assert logged == [("snapshot.unfinished_deleted", {"count": 1})]
+    # Nothing unfinished: nothing deleted, nothing said.
+    delete_unfinished_snapshots_at_start(environ=_hosted(area))
+    assert _every_file(area) == kept
+    assert len(logged) == 1
+
+
+def test_away_from_the_hosted_service_a_start_deletes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    database_path, _ = _vault(tmp_path, {})
+    area = _area(tmp_path)
+    unfinished = _unfinished(database_path, area, monkeypatch, at=NOON)
+    left = _every_file(area)
+
+    delete_unfinished_snapshots_at_start(
+        environ={DEPLOYMENT_VARIABLE_NAME: SELF_HOSTED_DEPLOYMENT, SNAPSHOT_DIRECTORY_VARIABLE_NAME: str(area)},
+    )
+
+    assert unfinished.is_dir()
+    assert _every_file(area) == left
+
+
+def test_a_folder_the_uploader_is_removing_at_the_same_moment_is_no_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The uploader removes a confirmed snapshot's manifest, then the rest; a start in between
+    # sees a folder with no manifest and removes it too.
+    database_path, _ = _vault(tmp_path, {})
+    area = _area(tmp_path)
+    unfinished = _unfinished(database_path, area, monkeypatch, at=NOON)
+    unlink = Path.unlink
+
+    def unlink_after_the_uploader_took_the_folder(path: Path, *, missing_ok: bool) -> None:
+        shutil.rmtree(unfinished, ignore_errors=True)
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink_after_the_uploader_took_the_folder)
+
+    assert delete_unfinished_snapshot_folders(area) == (unfinished.name,)
+    assert list(area.iterdir()) == []
+
+
+def test_every_snapshot_id_made_is_one_the_area_knows_as_a_snapshot() -> None:
+    assert is_snapshot_id(new_snapshot_id(now=NOON))
+    assert is_snapshot_id("20261202T101500Z-3f9a1c2e")
+    for other in ("kept-by-the-uploader", ".request-try-1", "20261202T101500Z-3f9a1c2e.partial", ".20261202T101500Z-3f9a1c2e"):
+        assert not is_snapshot_id(other)
 
 
 # --- The area ---
@@ -590,6 +682,7 @@ def test_the_log_takes_the_snapshot_events() -> None:
     safe_log.render_event("snapshot.hourly_stopped", {"waiting": HOURLY_STOPS_AT_FINISHED_SNAPSHOTS})
     safe_log.render_event("snapshot.hourly_resumed", {"waiting": 0})
     safe_log.render_event("snapshot.request_ignored", {})
+    safe_log.render_event("snapshot.unfinished_deleted", {"count": 1})
     assert safe_log.SNAPSHOT_REASONS == hosted_snapshot.SNAPSHOT_REASONS
 
 
@@ -646,6 +739,11 @@ def test_a_served_vaults_start_looks_at_its_snapshot_before_anything_is_set_up()
     launcher = (APP / "server_runtime.py").read_text(encoding="utf-8")
     opening = launcher.index("def _connect_namespace_database(")
     assert opening < launcher.index("snapshot_at_start_if_vault_changed(", opening) < launcher.index("sqlite3.connect(str(database_path)", opening)
+    # Unfinished folders go once the start's own snapshot is taken, and only where a vault is
+    # served: a command beside a running server opens the vault too, and that server may be in
+    # the middle of a snapshot.
+    assert start_snapshot < source.index("delete_unfinished_snapshots_at_start(environ=os.environ)") < source.index("with begin_writer() as connection:")
+    assert "delete_unfinished" not in launcher
     # The last snapshot is the last shutdown step: every other one has ended its work by then.
     assert source.rindex("@app.on_event('shutdown')") < source.index("async def take_the_last_hosted_snapshot")
 

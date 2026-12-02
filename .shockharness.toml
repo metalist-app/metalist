@@ -322,7 +322,7 @@ reason = "Python's in-memory TLS (ssl.MemoryBIO) reports 'first message sent, wa
 path = "app/db/snapshot_area.py"
 language = "python"
 exception = "FileNotFoundError"
-reason = "The hosted service's uploader removes a snapshot folder from the snapshot area while MetaList lists it, and a stop leaves a folder with no manifest: a folder without a manifest is not a finished snapshot"
+reason = "The hosted service's uploader removes a snapshot folder from the snapshot area while MetaList lists it or removes an unfinished one, and a stop leaves a folder with no manifest: a folder without a manifest is not a finished snapshot, and one already gone needs no removing"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/db/snapshot_area.py"

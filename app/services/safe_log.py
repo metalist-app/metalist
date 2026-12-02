@@ -367,6 +367,7 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "snapshot.hourly_stopped": {"waiting": COUNT},
     "snapshot.hourly_resumed": {"waiting": COUNT},
     "snapshot.request_ignored": {},
+    "snapshot.unfinished_deleted": {"count": COUNT},
     # Start-up and the note cache
     "startup.step": {"step": _choice("startup step", STARTUP_STEPS), "seconds": SECONDS},
     "startup.waiting_for_login": {},

@@ -30,7 +30,8 @@ from .db.schema import initialize_schema
 from .db.migrations import CURRENT_DATABASE_VERSION
 from .db.version import require_database_not_newer
 from .db.upgrade_snapshot import require_snapshot_before_upgrade
-from .services.hosted_snapshot import served_vault_snapshots, snapshot_at_graceful_stop, snapshot_at_start_if_vault_changed
+from .services.hosted_snapshot import delete_unfinished_snapshots_at_start, served_vault_snapshots
+from .services.hosted_snapshot import snapshot_at_graceful_stop, snapshot_at_start_if_vault_changed
 from .services.hosted_snapshot import this_process_starts
 from .db.migrations import read_database_version
 from .db.migrations import run_database_migrations
@@ -357,6 +358,8 @@ if not SafeSession._use_memory:
     snapshot_at_start_if_vault_changed(
         database_path=SafeSession._db_path, environ=os.environ, now=datetime.now(timezone.utc), starts=this_process_starts,
     )
+    # And the snapshot folders a stop left unfinished go: nothing of this start is being written.
+    delete_unfinished_snapshots_at_start(environ=os.environ)
     passwordless_upgrade_backed_up = back_up_before_passwordless_upgrade(SafeSession._db_path)
 with begin_writer() as connection:
     initialize_schema(connection.raw_connection)

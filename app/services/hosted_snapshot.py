@@ -7,10 +7,11 @@ them, and `manifest.json`, written last. Stored files are not copied: the manife
 ones the catalog's copy refers to, and the vault keeps them until the uploader has taken the
 snapshot away (blob_store.py). Copying needs no key, so a locked vault is snapshotted as it is.
 
-Nothing here changes or removes anything in the area. Every file is created new, in a folder
-created new; the manifest is written under another name, synced, and given its name by a hard
-link, so a folder holds `manifest.json` only when everything in it is complete. A stop in the
-middle leaves a folder with no manifest, which stays.
+Nothing here changes anything in the area, or removes anything from a finished snapshot. Every
+file is created new, in a folder created new; the manifest is written under another name,
+synced, and given its name by a hard link, so a folder holds `manifest.json` only when
+everything in it is complete. A stop in the middle leaves a folder with no manifest; the next
+start that serves the vault removes it (delete_unfinished_snapshots_at_start).
 
 When each is taken:
 - before an upgrade, by the start that stops because no snapshot is confirmed (main.py);
@@ -48,6 +49,7 @@ from app.db.snapshot_area import (
     HOURLY_STOPS_AT_FINISHED_SNAPSHOTS,
     MANIFEST_FILE_NAME,
     MANIFEST_FORMAT,
+    delete_unfinished_snapshot_folders,
     finished_snapshots,
     is_request_id,
     request_file_ids,
@@ -67,7 +69,7 @@ SNAPSHOT_REASONS = frozenset({HOURLY, GRACEFUL_STOP, AFTER_ABRUPT_STOP, BEFORE_U
 
 CURRENT_SNAPSHOT_FILE_NAME = "current-snapshot"
 # The manifest under the name it is written as, before the hard link gives it its own. It
-# stays beside the manifest: MetaList removes nothing in the area.
+# stays beside the manifest: MetaList removes nothing from a finished snapshot.
 _UNPUBLISHED_SUFFIX = ".partial"
 _ID_SUFFIX_BYTES = 4
 _MANIFEST_INDENT = 2
@@ -375,6 +377,19 @@ def snapshot_at_start_if_vault_changed(
         database_path=database_path, directory=directory, reason=AFTER_ABRUPT_STOP, request_id=None, now=now, is_serving=False,
         once_copied=_nothing_to_remember,
     )
+
+
+def delete_unfinished_snapshots_at_start(*, environ: Mapping[str, str]) -> None:
+    """A start that will serve a hosted vault removes the snapshot folders a stop left with no
+    manifest (the maintainer, 2026-12-02), once its own first snapshot is taken and before the
+    schedule runs: nothing of this process is being written then. Not called where a command
+    only opens the vault (server_runtime.py): a server beside it may be in the middle of one."""
+    directory = snapshot_directory(environ=environ)
+    if directory is None:
+        return
+    deleted = delete_unfinished_snapshot_folders(directory)
+    if deleted:
+        safe_log.log_event("INFO", "snapshot.unfinished_deleted", count=len(deleted))
 
 
 def snapshot_at_graceful_stop(*, database_path: Path, environ: Mapping[str, str], now: datetime) -> None:

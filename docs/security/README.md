@@ -103,7 +103,13 @@ databases as they are, encrypted payloads still encrypted, needing no key. Its
 `manifest.json` is readable and holds the vault's name, the database and MetaList
 versions, each database's size and checksum, and the stored files' random names;
 the vault's own `current-snapshot` file holds a snapshot's id and each database
-file's size and time. Neither holds note content. At-rest encryption does not imply protection of unlocked process memory,
+file's size and time. Neither holds note content. In the snapshot area MetaList
+deletes one thing (approved 2026-12-02): at a start that serves the vault, a
+snapshot folder a stop left with no `manifest.json`
+(`snapshot_area.delete_unfinished_snapshot_folders`). A finished snapshot, a
+request file and anything not named as a snapshot is are never removed; the
+`BKP001` gate refuses any other deletion in the files that handle snapshots.
+At-rest encryption does not imply protection of unlocked process memory,
 exported HTML, downloaded files, clipboard copies, or every historical disk byte.
 Exports and prints hide `@password` and `@username` values as a fixed `••••••••`
 (no length) unless the user checks Include Unredacted ... in their dialog;

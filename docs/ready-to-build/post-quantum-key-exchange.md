@@ -1,6 +1,6 @@
 # Post-quantum key exchange: connections that a recording can't open later (decided)
 
-**Status:** Decided by the maintainer 2026-12-02. Filed and measured the same day (§2, §6). **Nothing in MetaList needed changing for the key exchange itself** (§2). To build: the warning (§3; the check it rests on is built, the startup line and the Version Info rows are not), the install docs (§4). Open questions in §6.
+**Status:** Decided by the maintainer 2026-12-02. Filed and measured the same day (§2, §6). **Nothing in MetaList needed changing for the key exchange itself** (§2). To build: the warning (§3; the check it rests on is built, the startup line and the Version Info rows are not), the install docs (§4). The questions in §6 were answered 2026-12-02; nothing of the answers is built yet.
 
 ---
 
@@ -96,11 +96,14 @@ From each project's own changelog, build script or package index, opened that da
 - **Protecting the vault key above TLS** (so a broken connection alone doesn't give it away) stays after launch.
 - **Raising the listener's minimum to TLS 1.3 or refusing classical-only clients** is not asked for: an older phone or browser must still get in.
 
-## 6. Found when filed, and open
+## 6. Found when filed, and answered
+
+The five questions below were answered by the maintainer on 2026-12-02 ("Yes, all five", as passed on that afternoon). None of the answers is built yet.
 
 - **The note this came from was right about the code:** the certificate is RSA-2048 in `app/server_runtime.py`; stored data is AES-256-GCM with an Argon2id key. One correction: TLS is ended by the small HTTPS listener in `main.py`, not by `uvicorn`, which serves plain HTTP behind it.
-- **Open: outbound calls from a vault that isn't shared.** Note text sent to an AI provider crosses the internet from every install with an AI set up, shared or not. By the rule in §3 such a vault gets no startup line. Version Info would still say No. Is that enough?
-- **Open: a vault behind someone's own reverse proxy** listens on this computer only, so it gets no warning, yet it's reachable from anywhere and the proxy decides the key exchange. MetaList can't see the proxy's handshake. The self-hosting page (`self-hosting-page.md`) should say what the proxy needs.
-- **Open: the OpenSSL version in `GET /auth/status`,** readable before sign-in (§3).
-- **Open: the install command.** Should `README.md` give `uv tool install --managed-python metalist` as the way to install (§4, §4.1)? It gets every new install a Python that can, on every system. Its cost: uv downloads a Python even when the computer has one. An existing install changes only by installing again.
+- **Outbound calls from a vault that isn't shared.** Note text sent to an AI provider crosses the internet from every install with an AI set up, shared or not. By the rule in §3 such a vault gets no startup line. Version Info would still say No. Is that enough? **Answered:** say it where the AI is set up too. When the handshake check says no, the AI settings carry one line saying that what is sent to the provider doesn't use post-quantum key exchange on this install, and how to fix it. Version Info shows it as well. Still no startup line for a vault that isn't shared.
+- **A vault behind someone's own reverse proxy** listens on this computer only, so it gets no warning, yet it's reachable from anywhere and the proxy decides the key exchange. MetaList can't see the proxy's handshake. The self-hosting page (`self-hosting-page.md`) should say what the proxy needs. **Answered:** agreed. No warning, since MetaList can't see that handshake; the self-hosting page says what the proxy needs: OpenSSL 3.5 or later, or its equivalent, offering `X25519MLKEM768`.
+- **The OpenSSL version in `GET /auth/status`,** readable before sign-in (§3). **Answered:** the OpenSSL version and the yes/no show only after sign-in, on every profile but `personal`; before sign-in the route answers as today.
+- **Existing installs that can't** (asked with the others). **Answered:** the startup line, the AI settings line and Version Info all say how to fix it: install again with `uv tool install --managed-python metalist`.
+- **The install command.** Should `README.md` give `uv tool install --managed-python metalist` as the way to install (§4, §4.1)? It gets every new install a Python that can, on every system. Its cost: uv downloads a Python even when the computer has one. An existing install changes only by installing again. **Answered:** yes, `README.md` gives `uv tool install --managed-python metalist`.
 - **The hosted container's Python** decides outbound calls there too, so the image needs a Python with OpenSSL 3.5 or later even though the proxy ends inbound TLS. Told to the hosted service 2026-12-02; its image build now fails on an older OpenSSL (its answer the same day). The version alone doesn't settle it (§4.1, RHEL 9.7), told to it too.

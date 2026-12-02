@@ -38,6 +38,15 @@ _BACKUP_DELETE_FUNCTION = "delete_oldest_backups_in_directory"
 # deletes no file with a backup's name (backup_service.delete_partial_archives; approved
 # by the maintainer 2026-10-29).
 _PARTIAL_ARCHIVE_DELETE_FUNCTION = "delete_partial_archives"
+# The hosted service's snapshot area (docs/ready-to-build/commit-and-shutdown-protocol.md §4.1):
+# where snapshots are handled, one function deletes in the area, and only snapshot folders a
+# stop left with no manifest (approved by the maintainer 2026-12-02). The other removes the
+# note in the vault's own folder, which is no snapshot.
+_SNAPSHOT_MODULE_PATHS = frozenset({"app/db/snapshot_area.py", "app/services/hosted_snapshot.py"})
+_UNFINISHED_SNAPSHOT_DELETE_FUNCTION = "delete_unfinished_snapshot_folders"
+_CURRENT_SNAPSHOT_NOTE_DELETE_FUNCTION = "_forget_current_snapshot"
+_DELETING_CALLEES = frozenset({"os.remove", "os.removedirs", "os.rmdir", "os.unlink", "shutil.rmtree"})
+_DELETING_PATH_METHODS = frozenset({"rmdir", "unlink"})
 # What the upgrade at unlock may do to backups: make its safety backup and, once the upgrade has
 # succeeded, keep only the newest few (approved by the maintainer 2026-11-08).
 _AUTH_SERVICE_BACKUP_IMPORTS = frozenset({"create_timestamped_backup", "trim_safety_backups"})
@@ -683,6 +692,7 @@ class _StartupSanityChecker(ast.NodeVisitor):
             if names not in {("asyncio.CancelledError",), ("ProcessLookupError",)}:
                 self._add(node=node, rule_id="PY001", message="exception suppression is not allowlisted")
         self._check_backup_immutability(node)
+        self._check_snapshot_area_deletion(node)
         self._check_default_value_apis(node)
         self.generic_visit(node)
 
@@ -691,6 +701,19 @@ class _StartupSanityChecker(ast.NodeVisitor):
             if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 return parent.name
         return None
+
+    def _check_snapshot_area_deletion(self, node: ast.Call) -> None:
+        if self._relative_path not in _SNAPSHOT_MODULE_PATHS:
+            return
+        if self._enclosing_function_name() in {_UNFINISHED_SNAPSHOT_DELETE_FUNCTION, _CURRENT_SNAPSHOT_NOTE_DELETE_FUNCTION}:
+            return
+        is_deleting_method = isinstance(node.func, ast.Attribute) and node.func.attr in _DELETING_PATH_METHODS
+        if is_deleting_method or _dotted_name(node.func) in _DELETING_CALLEES:
+            self._add(
+                node=node,
+                rule_id="BKP001",
+                message=f"in the snapshot area only {_UNFINISHED_SNAPSHOT_DELETE_FUNCTION} deletes",
+            )
 
     def _check_backup_immutability(self, node: ast.Call) -> None:
         callee = _dotted_name(node.func)

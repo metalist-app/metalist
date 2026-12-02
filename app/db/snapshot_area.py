@@ -5,15 +5,17 @@ On the hosted service a vault's snapshots go to a folder of their own, named by
 METALIST_SNAPSHOT_DIR, where the service's uploader takes them from. A snapshot is a folder
 `<snapshot id>/`; it is finished once it holds `manifest.json`, which is written last. The
 uploader removes a finished snapshot when its upload is confirmed. MetaList writes snapshots
-there (app/services/hosted_snapshot.py) and deletes nothing: a folder with no manifest is a
-snapshot a stop interrupted, and it stays.
+there (app/services/hosted_snapshot.py) and deletes one thing: a folder with no manifest is a
+snapshot a stop interrupted, and a start that will serve the vault removes it
+(delete_unfinished_snapshot_folders; the maintainer, 2026-12-02). A finished snapshot, a request
+file and anything not named as a snapshot is are never removed here.
 
 A request for a snapshot is a file `.request-<request id>` the uploader leaves; it is served
 once a finished snapshot names it.
 
-Here is only the reading: which snapshots are finished, what they name, and which requests
-wait. It needs no key and opens no database, so the stored-file store (blob_store.py) can ask it
-which stored files a snapshot still needs.
+Here is the reading (which snapshots are finished, what they name, which requests wait) and
+that one deletion. It needs no key and opens no database, so the stored-file store
+(blob_store.py) can ask it which stored files a snapshot still needs.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 import json
+import os
 from pathlib import Path
 import re
 
@@ -32,6 +35,9 @@ SNAPSHOT_DIRECTORY_VARIABLE_NAME = "METALIST_SNAPSHOT_DIR"
 MANIFEST_FILE_NAME = "manifest.json"
 MANIFEST_FORMAT = 1
 REQUEST_FILE_PREFIX = ".request-"
+# A snapshot's id, as hosted_snapshot.new_snapshot_id makes it: its time in UTC and a random
+# ending. Only a folder named so is MetaList's to remove.
+_SNAPSHOT_ID = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}")
 # The hosted service's request ids: letters, digits and dashes (agreed 2026-12-02).
 _REQUEST_ID = re.compile(r"[A-Za-z0-9-]+")
 # With this many finished snapshots waiting for the uploader, MetaList takes no hourly one
@@ -112,6 +118,45 @@ def finished_snapshots(directory: Path) -> tuple[FinishedSnapshot, ...]:
         if snapshot is not None:
             found.append(snapshot)
     return tuple(found)
+
+
+def is_snapshot_id(text: str) -> bool:
+    return _SNAPSHOT_ID.fullmatch(text) is not None
+
+
+def unfinished_snapshot_folders(directory: Path) -> tuple[Path, ...]:
+    """The folders a stop left in the middle of a snapshot: named as a snapshot is, a folder
+    itself, and holding nothing named `manifest.json`."""
+    return tuple(
+        entry for entry in sorted(directory.iterdir())
+        if is_snapshot_id(entry.name) and entry.is_dir() and not entry.is_symlink()
+        and not os.path.lexists(entry / MANIFEST_FILE_NAME)
+    )
+
+
+def delete_unfinished_snapshot_folders(directory: Path) -> tuple[str, ...]:
+    """The one deletion MetaList makes in the snapshot area (the maintainer, 2026-12-02; the
+    BKP001 gate allows it here and nowhere else): the folders a stop left with no manifest,
+    each with everything in it. Only a start that will serve the vault calls it, before any
+    snapshot of its own can be in the middle of being written. Returns their names.
+
+    The uploader may be removing the same folder (a confirmed snapshot whose manifest it took
+    first), so a file or folder already gone is no error."""
+    already_gone = CapturedExceptionContext(
+        FileNotFoundError, boundary="app/db/snapshot_area.py:delete_unfinished_snapshot_folders:already_gone",
+    )
+    deleted = []
+    for folder in unfinished_snapshot_folders(directory):
+        walked = tuple(os.walk(folder, topdown=False))
+        for file_path in (Path(parent, name) for parent, _, names in walked for name in names):
+            assert file_path.name != MANIFEST_FILE_NAME, f"a manifest is never removed here: {file_path}"
+            file_path.unlink(missing_ok=True)
+        # Deepest first, the folder itself last.
+        for parent, _, _ in walked:
+            with already_gone:
+                os.rmdir(parent)
+        deleted.append(folder.name)
+    return tuple(deleted)
 
 
 def stored_file_names_listed(directory: Path) -> frozenset[str]:

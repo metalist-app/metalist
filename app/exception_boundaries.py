@@ -25,6 +25,8 @@ CAPTURE_BOUNDARIES = {
     'app/security/tls_key_exchange.py:_first_flight:want_read': ('SSLWantReadError',),
     # A snapshot folder with no manifest: unfinished, or removed by the hosted service's uploader a moment ago.
     'app/db/snapshot_area.py:_finished_snapshot_in:no_manifest': ('FileNotFoundError', 'NotADirectoryError'),
+    # An unfinished snapshot folder the uploader is removing at the same moment: already gone.
+    'app/db/snapshot_area.py:delete_unfinished_snapshot_folders:already_gone': ('FileNotFoundError',),
     # A PDF that can't be read keeps no searchable text; it matches by name only.
     'app/services/file_text_worker.py:read_pages:pdf_capture': ('PdfiumError', 'ValueError'),
     'app/services/file_text_worker.py:read_document:document_capture': ('UnreadableDocument',),

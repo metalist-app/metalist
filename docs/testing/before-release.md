@@ -209,7 +209,11 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 9. **Snapshots on that vault** (2026-12-02; tried in a throwaway vault, not in a container): with the vault running, make an empty file `.request-try-1` in the snapshot folder and wait 30 seconds; stop the server with its stop signal (Ctrl-C, or `kill <pid>`); start it again; kill it (`kill -9 <pid>`); start it again.
 
-   Expected: a folder appears for the request, holding the two databases and a `manifest.json` whose `reason` is `on_request` and `request` is `try-1`; the stop adds one whose reason is `graceful_stop`; the start after it adds none; the start after the kill adds one whose reason is `after_abrupt_stop`. `/api2/health` says `"hourly_snapshots": "running"`. Nothing in the snapshot folder is ever changed or removed by MetaList.
+   Expected: a folder appears for the request, holding the two databases and a `manifest.json` whose `reason` is `on_request` and `request` is `try-1`; the stop adds one whose reason is `graceful_stop`; the start after it adds none; the start after the kill adds one whose reason is `after_abrupt_stop`. `/api2/health` says `"hourly_snapshots": "running"`. No finished snapshot is ever changed or removed by MetaList.
+
+   Then, with the server stopped: in the snapshot folder make a folder named like the others (for example `20260101T000000Z-00000000`) holding any file and no `manifest.json`, and a folder `kept` holding any file; start the server.
+
+   Expected: the first folder is gone and the log says `snapshot.unfinished_deleted count=1`; `kept` and every finished snapshot are as they were.
 10. **Still to try where the hosted service runs** (not possible on this computer): a stop of the real container with a large vault, to see the last snapshot finishes before the container is killed (`METALIST_DRAIN_SECONDS` against the container's stop timeout); losing the host in the middle of a save, to see every acknowledged save is there (`synchronous=FULL` on the service's storage); what the page shows while the service's proxy answers for a stopped vault.
 
 ## A folder of text files
