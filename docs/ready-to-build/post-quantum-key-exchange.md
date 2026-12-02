@@ -67,9 +67,28 @@ Version Info reads `GET /auth/status`, which answers before sign-in. The OpenSSL
 ## 4. To build: the install docs
 
 - **MetaList is installed with `uv tool install metalist`** (`README.md`). uv uses a Python it finds on the computer before one of its own, and the in-app updater keeps the Python the install started with (`app/services/update_preflight.py`, `--python sys._base_executable`). So an install that began on an old python.org Python stays on its OpenSSL through every update.
-- **`uv tool install --managed-python metalist`** makes uv use its own Python (the flag exists in uv 0.11.23, checked here). The one uv-managed Python on this Mac carries OpenSSL 3.5.7; which of uv's Pythons do, by version and date, is still to look up.
-- **Still to look up, not from memory:** python.org installers by version (Windows and macOS), Homebrew, and the common Linux distributions and container images.
-- **A release check** that the tested Pythons carry OpenSSL 3.5 or later is worth adding only once the docs name a recommended install, since the CI matrix uses whatever GitHub's runners provide.
+- **`uv tool install --managed-python metalist`** makes uv use its own Python (the flag exists in uv 0.11.23, checked here). uv's Pythons carry OpenSSL 3.5 or later on every system (§4.1), so this is the install to recommend. Not built: the README still gives the plain command, and whether to change it is asked with §6's questions.
+- **A release check** that every tested Python carries OpenSSL 3.5 or later can't be added: GitHub's Python 3.11 on Windows and macOS is the python.org 3.11.9 (OpenSSL 3.0.13), and its Linux Pythons are built against Ubuntu 24.04's OpenSSL 3.0 (§4.1). MetaList supports 3.11, so the tests must pass on both kinds; `tests/unit/test_tls_key_exchange.py` does.
+
+### 4.1 Which Pythons carry OpenSSL 3.5 or later (looked up 2026-12-02)
+
+From each project's own changelog, build script or package index, opened that day; nothing was installed to check. The python.org and Homebrew rows were read a second time by hand. OpenSSL 3.5.0 (April 2025) is the first whose default offer includes `X25519MLKEM768` (its `NEWS.md`).
+
+| Where the Python comes from | OpenSSL 3.5 or later? |
+|---|---|
+| **uv's own Pythons** (`--managed-python`; `astral-sh/python-build-standalone`) | **Yes**, 3.11 and later on macOS, Linux and Windows, in builds from 2025-09-18 on (3.5.3 then, 3.5.10 in the build of 2026-12-01). Its Python 3.10 on Windows never left OpenSSL 1.1.1; MetaList needs 3.11 anyway |
+| **python.org installers,** Windows and macOS (also what winget, the Windows install manager and the Microsoft Store install) | **3.14.6 and later** (2026-06-10; 3.14.0 to 3.14.5 are 3.0). **3.13.16 and later** (2026-09-30; earlier 3.13 are 3.0). 3.15: every release. **3.11 and 3.12: never.** Their last installers (3.11.9, 3.12.10) carry 3.0 and no more are made |
+| **Homebrew** | **Yes.** `python@3.11` to `python@3.13` use `openssl@3` (3.5.10 today), `python@3.14` uses `openssl@4` (4.1.1). Homebrew's Pythons load OpenSSL at run time: on this Mac, 3.11 to 3.14, some of them two years old, all report the installed 3.6.3 |
+| **Ubuntu** | 25.10 and 26.04: yes (3.5). 22.04, 24.04 and 25.04: no (3.0, 3.0, 3.4) |
+| **Debian** | 13: yes (3.5.9). 12: no (3.0) |
+| **Fedora** | 43 and later: yes. 41 and 42: no (3.2) |
+| **RHEL, AlmaLinux, Rocky** | 10.1 and later: yes. **9.7 and later carry 3.5 but don't offer the post-quantum groups** until the administrator turns them on (`update-crypto-policies --set DEFAULT:PQ`, RHEL 9.7 release notes). Earlier 9 and 10.0: no (3.2) |
+| **Docker's official `python` images** | `python:3.x`, `-slim` (Debian 13) and `-alpine`: yes. The `-bookworm` tags (Debian 12): no |
+| **GitHub's runners** (`actions/setup-python`) | Windows and macOS: the python.org builds, so 3.14 yes and 3.11 no. Linux: built on the runner against Ubuntu's own OpenSSL, so no on 22.04 and 24.04 (read from the build script, not checked on a runner) |
+
+- **The Python version alone doesn't tell,** and neither does the OpenSSL version (RHEL 9.7). That is the case for reading the handshake (§3) and against comparing version numbers.
+- **Not checked:** whether Debian's, Ubuntu's or Fedora's own OpenSSL configuration narrows the groups; which uv release first downloads the 2025-09-18 builds; a uv Python downloaded before then stays as it is until it is upgraded.
+- **Sources:** `docs.python.org/3.X/whatsnew/changelog.html` (search "OpenSSL") and `python/cpython` issue 158010; `github.com/astral-sh/python-build-standalone` releases, `cpython-windows/build.py` and `cpython-unix/targets.yml` at tag `20250918`; `formulae.brew.sh/api/formula/python@3.14.json` and `openssl@3.json`; Launchpad's and `sources.debian.org`'s `openssl` listings; `packages.fedoraproject.org/pkgs/openssl/openssl/`; the RHEL 9.7 and 10.1 release notes; `docker-library/official-images` (`library/python`); `actions/python-versions` (`builders/`).
 
 ## 5. Not needed now
 
@@ -83,4 +102,5 @@ Version Info reads `GET /auth/status`, which answers before sign-in. The OpenSSL
 - **Open: outbound calls from a vault that isn't shared.** Note text sent to an AI provider crosses the internet from every install with an AI set up, shared or not. By the rule in §3 such a vault gets no startup line. Version Info would still say No. Is that enough?
 - **Open: a vault behind someone's own reverse proxy** listens on this computer only, so it gets no warning, yet it's reachable from anywhere and the proxy decides the key exchange. MetaList can't see the proxy's handshake. The self-hosting page (`self-hosting-page.md`) should say what the proxy needs.
 - **Open: the OpenSSL version in `GET /auth/status`,** readable before sign-in (§3).
-- **The hosted container's Python** decides outbound calls there too, so the image needs a Python with OpenSSL 3.5 or later even though the proxy ends inbound TLS. Told to the hosted service 2026-12-02.
+- **Open: the install command.** Should `README.md` give `uv tool install --managed-python metalist` as the way to install (§4, §4.1)? It gets every new install a Python that can, on every system. Its cost: uv downloads a Python even when the computer has one. An existing install changes only by installing again.
+- **The hosted container's Python** decides outbound calls there too, so the image needs a Python with OpenSSL 3.5 or later even though the proxy ends inbound TLS. Told to the hosted service 2026-12-02; its image build now fails on an older OpenSSL (its answer the same day). The version alone doesn't settle it (§4.1, RHEL 9.7), told to it too.
