@@ -6,7 +6,7 @@ import re
 import sys
 import time
 from dataclasses import replace
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
@@ -500,7 +500,11 @@ def test_a_summary_reaches_its_final_answer_with_every_provider(provider_label: 
     assert inference.final_messages, "the final answer was asked for"
 
 
-def test_summary_progress_is_a_percentage_starting_above_zero() -> None:
+def test_summary_progress_is_a_percentage_starting_above_zero(monkeypatch) -> None:
+    # The bar also creeps with the clock (advanced_progress_percent), so on a busy machine its
+    # first value read 5.2 (2026-12-02). The clock stands still here: the values are the
+    # estimate's alone. The tests below let it run.
+    monkeypatch.setattr(runtime_module, "time", SimpleNamespace(perf_counter=lambda: 0.0))
     inference = _FakeInference()
 
     events = _summary_events(
