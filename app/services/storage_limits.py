@@ -4,7 +4,8 @@ a hosted start without them stops. Elsewhere there is no limit.
 
 Past a limit, what would add notes or files is refused whole, before anything changes, and says
 how much it needs and how much room is left. Nothing else is refused: editing, moving, tagging,
-deleting, Undo, restoring a snapshot, export, Lock and unlock all go on as ever."""
+deleting, Undo, restoring a snapshot, export, Lock and unlock all go on as ever. So does Replace
+Password, though it keeps the old password in a new note: changing a password is never refused."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass

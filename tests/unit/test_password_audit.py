@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from app.db.notes_sql import insert_note
+from app.deployment_profile import DEPLOYMENT_VARIABLE_NAME, HOSTED_DEPLOYMENT
 from app.models.database import SafeSession
 from app.security import encryption
 from app.security.sensitive_cache import clear_sensitive_caches
@@ -23,6 +24,7 @@ from app.services.content_cache import cache_note, cache_note_tags, cache_note_t
 from app.services.input_errors import InputRejected
 from app.services.note_store import NoteStore
 from app.services.search_index import SearchIndex
+from app.services.storage_limits import FILE_BYTES_LIMIT_VARIABLE_NAME, NOTE_LIMIT_VARIABLE_NAME, require_room_for_notes
 from app.services.tag_ontology import TagOntology
 from app.services.undo_state import reset_all_undo_state
 from app.usecases import password_audit
@@ -187,6 +189,21 @@ def test_replacing_a_password_note_and_one_undo_takes_it_all_back(note_store: No
     assert note_store.get_note("bank-pw").content == "lisbon2024"
     assert not note_store.has_note(result["keptNoteId"])
     assert note_store.get_children("bank-pw") == []
+
+
+def test_a_hosted_vault_at_its_limit_of_notes_still_replaces_a_password(note_store: NoteStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Changing a password is a security action, never refused: the one note that keeps the old
+    password may take the vault a note past its limit (decided 2026-12-02)."""
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, HOSTED_DEPLOYMENT)
+    monkeypatch.setenv(NOTE_LIMIT_VARIABLE_NAME, "1")
+    monkeypatch.setenv(FILE_BYTES_LIMIT_VARIABLE_NAME, "1")
+    with pytest.raises(InputRejected, match="This would add 1 note, and this vault has room for 0 more"):
+        require_room_for_notes(1)
+
+    result = _replace(note_store, note_id="bank-pw", kind=WHOLE_NOTE, region_index=0, new_password="N3w!Strong-Pass-42")
+
+    assert note_store.get_note("bank-pw").content == "N3w!Strong-Pass-42"
+    assert note_store.get_note(result["keptNoteId"]).content == "Replaced 2026-11-12: ((lisbon2024))"
 
 
 def test_nothing_is_replaced_if_the_note_changed_since_the_audit(note_store: NoteStore) -> None:

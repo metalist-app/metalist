@@ -181,13 +181,16 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
    Expected: Remove Password… is not offered and Change Password… is; no Open/Switch Vault…, Create Vault…, Rename Current Vault…, Delete Vault… or Manage Vault Ports….
 5. **The limits on that vault** (10 notes, 1 MB of files): add notes until there are 8, reload; add two more, reload; press Enter for an eleventh; drop a file over 1 MB; open Storage… from the menu.
 
-   Expected: at 8 notes a card says 80% of the room for notes is used, with a Storage… button, and it doesn't show again on the next reload; at 10 a card says 95%; the eleventh note and the large file are each refused in a calm card that says how much was needed and how much room is left; Storage… shows "10 of 10 notes" and the files figure. Deleting a note, editing and Undo all still work.
+   Expected: at 8 notes a card says 80% of the room for notes is used, with a Storage… button, and it doesn't show again on the next reload; at 10 a card says 95%; the eleventh note and the large file are each refused in a calm card that says how much was needed and how much room is left; Storage… shows "10 of 10 notes" and the files figure. Deleting a note, editing and Undo all still work. Replace Password in Password Audit still works at 10 of 10 notes, and leaves 11.
 6. **The encrypted hop** (a certificate and `--https-port` added to the start, with `METALIST_SSL_CERTFILE`, `METALIST_SSL_KEYFILE` and `METALIST_FORWARDED_ALLOW_IPS=<the proxy's range>`): ask `/api2/health` over plain HTTP at the machine's network address, then over HTTPS; send six wrong sign-ins through the HTTPS port with `X-Forwarded-For: 203.0.113.9`, then one with `203.0.113.10`.
 
    Expected: plain HTTP answers on `127.0.0.1` only; HTTPS answers; the sixth sign-in for `.9` says too many attempts, and the one for `.10` is only told its password is wrong.
 7. **Many links at once on that vault:** paste a note with about 100 different web addresses.
 
    Expected: the first 60 or so get their titles and icons within the first minute, and the rest follow in the next; nothing is lost.
+8. **A database upgrade on hosted** (when the release raises the database version): stop a hosted vault made by the release before, start it with this release and no `METALIST_SNAPSHOT_TAKEN_FOR`, then with `METALIST_SNAPSHOT_TAKEN_FOR=<this release>`, and sign in.
+
+   Expected: the first start stops and says the vault's database version and the variable it needs, and the vault's database file is unchanged; the second starts, the sign-in opens the vault, and the vault's folder has no `backups` folder.
 
 ## A folder of text files
 

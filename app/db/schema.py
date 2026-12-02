@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from sqlite3 import Connection
 
+from app.db.upgrade_snapshot import require_snapshot_before_setting_up_tables
 from app.db.version import require_connection_not_newer
 
 NOTES_TABLE = "notes"
@@ -335,9 +337,11 @@ def _ensure_columns(connection: Connection, table: str, columns: dict[str, str])
 
 def initialize_schema(connection: Connection) -> None:
     """Create tables and indexes if they do not already exist; never in a vault saved by a newer
-    MetaList, which is refused first."""
+    MetaList, which is refused first, nor on the hosted service in an older vault the deploy took
+    no snapshot of (upgrade_snapshot.py)."""
 
     require_connection_not_newer(connection)
+    require_snapshot_before_setting_up_tables(connection, environ=os.environ)
     connection.execute(_CREATE_NOTES_TABLE)
     connection.execute(_CREATE_APP_SETTINGS_TABLE)
     connection.execute(_CREATE_ONTOLOGY_RULES_TABLE)

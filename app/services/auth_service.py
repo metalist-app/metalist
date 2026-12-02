@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -29,6 +30,7 @@ from app.config import (
 )
 from app.db.session import begin_writer, recoverable_database_change, get_request_session
 from app.db.migrations import CURRENT_DATABASE_VERSION
+from app.db.upgrade_snapshot import makes_its_own_safety_backups
 from app.db.migrations import MigrationResult
 from app.db.migrations import purge_migration_residue
 from app.db.migrations import read_database_version
@@ -463,7 +465,10 @@ class AuthService:
             )
         maintenance_service.enter_maintenance("Upgrading vault database")
         try:
-            create_timestamped_backup()
+            # On the hosted service the deploy's snapshot is the safety copy, and the start has
+            # required it (upgrade_snapshot.py).
+            if makes_its_own_safety_backups(environ=os.environ):
+                create_timestamped_backup()
             migration_encryption = EncryptionService()
             migration_encryption.dek = dek
             with SafeSession.allow_reads("auth:database_migrations"):

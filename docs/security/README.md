@@ -154,7 +154,7 @@ Login Flow:
 3. Derive KEK (kek_salt + kek_iterations)
 4. Retrieve Encrypted DEK from database
 5. Decrypt DEK using KEK
-6. If `PRAGMA user_version` is behind, create an automatic namespace backup and run every database migration in order with the DEK. Once they succeed, older safety backups are trimmed (see Backup Immutability).
+6. If `PRAGMA user_version` is behind, create an automatic namespace backup and run every database migration in order with the DEK. Once they succeed, older safety backups are trimmed (see Backup Immutability). On the hosted service no backup is made: the service's snapshot before the deploy is the safety copy, and a vault that would upgrade starts only when the deploy says one was taken for this release (`METALIST_SNAPSHOT_TAKEN_FOR`, `app/db/upgrade_snapshot.py`).
 7. Purge obsolete SQLite pages/WAL data in the live database and advance its version. Historical backup files remain byte-for-byte unchanged.
 8. Discard KEK; keep only DEK in memory for session.
 9. Use DEK for all note operations.

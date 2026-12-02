@@ -17,6 +17,7 @@ from threading import Lock
 
 from app.db.session import after_recoverable_commit, recoverable_database_change
 from app.db.version import CURRENT_DATABASE_VERSION
+from app.db.upgrade_snapshot import makes_its_own_safety_backups
 from app.db.file_schema import initialize_file_schema
 from app.db.file_schema import FILE_PREVIEWS_TABLE, FILE_TEXTS_TABLE, FILES_TABLE
 from app.db.blob_store import (
@@ -1331,7 +1332,10 @@ def _saved_database_version(database_path: Path) -> int:
 def back_up_before_passwordless_upgrade(database_path: Path) -> bool:
     """A vault with no password upgrades at startup, with no unlock to make its safety backup
     first. Vaults with a password back up in AuthService when they unlock. True when it made
-    one: startup then trims once the upgrade has succeeded."""
+    one: startup then trims once the upgrade has succeeded. The hosted service makes none: its
+    snapshot before the deploy is the safety copy, which the start has required (upgrade_snapshot.py)."""
+    if not makes_its_own_safety_backups(environ=os.environ):
+        return False
     if not database_path.exists() or _detect_encryption_enabled(database_path):
         return False
     database_version = _saved_database_version(database_path)
