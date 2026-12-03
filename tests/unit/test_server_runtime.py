@@ -404,6 +404,39 @@ def test_a_vault_listens_on_the_network_only_while_it_is_shared(tmp_path, monkey
     assert server_runtime.resolve_vault_bind_host(environ={}, namespace="work") == "127.0.0.1"
 
 
+def test_share_at_the_start_switches_on_the_named_vaults_own_setting(tmp_path, monkeypatch) -> None:
+    """For a server nobody can reach to share its first vault from the page (deployment-profiles.md
+    §3 item 10): the start shares it, and it is the same setting Manage Vault Ports shows."""
+    monkeypatch.setattr(server_runtime, "_DEFAULT_DATABASE_DIRECTORY", tmp_path)
+    monkeypatch.setattr(server_runtime, "_DEFAULT_CERT_PATH", tmp_path / "missing-cert.pem")
+    monkeypatch.setattr(server_runtime, "_DEFAULT_KEY_PATH", tmp_path / "missing-key.pem")
+    environ: dict[str, str] = {}
+    # A vault's first start: its ports are saved, then it is shared.
+    apply_main_cli_args_to_environ(argv=["--vault", "notes", "--port", "9300", "--share"], environ=environ)
+    assert server_runtime.load_namespace_network_sharing(namespace="notes") is True
+    assert server_runtime.resolve_vault_bind_host(environ=environ, namespace="notes") == "0.0.0.0"
+    # It is kept: a later start without the option leaves the vault as its owner has it.
+    apply_main_cli_args_to_environ(argv=["--vault", "notes"], environ={})
+    assert server_runtime.load_namespace_network_sharing(namespace="notes") is True
+    # Unshared in Manage Vault Ports, it stays so until a start says --share again.
+    server_runtime.save_namespace_network_sharing(namespace="notes", shared=False)
+    apply_main_cli_args_to_environ(argv=["notes"], environ={})
+    assert server_runtime.load_namespace_network_sharing(namespace="notes") is False
+    apply_main_cli_args_to_environ(argv=["notes", "--share"], environ={})
+    assert server_runtime.load_namespace_network_sharing(namespace="notes") is True
+
+
+@pytest.mark.parametrize("argv", [["--share"], ["--share", "--port", "9300"], ["--share", "--test"]])
+def test_share_names_its_vault_and_never_shares_whichever_would_have_started(tmp_path, monkeypatch, argv) -> None:
+    monkeypatch.setattr(server_runtime, "_DEFAULT_DATABASE_DIRECTORY", tmp_path)
+    monkeypatch.setattr(server_runtime, "_DEFAULT_CERT_PATH", tmp_path / "missing-cert.pem")
+    monkeypatch.setattr(server_runtime, "_DEFAULT_KEY_PATH", tmp_path / "missing-key.pem")
+    save_namespace_launch_profile(namespace="default", port=9100, https_port=None, mcp_port=None)
+    with pytest.raises(RuntimeError, match="--share sets one vault's Shared setting: name the vault"):
+        apply_main_cli_args_to_environ(argv=argv, environ={})
+    assert server_runtime.load_namespace_network_sharing(namespace="default") is False
+
+
 def test_sharing_a_vault_with_no_launch_profile_is_a_bug(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(server_runtime, "_DEFAULT_DATABASE_DIRECTORY", tmp_path)
     with pytest.raises(RuntimeError, match="has no database"):

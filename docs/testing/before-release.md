@@ -216,6 +216,23 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
    Expected: the first folder is gone and the log says `snapshot.unfinished_deleted count=1`; `kept` and every finished snapshot are as they were.
 10. **Still to try where the hosted service runs** (not possible on this computer): a stop of the real container with a large vault, to see the last snapshot finishes before the container is killed (`METALIST_DRAIN_SECONDS` against the container's stop timeout); losing the host in the middle of a save, to see every acknowledged save is there (`synchronous=FULL` on the service's storage); that the service's real proxy answers `503` with `{"restarting": true}` while a vault's container is stopped or starting, and that a page with a note open then shows "Not saved, reconnecting…" and sends the typing once the vault is back (tried 2026-12-02 behind a stand-in proxy only).
 
+## A person's own server (the `self-hosted` profile; before anyone is pointed at self-hosting)
+
+Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; not tried in a container or behind a real proxy.
+
+1. **A new vault on a server:** start one from an empty folder with its own ports (`METALIST_DEPLOYMENT=self-hosted METALIST_DATA_DIRECTORY=<folder> METALIST_ALLOWED_HOSTS=127.0.0.1 metalist --vault try --port 8600 --https-port 8601 --share`) and open `http://127.0.0.1:8600`.
+
+   Expected: the start prints `Vault try has no password yet. Setup code to create it: …` and the file it names holds the same code. The page shows New password, Confirm password, Setup code and Create Password, and nothing of the vault. Create Password without a code, then with a wrong one, is refused in words under the button. With the right code (typed in lower case, with spaces for the dashes) the vault opens, and `setup-code.txt` is gone.
+2. **Then on that vault:** open the command palette (≡) and type "password", then open Manage Vault Ports…, then Log Out….
+
+   Expected: there is no Remove Password. Manage Vault Ports shows the vault Shared. The sign-in screen names the vault and offers no list of vaults.
+3. **Start it again without `--share`, and once with `--enable-shell`.**
+
+   Expected: without `--share` it prints no setup code, still listens beyond this computer, and shows the plain sign-in form. With `--enable-shell` it does not start, and says `@shell` runs only on a person's own computer.
+4. **Every vault at once:** on a server folder holding two vaults, one with a password and one without, run `metalist` with no arguments (each vault on ports of its own).
+
+   Expected: under the table of vaults, one line with the setup code of the vault that has no password. Not tried yet: the unit test covers the line, not a real start.
+
 ## A folder of text files
 
 1. **`.txt` files alone:** Import… → Any folder, choose a folder holding only `.txt` files (a few paragraphs each), go on to the screen "How should your text files come in?", import with what is chosen.

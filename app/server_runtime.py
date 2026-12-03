@@ -746,6 +746,11 @@ def apply_main_cli_args_to_environ(
         action="store_true",
         help="Enable @shell execution for authenticated loopback requests.",
     )
+    parser.add_argument(
+        "--share",
+        action="store_true",
+        help="Share the named vault on the network: sets its Shared setting, as Manage Vault Ports does.",
+    )
     parser.add_argument("--test", action="store_true", help="Run against the temporary test database.")
     parsed_args = parser.parse_args(list(argv))
 
@@ -768,6 +773,8 @@ def apply_main_cli_args_to_environ(
 
     if namespace is not None and parsed_args.test:
         raise RuntimeError("Namespace selection cannot be combined with TEST_MODE or --test")
+    if parsed_args.share and not namespace_requested:
+        raise RuntimeError("--share sets one vault's Shared setting: name the vault, as in --vault notes --share")
 
     if parsed_args.test:
         resolved_namespace = None
@@ -830,6 +837,15 @@ def apply_main_cli_args_to_environ(
                 https_port=resolved_https_port,
                 mcp_port=stored_mcp_port,
             )
+
+    if parsed_args.share:
+        # --share: the vault's own Shared setting is switched on and kept, so it shows in Manage
+        # Vault Ports like one shared there, and is unshared there (deployment-profiles.md §3
+        # item 10, decided 2026-12-02). For a server nobody can reach to share its first vault
+        # from the page: a container must listen beyond itself before anyone opens Manage Vault
+        # Ports. It shares the vault the start names (checked above), never whichever would start.
+        assert resolved_namespace is not None, "a start that names a vault runs that vault"
+        save_namespace_network_sharing(namespace=resolved_namespace, shared=True)
 
     return MainCliArgs(
         namespace=resolved_namespace,

@@ -1201,3 +1201,24 @@ def test_startup_recovers_namespaces_always_and_audits_only_in_development(
     main_entrypoint._prepare_namespaces_for_startup(namespaces_directory=tmp_path, repo_root=tmp_path)
 
     assert calls == expected
+
+
+def test_the_launcher_prints_each_waiting_setup_code_on_a_persons_own_server_alone(tmp_path, monkeypatch, capsys) -> None:
+    """A launched vault's own output goes to its log, so the launcher prints the code where
+    whoever started MetaList reads it (deployment-profiles.md §3 item 1)."""
+    monkeypatch.setattr(server_runtime, "_DEFAULT_DATABASE_DIRECTORY", tmp_path)
+    for vault in ("notes", "work"):
+        server_runtime.resolve_namespace_directory(namespace=vault).mkdir(parents=True)
+    notes_folder = server_runtime.resolve_namespace_directory(namespace="notes")
+    (notes_folder / "setup-code.txt").write_text("ABCDE-FGHJK-MNPQR-STVWX\n", encoding="utf-8")
+
+    for profile in ({}, {"METALIST_DEPLOYMENT": "personal"}, {"METALIST_DEPLOYMENT": "hosted"}):
+        main_entrypoint._print_waiting_setup_codes(environ=profile, namespaces=["notes", "work"])
+        assert capsys.readouterr().out == ""
+    main_entrypoint._print_waiting_setup_codes(
+        environ={"METALIST_DEPLOYMENT": "self-hosted"}, namespaces=["notes", "work"])
+    # work has its password (no code waits): one line, for notes.
+    assert capsys.readouterr().out == (
+        "Vault notes has no password yet. Setup code to create it: ABCDE-FGHJK-MNPQR-STVWX "
+        f"(also in {notes_folder / 'setup-code.txt'})\n"
+    )

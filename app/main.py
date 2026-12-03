@@ -108,7 +108,8 @@ from app.deployment_profile import (
     backup_reminder_default, deployment_profile, derives_keys_in_the_browser, refuse_test_mode_when_hosted,
     sets_first_password_at_sign_in,
 )
-from app.security.shell_execution import refuse_shell_on_hosted
+from app.security.setup_code import screen_asks_setup_code, setup_code_announcement, setup_code_at_start
+from app.security.shell_execution import refuse_shell_on_a_server
 from app.services.tokens import token_service
 from .models.database import SafeSession
 from loguru import logger
@@ -190,10 +191,10 @@ def _resolve_diagnostics_namespace(*, namespace: str | None) -> str:
 scripted_ai_script_path(environ=os.environ)
 answered_folder_pick(environ=os.environ)
 answered_file_pick(environ=os.environ)
-# An unknown deployment profile, and @shell on the hosted service, refuse to start
+# An unknown deployment profile, and @shell on a server, refuse to start
 # (docs/ready-to-build/deployment-profiles.md §1 and §2).
 deployment_profile()
-refuse_shell_on_hosted(environ=os.environ)
+refuse_shell_on_a_server(environ=os.environ)
 refuse_test_mode_when_hosted(is_test_mode=TEST_MODE, environ=os.environ)
 # A cache size the container wrote wrongly stops the start here, not at the first connection.
 cache_size_pragma(environ=os.environ)
@@ -404,6 +405,13 @@ if settings:
     encryption_enabled = bool(settings["encryption_enabled"])
     startup_has_password = encryption_enabled
 set_encryption_required(encryption_enabled)
+# On a person's own server a vault without a password is given one only with this code
+# (app/security/setup_code.py): printed here, and kept in the vault's folder.
+_setup_code = setup_code_at_start(
+    vault_folder=SafeSession._db_path.parent, has_password=encryption_enabled, environ=os.environ,
+)
+if _setup_code is not None:
+    print(setup_code_announcement(vault_folder=SafeSession._db_path.parent, code=_setup_code), flush=True)
 
 file_registry_start = time.perf_counter()
 bootstrap_file_registry()
@@ -666,6 +674,7 @@ async def home(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
             needs_auth=True,
             shows_login_at_once=login_is_certainly_needed(request),
             creates_first_password=False,
+            asks_setup_code=False,
             shows_ai_cost_estimate=is_development_environment(),
             vault_name=ACTIVE_NAMESPACE,
             deployment=deployment_profile(),
@@ -678,9 +687,10 @@ async def home(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
         asset_version=static_files_version.for_page(),
         page_title=_resolve_page_title(base_title="MetaList"),
         needs_auth=False,
-        # On the hosted service the page opens on the screen that sets the vault's password.
+        # On a server the page opens on the screen that sets the vault's password.
         shows_login_at_once=sets_first_password_at_sign_in(),
         creates_first_password=sets_first_password_at_sign_in(),
+        asks_setup_code=screen_asks_setup_code(vault_folder=SafeSession._db_path.parent, environ=os.environ),
         shows_ai_cost_estimate=is_development_environment(),
         vault_name=ACTIVE_NAMESPACE,
         deployment=deployment_profile(),

@@ -287,6 +287,11 @@ persisting it in namespace data. It does not change where a vault listens: a
 vault shared on the network (see [Sharing on the Network](#sharing-on-the-network))
 still serves other computers its non-shell features.
 
+`@shell` runs only on a person's own computer (`personal`). On a server (`self-hosted`
+since 2026-12-02, `hosted` from the start) `--enable-shell` stops the start, so does
+`METALIST_SHELL_ENABLED` left in the environment, and the shell routes refuse
+(`app/security/shell_execution.py`, `refuse_shell_on_a_server`).
+
 Shell start and status routes independently require both a loopback client and
 a loopback request host. They also require password protection for the active
 namespace. The execution check runs before the note is loaded and before the
@@ -718,6 +723,11 @@ Nothing else decides it, and nothing overrides it.
 
 - **Where a vault listens.** A shared vault's server listens on every interface (`0.0.0.0`); a
   vault not shared listens on `127.0.0.1` only (`app/server_runtime.resolve_vault_bind_host`).
+- **A start can share a vault** (2026-12-02): `--share` with a named vault
+  (`metalist --vault notes --port 8000 --share`) switches that vault's Shared setting on, for a
+  server nobody can reach to share its first vault from the page. It is the vault's own
+  setting, kept, and shown in Manage Vault Ports like one ticked there, so nothing is shared
+  without showing it. Without a named vault it stops the start.
 - **On the hosted service the profile decides, not the vault** (`METALIST_DEPLOYMENT=hosted`;
   `is_vault_shared_on_network`): every vault listens on every interface from its first start,
   because the operator's proxy is the only way in, and its user cannot change that (Manage
@@ -890,8 +900,28 @@ Nothing else decides it, and nothing overrides it.
   never by a user; an unknown value stops startup. `hosted` never runs `@shell` (the flag stops
   startup, the routes refuse) and refuses every backup folder route, so the server never writes
   to or reads from a path a user gives; outside `personal` the server refuses to open the
-  operating system's folder and file dialogs. What must still change before a self-hosted
-  server faces the internet: `docs/ready-to-build/deployment-profiles.md` §3.
+  operating system's folder and file dialogs.
+- A server never hands a vault to its first visitor (2026-12-02; `self-hosted` and `hosted`,
+  `docs/ready-to-build/deployment-profiles.md` §3):
+  - **A vault without a password serves nothing** but the screen that creates one: the session
+    such a vault hands out on a person's own computer (`POST /auth/session`) is refused, and
+    every other vault route needs a session. Remove Password is refused, so a vault there
+    always has one.
+  - **On `self-hosted` creating the first password takes a one-time setup code**
+    (`app/security/setup_code.py`): about 98 bits, made when the vault's server starts without
+    a password, printed where MetaList started and kept as `setup-code.txt` in the vault's
+    folder (readable by the account that runs MetaList), sent by the page as the header
+    `X-Metalist-Setup-Code`, compared in constant time, and removed once the password is set.
+    Whoever can read the server's files or its output can create the password; a visitor
+    cannot. `hosted` has its account sign-in in front instead.
+  - **The sign-in screen knows one vault,** the one whose address was opened
+    (`GET /auth/login-namespaces`), and starts no other (`POST /auth/login-namespaces/open`
+    refuses), wherever the request came from: behind a proxy that names no client, every
+    visitor looks like the server itself. Vault names and starting a vault are for someone
+    signed in.
+  - **`@shell` never runs** (above).
+  - Still to change, after launch: no certificate of MetaList's own unless asked for, and one
+    public-address setting (`deployment-profiles.md` §3 item 8).
 - The random-password generator uses browser `crypto.getRandomValues()` and scores
   results locally with the official JavaScript zxcvbn build. The browser scorer is
   lazy-loaded only when the generator opens; generated passwords are not submitted

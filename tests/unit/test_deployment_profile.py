@@ -26,7 +26,9 @@ from app.deployment_profile import (
     DEPLOYMENT_VARIABLE_NAME,
     backup_reminder_default,
     refuse_backup_folders_when_hosted,
-    refuse_opening_a_vault_without_a_password_when_hosted,
+    asks_setup_code_for_first_password,
+    refuse_opening_a_vault_without_a_password_on_a_server,
+    refuse_opening_another_vault_before_sign_in_on_a_server,
     refuse_servers_own_controls_when_hosted,
     refuse_test_mode_when_hosted,
     sets_first_password_at_sign_in,
@@ -37,7 +39,7 @@ from app.security.shell_execution import (
     SHELL_EXECUTION_ENV_NAME,
     enable_shell_execution_for_launch,
     is_shell_execution_enabled_for_environ,
-    refuse_shell_on_hosted,
+    refuse_shell_on_a_server,
 )
 from app.services.input_errors import InputRejected
 from app.services.obsidian_import.tree import CONTENT_RICH, SPLIT_NONE
@@ -66,27 +68,30 @@ def test_the_startup_line_names_the_profile_beside_the_environment(capsys: pytes
     assert "MetaList 9.9.9 · production · hosted" in capsys.readouterr().out
 
 
-def test_hosted_refuses_enable_shell_at_startup_and_sets_nothing() -> None:
-    environ = {DEPLOYMENT_VARIABLE_NAME: "hosted"}
-    with pytest.raises(RuntimeError, match="@shell never runs on the hosted service"):
+# For launch @shell runs only on the person's own computer (the maintainer, 2026-12-02;
+# deployment-profiles.md §2.1): a server refuses the flag and the variable, and its routes refuse.
+@pytest.mark.parametrize("profile", ["self-hosted", "hosted"])
+def test_a_server_refuses_enable_shell_at_startup_and_sets_nothing(profile: str) -> None:
+    environ = {DEPLOYMENT_VARIABLE_NAME: profile}
+    with pytest.raises(RuntimeError, match="@shell runs only on a person's own computer"):
         enable_shell_execution_for_launch(environ=environ)
     assert SHELL_EXECUTION_ENV_NAME not in environ
 
 
-def test_hosted_refuses_the_shell_variable_at_startup_and_its_routes_refuse() -> None:
-    environ = {DEPLOYMENT_VARIABLE_NAME: "hosted", SHELL_EXECUTION_ENV_NAME: "1"}
-    with pytest.raises(RuntimeError, match="@shell never runs on the hosted service"):
-        refuse_shell_on_hosted(environ=environ)
+@pytest.mark.parametrize("profile", ["self-hosted", "hosted"])
+def test_a_server_refuses_the_shell_variable_at_startup_and_its_routes_refuse(profile: str) -> None:
+    environ = {DEPLOYMENT_VARIABLE_NAME: profile, SHELL_EXECUTION_ENV_NAME: "1"}
+    with pytest.raises(RuntimeError, match="@shell runs only on a person's own computer"):
+        refuse_shell_on_a_server(environ=environ)
     assert is_shell_execution_enabled_for_environ(environ=environ) is False
 
 
-@pytest.mark.parametrize("profile", ["personal", "self-hosted"])
-def test_shell_stays_opt_in_elsewhere(profile: str) -> None:
-    environ = {DEPLOYMENT_VARIABLE_NAME: profile}
-    refuse_shell_on_hosted(environ=environ)
+@pytest.mark.parametrize("environ", [{}, {DEPLOYMENT_VARIABLE_NAME: "personal"}])
+def test_shell_stays_opt_in_on_the_persons_own_computer(environ: dict[str, str]) -> None:
+    refuse_shell_on_a_server(environ=environ)
     assert is_shell_execution_enabled_for_environ(environ=environ) is False
     enable_shell_execution_for_launch(environ=environ)
-    refuse_shell_on_hosted(environ=environ)
+    refuse_shell_on_a_server(environ=environ)
     assert is_shell_execution_enabled_for_environ(environ=environ) is True
 
 
@@ -209,23 +214,59 @@ def test_the_servers_own_controls_refuse_on_hosted(monkeypatch: pytest.MonkeyPat
         refuse_servers_own_controls_when_hosted()
 
 
-def test_on_hosted_a_vault_without_a_password_serves_nothing_but_the_way_to_set_one(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_on_a_server_a_vault_without_a_password_serves_nothing_but_the_way_to_set_one(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every vault route needs a session, and the one a vault without a password hands out is
-    refused there: until the password is set, only the routes that set it answer."""
+    refused on a server (hosted since 2026-11-29, a person's own server since 2026-12-02): until
+    the password is set, only the routes that set it answer."""
     sessions = [route for route in auth_route.router.routes if route.path == "/auth/session" and "POST" in route.methods]
     assert len(sessions) == 1
-    assert refuse_opening_a_vault_without_a_password_when_hosted in [
+    assert refuse_opening_a_vault_without_a_password_on_a_server in [
         dependency.call for dependency in sessions[0].dependant.dependencies]
     assert AuthMiddleware.is_public_path(path=f"{API_PREFIX}/auth/session")
     assert not AuthMiddleware.is_public_path(path=f"{API_PREFIX}/notes/view")
-    for elsewhere in ("personal", "self-hosted"):
-        monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, elsewhere)
-        refuse_opening_a_vault_without_a_password_when_hosted()
-        assert sets_first_password_at_sign_in() is False
-    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "hosted")
-    assert sets_first_password_at_sign_in() is True
-    with pytest.raises(InputRejected, match="Create this vault's password first"):
-        refuse_opening_a_vault_without_a_password_when_hosted()
+    refuse_opening_a_vault_without_a_password_on_a_server()
+    assert sets_first_password_at_sign_in() is False
+    monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, "personal")
+    refuse_opening_a_vault_without_a_password_on_a_server()
+    assert sets_first_password_at_sign_in() is False
+    for server in ("self-hosted", "hosted"):
+        monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, server)
+        assert sets_first_password_at_sign_in() is True
+        with pytest.raises(InputRejected, match="Create this vault's password first"):
+            refuse_opening_a_vault_without_a_password_on_a_server()
+
+
+def test_only_a_persons_own_server_asks_for_a_setup_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The hosted service has its account sign-in in front; a person's own computer has the person."""
+    assert asks_setup_code_for_first_password() is False
+    for profile, asks in (("personal", False), ("self-hosted", True), ("hosted", False)):
+        monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, profile)
+        assert asks_setup_code_for_first_password() is asks
+
+
+def test_on_a_server_the_sign_in_screen_knows_one_vault_and_starts_no_other(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Vault names and starting a stopped vault are for someone signed in (deployment-profiles.md
+    §3 item 3): before that a visitor sees the vault whose address they opened, even from the
+    server's own address, where a proxy that names no client makes every visitor look local."""
+    monkeypatch.setattr(auth_route, "ACTIVE_NAMESPACE", "home")
+    monkeypatch.setattr(auth_route, "build_login_namespace_catalog", lambda *, current_namespace: {
+        "current_namespace": "home", "namespaces": ["archive", "home", "work"],
+    })
+    from_the_server_itself = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"))
+    assert auth_route.login_namespace_catalog(request=from_the_server_itself).namespaces == ["archive", "home", "work"]
+    refuse_opening_another_vault_before_sign_in_on_a_server()
+    opens = [route for route in auth_route.router.routes if route.path == "/auth/login-namespaces/open"]
+    assert len(opens) == 1
+    assert refuse_opening_another_vault_before_sign_in_on_a_server in [
+        dependency.call for dependency in opens[0].dependant.dependencies]
+    for server in ("self-hosted", "hosted"):
+        monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, server)
+        assert auth_route.login_namespace_catalog(request=from_the_server_itself).namespaces == ["home"]
+        with pytest.raises(InputRejected, match="Sign in to this vault first"):
+            refuse_opening_another_vault_before_sign_in_on_a_server()
+    # Someone signed in still lists and opens vaults from inside one: those routes need the sign-in.
+    for path in ("/auth/namespaces", "/auth/namespaces/open"):
+        assert not AuthMiddleware.is_public_path(path=f"{API_PREFIX}{path}")
 
 
 def test_hosted_answers_the_update_check_itself_and_never_asks_pypi(monkeypatch: pytest.MonkeyPatch) -> None:

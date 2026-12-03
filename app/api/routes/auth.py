@@ -8,6 +8,7 @@ from typing import Annotated, Optional
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 import os
+from pathlib import Path
 import re
 import threading
 import time
@@ -106,14 +107,18 @@ from app.services.client_state_service import _validate_client_preferences, _val
 from app.services.client_state_service import save_client_preferences
 from app.services.client_state_service import save_command_palette_usage
 from app.services.ai_credentials import clear_ai_credential_sessions, reset_ai_credentials
-from app.services.input_errors import NamespaceInputRejected
+from app.services.input_errors import InputRejected, NamespaceInputRejected
 from app.deployment_profile import (
+    asks_setup_code_for_first_password,
     is_hosted,
-    refuse_opening_a_vault_without_a_password_when_hosted,
+    refuse_opening_a_vault_without_a_password_on_a_server,
+    refuse_opening_another_vault_before_sign_in_on_a_server,
     refuse_passwords_when_hosted,
-    refuse_removing_the_password_when_hosted,
+    refuse_removing_the_password_on_a_server,
     refuse_servers_own_controls_when_hosted,
+    runs_on_the_persons_computer,
 )
+from app.security.setup_code import SETUP_CODE_FILE_NAME, SETUP_CODE_HEADER, forget_setup_code, setup_code_matches
 from app.services.link_title_retry import stop_link_title_retry
 
 
@@ -866,7 +871,7 @@ def restore_from_backup(
     )
 
 
-@router.post("/session", response_model=SessionResponse, dependencies=[Depends(refuse_opening_a_vault_without_a_password_when_hosted)])
+@router.post("/session", response_model=SessionResponse, dependencies=[Depends(refuse_opening_a_vault_without_a_password_on_a_server)])
 @transactional_route
 def create_passwordless_session(
     request: Request,
@@ -1030,6 +1035,17 @@ def namespaces_shown_to_requester(request: Request) -> frozenset[str] | None:
     return _namespaces_shown_to_other_computers_here()
 
 
+def namespaces_shown_before_sign_in(request: Request) -> frozenset[str] | None:
+    """What the sign-in screen may name. On a server, the one vault whose address was opened,
+    wherever the request came from (deployment-profiles.md §3 item 3, 2026-12-02): a list of
+    vault names is for someone signed in. On the person's own computer, as for any requester."""
+    if runs_on_the_persons_computer():
+        return namespaces_shown_to_requester(request)
+    if ACTIVE_NAMESPACE is None:
+        raise RuntimeError("Only a vault's server answers the sign-in screen")
+    return frozenset({ACTIVE_NAMESPACE})
+
+
 def _namespaces_shown_to_other_computers_here() -> frozenset[str]:
     if ACTIVE_NAMESPACE is None:
         raise RuntimeError("Only a vault's server answers another computer")
@@ -1052,7 +1068,7 @@ def _entries_named(entries: object, shown: frozenset[str]) -> list[dict[str, obj
 @one_step_read_route
 def login_namespace_catalog(request: Request):
     payload = build_login_namespace_catalog(current_namespace=ACTIVE_NAMESPACE)
-    shown = namespaces_shown_to_requester(request)
+    shown = namespaces_shown_before_sign_in(request)
     if shown is not None:
         names = payload["namespaces"]
         if not isinstance(names, list):
@@ -1061,7 +1077,10 @@ def login_namespace_catalog(request: Request):
     return LoginNamespaceCatalogResponse(**payload)
 
 
-@router.post("/login-namespaces/open", response_model=LoginNamespaceOpenResponse, dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
+@router.post(
+    "/login-namespaces/open", response_model=LoginNamespaceOpenResponse,
+    dependencies=[Depends(refuse_servers_own_controls_when_hosted), Depends(refuse_opening_another_vault_before_sign_in_on_a_server)],
+)
 @transactional_route
 def open_login_namespace_route(payload: LoginNamespaceOpenRequest, request: Request):
     require_vaults_shown_to_requester(request=request, namespaces=[payload.namespace])
@@ -1447,6 +1466,7 @@ def create_password_from_browser(
     auth = AuthService(db)
     if auth.has_password():
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Password already exists. Use change endpoint instead.")
+    _require_setup_code(request)
     success, message = auth.set_derived_password(_derived_password_sent(payload.new_password))
     return _password_created(
         request=request, response=response, db=db, auth=auth, success=success, message=message,
@@ -1465,6 +1485,7 @@ def create_password(
     auth = AuthService(db)
     if auth.has_password():
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Password already exists. Use change endpoint instead.")
+    _require_setup_code(request)
     password = payload.password.get_secret_value()
     success, message = auth.set_password(password, KDF_TIME_COST)
     return _password_created(
@@ -1473,12 +1494,32 @@ def create_password(
     )
 
 
+def _vault_folder() -> Path:
+    return Path(SafeSession._db_path).parent
+
+
+def _require_setup_code(request: Request) -> None:
+    """On a person's own server a vault's first password also takes the one-time code MetaList
+    printed where it started (deployment-profiles.md §3 item 1; app/security/setup_code.py)."""
+    if not asks_setup_code_for_first_password():
+        return
+    if SETUP_CODE_HEADER not in request.headers:
+        raise InputRejected("Enter the setup code MetaList printed when it started")
+    if not setup_code_matches(vault_folder=_vault_folder(), typed=request.headers[SETUP_CODE_HEADER]):
+        raise InputRejected(
+            f"That setup code doesn't match. It is in {SETUP_CODE_FILE_NAME} in the vault's folder on the server."
+        )
+
+
 def _password_created(
     *, request: Request, response: Response, db: SafeSession, auth: AuthService, success: bool, message: str,
     keeps_window_logged_in: bool,
 ) -> dict[str, object]:
     if not success:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=message)
+    # The vault has its password: the setup code has done its work.
+    if asks_setup_code_for_first_password():
+        forget_setup_code(_vault_folder())
     token_service.revoke_all_tokens()
     invalidate_runtime_work()
     clear_sensitive_caches()
@@ -1545,7 +1586,7 @@ def _password_changed(*, token: str, success: bool, message: str) -> dict[str, o
     return {"message": message}
 
 
-@router.delete("/settings/password/remove/key", dependencies=[Depends(refuse_removing_the_password_when_hosted)])
+@router.delete("/settings/password/remove/key", dependencies=[Depends(refuse_removing_the_password_on_a_server)])
 @transactional_route
 def remove_password_from_browser(
     payload: KeyPasswordRemoveRequest,
@@ -1558,7 +1599,10 @@ def remove_password_from_browser(
     return _password_removed(success=success, message=message)
 
 
-@router.delete("/settings/password/remove", dependencies=[Depends(refuse_passwords_when_hosted)])
+@router.delete(
+    "/settings/password/remove",
+    dependencies=[Depends(refuse_passwords_when_hosted), Depends(refuse_removing_the_password_on_a_server)],
+)
 @transactional_route
 def remove_password(
     payload: PasswordRemoveRequest,

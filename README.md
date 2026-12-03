@@ -117,6 +117,10 @@ Use `python main.py work --enable-shell` for one foreground namespace. Shell
 routes remain restricted to loopback clients using a loopback request host,
 even when the rest of MetaList is intentionally exposed to a LAN.
 
+`@shell` runs only on your own computer. A MetaList started as a server
+(`METALIST_DEPLOYMENT=self-hosted` or `hosted`) refuses to start with
+`--enable-shell`.
+
 A vault listens on loopback (`127.0.0.1`) until you share it: tick its Shared box in Manage Vault Ports. This keeps a normal laptop launch off LAN and public interfaces until you choose otherwise, vault by vault.
 On first startup, MetaList also auto-generates a self-signed TLS pair at `~/MetaList/certs/metalist-cert.pem` and `~/MetaList/certs/metalist-key.pem`, then enables HTTPS on the same bind host at port `8443`. The certificate is valid 825 days (Apple's limit); a start within 30 days of its end, or one that finds the pair unreadable, replaces it with a new pair, after which devices that trusted the old one warn once or need the new one installed. If you already have real PEM files, point `METALIST_TLS_CERT` and `METALIST_TLS_KEY` at them instead. Set `METALIST_AUTO_GENERATE_TLS=0` only if you explicitly want HTTP-only startup.
 
@@ -140,7 +144,8 @@ Useful env flags:
 - `METALIST_AUTO_GENERATE_TLS=0`: disable automatic creation of the default self-signed TLS pair
 - default TLS paths: `~/MetaList/certs/metalist-cert.pem` and `~/MetaList/certs/metalist-key.pem`
 - `METALIST_FORWARDED_ALLOW_IPS=127.0.0.1,::1` (default): trust proxy headers only from those reverse-proxy IPs
-- `--enable-shell`: opt in to local `@shell` execution for this launch; shell routes require a loopback client and loopback request host, and the capability is never persisted in namespace data
+- `--enable-shell`: opt in to local `@shell` execution for this launch; shell routes require a loopback client and loopback request host, and the capability is never persisted in namespace data. Refused when `METALIST_DEPLOYMENT` is `self-hosted` or `hosted`
+- `--share` (with a named vault, as in `metalist --vault notes --port 8000 --share`): switch on that vault's Shared setting, the same one Manage Vault Ports shows, for a server nobody can reach to share its first vault from the page. The setting is kept; untick Shared to take it back
 
 ### Remote Access / HTTPS
 Open Manage Vault Ports (`Cmd/Ctrl+/`, then "Manage Vault Ports…"), tick Shared for each vault other computers may open, and save. The vault restarts at once and listens on the network; untick it to take it back. Other computers open `https://<this computer's name>.local:<the vault's HTTPS port>` or `https://<its address>:<port>`. A shared vault accepts this computer's own names and addresses as they are now, so nothing needs changing when the router gives it a new address.

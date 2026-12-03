@@ -104,25 +104,45 @@ def refuse_passwords_when_hosted() -> None:
         raise InputRejected("This MetaList takes a vault's key, never its password; reload the page and try again")
 
 
-def refuse_removing_the_password_when_hosted() -> None:
-    """A vault on the hosted service always has a password (the maintainer, 2026-11-29): Remove
-    Password refuses there, and the page leaves the command out (canRemovePassword)."""
-    if is_hosted():
-        raise InputRejected("A vault on the hosted service always has a password, so it cannot be removed")
+def refuse_removing_the_password_on_a_server() -> None:
+    """A vault on a server always has a password: on the hosted service (the maintainer,
+    2026-11-29), and on a person's own server since a vault without one serves nothing there
+    (§3 item 2, 2026-12-02), so removing it would shut its owner out. Remove Password refuses,
+    and the page leaves the command out (canRemovePassword)."""
+    if not runs_on_the_persons_computer():
+        raise InputRejected("A vault on a server always has a password, so it cannot be removed")
 
 
 def sets_first_password_at_sign_in() -> bool:
-    """On the hosted service a vault without a password shows nothing but the screen that sets
-    one (the maintainer, 2026-11-29): the account's first sign-in creates the vault's password
-    before anything else, through the key route. Elsewhere such a vault simply opens."""
-    return is_hosted()
+    """On a server a vault without a password shows nothing but the screen that sets one (hosted:
+    the maintainer, 2026-11-29; a person's own server: §3 item 2, 2026-12-02). On the hosted
+    service the account's first sign-in creates it, through the key route; on a person's own
+    server whoever holds the setup code does (asks_setup_code_for_first_password). On the
+    person's own computer such a vault simply opens."""
+    return not runs_on_the_persons_computer()
 
 
-def refuse_opening_a_vault_without_a_password_when_hosted() -> None:
-    """The session a vault without a password hands out is refused on the hosted service, so
-    nothing of the vault is served until its password is set."""
-    if is_hosted():
+def asks_setup_code_for_first_password() -> bool:
+    """On a person's own server anyone who reaches it sees the screen that creates a vault's
+    first password, so creating it also takes the one-time code MetaList printed where it
+    started (§3 item 1, 2026-12-02; app/security/setup_code.py). The hosted service has its
+    account sign-in in front; a person's own computer has the person."""
+    return deployment_profile() == SELF_HOSTED_DEPLOYMENT
+
+
+def refuse_opening_a_vault_without_a_password_on_a_server() -> None:
+    """The session a vault without a password hands out is refused on a server, so nothing of
+    the vault is served until its password is set."""
+    if not runs_on_the_persons_computer():
         raise InputRejected("Create this vault's password first; reload the page to do so")
+
+
+def refuse_opening_another_vault_before_sign_in_on_a_server() -> None:
+    """On a server the sign-in screen knows one vault, the one whose address was opened (§3
+    item 3, 2026-12-02): it starts no other. Someone signed in switches from inside the vault
+    (the routes under /auth/namespaces, which need the sign-in)."""
+    if not runs_on_the_persons_computer():
+        raise InputRejected("Sign in to this vault first; another vault opens from inside it")
 
 
 def refuse_test_mode_when_hosted(*, is_test_mode: bool, environ: Mapping[str, str]) -> None:

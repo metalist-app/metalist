@@ -55,16 +55,18 @@ export function hasServersOwnControls(deployment) {
     return deployment !== DEPLOYMENTS.HOSTED;
 }
 
-/** A vault on the hosted service always has a password (the maintainer, 2026-11-29): Remove
- * Password is left out there, and the server refuses it (refuse_removing_the_password_when_hosted). */
+/** A vault on a server always has a password (hosted: the maintainer, 2026-11-29; a person's own
+ * server: 2026-12-02, where a vault without one serves nothing): Remove Password is left out
+ * there, and the server refuses it (refuse_removing_the_password_on_a_server). */
 export function canRemovePassword(deployment) {
-    return deployment !== DEPLOYMENTS.HOSTED;
+    return deployment === DEPLOYMENTS.PERSONAL;
 }
 
-/** On the hosted service a vault without a password shows only the screen that creates one (the
- * maintainer, 2026-11-29; the server's sets_first_password_at_sign_in renders the form so). */
+/** On a server a vault without a password shows only the screen that creates one (hosted: the
+ * maintainer, 2026-11-29; a person's own server: 2026-12-02; the server's
+ * sets_first_password_at_sign_in renders the form so). */
 export function setsFirstPasswordAtSignIn(deployment) {
-    return deployment === DEPLOYMENTS.HOSTED;
+    return deployment !== DEPLOYMENTS.PERSONAL;
 }
 
 /** A vault on the hosted service has a limit of notes and of files, by its plan: only there is

@@ -2,7 +2,7 @@
 from app.launch_clock import seconds_since_launch
 from functools import partial
 import uvicorn
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import logging
@@ -37,6 +37,7 @@ from app.server_runtime import resolve_backend_connect_host
 from app.server_runtime import resolve_database_runtime_config
 from app.server_runtime import resolve_local_browser_host
 from app.server_runtime import resolve_main_server_config
+from app.server_runtime import resolve_namespace_directory
 from app.server_runtime import resolve_namespaces_directory
 from app.server_runtime import resolve_vault_bind_host
 from app.server_runtime import resolve_test_mode
@@ -48,7 +49,8 @@ from app.startup_console import make_startup_console
 from app.startup_console import print_audit_namespaces
 from app.startup_console import print_check_passed
 from app.startup_console import print_environment
-from app.deployment_profile import PERSONAL_DEPLOYMENT, resolve_deployment_profile
+from app.deployment_profile import PERSONAL_DEPLOYMENT, SELF_HOSTED_DEPLOYMENT, resolve_deployment_profile
+from app.security.setup_code import pending_setup_code, setup_code_announcement
 from app.startup_console import print_namespace_table
 from app.startup_console import print_ready_in
 from app.startup_console import print_report
@@ -461,7 +463,21 @@ def _print_namespace_bootstrap_results(
         ))
     console = make_startup_console(environ=os.environ)
     print_namespace_table(console, rows=rows)
+    _print_waiting_setup_codes(environ=environ, namespaces=[result.namespace for result in launch_results])
     print_ready_in(console, seconds=seconds_since_launch())
+
+
+def _print_waiting_setup_codes(*, environ: Mapping[str, str], namespaces: list[str]) -> None:
+    """On a person's own server a vault without a password is given one only with its setup code
+    (app/security/setup_code.py). Each vault's server wrote its code when it started, into its
+    log; here it is printed where whoever started MetaList reads it."""
+    if resolve_deployment_profile(environ=environ) != SELF_HOSTED_DEPLOYMENT:
+        return
+    for namespace in namespaces:
+        vault_folder = resolve_namespace_directory(namespace=namespace)
+        code = pending_setup_code(vault_folder)
+        if code is not None:
+            print(setup_code_announcement(vault_folder=vault_folder, code=code), flush=True)
 
 
 def _read_process_state(*, pid: int) -> str | None:

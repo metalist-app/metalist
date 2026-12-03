@@ -4,6 +4,7 @@ import { ApplicationState } from './application-state.js';
 import { HttpRequestError, UserInputRejected, rethrowUnexpectedError } from './expected-errors.js';
 import { settleResult } from './async-result.js';
 import { pageDeployment, setsFirstPasswordAtSignIn } from './deployment-profile.js';
+import { SETUP_CODE_FIELD_ID, SETUP_CODE_HEADER, setupCodeAsSent } from './setup-code.js';
 import { FloatingMessages } from './floating-messages.js';
 /**
  * Authentication module for handling login/logout and password management
@@ -153,10 +154,10 @@ export const Auth = {
             return true;
         }
 
-        // On the hosted service a vault has a password before anything of it is shown.
+        // On a server a vault has a password before anything of it is shown.
         if (setsFirstPasswordAtSignIn(pageDeployment())) {
             if (!this._createsFirstPassword()) {
-                throw new Error('A hosted vault without a password must be served the form that creates one');
+                throw new Error('On a server a vault without a password must be served the form that creates one');
             }
             this.showLoginModal();
             return false;
@@ -170,8 +171,8 @@ export const Auth = {
         return true;
     },
 
-    // Whether the sign-in form is the one that creates a hosted vault's password: the server
-    // renders it so (index.html, data-first-password), and it becomes the sign-in form after.
+    // Whether the sign-in form is the one that creates the vault's password, on a server: the
+    // server renders it so (index.html, data-first-password), and it becomes the sign-in form after.
     _createsFirstPassword() {
         return this._requireElement('login-form').dataset.firstPassword === 'true';
     },
@@ -181,6 +182,9 @@ export const Auth = {
         this._requireElement('login-form').dataset.firstPassword = 'false';
         this._requireElement('login-first-password-note').remove();
         this._requireElement('login-password-confirm').remove();
+        // Only a person's own server asks for one (index.html).
+        const setupCode = document.getElementById(SETUP_CODE_FIELD_ID);
+        if (setupCode !== null) setupCode.remove();
         password.value = '';
         password.placeholder = 'Password';
         password.setAttribute('aria-label', 'Password');
@@ -943,9 +947,11 @@ export const Auth = {
         });
     },
 
-    // A hosted vault's first password (the maintainer, 2026-11-29): typed twice, derived here,
-    // and set through the key route, which signs this window in. Then the vault opens as after
-    // any sign-in.
+    // A vault's first password on a server (hosted: the maintainer, 2026-11-29; a person's own
+    // server: 2026-12-02): typed twice and set through the route this server takes (the key
+    // derived here on the hosted service, the password itself on a person's own server, with
+    // the setup code that server printed). It signs this window in; then the vault opens as
+    // after any sign-in.
     async _createFirstPassword() {
         const passwordInput = this._requireElement('login-password');
         const confirmInput = this._requireElement('login-password-confirm');
@@ -957,6 +963,17 @@ export const Auth = {
         if (confirmInput.value !== password) {
             this.showLoginError('The two passwords don\'t match.');
             return;
+        }
+        const headers = { 'Content-Type': 'application/json', 'X-Metalist-Tab-Id': getRequiredTabId() };
+        const setupCodeInput = document.getElementById(SETUP_CODE_FIELD_ID);
+        if (setupCodeInput !== null) {
+            const setupCode = setupCodeAsSent(setupCodeInput.value);
+            if (setupCode === '') {
+                this.showLoginError('Enter the setup code');
+                setupCodeInput.focus();
+                return;
+            }
+            headers[SETUP_CODE_HEADER] = setupCode;
         }
         this._clearLoginError();
         this._setLoginSubmitBusy(true);
@@ -970,7 +987,7 @@ export const Auth = {
         }
         const response = await fetch(built.value.url, {
             method: built.value.method,
-            headers: { 'Content-Type': 'application/json', 'X-Metalist-Tab-Id': getRequiredTabId() },
+            headers,
             body: JSON.stringify(built.value.body),
         });
         if (!response.ok) {

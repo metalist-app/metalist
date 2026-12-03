@@ -238,7 +238,7 @@ html:has(> body > .login-page[style*="display: flex"]:not(.login-page-covering):
     }
 }
 
-/* Over the two fields that create a hosted vault's password. */
+/* Over the fields that create a vault's password on a server. */
 .login-first-password-note {
     margin: 0 0 12px;
     font-size: 14px;
@@ -247,7 +247,8 @@ html:has(> body > .login-page[style*="display: flex"]:not(.login-page-covering):
     color: rgba(255, 255, 255, 0.7);
 }
 
-.login-form #login-password-confirm {
+.login-form #login-password-confirm,
+.login-form #login-setup-code {
     margin-top: 10px;
 }
 
