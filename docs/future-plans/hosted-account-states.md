@@ -37,12 +37,12 @@ Three notes lean on these states and none defines them:
   - **MetaList knows two conditions only,** everything or read-only: one environment variable read at the vault's start, and the service restarts the container when the state changes, as for the plan limits. Trial, Active and Cancelled look alike to it; Closed never reaches it.
   - **The card's Subscribe button** opens the account pages' address, which the service passes in the environment.
   - **The own-copy command** is `Download Your Own Copy…` (`hosted-own-copy.md`, "Decided 2026-12-03"; built that day for a running vault). The download from a Closed account, whose vault doesn't run, is built straight after read-only mode (the same section, item 6).
-- **Built 2026-12-03: read-only mode** (§3.1). Not built: the download from a Closed account.
+- **Built 2026-12-03: read-only mode** (§3.1), and MetaList's part of the download from a Closed account: `metalist-pack-snapshot` turns one of the service's snapshots into the own-copy archive (`hosted-own-copy.md`, "Packing a snapshot"). The account pages that offer it are the hosted service's.
 - **State changes never touch data.** The vault stays encrypted and unchanged through Trial, Active, Cancelled, Lapsed and Closed.
 
 ### 3.1 Read-only mode, as built (2026-12-03)
 
-**The environment** (`app/services/vault_access.py`; the names are MetaList's proposal, sent to the hosted service that day and not yet answered):
+**The environment** (`app/services/vault_access.py`; the names were agreed with the hosted service that day, which sets both on every hosted start, restarts the container when an account's state changes, and makes the account address work for a signed-out visitor):
 
 - `METALIST_VAULT_ACCESS` is `full` or `read-only`. `METALIST_ACCOUNT_URL` is the address of the account pages (`https://…`).
 - A hosted start without either, or with another value, stops with a message that names the variable. Off hosted both are ignored, as the plan's limits are.

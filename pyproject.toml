@@ -65,6 +65,7 @@ dev = [
 [project.scripts]
 metalist = "main:cli"
 metalist-audit-encryption = "app.encryption_audit:cli"
+metalist-pack-snapshot = "app.services.snapshot_archive:cli"
 
 [tool.mypy]
 # The oldest supported Python, and one platform for every OS, so Windows, macOS and

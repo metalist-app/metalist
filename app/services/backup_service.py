@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from app.utils.byte_sizes import MIB
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from contextlib import closing
 from datetime import datetime, timezone
@@ -501,31 +501,40 @@ def vault_has_password(database_path: Path) -> bool:
     return _detect_encryption_enabled(database_path)
 
 
+def _encryption_enabled_in(connection: sqlite3.Connection) -> bool:
+    table_rows = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('app_settings', 'settings')"
+    ).fetchall()
+    table_names = {str(row[0]) for row in table_rows}
+    settings_table = "app_settings"
+    if settings_table not in table_names:
+        settings_table = "settings"
+    if settings_table not in table_names:
+        return False
+    settings_row = connection.execute(
+        f"SELECT encryption_enabled FROM {settings_table} ORDER BY id ASC LIMIT 1"
+    ).fetchone()
+    if settings_row is None:
+        return False
+    encryption_enabled = settings_row[0]
+    if encryption_enabled not in (0, 1):
+        raise RuntimeError(
+            f"{settings_table}.encryption_enabled must be 0 or 1, got {encryption_enabled!r}"
+        )
+    return bool(encryption_enabled)
+
+
 def _detect_encryption_enabled(database_path: Path) -> bool:
-    connection = sqlite3.connect(str(database_path), check_same_thread=False)
-    try:
-        table_rows = connection.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('app_settings', 'settings')"
-        ).fetchall()
-        table_names = {str(row[0]) for row in table_rows}
-        settings_table = "app_settings"
-        if settings_table not in table_names:
-            settings_table = "settings"
-        if settings_table not in table_names:
-            return False
-        settings_row = connection.execute(
-            f"SELECT encryption_enabled FROM {settings_table} ORDER BY id ASC LIMIT 1"
-        ).fetchone()
-        if settings_row is None:
-            return False
-        encryption_enabled = settings_row[0]
-        if encryption_enabled not in (0, 1):
-            raise RuntimeError(
-                f"{settings_table}.encryption_enabled must be 0 or 1, got {encryption_enabled!r}"
-            )
-        return bool(encryption_enabled)
-    finally:
-        connection.close()
+    with closing(sqlite3.connect(str(database_path), check_same_thread=False)) as connection:
+        return _encryption_enabled_in(connection)
+
+
+def _detect_encryption_enabled_leaving_no_file(database_path: Path) -> bool:
+    """As above for a database that is someone else's to keep (a hosted snapshot's):
+    `immutable`, so SQLite makes no file beside it."""
+    address = f"{database_path.resolve().as_uri()}?mode=ro&immutable=1"
+    with closing(sqlite3.connect(address, uri=True)) as connection:
+        return _encryption_enabled_in(connection)
 
 
 def _build_manifest_file_entry(*, archive_name: str, database_role: str, path: Path) -> dict[str, object]:
@@ -871,6 +880,7 @@ class VaultCopiedForArchive:
     namespace: str
     entries: tuple[tuple[str, str, Path], ...]
     pinned_blob_ids: tuple[str, ...]
+    encryption_enabled: bool
 
 
 def vault_archive_size_bytes(database_path: Path) -> int:
@@ -901,7 +911,35 @@ def copy_vault_for_archive(*, database_path: Path, directory: Path) -> VaultCopi
             *((_DATABASE_ROLE_BLOB, _blob_archive_name(store, blob_id), store.path_of(blob_id)) for blob_id in blob_ids),
         ),
         pinned_blob_ids=tuple(blob_ids),
+        encryption_enabled=_detect_encryption_enabled(_notes_copy_of(snapshot_entries)),
     )
+
+
+def hosted_snapshot_for_archive(
+    *, namespace: str, notes_path: Path, catalog_path: Path, stored_file_paths: Sequence[str], stored_files_folder: Path,
+) -> VaultCopiedForArchive:
+    """A hosted vault's snapshot (hosted_snapshot.py) to be sent as one archive in the backup
+    format: its two databases where they are, and the stored files its manifest names, each
+    under stored_files_folder at the path the manifest gives. Nothing is copied, pinned or
+    changed: the files are the hosted service's. A path that is not a stored file's is refused,
+    since a manifest is read from outside and members are read from the paths it gives."""
+    for path in stored_file_paths:
+        _require_archive_name_of_role(archive_name=path, database_role=_DATABASE_ROLE_BLOB)
+    return VaultCopiedForArchive(
+        namespace=namespace,
+        entries=(
+            (_DATABASE_ROLE_NOTES, notes_path.name, notes_path),
+            (_DATABASE_ROLE_CATALOG, _CATALOG_ARCHIVE_NAME, catalog_path),
+            *((_DATABASE_ROLE_BLOB, path, stored_files_folder / path) for path in stored_file_paths),
+        ),
+        pinned_blob_ids=(),
+        encryption_enabled=_detect_encryption_enabled_leaving_no_file(notes_path),
+    )
+
+
+def archive_filename_of(*, namespace: str, taken_at: datetime) -> str:
+    """The name an archive of a vault taken at that moment has, as a backup's."""
+    return _format_archive_backup_filename(namespace=namespace, now_utc=taken_at)
 
 
 def archive_filename_for_vault(database_path: Path, *, now_utc: datetime) -> str:
@@ -930,7 +968,7 @@ def archive_manifest_member(
     manifest = _manifest_text_of(
         namespace=copied.namespace,
         now_utc=now_utc,
-        encryption_enabled=_detect_encryption_enabled(_notes_copy_of(copied.entries)),
+        encryption_enabled=copied.encryption_enabled,
         files=[
             {"archive_name": member.name, "database_role": role, "size_bytes": member.size, "sha256": member.sha256}
             for role, member in zip(roles, sent, strict=True)

@@ -56,7 +56,7 @@
 - One owner for the search contexts and what followed, all six ideas built by 2026-11-25 (the server owns the contexts, simulation tests, checks before merging, turns, the suites' idle fact, click and key decisions in tested modules); still a proposal: more logic that could move to the server: `docs/future-plans/one-writer-refactoring.md`
 - Future option (several kept AI conversations to choose from, as chatbots' web versions have): `docs/future-plans/ai-conversations.md`
 - Future UI plan (toolbar): `docs/future-plans/PLAN.toolbar.md`
-- Future plan (hosted MetaList: downloading your own copy, the backup reminder): `docs/future-plans/hosted-own-copy.md`
+- Future plan, built on MetaList's side (hosted MetaList: downloading your own copy, the backup reminder, and `metalist-pack-snapshot` for an account whose vault doesn't run): `docs/future-plans/hosted-own-copy.md`
 - Future plan (AI providers, what is left: evals for Claude and Gemini, the demo vault, hosted questions): `docs/future-plans/ai-providers-remaining.md`
 - Future plan (sharing notes as HTML, with ontology fragments, recipes and no code plugins; knowledge packs, provenance, updates and sharing by QR): `docs/future-plans/html-note-sharing.md`
 - Future plan (Obsidian import and export, aliases and image widths mapped both ways): `docs/future-plans/obsidian-import-export.md`; scheduled for launch in `docs/ready-to-build/import-export-launch.md`, with every Obsidian feature mapped into MetaList in `docs/ready-to-build/obsidian-mapping.md`

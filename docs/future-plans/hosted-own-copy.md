@@ -1,6 +1,6 @@
 # Hosted MetaList: Downloading Your Own Copy, and the Backup Reminder
 
-Status: the download and its reminder are built (2026-12-03, "Built 2026-12-03" below); the one-time prompt (§4) and the command that packs a service snapshot (item 6 below) are not. Decided 2026-10-23. Code references below checked against the repo on 2026-10-23. Its open questions were answered 2026-12-03 (next section); where that section and the text below differ, that section holds.
+Status: the download and its reminder are built (2026-12-03, "Built 2026-12-03" below); so are the read-only card that serves as the prompt at a lapse (§4) and the command that packs a service snapshot (item 6; "Packing a snapshot" below). Decided 2026-10-23. Code references below checked against the repo on 2026-10-23. Its open questions were answered 2026-12-03 (next section); where that section and the text below differ, that section holds.
 
 ## Decided 2026-12-03 (the maintainer, as passed on that morning)
 
@@ -29,6 +29,28 @@ On the `hosted` profile only; off it the routes refuse and the menu has neither 
   - **Not measured:** a vault with a very large notes database, and the service's real storage.
   - **The hosted service's other answers (2026-12-03):** its proxy passes the ticket link through with its query string and never caches, buffers or recompresses it, sets no size or time limit on it, and never logs that path's query string; its load balancer's access logs stay off; the work folder in the vault's folder is fine on its storage.
 - **Not tried:** a real browser saving the file (the link was fetched directly), a vault of several gigabytes, and the service's real proxy. Steps: `docs/testing/before-release.md`, "The hosted profile".
+
+## Packing a snapshot (built 2026-12-03)
+
+For an account whose vault doesn't run (Closed, `hosted-account-states.md`): the hosted service turns one of the vault's snapshots into the same archive a running vault sends, and hands that to the person. Item 6 above.
+
+```
+metalist-pack-snapshot --snapshot <folder> --stored-files <folder> > <the download>
+metalist-pack-snapshot --snapshot <folder> --stored-files <folder> --name
+```
+
+- **`--snapshot`** is a finished snapshot as MetaList wrote it (`commit-and-shutdown-protocol.md` §4.1): `manifest.json` and the two databases.
+- **`--stored-files`** is the folder under which the manifest's `stored_files` paths are found (`files/blobs/ab/abcd….mlb`): the vault's own folder, or wherever the service has put the files back. The two can be one folder.
+- **The archive goes to standard output** as it is made: each member's checksum taken on the way, the manifest last, exactly as the own-copy download. Nothing is written anywhere else, and nothing in either folder is changed (the databases are opened so that SQLite makes no file beside them).
+- **`--name`** writes only the name to save it under: `<vault>-<the moment the snapshot was taken>.metalist-backup.tar.gz`. The archive's own date is that moment too.
+- **No key, no password, no vault running, no environment:** it copies what is already encrypted. It is its own command, not part of `metalist`, which loads the whole app and its data folder first (`app/services/snapshot_archive.py`).
+- **What it answers with:** 0, the archive is whole. 3, this snapshot cannot be packed: why is on standard error, one sentence a line, and nothing was written. Anything else: it failed on the way, and what was written has no manifest, so no restore takes it for a copy.
+- **Refused before anything is written (3):** no `manifest.json`; a manifest of another format or without a key it needs; a database that is not there or not the size the manifest says; a snapshot taken with stored files `missing`; stored files the manifest names that are not under `--stored-files` (found with one listing per folder).
+- **Found on the way:** each database's checksum is compared with the snapshot's manifest once it has gone out, so a database changed since the snapshot stops the archive before its manifest. A stored file has no checksum in a snapshot's manifest, so one damaged in the service's storage is not found here: the archive's manifest says what was sent.
+- **A manifest's paths are checked:** a `stored_files` entry that is not a stored file's path is refused, so a manifest can't make the command read another file.
+- **Tried 2026-12-03:** a throwaway hosted vault with two files was stopped; its last snapshot and its stored files were copied elsewhere and the vault's folder deleted, as for a closed account; the command, run with an empty environment, wrote a 23.6 MB archive and changed nothing in either folder; restored into a personal MetaList it opened with the vault's password, both files at the sizes uploaded. With one stored file held back it answered 3 and wrote nothing.
+- **Open:** a snapshot taken with a stored file missing can't be packed at all today, because the restore refuses an archive whose catalog names a file it doesn't hold. Whether such a person should get a copy without that file needs a decision (sent to the maintainer's company, 2026-12-03).
+- **The hosted service's part:** choosing the snapshot, putting its files where the command reads them, and sending its output to the signed-in owner from the account pages.
 
 Vocabulary as in `docs/AI-SUMMARY.md`: users see **vault**; code, APIs and backup archives say **namespace**.
 
