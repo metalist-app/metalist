@@ -28,6 +28,7 @@ from app.models.utils import note_data_to_html
 from app.models.utils import render_note_data_read_only
 from app.services.ai_chat_stream import ChatTurnStream
 from app.services.ai_setup import AI_PROVIDERS
+from app.services.key_exchange_status import FIX_COMMAND, key_exchange_status
 from app.services.ai_setup import AiConnection
 from app.services.ai_setup import AiNotSetUp
 from app.services.ai_setup import AiProvider
@@ -63,6 +64,7 @@ from app.services.agent.menu_actions import MenuResult, menu_action_store
 from app.services.client_state_service import load_client_preferences
 from app.services.note_store import store as note_store
 from app.services.ai_credentials import AiCredentialInputError
+from app.services.ai_credentials import AiCredentialStatus
 from app.services.ai_credentials import ai_credential_store
 from app.services.ai_credentials import validate_ai_api_key
 from app.services.agent.privacy_guard import cloud_privacy_revision
@@ -161,6 +163,10 @@ class AiCredentialRequest(BaseModel):
 class AiCredentialStatusResponse(BaseModel):
     configured: bool
     persistent: bool
+    # Whether what is sent to the provider uses post-quantum key exchange on this install, and
+    # how to fix it when it doesn't (post-quantum-key-exchange.md, section 6).
+    uses_post_quantum: bool
+    fix_command: str
 
 
 class OpenAICostResponse(BaseModel):
@@ -458,6 +464,15 @@ async def list_ai_model_choices(
     return AiModelChoicesResponse(groups=groups)
 
 
+def _credential_status_response(status: AiCredentialStatus) -> AiCredentialStatusResponse:
+    return AiCredentialStatusResponse(
+        configured=status.configured,
+        persistent=status.persistent,
+        uses_post_quantum=key_exchange_status().uses_post_quantum,
+        fix_command=FIX_COMMAND,
+    )
+
+
 # One key slot per provider, per vault (app/services/ai_credentials.py); a provider
 # that is not registered has no route.
 @router.get(
@@ -473,10 +488,7 @@ def get_ai_credential_status(
     response.headers["Cache-Control"] = "no-store"
     session_key = token_service.get_session_key(token)
     status = ai_credential_store(provider).status(token=token, session_key=session_key)
-    return AiCredentialStatusResponse(
-        configured=status.configured,
-        persistent=status.persistent,
-    )
+    return _credential_status_response(status)
 
 
 @router.put(
@@ -505,10 +517,7 @@ def put_ai_credential(
         session_key=session_key,
         api_key=api_key,
     )
-    return AiCredentialStatusResponse(
-        configured=status.configured,
-        persistent=status.persistent,
-    )
+    return _credential_status_response(status)
 
 
 @router.post("/{provider}/credential/check")
@@ -548,10 +557,7 @@ def delete_ai_credential(
     response.headers["Cache-Control"] = "no-store"
     session_key = token_service.get_session_key(token)
     status = ai_credential_store(provider).clear(session_key=session_key)
-    return AiCredentialStatusResponse(
-        configured=status.configured,
-        persistent=status.persistent,
-    )
+    return _credential_status_response(status)
 
 
 @router.post(

@@ -41,7 +41,7 @@ If any of these already exist, leave them, but don't advertise them as supported
 
 **Contents, short:**
 1. **Unsupported, at the top:** `Self-hosting is community-supported. MetaList doesn't provide install help, an official image, or guarantees that an update keeps your setup working. If you want MetaList run for you, use the hosted service.`
-2. **What you need:** a server you keep updated, a domain, TLS terminated at a reverse proxy (Caddy or nginx, for example), and Python 3.11 or newer with `uv`, as for a personal install.
+2. **What you need:** a server you keep updated, a domain, TLS terminated at a reverse proxy (Caddy or nginx, for example), and Python 3.11 or newer with `uv`, as for a personal install (`uv tool install --managed-python metalist`). **Post-quantum key exchange** (added 2026-12-03 from `post-quantum-key-exchange.md` §6): the proxy decides it for every connection it ends, and MetaList can't see that handshake, so the page says the proxy needs OpenSSL 3.5 or later, or its equivalent, offering `X25519MLKEM768` (recent Caddy, or nginx built against OpenSSL 3.5). Outbound calls (an AI provider) are MetaList's own and use its Python: AI Agent Settings and Version Info say when that can't.
 3. **Settings that matter,** each with one line:
    - `METALIST_DEPLOYMENT=self-hosted`
    - `METALIST_DATA_DIRECTORY`

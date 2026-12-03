@@ -1012,6 +1012,8 @@ def test_https_proxy_binding_does_not_require_reverse_dns(monkeypatch) -> None:
     monkeypatch.setattr(socket, "socket", lambda *args: fake_socket)
     monkeypatch.setattr(socket, "getfqdn", _unexpected_reverse_lookup)
     monkeypatch.setattr(main_entrypoint, "_evict_processes_listening_on_port", lambda **kwargs: None)
+    # The stand-in context makes no handshake: the post-quantum check has its own tests.
+    monkeypatch.setattr(main_entrypoint, "_say_when_a_shared_vault_cannot_use_post_quantum", lambda **kwargs: None)
     monkeypatch.setattr(main_entrypoint.ssl, "SSLContext", lambda protocol: SimpleNamespace(
         load_cert_chain=lambda **kwargs: None,
         wrap_socket=lambda sock, **kwargs: sock,
@@ -1074,6 +1076,8 @@ def test_start_https_proxy_server_evicts_port_conflicts_before_bind(monkeypatch)
         lambda *, port: calls.append(("evict", port)),
     )
     monkeypatch.setattr(main_entrypoint, "_HttpsProxyServer", _FakeServer)
+    # The stand-in context makes no handshake: the post-quantum check has its own tests.
+    monkeypatch.setattr(main_entrypoint, "_say_when_a_shared_vault_cannot_use_post_quantum", lambda **kwargs: None)
     monkeypatch.setattr(main_entrypoint.ssl, "SSLContext", _FakeSslContext)
     monkeypatch.setattr(main_entrypoint.threading, "Thread", _FakeThread)
 

@@ -40,6 +40,7 @@ from app.server_runtime import resolve_main_server_config
 from app.server_runtime import resolve_namespace_directory
 from app.server_runtime import resolve_namespaces_directory
 from app.server_runtime import resolve_vault_bind_host
+from app.server_runtime import LOOPBACK_BIND_HOST
 from app.server_runtime import resolve_test_mode
 from app.server_runtime import save_namespace_launch_profile
 from app.db.live_recovery import recover_pending_namespaces
@@ -49,7 +50,8 @@ from app.startup_console import make_startup_console
 from app.startup_console import print_audit_namespaces
 from app.startup_console import print_check_passed
 from app.startup_console import print_environment
-from app.deployment_profile import PERSONAL_DEPLOYMENT, SELF_HOSTED_DEPLOYMENT, resolve_deployment_profile
+from app.deployment_profile import HOSTED_DEPLOYMENT, PERSONAL_DEPLOYMENT, SELF_HOSTED_DEPLOYMENT, resolve_deployment_profile
+from app.services.key_exchange_status import key_exchange_status, listener_uses_post_quantum, shared_vault_warning
 from app.security.setup_code import pending_setup_code, setup_code_announcement
 from app.startup_console import print_namespace_table
 from app.startup_console import print_ready_in
@@ -711,6 +713,16 @@ def _bind_https_proxy_server(*, host: str, https_port: int, handler_class):
         time.sleep(_WAIT_POLL_INTERVAL_SECONDS)
 
 
+def _say_when_a_shared_vault_cannot_use_post_quantum(*, host: str, listener_context: ssl.SSLContext) -> None:
+    """One line at start when other computers can reach this vault and its listener can't use
+    post-quantum key exchange (post-quantum-key-exchange.md, section 3). Never a refusal. Not for
+    a vault on this computer only, and not on the hosted service, whose proxy ends TLS."""
+    if host == LOOPBACK_BIND_HOST or resolve_deployment_profile(environ=os.environ) == HOSTED_DEPLOYMENT:
+        return
+    if not listener_uses_post_quantum(listener_context):
+        print(shared_vault_warning(key_exchange_status().openssl_version), flush=True)
+
+
 def _start_https_proxy_server(
     *,
     host: str,
@@ -732,6 +744,7 @@ def _start_https_proxy_server(
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certfile=ssl_certfile, keyfile=ssl_keyfile)
     server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    _say_when_a_shared_vault_cannot_use_post_quantum(host=host, listener_context=context)
 
     def _run() -> None:
         server.serve_forever()

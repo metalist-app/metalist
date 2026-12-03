@@ -5,6 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from app.services.key_exchange_status import key_exchange_status
 from fastapi import HTTPException, Response
 from pydantic import ValidationError
 
@@ -239,9 +241,11 @@ def test_openai_credential_routes_use_authenticated_session(
         token="auth-token",
     )
 
-    assert status.model_dump() == {"configured": False, "persistent": False}
-    assert saved.model_dump() == {"configured": True, "persistent": False}
-    assert cleared.model_dump() == {"configured": False, "persistent": False}
+    # Every answer also says whether what is sent uses post-quantum key exchange on this install.
+    sends = {"uses_post_quantum": key_exchange_status().uses_post_quantum, "fix_command": "uv tool install --managed-python metalist"}
+    assert status.model_dump() == {"configured": False, "persistent": False, **sends}
+    assert saved.model_dump() == {"configured": True, "persistent": False, **sends}
+    assert cleared.model_dump() == {"configured": False, "persistent": False, **sends}
     assert calls == [
         ("status", {"token": "auth-token", "session_key": "session-key"}),
         (

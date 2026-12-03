@@ -189,6 +189,15 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: `Include Tags` (ticked) and no linked notes box; the printed page shows the tags, and none when the box is unticked.
 
+## Post-quantum key exchange (2026-12-03)
+
+1. **An install that can't:** on a Python with OpenSSL older than 3.5 (the python.org 3.11 or 3.12 installers), start MetaList with a vault shared on the network.
+
+   Expected: at start, one line saying connections from other computers aren't protected against a future quantum computer, naming the OpenSSL version and ending with `uv tool install --managed-python metalist`. Version Info shows `OpenSSL` and `Post-quantum key exchange: No. To fix it, …`. AI Agent Settings, Keys, says "Sent without post-quantum key exchange on this install." A vault that isn't shared prints no line.
+2. **The fix:** `uv tool install --managed-python metalist --force`, then start it again.
+
+   Expected: no startup line; Version Info says `Yes`; no line in AI Agent Settings.
+
 ## The hosted profile (before the hosted service launches, not for a personal release)
 
 1. **A hosted vault in a browser:** start one from an empty folder (`METALIST_DEPLOYMENT=hosted METALIST_NOTE_LIMIT=10 METALIST_FILE_BYTES_LIMIT=1048576 METALIST_DATA_DIRECTORY=<folder> METALIST_SNAPSHOT_DIR=<another folder that exists> METALIST_VAULT_ACCESS=full METALIST_ACCOUNT_URL=https://example.com/account metalist --vault default --port <port>`) and open it. (Without the two limits, the snapshot folder, `METALIST_VAULT_ACCESS` or `METALIST_ACCOUNT_URL` it must refuse to start and say which is missing.)

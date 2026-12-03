@@ -61,9 +61,11 @@ uvx metalist
 
 For a persistent uv tool install:
 ```bash
-uv tool install metalist
+uv tool install --managed-python metalist
 metalist
 ```
+
+`--managed-python` makes uv install MetaList on a Python of its own instead of one already on the computer. uv's Pythons carry OpenSSL 3.5 or later on every system, which connections need for post-quantum key exchange; many Pythons already installed (python.org's 3.11 and 3.12, Ubuntu 24.04's) don't. The in-app updater keeps the Python an install started with, so an existing install changes only by installing again with this command. MetaList says when an install can't: at start for a vault shared on the network, in Version Info, and in AI Agent Settings ([details](docs/ready-to-build/post-quantum-key-exchange.md)).
 
 For a persistent uv installation, you can update from inside MetaList: type **update** in the menu, open **Version Info**, and choose **Update to …** when a newer release is available. Each browser load or refresh asks the server to check PyPI asynchronously. A reminder-style notice links to Version Info the first time a newer version is discovered; the announced version is remembered in that namespace's client preferences. A slow or failed check does not block the app. Version Info can retry a failed check.
 
@@ -207,7 +209,7 @@ For the real user-facing install flow:
 ```bash
 uvx metalist
 # or:
-uv tool install metalist
+uv tool install --managed-python metalist
 metalist
 ```
 

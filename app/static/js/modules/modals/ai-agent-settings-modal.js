@@ -1,3 +1,4 @@
+import { postQuantumLineHtml } from './post-quantum-line.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
 import { rethrowUnexpectedError } from '../expected-errors.js';
 import { BaseModal } from './base-modal.js';
@@ -123,6 +124,7 @@ function renderProviderPanel(state) {
         <div class="ai-settings-tab-panel" role="tabpanel" aria-labelledby="ai-agent-tab-${escapeHtml(state.provider)}">
             ${renderKeyRow(state)}
             ${keyWarning}
+            ${postQuantumLineHtml(state)}
             ${billing}
         </div>`;
 }
@@ -236,6 +238,9 @@ export class AiAgentSettingsModal extends BaseModal {
             isChangingKey: false,
             credentialConfigured: false,
             credentialPersistent: false,
+            // Unknown (null) until the key status answers; then true or false.
+            sendsWithPostQuantum: null,
+            postQuantumFix: '',
         };
     }
 
@@ -531,9 +536,14 @@ export class AiAgentSettingsModal extends BaseModal {
         if (payload.persistent && !payload.configured) {
             throw new Error('A persistent AI key must be configured');
         }
+        if (typeof payload.uses_post_quantum !== 'boolean' || typeof payload.fix_command !== 'string' || payload.fix_command === '') {
+            throw new Error('AI key status missing uses_post_quantum or fix_command');
+        }
         this._setState({
             credentialConfigured: payload.configured,
             credentialPersistent: payload.persistent,
+            sendsWithPostQuantum: payload.uses_post_quantum,
+            postQuantumFix: payload.fix_command,
         });
     }
 

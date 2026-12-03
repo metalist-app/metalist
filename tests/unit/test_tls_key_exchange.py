@@ -9,7 +9,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 import pytest
 
+import main as main_entrypoint
+from app.api.routes import auth as auth_routes
 from app.security import tls_key_exchange
+from app.services import key_exchange_status as status_module
 from app.security.tls_key_exchange import X25519MLKEM768
 
 X25519 = 0x001D
@@ -182,3 +185,72 @@ def test_the_check_opens_no_connection(monkeypatch, tmp_path) -> None:
     client_context = ssl.create_default_context()
     tls_key_exchange.groups_offered_by(client_context)
     tls_key_exchange.group_chosen_by(_listener_context(tmp_path), client_context=client_context)
+
+
+# --- What MetaList says with it (post-quantum-key-exchange.md, sections 3 and 6) ---
+
+
+
+def test_the_listener_check_reads_what_this_install_really_does(tmp_path) -> None:
+    context = _listener_context(tmp_path)
+    expected = tls_key_exchange.group_chosen_by(context, client_context=ssl.create_default_context()) == X25519MLKEM768
+    assert status_module.listener_uses_post_quantum(context) is expected
+    assert status_module.key_exchange_status().openssl_version == ssl.OPENSSL_VERSION
+
+
+def test_the_startup_line_says_why_and_how_to_fix_it() -> None:
+    line = status_module.shared_vault_warning("OpenSSL 3.0.13 30 Jan 2024")
+    assert "not protected against a future quantum computer" in line
+    assert "OpenSSL 3.0.13 30 Jan 2024" in line and "OpenSSL 3.5 or later" in line
+    assert line.endswith("install MetaList again with: uv tool install --managed-python metalist")
+
+
+@pytest.mark.parametrize(("host", "profile", "can", "says"), [
+    ("0.0.0.0", None, False, True),          # shared, and it can't: one line
+    ("0.0.0.0", None, True, False),          # shared, and it can: nothing
+    ("127.0.0.1", None, False, False),       # on this computer only: nothing
+    ("0.0.0.0", "hosted", False, False),     # the hosted service's proxy ends TLS: nothing
+    ("0.0.0.0", "self-hosted", False, True),
+])
+def test_a_shared_vault_that_cannot_says_so_once_at_start(
+    monkeypatch, capsys, tmp_path, host: str, profile: str | None, can: bool, says: bool,
+) -> None:
+    if profile is None:
+        monkeypatch.delenv("METALIST_DEPLOYMENT", raising=False)
+    else:
+        monkeypatch.setenv("METALIST_DEPLOYMENT", profile)
+    monkeypatch.setattr(main_entrypoint, "listener_uses_post_quantum", lambda context: can)
+
+    main_entrypoint._say_when_a_shared_vault_cannot_use_post_quantum(host=host, listener_context=_listener_context(tmp_path))
+
+    printed = capsys.readouterr().out
+    assert ("future quantum computer" in printed) is says
+    assert printed.count("\n") == int(says)
+
+
+@pytest.mark.parametrize(("profile", "authenticated", "shown"), [
+    (None, False, True),            # personal: as the app version, before sign-in too
+    (None, True, True),
+    ("self-hosted", False, False),  # a server: only to someone signed in
+    ("self-hosted", True, True),
+    ("hosted", False, False),
+    ("hosted", True, True),
+])
+def test_version_info_shows_the_two_rows_only_to_someone_signed_in_on_a_server(
+    monkeypatch, profile: str | None, authenticated: bool, shown: bool,
+) -> None:
+    if profile is None:
+        monkeypatch.delenv("METALIST_DEPLOYMENT", raising=False)
+    else:
+        monkeypatch.setenv("METALIST_DEPLOYMENT", profile)
+
+    answered = auth_routes._key_exchange_shown(authenticated=authenticated)
+
+    if not shown:
+        assert answered is None
+        return
+    assert answered == {
+        "openssl_version": ssl.OPENSSL_VERSION,
+        "uses_post_quantum": status_module.key_exchange_status().uses_post_quantum,
+        "fix_command": "uv tool install --managed-python metalist",
+    }

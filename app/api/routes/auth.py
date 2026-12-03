@@ -109,6 +109,7 @@ from app.services.client_state_service import save_client_preferences
 from app.services.client_state_service import save_command_palette_usage
 from app.services.ai_credentials import clear_ai_credential_sessions, reset_ai_credentials
 from app.services.input_errors import InputRejected, NamespaceInputRejected
+from app.services.key_exchange_status import FIX_COMMAND, key_exchange_status
 from app.deployment_profile import (
     asks_setup_code_for_first_password,
     is_hosted,
@@ -980,7 +981,19 @@ def auth_status(
         "edit_locks_revision": edit_locks.revision(view_id=asking_view_id),
         "edit_lock": edit_lock,
         "client_preferences": client_preferences,
+        "key_exchange": _key_exchange_shown(authenticated=token is not None),
     }
+
+
+def _key_exchange_shown(*, authenticated: bool) -> dict[str, object] | None:
+    """Version Info's TLS rows (post-quantum-key-exchange.md, section 6): the OpenSSL version and
+    whether this install's connections use post-quantum key exchange, with how to fix it when
+    they don't. On a server they are told only to someone signed in; before sign-in the route
+    answers as before them (None)."""
+    if not runs_on_the_persons_computer() and not authenticated:
+        return None
+    status = key_exchange_status()
+    return {"openssl_version": status.openssl_version, "uses_post_quantum": status.uses_post_quantum, "fix_command": FIX_COMMAND}
 
 
 @router.get("/client-state", response_model=ClientStateResponse)

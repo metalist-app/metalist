@@ -1,6 +1,6 @@
 # Post-quantum key exchange: connections that a recording can't open later (decided)
 
-**Status:** Decided by the maintainer 2026-12-02. Filed and measured the same day (§2, §6). **Nothing in MetaList needed changing for the key exchange itself** (§2). To build: the warning (§3; the check it rests on is built, the startup line and the Version Info rows are not), the install docs (§4). The questions in §6 were answered 2026-12-02; nothing of the answers is built yet.
+**Status:** Decided by the maintainer 2026-12-02. Filed and measured the same day (§2, §6). **Nothing in MetaList needed changing for the key exchange itself** (§2). **Built 2026-12-03:** the warning (§3: the startup line, Version Info's two rows, AI Agent Settings' line, each saying how to fix it) and the install docs (§4: `README.md` gives `uv tool install --managed-python metalist`; the self-hosting page's outline says what a proxy needs). Not done: the hosted service's own verification (§0), and the self-hosting page itself (`self-hosting-page.md`). Until both, still no "post-quantum" claim anywhere (§0).
 
 ---
 
@@ -54,7 +54,9 @@ Agreed shape (from the decision; details open in §6):
 - **Never refused:** the vault starts and serves as before.
 - **How it's known:** the handshake in memory (§2), run once at start with the listener's own certificate, not a comparison of version numbers. **Built 2026-12-02, used by nothing yet:** `app/security/tls_key_exchange.py` (`groups_offered_by` for what an outbound call offers, `group_chosen_by` for what a listener chooses; `tests/unit/test_tls_key_exchange.py`). It opens no socket. On this Mac it reads `X25519` on the python.org 3.12.3 and `X25519MLKEM768` on Homebrew's 3.11 and 3.14, as measured by hand in §2. A listener held to TLS 1.2 reads as no group at all.
 
-Acceptance checks, to agree before the code:
+**Built 2026-12-03** (`app/services/key_exchange_status.py`; `main.py`, `_say_when_a_shared_vault_cannot_use_post_quantum`; `GET /auth/status` `key_exchange`; `version-info-modal.js`, `keyExchangeRows`; the AI key status's `uses_post_quantum`, `post-quantum-line.js`; `tests/unit/test_tls_key_exchange.py`). The startup line reads the listener's own context; Version Info and AI Agent Settings read what this Python offers when it calls out, the same library. Run under each Python on the maintainer's Mac on 2026-12-03: the python.org 3.12.3 (OpenSSL 3.0.13) reads No for both and prints the line; Homebrew's 3.11.11 and 3.14.7 (OpenSSL 3.6.3) read Yes for both, as in §2.
+
+Acceptance checks, agreed with the decision:
 
 1. A shared vault started on a Python with OpenSSL 3.0 prints one plain line at start saying connections to it aren't protected against a later quantum computer, and that a Python with OpenSSL 3.5 or later fixes it.
 2. The same vault on OpenSSL 3.5 or later prints nothing about it.
@@ -66,8 +68,8 @@ Version Info reads `GET /auth/status`, which answers before sign-in. The OpenSSL
 
 ## 4. To build: the install docs
 
-- **MetaList is installed with `uv tool install metalist`** (`README.md`). uv uses a Python it finds on the computer before one of its own, and the in-app updater keeps the Python the install started with (`app/services/update_preflight.py`, `--python sys._base_executable`). So an install that began on an old python.org Python stays on its OpenSSL through every update.
-- **`uv tool install --managed-python metalist`** makes uv use its own Python (the flag exists in uv 0.11.23, checked here). uv's Pythons carry OpenSSL 3.5 or later on every system (§4.1), so this is the install to recommend. Not built: the README still gives the plain command, and whether to change it is asked with §6's questions.
+- **MetaList was installed with `uv tool install metalist`** (`README.md` until 2026-12-03). uv uses a Python it finds on the computer before one of its own, and the in-app updater keeps the Python the install started with (`app/services/update_preflight.py`, `--python sys._base_executable`). So an install that began on an old python.org Python stays on its OpenSSL through every update.
+- **`uv tool install --managed-python metalist`** makes uv use its own Python (the flag exists in uv 0.11.23, checked here). uv's Pythons carry OpenSSL 3.5 or later on every system (§4.1), so this is the install to recommend. **Built 2026-12-03:** `README.md` gives it, with why.
 - **A release check** that every tested Python carries OpenSSL 3.5 or later can't be added: GitHub's Python 3.11 on Windows and macOS is the python.org 3.11.9 (OpenSSL 3.0.13), and its Linux Pythons are built against Ubuntu 24.04's OpenSSL 3.0 (§4.1). MetaList supports 3.11, so the tests must pass on both kinds; `tests/unit/test_tls_key_exchange.py` does.
 
 ### 4.1 Which Pythons carry OpenSSL 3.5 or later (looked up 2026-12-02)
@@ -98,7 +100,7 @@ From each project's own changelog, build script or package index, opened that da
 
 ## 6. Found when filed, and answered
 
-The five questions below were answered by the maintainer on 2026-12-02 ("Yes, all five", as passed on that afternoon). None of the answers is built yet.
+The five questions below were answered by the maintainer on 2026-12-02 ("Yes, all five", as passed on that afternoon). All five are built (2026-12-03), except the self-hosting page, which is not written yet; its outline carries the proxy's needs.
 
 - **The note this came from was right about the code:** the certificate is RSA-2048 in `app/server_runtime.py`; stored data is AES-256-GCM with an Argon2id key. One correction: TLS is ended by the small HTTPS listener in `main.py`, not by `uvicorn`, which serves plain HTTP behind it.
 - **Outbound calls from a vault that isn't shared.** Note text sent to an AI provider crosses the internet from every install with an AI set up, shared or not. By the rule in §3 such a vault gets no startup line. Version Info would still say No. Is that enough? **Answered:** say it where the AI is set up too. When the handshake check says no, the AI settings carry one line saying that what is sent to the provider doesn't use post-quantum key exchange on this install, and how to fix it. Version Info shows it as well. Still no startup line for a vault that isn't shared.

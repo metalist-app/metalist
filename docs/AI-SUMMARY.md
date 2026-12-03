@@ -194,7 +194,7 @@ python3 -m venv .venv && source .venv/bin/activate
 # published install/run:
 uvx metalist
 # or persistent:
-uv tool install metalist && metalist
+uv tool install --managed-python metalist && metalist
 # or from source:
 # uv pip install .
 # uv pip install -e .[dev] for local development

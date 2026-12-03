@@ -52,6 +52,7 @@ function response(version) {
         version, database_user_version:1, namespace:'test', authenticated:true,
         has_password:false, encryption_enabled:false, cache_ready:true,
         vault_version:null, kdf_algorithm:null, kdf_memory_cost_kib:null, kdf_parallelism:null,
+        key_exchange: {openssl_version: 'OpenSSL 3.0.13 30 Jan 2024', uses_post_quantum: false, fix_command: 'uv tool install --managed-python metalist'},
     })};
 }
 
@@ -97,4 +98,17 @@ test('malformed version information still fails loudly', async t => {
     const pending = h.open();
     h.requests.shift()(response(undefined));
     await assert.rejects(pending, /Version info response missing version/);
+});
+
+test('the TLS rows say whether connections use post-quantum key exchange, and how to fix it when not', async () => {
+    const {keyExchangeRows} = await import('../../app/static/js/modules/modals/version-info-modal.js');
+    const fix = 'uv tool install --managed-python metalist';
+    assert.deepEqual(keyExchangeRows({key_exchange: {openssl_version: 'OpenSSL 3.6.3', uses_post_quantum: true, fix_command: fix}}), [
+        ['OpenSSL', 'OpenSSL 3.6.3'], ['Post-quantum key exchange', 'Yes'],
+    ]);
+    assert.deepEqual(keyExchangeRows({key_exchange: {openssl_version: 'OpenSSL 3.0.13', uses_post_quantum: false, fix_command: fix}})[1],
+        ['Post-quantum key exchange', `No. To fix it, install MetaList again with: ${fix}`]);
+    // A server answers them only to someone signed in.
+    assert.deepEqual(keyExchangeRows({key_exchange: null}), []);
+    assert.throws(() => keyExchangeRows({}), /missing key_exchange/);
 });
