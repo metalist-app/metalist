@@ -309,7 +309,7 @@ def test_create_and_restore_backup_round_trip(tmp_path: Path) -> None:
     _write_counter(database_path, 99)
     assert _read_counter(database_path) == 99
 
-    restore_backup_to_paths(backup_path, database_path)
+    restore_backup_to_paths(backup_path, database_path, accepts_missing_files=False)
     assert _read_counter(database_path) == 7
     assert _sha256_for_path(backup_path) == immutable_backup_hash
 
@@ -364,7 +364,7 @@ def test_restore_detects_any_source_archive_mutation(
     )
 
     with pytest.raises(RuntimeError, match="Restore source was modified"):
-        restore_backup_to_paths(backup_path, database_path)
+        restore_backup_to_paths(backup_path, database_path, accepts_missing_files=False)
 
 
 def test_restore_refuses_to_use_live_database_as_backup_source(tmp_path: Path) -> None:
@@ -372,7 +372,7 @@ def test_restore_refuses_to_use_live_database_as_backup_source(tmp_path: Path) -
     _write_counter(database_path, 7)
 
     with pytest.raises(ValueError, match="source and live database destination must differ"):
-        restore_backup_to_paths(database_path, database_path)
+        restore_backup_to_paths(database_path, database_path, accepts_missing_files=False)
 
 
 def test_restore_archive_into_different_namespace_rewrites_launch_profile(tmp_path: Path) -> None:
@@ -401,6 +401,7 @@ def test_restore_archive_into_different_namespace_rewrites_launch_profile(tmp_pa
         backup_path,
         target_database_path,
         source_namespace="source",
+        accepts_missing_files=False,
     )
 
     assert _read_counter(target_database_path) == 7
@@ -446,7 +447,7 @@ def test_create_and_restore_backup_round_trip_includes_related_file_db(tmp_path:
     assert _read_counter(database_path) == 99
     assert _read_file_ids(file_database_path) == ["file-b"]
 
-    restore_backup_to_paths(backup_path, database_path)
+    restore_backup_to_paths(backup_path, database_path, accepts_missing_files=False)
     assert _read_counter(database_path) == 7
     assert _read_file_ids(file_database_path) == ["file-a"]
 
@@ -474,7 +475,7 @@ def test_create_and_restore_backup_round_trip_ignores_legacy_search_history_side
     assert _read_counter(database_path) == 99
     assert _read_search_history_queries(search_history_database_path) == ["exercise"]
 
-    restore_backup_to_paths(backup_path, database_path)
+    restore_backup_to_paths(backup_path, database_path, accepts_missing_files=False)
     assert _read_counter(database_path) == 7
     assert _read_search_history_queries(search_history_database_path) == ["exercise"]
 
@@ -626,7 +627,7 @@ def test_restore_supports_legacy_backup_format(tmp_path: Path) -> None:
     _write_file_marker(file_database_path, "file-b")
     _write_search_history_marker(search_history_database_path, "exercise")
 
-    restore_backup_to_paths(backup_path, database_path)
+    restore_backup_to_paths(backup_path, database_path, accepts_missing_files=False)
     assert _read_counter(database_path) == 7
     assert _read_file_ids(file_database_path) == ["file-a"]
     assert _read_search_history_queries(search_history_database_path) == ["exercise"]
@@ -671,7 +672,7 @@ def test_restore_rejects_unsupported_future_archive_format_before_writing(tmp_pa
     assert _read_counter(database_path) == 99
 
     with pytest.raises(RuntimeError, match="Unsupported backup format version"):
-        restore_backup_to_paths(backup_path, database_path)
+        restore_backup_to_paths(backup_path, database_path, accepts_missing_files=False)
 
     assert _read_counter(database_path) == 99
 
@@ -734,7 +735,7 @@ def test_a_restore_brings_back_the_files_of_the_backup(tmp_path: Path) -> None:
         connection.execute("DELETE FROM files")
         connection.commit()
 
-    backup_service_module.restore_backup_to_paths(archive, database_path)
+    backup_service_module.restore_backup_to_paths(archive, database_path, accepts_missing_files=False)
 
     assert _catalog_ids(database_path) == {"report"}
     assert store.read_all(stored["report"].blob_id, stored["report"].seal) == b"report bytes"
@@ -750,7 +751,7 @@ def test_a_restore_removes_blobs_only_the_replaced_catalog_named(tmp_path: Path)
         _insert_catalog_file(connection, file_id="later", stored=later)
         connection.commit()
 
-    backup_service_module.restore_backup_to_paths(archive, database_path)
+    backup_service_module.restore_backup_to_paths(archive, database_path, accepts_missing_files=False)
 
     assert _catalog_ids(database_path) == {"report"}
     assert store.contains(stored["report"].blob_id)
@@ -776,7 +777,7 @@ def test_a_failed_restore_leaves_the_vault_with_every_file_it_had(tmp_path: Path
     monkeypatch.setattr(backup_service_module, "_copy_database", fail_on_catalog)
 
     with pytest.raises(OSError, match="injected catalog"):
-        backup_service_module.restore_backup_to_paths(archive, database_path)
+        backup_service_module.restore_backup_to_paths(archive, database_path, accepts_missing_files=False)
 
     assert _catalog_ids(database_path) == {"report", "later"}
     assert store.read_all(later.blob_id, later.seal) == b"added after the backup"
@@ -799,7 +800,7 @@ def test_a_restore_of_an_old_format_backup_waits_to_move_its_files(tmp_path: Pat
         _insert_catalog_file(connection, file_id="stale", stored=stale)
         connection.commit()
 
-    backup_service_module.restore_backup_to_paths(archive, database_path)
+    backup_service_module.restore_backup_to_paths(archive, database_path, accepts_missing_files=False)
 
     assert _read_file_ids(legacy_path) == ["old-file"]
     assert _catalog_ids(database_path) == set()
@@ -829,7 +830,7 @@ def test_a_restore_keeps_the_copy_of_a_blob_already_there(tmp_path: Path) -> Non
     path = blob_store_for_database(database_path).path_of(stored["report"].blob_id)
     before = path.stat().st_mtime_ns
 
-    backup_service_module.restore_backup_to_paths(archive, database_path)
+    backup_service_module.restore_backup_to_paths(archive, database_path, accepts_missing_files=False)
 
     assert path.stat().st_mtime_ns == before
 
@@ -840,7 +841,7 @@ def test_a_restore_refuses_a_blob_that_differs_from_the_one_there(tmp_path: Path
     blob_store_for_database(database_path).path_of(stored["report"].blob_id).write_bytes(b"something else")
 
     with pytest.raises(BlobSealError, match="differs from the backup"):
-        backup_service_module.restore_backup_to_paths(archive, database_path)
+        backup_service_module.restore_backup_to_paths(archive, database_path, accepts_missing_files=False)
 
 
 def test_a_blob_dropped_during_a_backup_stays_until_it_is_written(tmp_path: Path, monkeypatch) -> None:
@@ -944,7 +945,7 @@ def test_a_backup_without_files_is_refused_over_a_vault_with_files(tmp_path: Pat
     _write_counter(database_path, 99)
 
     with pytest.raises(InputRejected, match="no attached files"):
-        restore_backup_to_paths(archive, database_path)
+        restore_backup_to_paths(archive, database_path, accepts_missing_files=False)
 
     assert _read_counter(database_path) == 99
     assert _catalog_ids(database_path) == {"report"}
@@ -962,7 +963,7 @@ def test_a_legacy_backup_without_files_is_refused_over_a_vault_with_files(tmp_pa
     _write_counter(database_path, 99)
 
     with pytest.raises(InputRejected, match="no attached files"):
-        restore_backup_to_paths(backup_path, database_path)
+        restore_backup_to_paths(backup_path, database_path, accepts_missing_files=False)
 
     assert _read_counter(database_path) == 99
     assert blob_store_for_database(database_path).read_all(stored.blob_id, stored.seal) == b"report bytes"
@@ -974,7 +975,7 @@ def test_a_backup_without_files_restores_into_a_vault_without_files(tmp_path: Pa
     archive = _archive_of(database_path, tmp_path)
     _write_counter(database_path, 99)
 
-    restore_backup_to_paths(archive, database_path)
+    restore_backup_to_paths(archive, database_path, accepts_missing_files=False)
 
     assert _read_counter(database_path) == 1
     assert _catalog_ids(database_path) == set()
@@ -991,6 +992,6 @@ def test_a_backup_without_files_restores_over_a_vault_whose_catalog_is_empty(tmp
         connection.commit()
     _write_counter(database_path, 99)
 
-    restore_backup_to_paths(archive, database_path)
+    restore_backup_to_paths(archive, database_path, accepts_missing_files=False)
 
     assert _read_counter(database_path) == 1

@@ -63,7 +63,7 @@ One row per item.
 
 - **A crash before step 3** leaves a blob with no catalog row; the sweep (§7) removes it.
 - **A crash between steps 3 and 4** leaves a catalog row nothing references, which is harmless.
-- **The catalog never points to a missing blob.**
+- **The catalog never points to a missing blob.** A restore keeps this too: it refuses an archive whose catalog names a blob it neither holds nor says it lacks, and drops the rows of those it says it lacks before the catalog is installed (§8).
 - **Editing** (Excalidraw, regenerated previews) writes a **new blob**, repoints `blob_id` and increases `content_revision`. The old blob is deleted from the live folder after the commit. Nothing is ever rewritten in place.
 
 ## 6. Backups
@@ -87,6 +87,7 @@ One row per item.
 - **One file:** one blob, so "restore this attachment from yesterday" becomes possible later.
 - **Markdown exports** read items through the catalog and write the plaintext originals into `attachments/`.
 - The hosted own-copy download uses the same layout as the archive. `docs/future-plans/hosted-own-copy.md` already notes that its layout depends on this decision.
+- **An archive that lacks blobs (built 2026-12-03; `hosted-own-copy.md`, "A copy that lacks a lost file"):** only a hosted vault's own copy and a packed snapshot can, when the service lost a stored file. Its manifest is format 3 and lists them under `missing_files`. The restore tells the person how many files that is and waits for a yes, then installs the catalog without those rows, so a note that embedded a lost file shows a missing reference. An archive with a gap it does not declare is refused. A backup to a folder never lacks a blob: it is not written if one is gone.
 
 ## 9. Migration from today's files database
 
@@ -134,7 +135,7 @@ Where this differs from the sections above, the code is right:
 - **§3 and §4, one seal per blob.** `file_key_wrapped`, real size and `content_hash` are one payload, `blob_seal`, encrypted with the vault key like the row's other fields. Each blob, including a revision of an item, has its own key.
 - **§4, header.** Each blob has its own random nonce prefix, and the whole header is each segment's associated data.
 - **§5, deletion.** A blob in use is pinned and goes when its last reader finishes: Windows refuses to delete an open file, and a backup must find every blob its catalog snapshot names. During a password change or a restore nothing is deleted until the change commits, so a rollback finds every blob. Catalog connections use `synchronous=FULL`, so a blob already deleted cannot come back into the catalog after a power cut.
-- **§6, archive format 2.** A backup holds `files/catalog.db` and one member per blob. A vault not yet moved is backed up in the old format, and older archives still restore: the old files database goes back, the catalog is emptied, and the next migration moves it.
+- **§6, archive formats 2 and 3.** A backup holds `files/catalog.db` and one member per blob (format 2). Format 3 (2026-12-03) is the same with `missing_files` in the manifest, for an own copy that lacks lost blobs (§8); an older MetaList refuses it by its number. A vault not yet moved is backed up in the old format, and older archives still restore: the old files database goes back, the catalog is emptied, and the next migration moves it.
 - **§9.** A vault with no password has no unlock to take its safety backup, so startup takes one first (`back_up_before_passwordless_upgrade`).
 - **Segment size (§10.3):** free to change only by a new format version now that real files use it.
 - **Padding:** sits above the encryption. The real size in the seal cuts every read.

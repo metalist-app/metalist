@@ -85,6 +85,7 @@ def test_another_computer_cannot_restore_into_a_hidden_vault():
     payload = backups_route.BackupRestoreRequest(
         backup_id="folder::thomas::thomas-1.metalist-backup.tar.gz", source="folder",
         backup_filename="thomas-1.metalist-backup.tar.gz", backup_namespace="thomas", target_namespace="thomas",
+        accepts_missing_files=False,
     )
     with pytest.raises(HTTPException) as refusal:
         backups_route.restore_backup.__wrapped__(payload=payload, request=_request_from(WORK_LAPTOP), token="token")

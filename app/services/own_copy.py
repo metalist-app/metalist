@@ -148,6 +148,9 @@ def own_copy_pieces(*, database_path: Path, now_utc: datetime, token: str) -> It
     try:
         with bulk_operation_guard.holding_the_one_writer():
             copied = copy_vault_for_archive(database_path=database_path, directory=download_folder)
+        if copied.missing_files:
+            # The copy goes out without them and says so; the hosted service hears of it here.
+            safe_log.log_event("ERROR", "own_copy.stored_files_missing", count=len(copied.missing_files))
         try:
             def manifest_of(sent: tuple[SentMember, ...]) -> ArchiveMember:
                 return archive_manifest_member(copied, now_utc=now_utc, sent=sent)

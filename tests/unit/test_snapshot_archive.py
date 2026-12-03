@@ -21,8 +21,9 @@ from app.db.file_schema import initialize_file_schema
 from app.db.schema import initialize_schema
 from app.db.snapshot_area import MANIFEST_FILE_NAME
 from app.services import hosted_snapshot
-from app.services.backup_service import _check_archive_would_restore, restore_backup_to_paths
+from app.services.backup_service import _check_archive_would_restore, lost_file_count_of_backup, restore_backup_to_paths
 from app.services.hosted_snapshot import GRACEFUL_STOP, take_snapshot
+from app.services.input_errors import InputRejected
 from app.services.snapshot_archive import (
     EXIT_PACKED,
     EXIT_SNAPSHOT_CANNOT_BE_PACKED,
@@ -34,6 +35,8 @@ from app.services.snapshot_archive import (
 
 TAKEN_AT = datetime(2026, 12, 3, 9, 30, 15, tzinfo=timezone.utc)
 PHOTO = b"photo bytes" * 100_000
+# An archive that says it lacks stored files (backup_service.py).
+INCOMPLETE_FORMAT = 3
 
 
 def _vault(tmp_path: Path, contents: dict[str, bytes]) -> tuple[Path, dict[str, StoredBlob]]:
@@ -119,7 +122,7 @@ def test_a_packed_snapshot_restores_the_vault_as_it_was_when_the_snapshot_was_ta
     # What a person's own MetaList does with it.
     store = blob_store_for_database(database_path)
     store.path_of(stored["photo"].blob_id).unlink()
-    restore_backup_to_paths(saved, database_path)
+    restore_backup_to_paths(saved, database_path, accepts_missing_files=False)
     assert _markers(database_path) == ["Morning run"]
     assert store.read_all(stored["photo"].blob_id, stored["photo"].seal) == PHOTO
     assert store.read_all(stored["report"].blob_id, stored["report"].seal) == b"report bytes"
@@ -211,18 +214,43 @@ def test_a_manifest_this_metalist_does_not_read_is_refused(tmp_path: Path, chang
     assert problems_before_packing(snapshot_folder=snapshot, stored_files_folder=database_path.parent) == (said,)
 
 
-def test_a_snapshot_taken_with_a_stored_file_missing_is_refused(tmp_path: Path) -> None:
-    # Its catalog names a file no archive could hold, and a restore refuses such an archive.
+def test_a_snapshot_taken_with_a_stored_file_missing_is_packed_without_it_and_says_so(tmp_path: Path) -> None:
+    # The maintainer, 2026-12-03: the person gets a copy without the lost file, not a refusal.
     database_path, stored = _vault(tmp_path, {"report": b"report bytes", "photo": PHOTO})
     blob_id = stored["photo"].blob_id
     blob_store_for_database(database_path).path_of(blob_id).unlink()
     snapshot = _snapshot_of(database_path, tmp_path)
 
+    assert problems_before_packing(snapshot_folder=snapshot, stored_files_folder=database_path.parent) == ()
+    saved = _packed(snapshot, database_path.parent, tmp_path)
+
+    with tarfile.open(saved, "r:gz") as archive:
+        manifest = json.loads(archive.extractfile("manifest.json").read())
+    assert manifest["backup_format_version"] == INCOMPLETE_FORMAT
+    assert manifest["missing_files"] == [f"files/blobs/{blob_id[:2]}/{blob_id}.mlb"]
+    assert lost_file_count_of_backup(saved) == 1
+    # What the person's own MetaList does with it: it says so first, then restores the rest.
+    restored = tmp_path / "home" / "fixture" / "fixture.metalist.db"
+    with pytest.raises(InputRejected, match=r"^This copy is missing 1 file\. "):
+        restore_backup_to_paths(saved, restored, accepts_missing_files=False)
+    restore_backup_to_paths(saved, restored, accepts_missing_files=True)
+    assert _markers(restored) == ["Morning run"]
+    with closing(sqlite3.connect(resolve_file_catalog_path(restored))) as connection:
+        assert [row[0] for row in connection.execute("SELECT id FROM files")] == ["report"]
+    store = blob_store_for_database(restored)
+    assert store.read_all(stored["report"].blob_id, stored["report"].seal) == b"report bytes"
+
+
+def test_a_snapshot_that_says_a_file_is_missing_it_does_not_list_is_refused(tmp_path: Path) -> None:
+    database_path, _ = _vault(tmp_path, {"report": b"report bytes"})
+    snapshot = _snapshot_of(database_path, tmp_path)
+    unlisted = "files/blobs/ab/ab000000000000000000000000000000.mlb"
+    _rewrite_manifest(snapshot, {"missing": [unlisted]})
+
     problems = problems_before_packing(snapshot_folder=snapshot, stored_files_folder=database_path.parent)
 
     assert problems == (
-        f"The snapshot was taken with 1 stored file(s) missing (the first: files/blobs/{blob_id[:2]}/{blob_id}.mlb); "
-        "an archive of it would not restore.",
+        f"The snapshot's manifest says 1 file(s) are missing that are not among its stored files (the first: {unlisted}).",
     )
 
 

@@ -41,6 +41,11 @@ chooses and confirms a restore; success is confirmed with OK before reloading.
 Choose File… under its list restores a backup kept anywhere on this computer
 (Downloads, a USB stick): the file joins the list on top, chosen; the backup
 folder setting stays as it is. The file must keep the name MetaList gave it.
+A copy that lacks files (only a hosted vault's own copy can, when the service
+lost one) says so before the restore starts: "This copy is missing 1 file."
+Going on restores everything else; a note that showed a lost file shows
+"Missing reference" where it was. The lost file cannot be brought back from
+that copy.
 Opening this picker neither restores data nor changes backups. Existing backup
 files are immutable recovery artifacts: no rewriting/repackaging/migration of
 historical backups, including after password or schema changes. Restore installs

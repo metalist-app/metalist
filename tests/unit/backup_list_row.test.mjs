@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { backupGroups, backupRow, backupWhenText, backupsWithChosenFile } from '../../app/static/js/modules/modals/backup-list-row.js';
+import {
+    backupGroups, backupRow, backupWhenText, backupsWithChosenFile, missingFilesNotice,
+} from '../../app/static/js/modules/modals/backup-list-row.js';
 
 // Restore From Backup lists each backup by its vault, when it was made, its size and where it
 // is kept (the maintainer, 2026-11-18: it was one long line of the file's name, KB and a
@@ -67,4 +69,11 @@ test('the list is grouped by vault: a chosen file, the open vault, then the othe
 test('an open vault with no backups has no group', () => {
     assert.deepEqual(backupGroups([BACKUP], 'other').map((group) => group.title), ['thomas']);
     assert.deepEqual(backupGroups([], 'thomas'), []);
+});
+
+// A copy that lacks files says so before it is restored (the maintainer, 2026-12-03).
+test('the restore says how many files a copy lacks', () => {
+    assert.equal(missingFilesNotice(1), 'This copy is missing 1 file.');
+    assert.equal(missingFilesNotice(12), 'This copy is missing 12 files.');
+    assert.throws(() => missingFilesNotice(0), /at least one/);
 });

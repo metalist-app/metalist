@@ -162,7 +162,7 @@ Typing `[[` in the note being edited opens a list of notes to reference (agreed 
 - Implementation: `PUT /api2/files/{file_id}/name` (`GET` reads it) → `file_storage.rename_file()` re-encrypts the title column and the metadata's `original_filename` together and refuses a changed extension (`InputRejected`, a polite 400). `file_registry.rename()` updates the cached name and bumps `names_generation()`, which the view render cache keys on; `NoteStore.refresh_search_text_for_notes()` refreshes search for the notes referencing the file. Client: `file-rename-service.js`, `file-rename-modal.js`. Tests: `tests/unit/test_file_renames.py`, `tests/unit/context_menu_registry.test.mjs`, `tests/unit/file_rename_modal.test.mjs`.
 
 ## Failure / Safety Cases
-- Missing or deleted UUID: render a "missing reference" marker (subtly red-tinted).
+- Missing or deleted UUID: render a "missing reference" marker (subtly red-tinted). A file lost by the hosted service before an own copy was made shows this way after that copy is restored (`docs/future-plans/hosted-own-copy.md`, "A copy that lacks a lost file").
 - Circular chain (A -> B -> A): render a "circular reference" marker and stop recursion at that point.
 - Removing every note reference to a file does not delete the file automatically.
 - `Trim Unused Files…` is the explicit cleanup path for unreferenced file rows (the `Trim Reminder` card offers it once unused files add up to 10 MB; it keeps files undo or a paste could bring back: `docs/ui/command-palette.md`).

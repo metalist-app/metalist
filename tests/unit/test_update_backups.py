@@ -55,7 +55,7 @@ def test_restoring_a_pre_update_backup_brings_back_the_vaults_attachments(tmp_pa
     stored = _attach_file(database, file_id="report", content=b"attachment bytes")
 
     [archive] = update_backups.backup_all_namespaces_for_update(namespaces_directory=tmp_path)
-    restore_backup_to_paths(archive, database)
+    restore_backup_to_paths(archive, database, accepts_missing_files=False)
 
     assert blob_store_for_database(database).contains(stored.blob_id)
     assert blob_store_for_database(database).read_all(stored.blob_id, stored.seal) == b"attachment bytes"
@@ -155,7 +155,7 @@ def test_all_namespaces_include_wal_data_settings_files_sounds_and_legacy_sideca
                 assert len(payload) == entry["size_bytes"]
         archive_bytes = archive_path.read_bytes()
         restored = tmp_path / "restore" / "locked.metalist.db"
-        restore_backup_to_paths(archive_path, restored)
+        restore_backup_to_paths(archive_path, restored, accepts_missing_files=False)
         with sqlite3.connect(restored) as notes:
             assert notes.execute("SELECT content, nonce, tag FROM notes").fetchone() == (b"opaque encrypted content from WAL", b"nonce", b"tag")
             assert notes.execute("SELECT vault_metadata FROM app_settings").fetchone() == (b"retained vault metadata",)

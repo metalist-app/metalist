@@ -8,6 +8,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import tarfile
@@ -118,7 +119,7 @@ def test_the_copy_is_named_and_restores_as_a_backup(tmp_path: Path, remembered: 
     _add_marker(database_path, "Written after the copy")
     store = blob_store_for_database(database_path)
     store.path_of(stored["photo"].blob_id).unlink()
-    restore_backup_to_paths(saved, database_path)
+    restore_backup_to_paths(saved, database_path, accepts_missing_files=False)
     assert _markers(database_path) == ["Morning run"]
     assert store.read_all(stored["photo"].blob_id, stored["photo"].seal) == b"photo bytes" * 100_000
     assert store.read_all(stored["report"].blob_id, stored["report"].seal) == b"report bytes"
@@ -147,15 +148,18 @@ def test_the_manifest_is_the_last_member_and_says_what_was_sent(tmp_path: Path, 
 def test_the_download_starts_before_the_stored_files_are_read(tmp_path: Path, remembered: list) -> None:
     database_path, stored = _vault(tmp_path, {"photo": b"photo bytes" * 100_000})
     photo = blob_store_for_database(database_path).path_of(stored["photo"].blob_id)
-    # Out of reach until the download has started: a download that read it first would stop here.
+    # Out of reach until the download has started, an empty file in its place (the download
+    # looks which stored files are there, and sends the copy without one that is not): a
+    # download that read it first would send the empty file.
     elsewhere = tmp_path / "out of reach"
     photo.rename(elsewhere)
+    photo.write_bytes(b"")
     pieces = own_copy_pieces(database_path=database_path, now_utc=NOON, token=SIGNED_IN)
 
     first = next(pieces)
 
     assert first != b""
-    elsewhere.rename(photo)
+    os.replace(elsewhere, photo)
     saved = tmp_path / "saved.metalist-backup.tar.gz"
     saved.write_bytes(first + b"".join(pieces))
     with tarfile.open(saved, mode="r:gz") as archive:

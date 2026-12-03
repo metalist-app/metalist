@@ -29,6 +29,8 @@ from app.services.backup_service import (
     is_backup_filename,
     parse_backup_namespace_from_filename,
     read_backup_launch_profile,
+    lost_file_count_of_backup,
+    require_missing_files_accepted,
     restore_backup_to_paths,
     restore_backup_to_paths_from_namespace,
     vault_has_password,
@@ -165,12 +167,23 @@ class BackupRunResponse(BaseModel):
     results: list[BackupRunDestinationResponse]
 
 
+class BackupRestorePreflightRequest(BaseModel):
+    backup_id: str
+    source: str
+    backup_filename: str
+    backup_namespace: str
+    target_namespace: str
+
+
 class BackupRestoreRequest(BaseModel):
     backup_id: str
     source: str
     backup_filename: str
     backup_namespace: str
     target_namespace: str
+    # The person was told how many files the backup lacks (the preflight's missing_file_count)
+    # and went on. A backup that lacks files is refused without it.
+    accepts_missing_files: bool
 
 
 class BackupRestoreLaunchProfileRequest(BaseModel):
@@ -193,6 +206,8 @@ class BackupRestorePreflightResponse(BaseModel):
     restored_profile: BackupRestoreLaunchProfileResponse | None
     suggested_profile: BackupRestoreLaunchProfileResponse | None
     port_conflicts: list[str]
+    # Files the backup says it lacks (a hosted vault's own copy can; hosted-own-copy.md).
+    missing_file_count: int
 
 
 class BackupRestoreImportRequest(BaseModel):
@@ -204,6 +219,7 @@ class BackupRestoreImportRequest(BaseModel):
     overwrite_existing_target: bool
     target_password: str
     launch_profile: BackupRestoreLaunchProfileRequest
+    accepts_missing_files: bool
 
 
 class BackupRestoreResponse(BaseModel):
@@ -817,11 +833,13 @@ def _restore_import_to_target(
     target_namespace: str,
     launch_profile: BackupLaunchProfile,
     shared_on_network: bool,
+    accepts_missing_files: bool,
 ) -> None:
     restore_backup_to_paths_from_namespace(
         backup_path,
         target_database_path,
         source_namespace=backup_namespace,
+        accepts_missing_files=accepts_missing_files,
     )
     save_namespace_launch_profile(
         namespace=target_namespace,
@@ -1051,7 +1069,7 @@ def run_backup(
 @router.post("/restore/preflight", response_model=BackupRestorePreflightResponse)
 @transactional_route
 def restore_backup_preflight(
-    payload: BackupRestoreRequest,
+    payload: BackupRestorePreflightRequest,
     request: Request,
     token: Annotated[str, Depends(_require_auth)],
 ):
@@ -1098,6 +1116,7 @@ def restore_backup_preflight(
         restored_profile=_response_profile_from_backup_profile(profile=restored_profile),
         suggested_profile=suggested_profile,
         port_conflicts=port_conflicts,
+        missing_file_count=lost_file_count_of_backup(backup_path),
     )
 
 
@@ -1125,6 +1144,8 @@ def restore_backup(
         source=payload.source, backup_id=payload.backup_id, backup_filename=payload.backup_filename,
         backup_namespace=backup_namespace, token=token,
     )
+    # Before a vault is stopped for it.
+    require_missing_files_accepted(backup_path, accepts_missing_files=payload.accepts_missing_files)
     target_exists = _restore_target_exists(target_namespace=target_namespace)
     launch_profile = _resolve_same_name_restore_launch_profile(
         backup_path=backup_path,
@@ -1135,7 +1156,9 @@ def restore_backup(
     if target_namespace == ACTIVE_NAMESPACE:
         maintenance_service.enter_maintenance("Restoring backup")
         try:
-            restore_backup_to_paths(backup_path, target_database_path)
+            restore_backup_to_paths(
+                backup_path, target_database_path, accepts_missing_files=payload.accepts_missing_files,
+            )
             save_namespace_launch_profile(
                 namespace=target_namespace,
                 port=launch_profile.port,
@@ -1151,7 +1174,7 @@ def restore_backup(
         open_namespace_suggested = False
     else:
         stop_namespace_for_restore(namespace=target_namespace)
-        restore_backup_to_paths(backup_path, target_database_path)
+        restore_backup_to_paths(backup_path, target_database_path, accepts_missing_files=payload.accepts_missing_files)
         save_namespace_launch_profile(
             namespace=target_namespace,
             port=launch_profile.port,
@@ -1201,6 +1224,8 @@ def import_backup(
         source=payload.source, backup_id=payload.backup_id, backup_filename=payload.backup_filename,
         backup_namespace=backup_namespace, token=token,
     )
+    # Before a vault is stopped for it.
+    require_missing_files_accepted(backup_path, accepts_missing_files=payload.accepts_missing_files)
 
     if target_exists:
         launch_profile = _required_existing_target_launch_profile(
@@ -1229,6 +1254,7 @@ def import_backup(
                 target_namespace=target_namespace,
                 launch_profile=launch_profile,
                 shared_on_network=shared_on_network,
+                accepts_missing_files=payload.accepts_missing_files,
             )
             _reset_runtime_state_after_restore()
         finally:
@@ -1243,6 +1269,7 @@ def import_backup(
             target_namespace=target_namespace,
             launch_profile=launch_profile,
             shared_on_network=shared_on_network,
+            accepts_missing_files=payload.accepts_missing_files,
         )
 
     return BackupRestoreResponse(

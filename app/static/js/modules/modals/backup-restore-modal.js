@@ -9,7 +9,9 @@ import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context
 import { buildSessionHeaders } from '../session-auth.js';
 import { settleResult } from '../async-result.js';
 import { escapeHtml } from '../html-escape.js';
-import { SOURCE_CHOSEN_FILE, backupGroups, backupRow, backupsWithChosenFile } from './backup-list-row.js';
+import {
+    MISSING_FILES_DETAIL, SOURCE_CHOSEN_FILE, backupGroups, backupRow, backupsWithChosenFile, missingFilesNotice,
+} from './backup-list-row.js';
 import { actionRowHtml } from './action-row.js';
 import { failureFieldId, showErrorDialogFor } from './error-dialog.js';
 import { FloatingMessages } from '../floating-messages.js';
@@ -370,10 +372,18 @@ export class BackupRestoreModal extends BaseModal {
                     <p><strong>Warning:</strong> this restore overwrites the target vault.</p>
                 </div>
             ` : '';
+            // A copy that lacks files says so before it is restored (hosted-own-copy.md).
+            const missingFilesHtml = preflight.missing_file_count > 0 ? `
+                <div class="namespace-delete-warning backup-restore-danger-warning" id="backup-missing-files-notice"
+                    title="${escapeHtml(MISSING_FILES_DETAIL)}">
+                    <p>${escapeHtml(missingFilesNotice(preflight.missing_file_count))}</p>
+                </div>
+            ` : '';
             modalElement.innerHTML = `
                 <div class="modal-content backup-restore-modal-content">
                     <h3>${isImport ? 'Import Backup' : 'Restore From Backup'}</h3>
                     ${confirmationSummaryHtml}
+                    ${missingFilesHtml}
                     ${sameNamespaceWarningHtml}
                     ${overwriteWarningHtml}
 
@@ -832,6 +842,9 @@ ${backupListHtml}
         if (!preflight || typeof preflight !== 'object') {
             throw new Error('Restore preflight response missing body');
         }
+        if (!Number.isInteger(preflight.missing_file_count)) {
+            throw new Error('Restore preflight missing missing_file_count');
+        }
         const sameNamespace = preflight.same_namespace === true;
         let importLaunchProfile = null;
         if (!sameNamespace) {
@@ -859,6 +872,9 @@ ${backupListHtml}
         if (typeof preflight.target_is_active !== 'boolean') {
             throw new Error('Restore preflight missing target_is_active');
         }
+        if (!Number.isInteger(preflight.missing_file_count)) {
+            throw new Error('Restore preflight missing missing_file_count');
+        }
         const targetIsActive = preflight.target_is_active;
         const targetExists = preflight.target_exists === true;
         if (!sameNamespace && targetExists) {
@@ -881,7 +897,11 @@ ${backupListHtml}
         this.renderModalContent();
         this._showProgress('Restoring backup…');
 
-        const basePayload = this._buildRestoreBasePayload(selection.selectedBackup, selection.targetNamespace);
+        const basePayload = {
+            ...this._buildRestoreBasePayload(selection.selectedBackup, selection.targetNamespace),
+            // The confirmation said how many files the copy lacks; the server refuses one without this.
+            accepts_missing_files: preflight.missing_file_count > 0,
+        };
         if (targetIsActive) {
             this._markRestoreTransitionActive();
         }

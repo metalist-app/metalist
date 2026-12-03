@@ -16,6 +16,10 @@ copy can be downloaded in every account state. So the service runs this on one o
   anywhere else, and nothing in either folder is changed: no key is needed, and none is read.
 - `--name` writes nothing but the name to save the archive under, as a backup's, with the
   moment the snapshot was taken.
+- A snapshot taken with stored files missing (its manifest's `missing`) is packed without
+  them, and the archive's manifest says which it lacks (the maintainer, 2026-12-03: the person
+  gets a copy without the lost file, not a refusal). The restore tells the person how many
+  before it starts. A stored file the snapshot does not list as missing must be there.
 
 What it answers with:
 - 0: the archive is whole.
@@ -116,6 +120,11 @@ def _snapshot_in(snapshot_folder: Path) -> _Snapshot:
     )
 
 
+def _stored_files_to_send(snapshot: _Snapshot) -> tuple[str, ...]:
+    """The stored files the snapshot was taken with: all it names, less those it found missing."""
+    return tuple(path for path in snapshot.stored_files if path not in snapshot.missing)
+
+
 def _blob_id_of(stored_file_path: str) -> str:
     return Path(stored_file_path).name.removesuffix(BLOB_FILE_SUFFIX)
 
@@ -152,13 +161,15 @@ def problems_before_packing(*, snapshot_folder: Path, stored_files_folder: Path)
             found.append(
                 f"The snapshot's {database.path} is {path.stat().st_size} bytes, not the {database.size} its manifest says."
             )
-    if snapshot.missing:
+    not_listed = [path for path in snapshot.missing if path not in snapshot.stored_files]
+    if not_listed:
         found.append(
-            f"The snapshot was taken with {len(snapshot.missing)} stored file(s) missing "
-            f"(the first: {snapshot.missing[0]}); an archive of it would not restore."
+            f"The snapshot's manifest says {len(not_listed)} file(s) are missing that are not among its "
+            f"stored files (the first: {not_listed[0]})."
         )
     store = BlobStore(stored_files_folder / FILES_DIRECTORY_NAME / BLOBS_DIRECTORY_NAME)
-    not_there = store.absent([_blob_id_of(path) for path in snapshot.stored_files if path not in snapshot.missing])
+    # Those the snapshot was taken without are left out of the archive, which says so.
+    not_there = store.absent([_blob_id_of(path) for path in _stored_files_to_send(snapshot)])
     if not_there:
         found.append(
             f"{len(not_there)} stored file(s) the snapshot names are not under {stored_files_folder} "
@@ -192,7 +203,8 @@ def packed_snapshot_pieces(*, snapshot_folder: Path, stored_files_folder: Path) 
         namespace=snapshot.vault,
         notes_path=snapshot_folder / snapshot.notes.path,
         catalog_path=snapshot_folder / snapshot.catalog.path,
-        stored_file_paths=snapshot.stored_files,
+        stored_file_paths=_stored_files_to_send(snapshot),
+        missing_file_paths=snapshot.missing,
         stored_files_folder=stored_files_folder,
     )
 
