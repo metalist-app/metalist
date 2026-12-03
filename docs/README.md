@@ -80,7 +80,7 @@
 - File storage (one encrypted file per stored item, with a catalog; files of any size): `docs/design/file-storage.md`
 - Future plan, after streaming (uploads in pieces that resume after a dropped connection): `docs/future-plans/resumable-uploads.md`
 - Moved 2026-11-29 to the hosted service's repository (free hosted accounts granted by the operator; `metalist-hosted`, `docs/plans/free-accounts.md`); a pointer and what MetaList keeps: `docs/future-plans/free-accounts.md`
-- Future plan (hosted account states: trial, active, cancelled, lapsed and read-only, closed, deleted): `docs/future-plans/hosted-account-states.md`
+- Future plan (hosted account states: trial, active, cancelled, lapsed and read-only, closed, deleted; read-only mode is built, §3.1): `docs/future-plans/hosted-account-states.md`
 - Future plan, before hosted (the browser derives the vault key from the password and sends only the key; the password never leaves the device): `docs/future-plans/browser-derives-vault-key.md`
 - Future plan (backups to S3-compatible storage, uploaded by MetaList itself; manual or automatic): `docs/future-plans/backups-s3.md`
 - Built on MetaList's side (nothing shown as Saved is ever lost: the autosave, the save when the page is hidden, the close warning, change IDs and revisions; on the hosted service, commits that wait for storage, the snapshots for its uploader, the snapshot at a stop, and a restarting vault shown as a lost connection; the hosted service's own tests are still to run): `docs/ready-to-build/commit-and-shutdown-protocol.md`

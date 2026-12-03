@@ -1,6 +1,6 @@
 # Hosted account states
 
-**Status:** Future plan. Written 2026-11-06 at the maintainer's request: read-only mode is app work, so the states are written down here, while the control plane that decides them gets a repository of its own, public and separate from MetaList (`free-accounts.md` §8, changed 2026-11-28 from private). Periods marked *proposed* are for the maintainer to set.
+**Status:** Future plan; read-only mode built 2026-12-03 (§3.1). Written 2026-11-06 at the maintainer's request: read-only mode is app work, so the states are written down here, while the control plane that decides them gets a repository of its own, public and separate from MetaList (`free-accounts.md` §8, changed 2026-11-28 from private). Periods marked *proposed* are for the maintainer to set.
 
 Vocabulary as in `docs/AI-SUMMARY.md`: users see **vault**; code, APIs and backup archives say **namespace**. Names match `hosted-own-copy.md` ("trial, active, lapsed, cancelled during the grace period").
 
@@ -33,11 +33,48 @@ Three notes lean on these states and none defines them:
 - **The state comes from the deployment,** in the `hosted` profile (`docs/ready-to-build/deployment-profiles.md`): the control plane sets it and the app reads it. Never a user setting, as hosted mode itself (`hosted-own-copy.md`, invariant 6).
 - **The server enforces read-only.** In Lapsed every write route refuses with a polite rejection (as `InputRejected`); hiding controls is not enough, as with hosted backup folders (`hosted-own-copy.md`, "Problems", 3).
 - **The screen:** editing controls dim and inapplicable menu items are hidden; one floating card says the vault is read-only, with Subscribe and Download Your Own Copy. Minimal text.
-- **Decided 2026-12-03 (the maintainer, as passed on that morning; not built):**
-  - **MetaList knows two conditions only,** everything or read-only: one environment variable read at the vault's start, and the service restarts the container when the state changes, as for the plan limits. Trial, Active and Cancelled look alike to it; Closed never reaches it. The variable's name is to be agreed with the hosted service.
+- **Decided 2026-12-03 (the maintainer, as passed on that morning):**
+  - **MetaList knows two conditions only,** everything or read-only: one environment variable read at the vault's start, and the service restarts the container when the state changes, as for the plan limits. Trial, Active and Cancelled look alike to it; Closed never reaches it.
   - **The card's Subscribe button** opens the account pages' address, which the service passes in the environment.
   - **The own-copy command** is `Download Your Own Copy…` (`hosted-own-copy.md`, "Decided 2026-12-03"; built that day for a running vault). The download from a Closed account, whose vault doesn't run, is built straight after read-only mode (the same section, item 6).
+- **Built 2026-12-03: read-only mode** (§3.1). Not built: the download from a Closed account.
 - **State changes never touch data.** The vault stays encrypted and unchanged through Trial, Active, Cancelled, Lapsed and Closed.
+
+### 3.1 Read-only mode, as built (2026-12-03)
+
+**The environment** (`app/services/vault_access.py`; the names are MetaList's proposal, sent to the hosted service that day and not yet answered):
+
+- `METALIST_VAULT_ACCESS` is `full` or `read-only`. `METALIST_ACCOUNT_URL` is the address of the account pages (`https://…`).
+- A hosted start without either, or with another value, stops with a message that names the variable. Off hosted both are ignored, as the plan's limits are.
+- Both are read at the start, so the service restarts the container when the account's state changes.
+
+**The server** refuses by default. Every route that changes anything already goes through one decorator (`transactional_route`, `app/api/transactions.py`); in a read-only vault it refuses before the route runs, with "This vault is read-only. Subscribe to make changes." (`VaultReadOnly`, an `InputRejected`: a `400` the page shows as a calm banner). A route stays open only when it is marked `@works_in_read_only_vault`, so a new route is refused until someone decides otherwise.
+
+- **Open:** signing in and out, Lock and unlock, changing the password, the session timeout, preferences, tab and view state (sort, filters, scroll, which notes are folded), the folder tree shown or hidden and a folder chosen in it, search and its suggestions, export, the own-copy ticket, the AI chat and its settings, link titles and site icons (a cache, not the person's notes), problem reports.
+- **Refused:** every edit of a note, its tags, its files and its order; uploads; imports; Trim Unused Files; tag rules; reminders (the page doesn't start them, and their routes refuse); creating, renaming and deleting virtual folders; Undo and Redo; accepting or rejecting AI-proposed tags.
+- **The list is pinned:** `tests/unit/test_read_only_vault.py` holds the 68 routes that stay open, read from the real app, so opening one more is a change someone makes on purpose.
+- **Outside a route's own transaction** two places change notes and ask too: `apply_bulk_proposals`, and an AI tagging run (`TaggingRun.validate_current`), which answers in the chat that no tags were proposed or changed and calls no model.
+- **Folding a note counts as reading,** although the fold is saved on the note: it changes nothing a person wrote, and a vault that can't be folded can't be read.
+- Restore and the folder backups were already refused on hosted (`deployment-profiles.md`).
+
+**The page** (`read-only-vault.js`, `deployment-profile.js`: `isVaultReadOnly()`, told through `#deployment-profile`):
+
+| The person does | What happens |
+|---|---|
+| Opens the vault | A card at the bottom right: "This vault is read-only.", **Subscribe**, **Download Your Own Copy…**, and × |
+| Presses × | The card hides until the page is opened again, or until the next attempted edit |
+| Clicks in a note's text, or its window's edit control | Nothing starts; the card comes back if it was hidden |
+| Presses Enter for a new note, or the phone's ＋ | No note; the card comes back. The ＋ is dimmed |
+| Drags a note | The drag doesn't start |
+| Drops a file or a link on the page | Refused; the card comes back |
+| Opens a menu | What would change the vault is left out (the command menu: `CHANGING_COMMANDS`; right-click menus: `context-menu/read-only-items.js`). A menu left with nothing doesn't open |
+| Folds, searches, sorts, filters, switches tabs, exports, prints, downloads their own copy, changes the password or a setting, asks the AI | Works as always |
+| Anything else that would change the vault (Undo by keyboard, for one) | The server refuses, and the banner says "This vault is read-only. Subscribe to make changes." |
+
+- **The card at each opening is the own-copy prompt for a lapse** (`hosted-own-copy.md` §4). The prompts at cancelling and at deleting the account belong to the account pages, where those happen.
+- **Tried 2026-12-03** in a throwaway hosted vault: each row above; a start without `METALIST_VAULT_ACCESS` stops; an own copy downloaded from the read-only vault (a `.tar.gz` with its manifest and both databases); the card on one line at desktop width and inside the screen at phone width; put back to `full`, the vault was as it had been and took an edit ("Done when" 3, for Lapsed).
+- **Not tried:** a real phone; a restore of a copy downloaded from a read-only vault (the archive is made by the same code as from any hosted vault, whose restore was tried, `hosted-own-copy.md`).
+- **Open:** whether the Reminders dialog and Edit Tag Relationships… should open for reading in a read-only vault (today both are left out, since each exists to change something).
 
 ## 4. Invariants
 

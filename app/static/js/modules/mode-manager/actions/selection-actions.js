@@ -17,6 +17,8 @@ import {
     recordNoteInteractionIfNew,
 } from '../services/search-interaction-service.js';
 import { KeptWhileDisconnected } from '../../expected-errors.js';
+import { isVaultReadOnly } from '../../deployment-profile.js';
+import { ReadOnlyVault } from '../../read-only-vault.js';
 
 function getNoteElementIfPresent(noteId) {
     if (typeof noteId !== 'string' || noteId.length === 0) {
@@ -73,6 +75,11 @@ export function actionEditTakenOverNote(noteId, options) {
 export async function actionSelectNote(noteId, options) {
     if (options === null || typeof options !== 'object') {
         throw new Error('actionSelectNote requires options object');
+    }
+    // A read-only vault's notes are not edited: the click is answered by its card (read-only-vault.js).
+    if (isVaultReadOnly()) {
+        ReadOnlyVault.show();
+        return;
     }
     // A root another view edits: taken over, then edited here once the other view lets go (multi-view step 4).
     if (takeOverInsteadOfEditing(noteId, () => actionEditTakenOverNote(noteId, options))) {

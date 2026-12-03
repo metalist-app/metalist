@@ -89,7 +89,7 @@ from app.api.note_requests import (
     PasteSiblingEndpointRequest,
     PasteChildEndpointRequest,
 )
-from app.api.transactions import one_step_read_route, read_only_route, serialized_read_route, transactional_route
+from app.api.transactions import one_step_read_route, read_only_route, serialized_read_route, transactional_route, works_in_read_only_vault
 from app.services.sync import touch_client
 from app.services.edit_previews import edit_preview_at_caret, format_preview_html
 from app.services.file_filter_types import list_file_filter_kinds
@@ -239,6 +239,7 @@ class LinkTitlePrefetchRequest(BaseModel):
 
 @router.post("/notes/link-titles/prefetch")
 @transactional_route
+@works_in_read_only_vault
 def prefetch_link_titles(request: Request, draft: LinkTitlePrefetchRequest) -> dict[str, str]:
     require_request_auth_token(request)
     return CmdPrefetchLinkTitles(content=draft.content, tags=draft.tags).execute()
@@ -253,6 +254,7 @@ def link_title_retry_progress(request: Request) -> dict[str, object]:
 
 @router.post("/notes/link-titles/retry")
 @transactional_route
+@works_in_read_only_vault
 def start_link_title_retry_route(request: Request) -> dict[str, object]:
     require_request_auth_token(request)
     return start_link_title_retry()
@@ -260,6 +262,7 @@ def start_link_title_retry_route(request: Request) -> dict[str, object]:
 
 @router.post("/notes/link-titles/retry/stop")
 @transactional_route
+@works_in_read_only_vault
 def stop_link_title_retry_route(request: Request) -> dict[str, object]:
     require_request_auth_token(request)
     return stop_link_title_retry()
@@ -381,6 +384,7 @@ def _revision_of_edited(note_id: str | None) -> int | None:
 
 @router.post("/notes/view")
 @transactional_route
+@works_in_read_only_vault
 def view_diff(payload: ViewDiffRequest):
     # Strict: require keys, let FastAPI raise if invalid
     client_id = payload["clientId"]
@@ -585,6 +589,7 @@ def take_over_editing(payload: TakeOverEditingRequest, view_id: ViewId) -> Dict[
 
 @router.post("/notes/tab-state/search")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_search(payload: UpdateTabSearchRequest, view_id: ViewId) -> Dict[str, object]:
     """The search of a tab is now this, as its view typed or chose it. While another view types
     that search it is refused, said calmly as rejected input (multi-view step 4)."""
@@ -593,6 +598,7 @@ def update_tab_search(payload: UpdateTabSearchRequest, view_id: ViewId) -> Dict[
 
 @router.post("/notes/tab-state/shown")
 @transactional_route
+@works_in_read_only_vault
 def show_tab(payload: ShowTabRequest, view_id: ViewId) -> Dict[str, object]:
     """This view now shows this tab, as it switched to or opened it."""
     return tab_state_store.show_tab(view_id=view_id, tab_id=payload["tabId"])
@@ -600,6 +606,7 @@ def show_tab(payload: ShowTabRequest, view_id: ViewId) -> Dict[str, object]:
 
 @router.post("/notes/tab-state/move")
 @transactional_route
+@works_in_read_only_vault
 def move_tab(payload: MoveTabRequest, view_id: ViewId) -> Dict[str, object]:
     """This tab now sits where the other was, as its view dragged it."""
     return tab_state_store.move_tab(view_id=view_id, tab_id=payload["tabId"], to_tab_id=payload["toTabId"])
@@ -607,6 +614,7 @@ def move_tab(payload: MoveTabRequest, view_id: ViewId) -> Dict[str, object]:
 
 @router.post("/notes/tab-state/reference-page")
 @transactional_route
+@works_in_read_only_vault
 def set_reference_page(payload: SetReferencePageRequest, view_id: ViewId) -> Dict[str, object]:
     """This tab of the view is a reference page showing this, opened from that tab."""
     return tab_state_store.set_reference_page(
@@ -618,6 +626,7 @@ def set_reference_page(payload: SetReferencePageRequest, view_id: ViewId) -> Dic
 
 @router.post("/notes/tab-state/scroll")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_scroll(payload: UpdateTabScrollRequest, view_id: ViewId) -> Dict[str, object]:
     """This view's scroll in a tab is now this, as it scrolled there."""
     scroll: Dict[str, object] = {"scrollY": payload["scrollY"], "anchorRootId": payload["anchorRootId"], "scrollAnchor": payload["scrollAnchor"]}
@@ -628,6 +637,7 @@ def update_tab_scroll(payload: UpdateTabScrollRequest, view_id: ViewId) -> Dict[
 
 @router.post("/notes/tab-state/sort-mode")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_sort_mode(payload: UpdateTabSortModeRequest, view_id: ViewId) -> Dict[str, object]:
     if "tabId" not in payload:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="tabId is required")
@@ -655,6 +665,7 @@ def update_tab_sort_mode(payload: UpdateTabSortModeRequest, view_id: ViewId) -> 
 
 @router.post("/notes/tab-state/date-filter")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_date_filter(payload: UpdateTabDateFilterRequest, view_id: ViewId) -> Dict[str, object]:
     """Set or clear a tab's date range filter (root_date_filter.py). A range that is
     not one (its start after its end, say) is answered as rejected input."""
@@ -672,6 +683,7 @@ def update_tab_date_filter(payload: UpdateTabDateFilterRequest, view_id: ViewId)
 
 @router.post("/notes/tab-state/file-filter")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_file_filter(payload: UpdateTabFileFilterRequest, view_id: ViewId) -> Dict[str, object]:
     """Set or clear a tab's Files filter (file_kinds.py)."""
     file_filter: str | None = None
@@ -685,6 +697,7 @@ def update_tab_file_filter(payload: UpdateTabFileFilterRequest, view_id: ViewId)
 
 @router.post("/notes/tab-state/untagged-view")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_untagged_view(payload: UpdateTabUntaggedViewRequest, view_id: ViewId) -> Dict[str, object]:
     """Show a tab's untagged notes, or its search again."""
     response = tab_state_store.set_untagged_view(view_id=view_id, tab_id=payload["tabId"], is_untagged_view=payload["isUntaggedView"])
@@ -695,6 +708,7 @@ def update_tab_untagged_view(payload: UpdateTabUntaggedViewRequest, view_id: Vie
 
 @router.post("/notes/tab-state/search-context-for-search")
 @transactional_route
+@works_in_read_only_vault
 def search_context_for_search(payload: SearchContextForSearchRequest, view_id: ViewId) -> Dict[str, object]:
     """The search context a search link switches to: the one with the same terms, else none
     (found false), and the browser opens a new one (docs/design/search-links.md §3)."""
@@ -704,6 +718,7 @@ def search_context_for_search(payload: SearchContextForSearchRequest, view_id: V
 
 @router.post("/notes/tab-state/new-tab")
 @transactional_route
+@works_in_read_only_vault
 def create_new_tab(payload: CreateNewTabRequest, view_id: ViewId) -> Dict[str, object]:
     if "copyFromTabId" not in payload:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="copyFromTabId is required")
@@ -730,6 +745,7 @@ def create_new_tab(payload: CreateNewTabRequest, view_id: ViewId) -> Dict[str, o
 
 @router.post("/notes/tab-state/delete-tab")
 @transactional_route
+@works_in_read_only_vault
 def delete_tab(payload: DeleteTabRequest, view_id: ViewId) -> Dict[str, object]:
     if "tabId" not in payload:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="tabId is required")
@@ -864,6 +880,7 @@ def _property_suggestions_response(suggestions: list[PropertySuggestion], *, per
 
 @router.post("/notes/prioritize-tag-suggestions")
 @transactional_route
+@works_in_read_only_vault
 def prioritize_tag_suggestions(payload: PrioritizeTagSuggestionsRequest) -> Dict[str, object]:
     query = payload["query"]
     search_query = payload["search_query"]
@@ -886,6 +903,7 @@ def prioritize_tag_suggestions(payload: PrioritizeTagSuggestionsRequest) -> Dict
 
 @router.post("/notes/tag-interactions")
 @transactional_route
+@works_in_read_only_vault
 def tag_interactions(request: Request, payload: TagInteractionsRequest) -> Dict[str, object]:
     token = _require_bearer_token(request)
     note_id = payload["noteId"]
@@ -906,6 +924,7 @@ def tag_interactions(request: Request, payload: TagInteractionsRequest) -> Dict[
 
 @router.post("/notes/tag-interactions/search-suggestion")
 @transactional_route
+@works_in_read_only_vault
 def search_suggestion_interaction(request: Request, payload: SearchSuggestionInteractionRequest) -> Dict[str, object]:
     token = _require_bearer_token(request)
     tag = payload["tag"]
@@ -921,6 +940,7 @@ def search_suggestion_interaction(request: Request, payload: SearchSuggestionInt
 
 @router.post("/notes/tag-interactions/tab-selection")
 @transactional_route
+@works_in_read_only_vault
 def tab_search_interaction(request: Request, payload: TabSearchInteractionRequest) -> Dict[str, object]:
     token = _require_bearer_token(request)
     search_query = payload["searchQuery"]
@@ -943,6 +963,7 @@ def get_tag_interactions(request: Request) -> Dict[str, object]:
 
 @router.get("/notes/file-filter-kinds")
 @transactional_route
+@works_in_read_only_vault
 def file_filter_kinds() -> Dict[str, object]:
     """The kinds the Notes with Files menu lists, asked each time the menu opens."""
     return {"kinds": list_file_filter_kinds()}
@@ -958,6 +979,7 @@ def get_memory_usage(request: Request) -> Dict[str, object]:
 
 @router.post("/notes/find")
 @transactional_route
+@works_in_read_only_vault
 def find_in_list(payload: FindInListRequest) -> Dict[str, object]:
     """One step of find through the list a tab shows (docs/ui/find.md): the notes the
     text occurs in, in list order, from a root position forward or before it backward."""
@@ -994,6 +1016,7 @@ def find_in_list(payload: FindInListRequest) -> Dict[str, object]:
 
 @router.post("/notes/find/file-snippet")
 @transactional_route
+@works_in_read_only_vault
 def find_file_snippet(payload: FindFileSnippetRequest) -> Dict[str, object]:
     """The snippet find shows under a file's card when it stops on the file: a line of its
     text around the first place the find text is (docs/ui/find.md). Empty when it isn't there."""
@@ -1016,6 +1039,7 @@ def get_memory_breakdown(request: Request) -> Dict[str, object]:
 
 @router.delete("/notes/tag-interactions")
 @transactional_route
+@works_in_read_only_vault
 def delete_tag_interactions(request: Request) -> Dict[str, object]:
     token = _require_bearer_token(request)
     deleted_count = reset_search_history(token=token)
@@ -1024,6 +1048,7 @@ def delete_tag_interactions(request: Request) -> Dict[str, object]:
 
 @router.post("/notes/dictation-paste")
 @transactional_route
+@works_in_read_only_vault
 def dictation_paste(payload: DictationPasteRequest) -> Dict[str, object]:
     """Read-only: the cleaned-up text to insert for a paste (docs/ui/dictation-paste.md)."""
     text = clean_dictated_paste(
@@ -1040,6 +1065,7 @@ def dictation_paste(payload: DictationPasteRequest) -> Dict[str, object]:
 
 @router.post("/notes/reference-suggestions")
 @transactional_route
+@works_in_read_only_vault
 def reference_suggestions(request: Request, payload: ReferenceSuggestionsRequest) -> Dict[str, object]:
     """Notes to reference, for the list `[[` opens in a note (docs/ui/references.md)."""
     token = _require_bearer_token(request)
@@ -1075,6 +1101,7 @@ def reference_suggestions(request: Request, payload: ReferenceSuggestionsRequest
 
 @router.post("/notes/reference-lines")
 @transactional_route
+@works_in_read_only_vault
 def reference_lines(request: Request, payload: ReferenceLinesRequest) -> Dict[str, object]:
     """The lines of a note, for the list `[[` opens once a `#` is typed (docs/ui/references.md,
     "Links to a place in a note"): the note is the one the text before the `#` names, its id or
@@ -1111,6 +1138,7 @@ def reference_lines(request: Request, payload: ReferenceLinesRequest) -> Dict[st
 
 @router.post("/notes/tag-suggestions")
 @transactional_route
+@works_in_read_only_vault
 def tag_suggestions(payload: TagSuggestionsRequest) -> Dict[str, object]:
     note_id = payload["note_id"]
     anchors = payload["anchors"]
@@ -1170,6 +1198,7 @@ def tag_suggestions(payload: TagSuggestionsRequest) -> Dict[str, object]:
 
 @router.post("/notes/tag-details")
 @transactional_route
+@works_in_read_only_vault
 def tag_details(payload: TagDetailsRequest) -> Dict[str, object]:
     """About a tag in a note's tag bar, shown when it is right-clicked (docs/ui/tag-bar.md)."""
     note_id = payload["note_id"]
@@ -1194,6 +1223,7 @@ def edit_preview(payload: EditPreviewRequest) -> Dict[str, object]:
 
 @router.post("/notes/format-preview")
 @transactional_route
+@works_in_read_only_vault
 def format_preview(payload: FormatPreviewRequest) -> Dict[str, object]:
     """Read-only: pasted text drawn in the format the "Apply as …" card offers (docs/ui/content-formatting.md)."""
     return {"html": format_preview_html(text=payload["text"], tags=payload["tags_text"])}
@@ -1201,6 +1231,7 @@ def format_preview(payload: FormatPreviewRequest) -> Dict[str, object]:
 
 @router.post("/notes/search-tag-details")
 @transactional_route
+@works_in_read_only_vault
 def search_tag_details(request: Request, payload: SearchTagDetailsRequest) -> Dict[str, object]:
     """About a tag in the search box, shown when it is right-clicked (docs/ui/controls.md)."""
     window_days = tuple(payload["windowDays"])
@@ -2168,6 +2199,7 @@ def outdent_note_endpoint(request: Request, note_id: str, body: OutdentNoteEndpo
 
 @router.post("/notes/{note_id}/collapse")
 @transactional_route
+@works_in_read_only_vault
 def collapse_endpoint(note_id: str, body: CollapseEndpointRequest):
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.collapse")
@@ -2177,6 +2209,7 @@ def collapse_endpoint(note_id: str, body: CollapseEndpointRequest):
 
 @router.post("/notes/{note_id}/expand")
 @transactional_route
+@works_in_read_only_vault
 def expand_endpoint(note_id: str, body: ExpandEndpointRequest):
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.expand")
@@ -2186,6 +2219,7 @@ def expand_endpoint(note_id: str, body: ExpandEndpointRequest):
 
 @router.post("/notes/set-collapsed-bulk")
 @transactional_route
+@works_in_read_only_vault
 def set_collapsed_bulk_endpoint(body: SetCollapsedBulkEndpointRequest):
     viewport = _require_viewport(body)
     note_ids = body["note_ids"]
@@ -2213,6 +2247,7 @@ def set_collapsed_bulk_endpoint(body: SetCollapsedBulkEndpointRequest):
 
 @router.post("/notes/set-collapsed-in-context")
 @transactional_route
+@works_in_read_only_vault
 def set_collapsed_in_context_endpoint(body: SetCollapsedInContextEndpointRequest):
     viewport = _require_viewport(body)
     search_query = body["search_query"]
@@ -2244,6 +2279,7 @@ def set_collapsed_in_context_endpoint(body: SetCollapsedInContextEndpointRequest
 
 @router.post("/notes/{note_id}/set-collapsed-subtree")
 @transactional_route
+@works_in_read_only_vault
 def set_collapsed_subtree_endpoint(note_id: str, body: SetCollapsedSubtreeEndpointRequest):
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.set_collapsed_subtree")
@@ -2353,6 +2389,7 @@ def delete_note(note_id: str, body: DeleteNoteRequest):
 
 @router.post("/notes/{note_id}/copy")
 @transactional_route
+@works_in_read_only_vault
 def copy_note_endpoint(request: Request, note_id: str, body: CopyNoteEndpointRequest):
     token = _require_bearer_token(request)
     result = CmdCopyNote(note_id=note_id, client_id=body["clientId"]).execute()

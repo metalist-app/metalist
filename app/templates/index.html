@@ -124,8 +124,9 @@
     <div id="tab-indicator">0</div>
     <div id="search-contexts-list"></div>
     ## The estimated spend ($) is a developer tool: offered in development only.
-    ## Where this server runs and the Backup Reminder's default there (app/deployment_profile.py).
-<div id="deployment-profile" hidden data-deployment="${deployment}" data-backup-reminder-default="${backup_reminder_default}"></div>
+    ## Where this server runs and the Backup Reminder's default there (app/deployment_profile.py);
+    ## whether the vault takes changes and where its account pages are (app/services/vault_access.py).
+<div id="deployment-profile" hidden data-deployment="${deployment}" data-backup-reminder-default="${backup_reminder_default}" data-vault-access="${vault_access}" data-account-address="${account_address | h}"></div>
 <aside id="ai-chat-panel" class="ai-chat-panel" aria-label="AI chat" data-shows-cost-estimate="${'true' if shows_ai_cost_estimate else 'false'}">
         <div
             id="ai-chat-resizer"

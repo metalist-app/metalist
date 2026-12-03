@@ -1,3 +1,4 @@
+import { isVaultReadOnly } from '../../deployment-profile.js';
 import { isCopyOfNoteEditedInWindow, startDraggingInWindow, stopDraggingInWindow } from '../../editing-surface.js';
 import { half } from '../../half.js';
 import { ApplicationState } from '../../application-state.js';
@@ -902,7 +903,8 @@ function beginMoveDrag(event, target, floatingWindow) {
         // The window's own note stays where it is: any move would take it out of its window (case 3).
         isWindowsOwnNote: noteElement !== null && isWindowsOwnNoteElement(noteElement, floatingWindow),
     });
-    if (!starts) {
+    // A read-only vault's notes stay where they are (read-only-vault.js): no drag starts.
+    if (!starts || isVaultReadOnly()) {
         return;
     }
     if (!noteElement) {

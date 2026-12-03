@@ -1,3 +1,5 @@
+import { isVaultReadOnly } from '../../deployment-profile.js';
+import { ReadOnlyVault } from '../../read-only-vault.js';
 import { findNoteElement, isEditedWindowsOwnNote, redrawsEditedNoteInWindow } from '../../editing-surface.js';
 import { showGalleryAndThoseAboveAsOutline } from '../services/gallery-view-service.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
@@ -509,6 +511,11 @@ export async function createNoteAtTop() {
 async function createNoteWithPlacement(placeAtTop) {
     if (typeof placeAtTop !== 'boolean') {
         throw new Error('createNoteWithPlacement requires boolean placeAtTop');
+    }
+    // A read-only vault takes no new note: answered by its card (read-only-vault.js).
+    if (isVaultReadOnly()) {
+        ReadOnlyVault.show();
+        return null;
     }
 
     Logger.logAction('createNote', {

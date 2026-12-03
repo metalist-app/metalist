@@ -33,6 +33,7 @@ from app.services.note_store import store
 from app.services.quoted_values import split_tokens
 from app.services.sync import get_current_sync_uuid
 from app.services.tokens import token_service
+from app.services.vault_access import READ_ONLY_REFUSAL, is_vault_read_only
 from app.services.snapshot import resolve_view_scope_membership
 from app.usecases.bulk_tag_proposals import apply_bulk_proposals, prepare_proposal_changes
 from app.services.preference_values import preference_or_default
@@ -207,6 +208,9 @@ class TaggingRun:
         self.batch_tokens = batch_tokens
 
     def validate_current(self):
+        # Before any model is asked: a read-only vault's tags cannot change (vault_access.py).
+        if is_vault_read_only():
+            raise InferenceProviderError(f"{READ_ONLY_REFUSAL} No tags were proposed or changed.")
         if not token_service.verify_token(self.token):
             raise InferenceProviderError("The authenticated session expired; no proposals were applied.")
         if token_service.get_session_key(self.token) != self.snapshot.session_key:

@@ -7,6 +7,8 @@
 import { ModeManager } from './mode-manager/mode-manager-controller.js';
 import { CommandPalette } from './command-palette/command-palette-controller.js';
 import { ReminderSurface } from './reminder-surface-service.js';
+import { isVaultReadOnly } from './deployment-profile.js';
+import { ReadOnlyVault } from './read-only-vault.js';
 import { initializeNoteHtmlSanitizer } from './note-html-sanitizer.js';
 import { AiChatPanel } from './ai-chat/ai-chat-panel-controller.js';
 import { PhoneMode } from './phone/phone-mode.js';
@@ -65,8 +67,12 @@ export async function startWorkspace({ auth, onStage }) {
     });
     onStage('revealing the workspace');
     auth.revealMainApp();
-    onStage('starting reminders');
-    await ReminderSurface.start();
+    // A read-only vault's reminders rest: a reminder that came due would change (vault_access.py).
+    if (!isVaultReadOnly()) {
+        onStage('starting reminders');
+        await ReminderSurface.start();
+    }
+    ReadOnlyVault.start({ downloadOwnCopy: () => CommandPalette.downloadOwnCopy() });
     onStage('starting the backup reminder');
     await CommandPalette.startBackupReminder();
     document.body.dataset.appReady = 'true';

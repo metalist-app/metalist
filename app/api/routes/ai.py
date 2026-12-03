@@ -23,7 +23,7 @@ from app.services.ai_chat_stream import answer_in_turn
 from app.services.edit_locks import edit_locks
 from app.services.input_errors import InputRejected
 from app.api.request_auth import require_request_auth_token
-from app.api.transactions import one_step_read_route, read_only_route, serialized_read_route, transactional_route
+from app.api.transactions import one_step_read_route, read_only_route, serialized_read_route, transactional_route, works_in_read_only_vault
 from app.models.utils import note_data_to_html
 from app.models.utils import render_note_data_read_only
 from app.services.ai_chat_stream import ChatTurnStream
@@ -484,6 +484,7 @@ def get_ai_credential_status(
     response_model=AiCredentialStatusResponse,
 )
 @transactional_route
+@works_in_read_only_vault
 def put_ai_credential(
     provider: AiProvider,
     payload: AiCredentialRequest,
@@ -512,6 +513,7 @@ def put_ai_credential(
 
 @router.post("/{provider}/credential/check")
 @transactional_route
+@works_in_read_only_vault
 def check_ai_credential(
     provider: AiProvider,
     payload: AiCredentialRequest,
@@ -537,6 +539,7 @@ def check_ai_credential(
     response_model=AiCredentialStatusResponse,
 )
 @transactional_route
+@works_in_read_only_vault
 def delete_ai_credential(
     provider: AiProvider,
     response: Response,
@@ -556,6 +559,7 @@ def delete_ai_credential(
     response_model=NoteTagSuggestionAvailabilityResponse,
 )
 @transactional_route
+@works_in_read_only_vault
 def note_tag_suggestion_availability(
     note_id: str,
     payload: NoteTagSuggestionAvailabilityRequest,
@@ -689,6 +693,7 @@ def _export_title_request(scope: ExportTitleScope, token: str) -> ExportTitleReq
 
 @router.post("/export-title/availability", response_model=ExportTitleAvailabilityResponse)
 @transactional_route
+@works_in_read_only_vault
 def export_title_availability(
     payload: ExportTitleScope,
     response: Response,
@@ -704,6 +709,7 @@ def export_title_availability(
 
 @router.post("/export-title")
 @transactional_route
+@works_in_read_only_vault
 def suggest_export_title_with_ai(
     payload: ExportTitleSuggestionRequest,
     token: Annotated[str, Depends(require_request_auth_token)],
@@ -800,6 +806,7 @@ def get_openai_cost(
 
 @router.post("/openai/cost/reset", response_model=OpenAICostResponse)
 @transactional_route
+@works_in_read_only_vault
 def reset_openai_cost(
     response: Response,
     token: Annotated[str, Depends(require_request_auth_token)],
@@ -816,6 +823,7 @@ def reset_openai_cost(
     response_model=CloudPrivacyPreviewResponse,
 )
 @transactional_route
+@works_in_read_only_vault
 def preview_cloud_privacy(
     payload: CloudPrivacyPreviewRequest,
     response: Response,
@@ -954,6 +962,7 @@ def get_ai_text_counts(
 
 @router.post("/chat/summarize")
 @transactional_route
+@works_in_read_only_vault
 def summarize_ai_chat(
     payload: AiSummarizeRequest,
     token: Annotated[str, Depends(require_request_auth_token)],
@@ -1004,6 +1013,7 @@ async def _summarize_events(
 
 @router.delete("/session", response_model=AiClearResponse)
 @transactional_route
+@works_in_read_only_vault
 def clear_ai_session(
     response: Response,
     token: Annotated[str, Depends(require_request_auth_token)],
@@ -1115,6 +1125,7 @@ def get_ai_history(
 
 @router.put("/debug", response_model=AiDebugSnapshotResponse)
 @transactional_route
+@works_in_read_only_vault
 def put_ai_debug_details(
     payload: AiDebugDetailToggleRequest,
     response: Response,
@@ -1133,6 +1144,7 @@ def put_ai_debug_details(
 
 @router.post("/messages/{message_id}/copy", response_model=AiCopyMessageResponse)
 @transactional_route
+@works_in_read_only_vault
 def copy_ai_message(
     message_id: str,
     payload: AiCopyMessageRequest,
@@ -1191,6 +1203,7 @@ def copy_ai_message(
 
 @router.post("/chat")
 @transactional_route
+@works_in_read_only_vault
 def stream_ai_chat(
     payload: AiChatRequest,
     token: Annotated[str, Depends(require_request_auth_token)],
@@ -1335,6 +1348,7 @@ async def _stream_runtime_events(
 
 @router.post("/menu-result")
 @transactional_route
+@works_in_read_only_vault
 async def acknowledge_menu_result(payload: MenuResult, token: Annotated[str, Depends(require_request_auth_token)]):
     session_key = token_service.get_session_key(token)
     # lint: allow-PY001 rationale="browser acknowledgments can be stale or belong to another session"
@@ -1361,6 +1375,7 @@ class BulkAnswerRequest(BaseModel):
 
 @router.post("/proposals/answer")
 @transactional_route
+@works_in_read_only_vault
 async def answer_bulk_question(payload: BulkAnswerRequest, token: Annotated[str, Depends(require_request_auth_token)]):
     session_key = token_service.get_session_key(token)
     # lint: allow-PY001 rationale="validate an external structured question answer and report stale or invalid user input"

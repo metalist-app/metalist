@@ -139,9 +139,9 @@ test('commands with a key show it', () => {
 });
 
 test('commands that cannot apply are hidden', () => {
-    const withPassword = { hasPassword: true, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false };
-    const withoutPassword = { hasPassword: false, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false };
-    const sorted = { hasPassword: false, isRootReorderLocked: true, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false };
+    const withPassword = { hasPassword: true, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false, takesChanges: true };
+    const withoutPassword = { hasPassword: false, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false, takesChanges: true };
+    const sorted = { hasPassword: false, isRootReorderLocked: true, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false, takesChanges: true };
     assert.equal(isCommandAvailable('form.add_password', withPassword), false);
     assert.equal(isCommandAvailable('form.add_password', withoutPassword), true);
     for (const id of ['form.change_password', 'form.remove_password']) {

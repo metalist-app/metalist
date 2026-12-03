@@ -28,6 +28,11 @@ after a dialog that says its size. That file opens only with the vault's
 password, with Restore from Backup… in the free MetaList on your own computer.
 Remind Me to Keep My Own Copy (Off by default) floats a card with Download a
 copy when the last downloaded copy is older than the chosen interval.
+When a hosted account's subscription or trial has ended, its vault is
+read-only: everything can be read, searched, exported and downloaded as your
+own copy, and the password can be changed, but nothing can be edited, added,
+imported or deleted until the person subscribes (the Subscribe button on the
+"This vault is read-only." card). Nothing is deleted meanwhile.
 Restore from Backup… opens a picker for configured-folder snapshots. The user
 chooses and confirms a restore; success is confirmed with OK before reloading.
 Choose File… under its list restores a backup kept anywhere on this computer

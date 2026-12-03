@@ -11,7 +11,7 @@ from typing_extensions import TypedDict
 
 from app.api.note_requests import Identifier, Nonnegative, Text, UndoContext, Viewport, ViewScope
 from app.api.request_auth import require_request_auth_token
-from app.api.transactions import transactional_route
+from app.api.transactions import transactional_route, works_in_read_only_vault
 from app.services.undo_state import reset_undo_stack
 from app.services.input_errors import InputRejected
 from app.services.files_of_deleted_notes import files_of_notes_to_delete
@@ -68,6 +68,7 @@ class ChooseFolderRequest(TypedDict):
 
 @router.post("")
 @transactional_route
+@works_in_read_only_vault
 def list_virtual_folders(request: Request, body: ViewScope) -> Dict[str, object]:
     """The folders the search chooses, and every folder in the vault: the whole tree whatever the
     view shows (the maintainer, 2026-11-01: a tree following the search was confusing), each
@@ -100,6 +101,7 @@ class TreeShownRequest(TypedDict):
 
 @router.post("/tree-shown")
 @transactional_route
+@works_in_read_only_vault
 def set_tree_shown(request: Request, body: TreeShownRequest) -> Dict[str, object]:
     """The folders tab: the tree shown or hidden in this view (each view's own, multi-view editing),
     kept over a reload; no search context changes (folders-tab-and-multiple-folders.md §1). The
@@ -110,6 +112,7 @@ def set_tree_shown(request: Request, body: TreeShownRequest) -> Dict[str, object
 
 @router.post("/folder-context")
 @transactional_route
+@works_in_read_only_vault
 def choose_folder(request: Request, body: ChooseFolderRequest) -> Dict[str, object]:
     """A folder clicked in the tree: the search context it was clicked in searches it, its search
     before replaced; ⌘-clicked, added or taken out. A new view, so its undo history starts again.

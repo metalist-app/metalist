@@ -22,6 +22,8 @@ On the `hosted` profile only; off it the routes refuse and the menu has neither 
 - **The reminder** is the one reminder service and the one setting (`pref.backup_reminder`, Off by default from the server) with hosted wording: the menu's `Remind Me to Keep My Own Copy` (Title Case, as every menu command; §3 wrote it in sentence case), whose tooltip is "We already keep hourly snapshots of this vault. This is a second copy on your own computer. It opens with your password in the free MetaList on your own computer."; the card's texts are §3's, its button **Download a copy** opens the same dialog, and × hides it for a day.
 - **The reminder's clock** is `pref.own_copy_downloaded_at`, inside the vault's encrypted preferences, set only by the server (`GET /api2/own-copy/times` reads it). It restarts only when an archive was sent whole, and to the moment the copy was taken, which is how old the person's copy is. A download cut off partway leaves it alone. The page hides the card as soon as a download starts and reads the true time when its tab comes back.
 - **A known limit:** between pressing Download and the first byte of the archive, the whole vault is read once for the manifest's checksums. A small vault starts at once (a 23 MB one in 0.02 s here); a vault of many gigabytes is silent for as long as its disk takes to read it, and a proxy with a short read timeout could cut that. Not measured on a large vault. This is the "to revisit if large vaults make it impractical" of item 3.
+  - **The hosted service's answer (2026-12-03):** the silent stretch is a problem. Its own timeouts can be raised, but a home router, a workplace proxy or a mobile carrier often cuts a connection that sends nothing for a minute or two. It asks that bytes be sent from the start: checksums made while sending, or the manifest last; another member order is fine as long as a restore on a person's own MetaList still reads it. **Not built;** it waits for the maintainer's yes.
+  - **Also answered that day:** its proxy passes the ticket link through with its query string and never caches, buffers or recompresses it, sets no size or time limit on it, and never logs that path's query string; its load balancer's access logs stay off; the work folder in the vault's folder is fine on its storage.
 - **Not tried:** a real browser saving the file (the link was fetched directly), a vault of several gigabytes, and the service's real proxy. Steps: `docs/testing/before-release.md`, "The hosted profile".
 
 Vocabulary as in `docs/AI-SUMMARY.md`: users see **vault**; code, APIs and backup archives say **namespace**.
@@ -80,6 +82,8 @@ A server-side setting, supplied by the deployment (environment or launch configu
 ### 4. One-time prompt
 
 "Download your own copy" is shown once each time a trial ends, the user cancels, the subscription lapses, or the user asks to delete the account, even when the reminder is off. A free account granted by the operator that is revoked or ends counts as a lapse (`docs/future-plans/free-accounts.md`).
+
+**Built 2026-12-03 for a lapse and a trial's end** (both make the vault read-only): the read-only card, shown each time the vault is opened, carries `Download Your Own Copy…` whatever the reminder says (`hosted-account-states.md` §3.1). It shows at every opening rather than once, since it is also what says the vault is read-only. The prompts at cancelling and at deleting the account belong to the account pages, where those two happen; MetaList has no screen for either.
 
 ### 5. Never gated
 

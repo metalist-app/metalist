@@ -56,7 +56,7 @@ def test_the_page_renders_each_way() -> None:
     template = TEMPLATES.get_template("index.html")
     shared = {"version": "0", "asset_version": "0", "page_title": "MetaList", "needs_auth": True, "vault_name": "thomas",
               "deployment": "personal", "backup_reminder_default": "weekly", "creates_first_password": False,
-              "asks_setup_code": False}
+              "asks_setup_code": False, "vault_access": "full", "account_address": ""}
 
     request = _request(query="", cookie="")
     request.state.csp_nonce = "n" * 32
@@ -77,7 +77,7 @@ def test_the_login_form_names_the_vault_so_a_phone_can_save_its_password() -> No
     page = template.render(request=request, version="0", asset_version="0", page_title="MetaList", needs_auth=True,
                            shows_login_at_once=True, vault_name="thomas&co",
                            deployment="personal", backup_reminder_default="weekly", creates_first_password=False,
-                           asks_setup_code=False)
+                           asks_setup_code=False, vault_access="full", account_address="")
     username = page.index('autocomplete="username"')
     assert page.index('id="login-form"') < username < page.index('id="login-password"')
     field = page[page.rindex("<input", 0, username):page.index(">", username)]
@@ -92,7 +92,8 @@ def _login_form(*, creates_first_password: bool, deployment: str, asks_setup_cod
     page = TEMPLATES.get_template("index.html").render(
         request=request, version="0", asset_version="0", page_title="MetaList", needs_auth=not creates_first_password,
         shows_login_at_once=True, vault_name="notes", deployment=deployment, backup_reminder_default="off",
-        creates_first_password=creates_first_password, asks_setup_code=asks_setup_code)
+        creates_first_password=creates_first_password, asks_setup_code=asks_setup_code,
+        vault_access="full", account_address="")
     start = page.index('<form id="login-form"')
     return page[start:page.index("</form>", start)]
 
@@ -133,3 +134,18 @@ def test_on_a_persons_own_server_the_form_that_creates_the_password_asks_for_the
     assert form.count('type="password"') == 2
     assert (form.index('id="login-password"') < form.index('id="login-password-confirm"')
             < form.index('id="login-setup-code"') < form.index('id="login-submit"'))
+
+
+def test_the_page_is_told_whether_the_vault_takes_changes_and_where_the_account_pages_are() -> None:
+    # read-only-vault.js reads both from the page (docs/future-plans/hosted-account-states.md §3).
+    request = _request(query="", cookie="")
+    request.state.csp_nonce = "n" * 32
+    page = TEMPLATES.get_template("index.html").render(
+        request=request, version="0", asset_version="0", page_title="MetaList", needs_auth=True,
+        shows_login_at_once=True, vault_name="notes", deployment="hosted", backup_reminder_default="off",
+        creates_first_password=False, asks_setup_code=False,
+        vault_access="read-only", account_address='https://account.example/vault?a=1&b="2"')
+    start = page.index('id="deployment-profile"')
+    element = page[page.rindex("<", 0, start):page.index(">", start)]
+    assert 'data-vault-access="read-only"' in element
+    assert 'data-account-address="https://account.example/vault?a=1&amp;b=&#34;2&#34;"' in element

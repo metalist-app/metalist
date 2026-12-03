@@ -8480,11 +8480,6 @@ body.virtual-folders-resizing * {
     body.pref-show-ai-chat {
         --chat-tab-right: 0px;
     }
-
-    /* No chat's tab to clear: the corner, as before. */
-    .app-notice-stack {
-        right: 18px;
-    }
 }
 
 /* Loading state styling */
@@ -12516,6 +12511,13 @@ body.ai-tagging-locked .ai-chat-confirmation button:enabled { cursor: var(--skin
     max-width: min(460px, calc(100vw - 36px));
     pointer-events: none;
 }
+/* Where the chat has no tab at the edge (the same windows as its rule above): the corner, as
+   before. Written after the rule it changes, so it wins. */
+@media (max-width: 760px), (max-height: 300px) {
+    .app-notice-stack {
+        right: 18px;
+    }
+}
 
 /* Release notices use the reminder card styling without sharing reminder state. */
 .app-update-notice {
@@ -12525,6 +12527,14 @@ body.ai-tagging-locked .ai-chat-confirmation button:enabled { cursor: var(--skin
     gap: 12px;
 }
 .app-update-notice button { flex-shrink: 0; }
+/* The read-only card (read-only-vault.js): its words on one line with its buttons where the
+   window has the room, and above them where it has not (a phone). */
+.read-only-vault-notice {
+    width: max-content;
+    max-width: min(560px, calc(100vw - 36px));
+    flex-wrap: wrap;
+}
+.read-only-vault-text { white-space: nowrap; }
 .version-update-section { margin-top: 18px; }
 .version-update-log { overflow-wrap: anywhere; font-size: 0.85em; }
 
@@ -12725,6 +12735,11 @@ iframe.print-frame {
     font-size: 28px;
     line-height: 44px;
     padding: 0;
+}
+
+/* A read-only vault takes no new note: dimmed in its place (read-only-vault.js). */
+.phone-bar-capture:disabled {
+    opacity: 0.35;
 }
 
 .phone-sheet-handle {

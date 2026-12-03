@@ -92,6 +92,18 @@ const SERVERS_OWN_COMMANDS = new Set([
 const STORAGE_ID = 'form.storage';
 const REMOVE_PASSWORD_ID = 'form.remove_password';
 const PASSWORD_COMMANDS_WITH_ONE = new Set(['form.change_password', REMOVE_PASSWORD_ID]);
+// What changes the notes, their files, the tag rules or the reminders: left out of a read-only
+// vault's menu (a lapsed hosted account's; the server refuses each one itself, vault_access.py).
+const CHANGING_COMMANDS = new Set([
+    'form.import_wizard', 'action.attach_file_to_current_note', 'action.link_to', 'action.embed',
+    'action.insert_latex', 'action.insert_csv', 'action.insert_mermaid', 'action.insert_password',
+    'action.add_excalidraw_diagram', 'action.trim_unused_files', 'pref.trim_reminder',
+    'action.prioritize_tag_front', 'action.prioritize_tag_back',
+    'action.alphabetize_root_notes_asc', 'action.alphabetize_root_notes_desc',
+    'action.reset_updated_at_to_created_at', 'action.tag_notes_in_view', 'action.delete_notes_in_view',
+    'action.remove_all_tag_suggestions_current_context', 'form.proposals', 'action.edit_tag_relationships',
+    'form.reminders',
+]);
 const ROOT_REORDER_COMMANDS = new Set([
     'action.prioritize_tag_front',
     'action.prioritize_tag_back',
@@ -102,7 +114,7 @@ const ROOT_REORDER_COMMANDS = new Set([
 /**
  * Whether a command can apply now; one that cannot is left out of the palette (rule 5).
  * `state` is { hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups, hasServersOwnControls, canRemovePassword,
- * hasStorageLimits } (a sorted tab orders its root notes itself; the File size order needs a Files filter on; Export
+ * hasStorageLimits, takesChanges } (a sorted tab orders its root notes itself; the File size order needs a Files filter on; Export
  * Problem Reports… needs a kept report; the hosted service has no folder backups, and a vault there
  * keeps its password).
  */
@@ -113,8 +125,12 @@ export function isCommandAvailable(commandId, state) {
     if (typeof state.hasPassword !== 'boolean' || typeof state.isRootReorderLocked !== 'boolean'
         || typeof state.hasFileFilter !== 'boolean' || typeof state.hasProblemReports !== 'boolean'
         || typeof state.hasFolderBackups !== 'boolean' || typeof state.hasServersOwnControls !== 'boolean'
-        || typeof state.canRemovePassword !== 'boolean' || typeof state.hasStorageLimits !== 'boolean') {
-        throw new Error('isCommandAvailable requires boolean hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups, hasServersOwnControls, canRemovePassword and hasStorageLimits');
+        || typeof state.canRemovePassword !== 'boolean' || typeof state.hasStorageLimits !== 'boolean'
+        || typeof state.takesChanges !== 'boolean') {
+        throw new Error('isCommandAvailable requires boolean hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups, hasServersOwnControls, canRemovePassword, hasStorageLimits and takesChanges');
+    }
+    if (CHANGING_COMMANDS.has(commandId) && !state.takesChanges) {
+        return false;
     }
     if (FOLDER_BACKUP_COMMANDS.has(commandId)) {
         return state.hasFolderBackups;

@@ -13,7 +13,7 @@ import re
 import threading
 import time
 
-from app.api.transactions import one_step_read_route, transactional_route
+from app.api.transactions import one_step_read_route, transactional_route, works_in_read_only_vault
 from app.api.deps import get_db
 from app.config import ACTIVE_NAMESPACE
 from app.config import KDF_TIME_COST
@@ -678,6 +678,7 @@ def _refuse_too_many_login_attempts(rate_limit_key: str) -> None:
 
 @router.post("/login/key", response_model=LoginResponse)
 @transactional_route
+@works_in_read_only_vault
 def login_with_key(
     request: Request,
     response: Response,
@@ -700,6 +701,7 @@ def login_with_key(
 
 @router.post("/login", response_model=LoginResponse, dependencies=[Depends(refuse_passwords_when_hosted)])
 @transactional_route
+@works_in_read_only_vault
 def login(
     request: Request,
     response: Response,
@@ -789,6 +791,7 @@ def _open_password_session(*, request: Request, response: Response, db: SafeSess
 
 @router.post("/logout")
 @transactional_route
+@works_in_read_only_vault
 def logout(
     response: Response,
     payload: LogoutRequest,
@@ -873,6 +876,7 @@ def restore_from_backup(
 
 @router.post("/session", response_model=SessionResponse, dependencies=[Depends(refuse_opening_a_vault_without_a_password_on_a_server)])
 @transactional_route
+@works_in_read_only_vault
 def create_passwordless_session(
     request: Request,
     response: Response,
@@ -984,6 +988,7 @@ def get_client_state(token: Annotated[str, Depends(_require_auth)]):
 
 @router.put("/client-state/preferences", response_model=ClientPreferencesResponse)
 @transactional_route
+@works_in_read_only_vault
 def put_client_preferences(
     payload: ClientPreferencesUpdateRequest,
     token: Annotated[str, Depends(_require_auth)],
@@ -994,6 +999,7 @@ def put_client_preferences(
 
 @router.put("/client-state/command-palette-usage", response_model=CommandPaletteUsageResponse)
 @transactional_route
+@works_in_read_only_vault
 def put_command_palette_usage(
     payload: CommandPaletteUsageUpdateRequest,
     token: Annotated[str, Depends(_require_auth)],
@@ -1419,6 +1425,7 @@ def namespace_rename_job_status(job_id: str):
 
 @router.post("/hydrate", response_model=HydrationStatusResponse)
 @transactional_route
+@works_in_read_only_vault
 def hydrate_cache(
     db: Annotated[SafeSession, Depends(get_db)],
     token: Annotated[str, Depends(_require_auth)],
@@ -1456,6 +1463,7 @@ def hydration_status(token: Annotated[str, Depends(_require_auth)]):
 
 @router.post("/settings/password/create/key")
 @transactional_route
+@works_in_read_only_vault
 def create_password_from_browser(
     request: Request,
     response: Response,
@@ -1476,6 +1484,7 @@ def create_password_from_browser(
 
 @router.post("/settings/password/create", dependencies=[Depends(refuse_passwords_when_hosted)])
 @transactional_route
+@works_in_read_only_vault
 def create_password(
     request: Request,
     response: Response,
@@ -1539,6 +1548,7 @@ def _password_created(
 
 @router.put("/settings/password/change/key")
 @transactional_route
+@works_in_read_only_vault
 def change_password_from_browser(
     payload: KeyPasswordChangeRequest,
     db: Annotated[SafeSession, Depends(get_db)],
@@ -1555,6 +1565,7 @@ def change_password_from_browser(
 
 @router.put("/settings/password/change", dependencies=[Depends(refuse_passwords_when_hosted)])
 @transactional_route
+@works_in_read_only_vault
 def change_password(
     payload: PasswordChangeRequest,
     db: Annotated[SafeSession, Depends(get_db)],
@@ -1643,6 +1654,7 @@ def get_session_timeout_settings(
 
 @router.put("/settings/session-timeout", response_model=SessionTimeoutResponse)
 @transactional_route
+@works_in_read_only_vault
 def put_session_timeout_settings(
     payload: SessionTimeoutUpdateRequest,
     token: Annotated[str, Depends(_require_auth)],

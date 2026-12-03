@@ -196,7 +196,7 @@ import {
 import { formatMenuShortcut } from '../context-menu/context-menu-registry.js';
 import { contextMenuIconMarkup } from '../context-menu/context-menu-service.js';
 import { Auth } from '../auth.js';
-import { canRemovePassword, hasFolderBackups, hasServersOwnControls, hasStorageLimits, pageDeployment } from '../deployment-profile.js';
+import { canRemovePassword, hasFolderBackups, hasServersOwnControls, hasStorageLimits, isVaultReadOnly, pageDeployment } from '../deployment-profile.js';
 import { PreferencesStore } from './preferences-store.js';
 import {
     collectCommandPaletteTags,
@@ -1410,6 +1410,7 @@ class CommandPaletteController {
             hasServersOwnControls: hasServersOwnControls(pageDeployment()),
             canRemovePassword: canRemovePassword(pageDeployment()),
             hasStorageLimits: hasStorageLimits(pageDeployment()),
+            takesChanges: !isVaultReadOnly(),
         };
         return this._endpoints.filter((endpoint) => isCommandAvailable(endpoint.id, state));
     }

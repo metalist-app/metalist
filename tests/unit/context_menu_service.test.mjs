@@ -151,6 +151,11 @@ function installFakeDom() {
         createElementNS(_namespace, tagName) {
             return new FakeElement(tagName, this);
         },
+        // The page says whether its vault takes changes (deployment-profile.js); these menus are a vault's that does.
+        getElementById(id) {
+            assert.equal(id, 'deployment-profile');
+            return { dataset: { vaultAccess: 'full' } };
+        },
     };
     fakeDocument.body = new FakeElement('body', fakeDocument);
 

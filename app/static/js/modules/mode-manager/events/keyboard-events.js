@@ -173,6 +173,8 @@ import { unlessNoteFullscreenOpen } from '../services/note-fullscreen-service.js
 import { captureSelectionSnapshot, getActiveEditable } from '../../editor-selection.js';
 import { handleDictatedNotePaste, undoDictatedNotePasteTags } from '../services/dictation-paste-service.js';
 import { TypeAhead } from '../services/type-ahead-service.js';
+import { isVaultReadOnly } from '../../deployment-profile.js';
+import { ReadOnlyVault } from '../../read-only-vault.js';
 
 // Between a search context's name and the kind of reference page it is on, in the list.
 const SEARCH_CONTEXT_PAGE_SEPARATOR = ' > ';
@@ -2633,6 +2635,11 @@ function handleDropEvent(event) {
 
     event.preventDefault();
     event.stopPropagation();
+    // A read-only vault takes no files: the drop is answered by its card (read-only-vault.js).
+    if (isVaultReadOnly()) {
+        ReadOnlyVault.show();
+        return;
+    }
 
     // A folder is handed over as a file the browser can't read (uploading it failed with
     // "NetworkError when attempting to fetch resource", 2026-11-02): looked at before anything
@@ -2662,6 +2669,13 @@ function handleDropEvent(event) {
 // on. Anything else is left to the browser, as before.
 function dropLinks(event) {
     if (!takesLinkDragAt(event)) return;
+    // Nor links: taken from the browser, which would open the address in place of MetaList.
+    if (isVaultReadOnly()) {
+        event.preventDefault();
+        event.stopPropagation();
+        ReadOnlyVault.show();
+        return;
+    }
     const links = linksInUriList(event.dataTransfer.getData(LINK_LIST_TYPE));
     const action = decideLinkDrop({
         linkCount: links.length,

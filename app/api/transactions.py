@@ -18,6 +18,7 @@ from app.services import applied_changes
 from app.services.request_recovery import register_runtime_recovery
 from app.services.maintenance_mode import maintenance_service
 from app.services.request_history import add_wait
+from app.services.vault_access import refuse_change_when_read_only
 
 
 P = ParamSpec("P")
@@ -26,6 +27,7 @@ _TRANSACTIONAL_ROUTE_MARKER = "__transactional_route__"
 _READ_ONLY_ROUTE_MARKER = "__read_only_route__"
 _SERIALIZED_READ_ROUTE_MARKER = "__serialized_read_route__"
 _ONE_STEP_READ_ROUTE_MARKER = "__one_step_read_route__"
+_WORKS_IN_READ_ONLY_VAULT_MARKER = "__works_in_read_only_vault__"
 _READ_METHODS = frozenset({"GET", "HEAD"})
 _MUTATION_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _STORAGE_TRANSITIONS = frozenset({"create_password", "remove_password", "restore_from_backup", "restore_backup", "import_backup"})
@@ -87,14 +89,27 @@ def transactional_route(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitabl
 def transactional_route(func: Callable[P, R]) -> Callable[P, R]: ...
 
 
+def works_in_read_only_vault(func: Callable[P, R]) -> Callable[P, R]:
+    """Written under transactional_route, on a route a read-only vault still answers
+    (app/services/vault_access.py): one that reads, keeps what a view shows (its search, its
+    folds), signs in or out, changes the password or a setting, or asks the AI. Every other
+    transactional route is refused there before it starts, so a new route changes nothing in a
+    read-only vault until someone decides it may (tests/unit/test_read_only_vault.py lists them)."""
+    setattr(func, _WORKS_IN_READ_ONLY_VAULT_MARKER, True)
+    return func
+
+
 def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
     resolved_signature = _resolved_signature(func)
+    works_read_only = _is_marked(func, _WORKS_IN_READ_ONLY_VAULT_MARKER)
 
     if inspect.iscoroutinefunction(func):
         async_func = cast(Callable[..., Awaitable[Any]], func)
 
         @wraps(async_func)
         async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+            if not works_read_only:
+                refuse_change_when_read_only()
             async with _async_mutation_slot():
                 _check_bulk_guard(func.__name__)
                 with begin_request_transaction():
@@ -110,12 +125,15 @@ def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
 
         setattr(async_wrapper, "__signature__", resolved_signature)
         setattr(async_wrapper, _TRANSACTIONAL_ROUTE_MARKER, True)
+        setattr(async_wrapper, _WORKS_IN_READ_ONLY_VAULT_MARKER, works_read_only)
         return async_wrapper
 
     sync_func = func
 
     @wraps(sync_func)
     def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
+        if not works_read_only:
+            refuse_change_when_read_only()
         # The slot first, holding nothing while it waits: an async change holding it may need
         # the lock (a bulk operation starting on the event loop takes it).
         waiting_since = time.perf_counter()
@@ -140,6 +158,7 @@ def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
 
     setattr(sync_wrapper, "__signature__", resolved_signature)
     setattr(sync_wrapper, _TRANSACTIONAL_ROUTE_MARKER, True)
+    setattr(sync_wrapper, _WORKS_IN_READ_ONLY_VAULT_MARKER, works_read_only)
     return sync_wrapper
 
 
@@ -202,6 +221,20 @@ def _api_routes(app: FastAPI) -> list[tuple[str, APIRoute]]:
         assert isinstance(path, str), "an API route answers at a path"
         found.append((path, route))
     return found
+
+
+def changing_routes_open_in_read_only_vault(app: FastAPI) -> list[str]:
+    """Every transactional route a read-only vault still answers, as "METHOD path": the ones
+    marked works_in_read_only_vault. Every other transactional route is refused there."""
+    still_open: list[str] = []
+    for path, route in _api_routes(app):
+        if route.methods is None:
+            continue
+        endpoint = route.endpoint
+        if not _is_marked(endpoint, _TRANSACTIONAL_ROUTE_MARKER) or not _is_marked(endpoint, _WORKS_IN_READ_ONLY_VAULT_MARKER):
+            continue
+        still_open.extend(f"{method} {path}" for method in sorted(route.methods))
+    return sorted(still_open)
 
 
 def assert_mutation_routes_wrapped(app: FastAPI) -> None:

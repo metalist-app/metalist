@@ -79,3 +79,26 @@ export function hasStorageLimits(deployment) {
 export function hasFolderBackups(deployment) {
     return deployment !== DEPLOYMENTS.HOSTED;
 }
+
+const VAULT_ACCESSES = Object.freeze({ FULL: 'full', READ_ONLY: 'read-only' });
+
+/** Whether the vault takes no changes: a lapsed hosted account's vault, which its owner still
+ * reads, searches, exports and downloads (app/services/vault_access.py; the server refuses every
+ * change itself, so this only decides what the page offers). */
+export function isVaultReadOnly() {
+    const access = profileElement().dataset.vaultAccess;
+    if (!Object.values(VAULT_ACCESSES).includes(access)) {
+        throw new Error(`Unknown vault access on the page: ${access}`);
+    }
+    return access === VAULT_ACCESSES.READ_ONLY;
+}
+
+/** The hosted service's account pages, where a vault's owner subscribes. Only a hosted vault has
+ * an account behind it. */
+export function accountPagesAddress() {
+    const address = profileElement().dataset.accountAddress;
+    if (typeof address !== 'string' || !/^https?:\/\//.test(address)) {
+        throw new Error(`The page has no account pages address: ${address}`);
+    }
+    return address;
+}

@@ -104,6 +104,7 @@ def test_the_page_loads_its_scripts_from_the_version_and_maps_static_js_there() 
         request=request, version="0", asset_version="abc", page_title="MetaList", needs_auth=True,
         shows_login_at_once=True, shows_ai_cost_estimate=False, vault_name="thomas",
         deployment="personal", backup_reminder_default="weekly", creates_first_password=False, asks_setup_code=False,
+        vault_access="full", account_address="",
     )
     importmap = f'<script type="importmap" nonce="{"n" * 32}">{{"imports": {{"/static/js/": "/static/v/abc/js/"}}}}</script>'
     assert importmap in page

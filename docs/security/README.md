@@ -696,6 +696,8 @@ swap, or filesystem snapshots.
 - Mutating FastAPI routes are expected to use `@transactional_route`. A POST that changes nothing (the edit preview) uses `@read_only_route`; startup sanity (TXN001) accepts either.
 - Startup sanity rejects mutation endpoints that omit the decorator or place it in the wrong order.
 - Request-scoped writer sessions are reused across the wrapped route path so the commit happens once at the end of the request, not in intermediate steps.
+- **A read-only vault is refused at the same place** (the hosted service, a lapsed account; 2026-12-03, `app/services/vault_access.py`, `docs/future-plans/hosted-account-states.md` §3.1). The container's environment says `METALIST_VAULT_ACCESS=read-only`, and `transactional_route` then refuses every route before it runs, with a polite `400`, unless the route is marked `@works_in_read_only_vault` (signing in, Lock and unlock, the password, preferences, view state, search, the AI chat). A new route is therefore refused until it is marked on purpose; `tests/unit/test_read_only_vault.py` pins the marked routes as read from the real app. The page hides what would be refused, but the refusal is the server's.
+- **The account's state is account data held by the hosted service,** not by MetaList: whether an account is in trial, active, cancelled or lapsed never reaches the vault or its database. MetaList is told only `full` or `read-only`, and the address of the account pages (`METALIST_ACCOUNT_URL`, which the page opens in a new tab with `noopener,noreferrer`; it is written into the page HTML-escaped and must be an `http(s)` address or the start stops).
 
 ### Runtime Memory Safeguards
 - Core dumps are disabled at process startup (`RLIMIT_CORE=0`) on POSIX systems.

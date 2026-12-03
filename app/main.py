@@ -5,6 +5,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI, Request, Depends
 from app.db.cache_size import cache_size_pragma
 from app.services.storage_limits import resolve_storage_limits
+from app.services.vault_access import resolve_vault_access, vault_access
 from app.db.files_sql import AttachmentSizeExceeded
 from app.services import import_uploads
 from app.services.file_storage import FileNotEditable, FilePreviewMissing, FileRevisionConflict, InvalidFileContent
@@ -202,6 +203,8 @@ refuse_test_mode_when_hosted(is_test_mode=TEST_MODE, environ=os.environ)
 cache_size_pragma(environ=os.environ)
 # A hosted vault never runs without its limits of notes and files (storage_limits.py).
 resolve_storage_limits(environ=os.environ)
+# Nor without knowing whether it takes changes, and where its account pages are (vault_access.py).
+resolve_vault_access(environ=os.environ)
 token_service.continue_run_after_restore(environ=os.environ)
 
 # Link titles and icons no note links to go, each time the notes have been loaded.
@@ -684,6 +687,8 @@ async def home(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
             vault_name=ACTIVE_NAMESPACE,
             deployment=deployment_profile(),
             backup_reminder_default=backup_reminder_default(),
+            vault_access=vault_access().access,
+            account_address=vault_access().account_address,
         )
     return template.render(
         request=request,
@@ -700,6 +705,8 @@ async def home(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
         vault_name=ACTIVE_NAMESPACE,
         deployment=deployment_profile(),
         backup_reminder_default=backup_reminder_default(),
+        vault_access=vault_access().access,
+        account_address=vault_access().account_address,
     )
 
 
