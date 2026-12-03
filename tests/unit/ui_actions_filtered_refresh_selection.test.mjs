@@ -56,6 +56,8 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot }) {
         // No note is edited in a floating window here (editing-surface.js).
         isEditingInWindow: () => false, markNoteEditedInWindow() {},
         noticeRefusedEdit() {},
+        editedNoteTextBeforeRefresh: () => null,
+        recordTextEditorKeptThroughRefresh() {},
         tellOtherTabsWhatIsEdited() {},
         moduleState: ApplicationState.createFields("test.refresh", { viewRequestInFlight: false }),
         Logger: { logAction() {}, logDebug() {} },

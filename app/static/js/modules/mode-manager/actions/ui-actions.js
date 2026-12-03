@@ -5,6 +5,7 @@ import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { NotesAPI } from '../../api-client.js';
 import { recordNoteRevision } from '../../note-revision.js';
+import { editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh } from './content-actions.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { CONFIG } from '../../config.js';
 import { applyDifferentialView } from '../services/differential-view-service.js';
@@ -378,6 +379,8 @@ export async function actionRefreshAndMaybeSelect(options) {
                 isFocusElsewhere = leaveFocusElsewhere && !editedNote.contains(document.activeElement);
             }
         }
+        // From here to the return nothing waits, so no text reaches the editor in between.
+        const editedTextBefore = editedNoteTextBeforeRefresh(noteId);
         const diffResult = applyDifferentialView(snapshot, { previousHashes, animateNoteChanges });
         const notesContainer = diffResult.notesContainer;
         if (!notesContainer) {
@@ -504,6 +507,8 @@ export async function actionRefreshAndMaybeSelect(options) {
                 ms: Number(renderMs.toFixed(PERF_LOG_MS_DECIMALS))
             });
         }
+
+        recordTextEditorKeptThroughRefresh(editedTextBefore, result);
 
         if (startAtListEnd) {
             scrollWindowToListBottom();

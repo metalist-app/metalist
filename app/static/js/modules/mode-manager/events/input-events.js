@@ -149,7 +149,9 @@ function handleInput(event) {
             targetValue: event.target.value?.length,
             isLoading: true
         });
-        event.preventDefault();
+        // An input event cannot be cancelled: the text is in the page already (dictation,
+        // autocorrect; keys are stopped at keydown). In the note being edited, the save or the
+        // list refresh that ends the command records it by reading the editor (content-actions.js).
         return;
     }
         

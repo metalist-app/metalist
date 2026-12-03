@@ -64,6 +64,8 @@ function buildHarness() {
         // No note is edited in a floating window here (editing-surface.js).
         isEditingInWindow: () => false, markNoteEditedInWindow() {},
         noticeRefusedEdit() {},
+        editedNoteTextBeforeRefresh: () => null,
+        recordTextEditorKeptThroughRefresh() {},
         tellOtherTabsWhatIsEdited() {},
         ModeContext,
         moduleState: ApplicationState.createFields(`test.tab-switch.${Math.random()}`, { viewRequestInFlight: false }),

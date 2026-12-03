@@ -77,6 +77,7 @@ import {checkRestoreSession} from './browser-restore-session-regressions.mjs';
 import {checkSearchSuggestions} from './browser-search-suggestion-regressions.mjs';
 import {checkTagBarSuggestions} from './browser-tag-bar-suggestion-regressions.mjs';
 import {checkInputTarget} from './browser-input-target-regressions.mjs';
+import {checkTypingAfterMove} from './browser-typing-after-move-regressions.mjs';
 import {checkOntologySearch} from './browser-ontology-search-regressions.mjs';
 import {checkSuperTags} from './browser-super-tag-regressions.mjs';
 import {checkDiagramClicks} from './browser-diagram-click-regressions.mjs';
@@ -434,6 +435,10 @@ try {
     await checkOntologySearch(page);
     assert.deepEqual(errors, []);
     console.log(`PASS ontology search regressions in ${await browser.version()}`);
+  } else if (process.env.BROWSER_TEST_SUITE === 'typing-after-move') {
+    await checkTypingAfterMove(page);
+    assert.deepEqual(errors, []);
+    console.log(`PASS typing after move regressions in ${await browser.version()}`);
   } else if (process.env.BROWSER_TEST_SUITE === 'input-target') {
     await checkInputTarget(page);
     assert.deepEqual(errors, []);

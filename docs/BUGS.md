@@ -2,6 +2,34 @@
 
 ----
 
+## Text dictated while an edited note was moved was reverted on leaving it (fixed 2026-12-03, found 2026-12-03)
+
+A note being edited is moved with Cmd+Down, and text reaches its editor while the move runs
+with no key press (dictation, autocorrect, the emoji picker, a writing assistant). MetaList
+ignores input while a command runs, so nothing recorded the text (the entry of 2026-10-31
+below). The move then ended as every command on an edited note does: its list refresh
+returned the editor's text, and the command recorded that as the note's text
+(`setCurrentContent`) without counting it as a change. From then on the editor and the
+recorded text agreed, so Escape found nothing to save, and the refresh after it drew the note
+as last saved: the text was gone with no notice. The 2026-10-31 entry said leaving the note
+always saves such text; that held only while no command had refreshed the list in between.
+
+Reached by: dictating, or accepting an autocorrection, while Move Note Up or Down, Indent,
+Outdent or any other command that keeps the note in edit mode is running. A key pressed then
+never reached the editor (keys are blocked at `keydown`), so plain typing was not affected.
+Found with the built-in browser's typing tool, which inserts text without key presses.
+
+Fix: the list refresh reads the edited note's text before it draws its answer and again
+after (`actionRefreshAndMaybeSelect`, `ui-actions.js`). When the refresh left the text as it
+was and it is not the recorded text, it becomes the recorded text and the note counts as
+changed, as at a save (`recordTextEditorKeptThroughRefresh`, `content-actions.js`). A refresh
+that drew other text for the note (an undo, a split) records nothing. One place covers every
+command, since each ends with that refresh. Tests: `tests/unit/external_editor_save.test.mjs`
+(the last four), and the `typing-after-move` browser suite, which holds the move's refresh,
+inserts a letter and checks it is in the note after Escape and after a reload.
+
+----
+
 ## A drawing over 1 MiB was written unencrypted to the temp folder while it was saved (fixed 2026-12-02, found 2026-12-02)
 
 Saving a drawing (`PUT /files/{id}/content`) or its previews (`PUT /files/{id}/previews`)
