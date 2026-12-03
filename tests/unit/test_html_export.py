@@ -13,6 +13,7 @@ import pytest
 from starlette.requests import Request
 
 import app.api.routes.notes as notes_route
+import app.services.export_tags as export_tags
 import app.services.html_export as export_module
 import app.services.snapshot as snapshot_module
 from app.security.rendered_html import sanitize_exported_html
@@ -90,6 +91,7 @@ def test_build_notes_export_document_keeps_collapsed_notes_collapsed_and_redacts
     monkeypatch.setattr(export_module, "file_registry", _FakeFileRegistry(set()))
 
     html = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose="download",
         title="",
         include_credentials=False,
@@ -140,6 +142,7 @@ def test_build_notes_export_document_can_export_single_note_subtree(
     monkeypatch.setattr(export_module, "file_registry", _FakeFileRegistry(set()))
 
     html = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose="download",
         title="",
         include_credentials=False,
@@ -174,8 +177,9 @@ def test_export_notes_html_route_passes_note_id(
 
     def _build_document(
         *, search, sort_mode, date_filter, file_filter, is_untagged_view, theme, stats_style, token, root_note_id, purpose, title,
-        include_credentials, editing_note_id,
+        include_credentials, editing_note_id, include_tags, include_linked_notes,
     ):
+        captured["choices"] = (include_tags, include_linked_notes)
         captured["editing_note_id"] = editing_note_id
         captured["include_credentials"] = include_credentials
         captured["purpose"] = purpose
@@ -197,7 +201,7 @@ def test_export_notes_html_route_passes_note_id(
             "method": "GET",
             "path": "/api2/notes/export-html",
             "headers": [],
-            "query_string": b"include_files=false&search_query=tag&theme=dark&stats_style=ledger&note_id=note-123&tab_id=tab-1&is_untagged_view=true&purpose=print&title=Trip&include_credentials=true&editing_note_id=note-123",
+            "query_string": b"include_files=false&search_query=tag&theme=dark&stats_style=ledger&note_id=note-123&tab_id=tab-1&is_untagged_view=true&purpose=print&title=Trip&include_credentials=true&editing_note_id=note-123&include_tags=true&include_linked_notes=false",
         }
     )
 
@@ -205,6 +209,7 @@ def test_export_notes_html_route_passes_note_id(
 
     assert response.status_code == 200
     assert captured == {
+        "choices": (True, False),
         "editing_note_id": "note-123",
         "include_credentials": True,
         "purpose": "print",
@@ -295,6 +300,7 @@ def test_build_notes_export_document_uses_search_scope_and_static_reference_mark
     )
 
     html = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose="download",
         title="",
         include_credentials=False,
@@ -338,6 +344,7 @@ def test_build_notes_export_document_redacts_password_reference_preview(
     monkeypatch.setattr(export_module, "file_registry", _FakeFileRegistry(set()))
 
     html = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose="download",
         title="",
         include_credentials=False,
@@ -381,6 +388,7 @@ def test_build_notes_export_document_renders_markdown_meta_server_side(
     monkeypatch.setattr(export_module, "file_registry", _FakeFileRegistry(set()))
 
     html = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose="download",
         title="",
         include_credentials=False,
@@ -428,6 +436,7 @@ def test_build_notes_export_document_renders_latex_meta_server_side(
     monkeypatch.setattr(export_module, "file_registry", _FakeFileRegistry(set()))
 
     html = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose="download",
         title="",
         include_credentials=False,
@@ -466,6 +475,7 @@ def test_an_exported_view_is_the_view_as_shown(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(export_module, "resolve_view_scope_membership", resolve)
     html = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         sort_mode="alphabetical", date_filter=None, file_filter=None, is_untagged_view=True, search="fruit", theme="light", stats_style="strip", token="token", root_note_id=None,
         purpose="download", title="", include_credentials=False, editing_note_id=None,
     )
@@ -483,6 +493,7 @@ def _export(
     monkeypatch.setattr(export_module, "note_store", store)
     monkeypatch.setattr(snapshot_module, "note_store", store)
     return build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose=purpose, title=title, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False,
         search=None, theme="dark", stats_style="strip", token="token", root_note_id=None, include_credentials=include_credentials, editing_note_id=editing_note_id,
     )
@@ -613,7 +624,7 @@ def test_the_credential_counts_are_what_the_export_would_show(monkeypatch: pytes
         other_id: [embedded_id, LINKED_ID], embedded_id: [embedded_child_id],
     }
     monkeypatch.setattr(export_module, "note_store", _FakeNoteStore(notes=notes, children_by_parent=children))
-    count = lambda **kwargs: export_module.exported_credential_counts(date_filter=None, file_filter=None, **kwargs).passwords  # noqa: E731
+    count = lambda **kwargs: export_module.exported_credential_counts(include_linked_notes=False, date_filter=None, file_filter=None, **kwargs).passwords  # noqa: E731
 
     assert count(search=None, sort_mode="normal", is_untagged_view=False, root_note_id=ROOT_ID) == 4
     assert count(search=None, sort_mode="normal", is_untagged_view=False, root_note_id=CHILD_ID) == 1
@@ -656,18 +667,30 @@ def test_the_export_summary_route(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(notes_route, "exported_file_facts",
                         lambda **kwargs: calls.append(("files", kwargs)) or export_module.CarriedFileFacts(file_count=3, file_bytes=4096))  # shockharness: ignore[DEF003] reason="the stub records its call, then answers"
+    choices = {"linked": 0}
+    monkeypatch.setattr(notes_route, "exported_choices", lambda **kwargs: calls.append(("choices", kwargs)) or export_module.ExportChoices(  # shockharness: ignore[DEF003] reason="the stub records its call, then answers"
+        linked_note_count=choices["linked"], has_own_tags=False, has_own_tags_with_linked_notes=True))
+    scope = {
+        "search": None, "sort_mode": "alphabetical", "date_filter": None, "file_filter": None,
+        "is_untagged_view": False, "root_note_id": "note-123",
+    }
+    held = {"password_count": 2, "username_count": 1, "file_count": 3, "file_bytes": 4096, "has_own_tags": False}
     assert summary(b"search_query=&tab_id=tab-1&is_untagged_view=false&note_id=note-123") == {
-        "title": "Trip", "password_count": 2, "username_count": 1, "file_count": 3, "file_bytes": 4096}
+        "title": "Trip", **held, "linked_note_count": 0, "with_linked_notes": held}
     assert calls == [
-        ("count", {
-            "search": None, "sort_mode": "alphabetical", "date_filter": None, "file_filter": None,
-            "is_untagged_view": False, "root_note_id": "note-123",
-        }),
-        ("files", {
-            "search": None, "sort_mode": "alphabetical", "date_filter": None, "file_filter": None,
-            "is_untagged_view": False, "root_note_id": "note-123", "token": "token",
-        }),
+        ("choices", scope),
+        ("count", {**scope, "include_linked_notes": False}),
+        ("files", {**scope, "token": "token", "include_linked_notes": False}),
         ("title", {"search": "", "is_untagged_view": False, "root_note_id": "note-123"}),
+    ]
+    # With notes its links go to, the same is said of the page with them included.
+    calls.clear()
+    choices["linked"] = 2
+    with_linked = summary(b"search_query=&tab_id=tab-1&is_untagged_view=false&note_id=note-123")
+    assert with_linked["linked_note_count"] == 2
+    assert with_linked["with_linked_notes"] == {**held, "has_own_tags": True}
+    assert [(name, kwargs["include_linked_notes"]) for name, kwargs in calls if name in ("count", "files")] == [
+        ("count", False), ("files", False), ("count", True), ("files", True),
     ]
     with pytest.raises(notes_route.HTTPException) as missing_tab:
         summary(b"search_query=&is_untagged_view=false")
@@ -701,7 +724,7 @@ def test_usernames_are_counted_and_hidden_like_passwords(monkeypatch: pytest.Mon
     }
     children = {None: [ROOT_ID], ROOT_ID: [CHILD_ID]}
     monkeypatch.setattr(export_module, "note_store", _FakeNoteStore(notes=notes, children_by_parent=children))
-    counts = export_module.exported_credential_counts(search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False, root_note_id=ROOT_ID)
+    counts = export_module.exported_credential_counts(include_linked_notes=False, search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False, root_note_id=ROOT_ID)
     assert counts == export_module.CredentialCounts(passwords=0, usernames=2), "the child, and the note a reference points to"
 
     hidden = _export(monkeypatch, notes, children, purpose="download", title="", include_credentials=False, editing_note_id=None)
@@ -786,6 +809,7 @@ def test_a_single_exported_note_starts_as_metalist_shows_it(monkeypatch: pytest.
     monkeypatch.setattr(export_module, "note_store", store)
     monkeypatch.setattr(snapshot_module, "note_store", store)
     html = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose="download", title="", sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False, search=None, theme="light", stats_style="strip",
         token="token", root_note_id=_A, include_credentials=False, editing_note_id=None,
     )
@@ -902,6 +926,7 @@ def test_exported_code_lines_stay_as_written_at_every_depth(
     monkeypatch.setattr(export_module, "file_registry", _FakeFileRegistry(set()))
 
     document = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose=purpose,
         title="",
         include_credentials=False,
@@ -1032,6 +1057,7 @@ def test_a_gallery_with_a_pdf_exports_the_pdf_as_its_badge_and_name(monkeypatch:
     monkeypatch.setattr(export_module, "get_file_reference_record", lambda file_id, token: pdf_record)
 
     html = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose="download", title="", include_credentials=False,
         sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False,
         search="other", theme="light", stats_style="strip", token="token",
@@ -1067,6 +1093,7 @@ def test_an_embedded_gallery_exports_its_grid(monkeypatch: pytest.MonkeyPatch, p
     monkeypatch.setattr(export_module, "get_file_reference_record", lambda file_id, token: pdf_record)
 
     html = build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose=purpose, title="", include_credentials=False,
         sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False,
         search="other", theme="light", stats_style="strip", token="token",
@@ -1121,6 +1148,7 @@ def _with_files(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _page(*, purpose: str, include_files: bool) -> str:
     chunks = export_module.notes_export_chunks(
+        include_tags=False, include_linked_notes=False,
         purpose=purpose, title="Trip", sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False,
         search=None, theme="light", stats_style="strip", token="token", root_note_id=None, include_credentials=False,
         editing_note_id=None, include_files=include_files)
@@ -1163,6 +1191,7 @@ def test_files_left_out_leave_their_cards_as_names(monkeypatch: pytest.MonkeyPat
     assert page.count("report &lt;final&gt;.pdf") >= 2
     # The same page as before files could be carried.
     assert page == export_module.build_notes_export_document(
+        include_tags=False, include_linked_notes=False,
         purpose="download", title="Trip", sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False,
         search=None, theme="light", stats_style="strip", token="token", root_note_id=None, include_credentials=False,
         editing_note_id=None)
@@ -1177,10 +1206,12 @@ def test_a_print_carries_no_files(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_files_an_export_would_carry_are_counted_once_with_their_size(monkeypatch: pytest.MonkeyPatch) -> None:
     _with_files(monkeypatch)
     carried = export_module.exported_file_facts(
+        include_linked_notes=False,
         search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False, root_note_id=None,
         token="token")
     assert (carried.file_count, carried.file_bytes) == (1, len(REPORT_BYTES))
     nothing = export_module.exported_file_facts(
+        include_linked_notes=False,
         search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False,
         root_note_id=LINKED_ID, token="token")
     assert (nothing.file_count, nothing.file_bytes) == (0, 0)
@@ -1195,6 +1226,7 @@ def test_a_picture_too_large_to_draw_is_a_card_and_carried_like_any_file(monkeyp
     assert sorted(block["name"] for block in _FILE_BLOCK_RE.finditer(page)) == ["photo.png", "report &lt;final&gt;.pdf"]
     assert "note-file-image-static" not in _notes_markup(page)
     carried = export_module.exported_file_facts(
+        include_linked_notes=False,
         search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False, root_note_id=None,
         token="token")
     assert (carried.file_count, carried.file_bytes) == (2, len(REPORT_BYTES) + len(CARRIED_FILES[PHOTO_ID][3]))
@@ -1239,6 +1271,7 @@ def test_a_diagram_brings_its_scene_file_whether_drawn_or_not(monkeypatch: pytes
         assert pictures == []
         assert f'data-export-file="{blocks["plan.excalidraw"]["block"]}" role="button"' in _notes_markup(page)
     carried = export_module.exported_file_facts(
+        include_linked_notes=False,
         search=None, sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False, root_note_id=None,
         token="token")
     assert (carried.file_count, carried.file_bytes) == (2, len(REPORT_BYTES) + len(DIAGRAM_SCENE))
@@ -1256,7 +1289,7 @@ def _html_export_request(query: bytes) -> Request:
 
 
 _DOWNLOAD_QUERY = (b"search_query=&theme=light&stats_style=strip&tab_id=tab-1&is_untagged_view=false&title=Trip"
-                   b"&include_credentials=false&editing_note_id=")
+                   b"&include_credentials=false&editing_note_id=&include_tags=false&include_linked_notes=false")
 
 
 def test_the_export_route_sends_a_download_with_its_files_as_it_is_made(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1283,3 +1316,190 @@ def test_the_download_script_takes_a_link_to_a_note_in_the_page_there() -> None:
     assert "function goToNote(" in script and "note-reference-link-in-page" in script
     # Marked when the page loads, from the reference each link sits in.
     assert "document.querySelectorAll('.note-reference-link-static')" in script
+
+
+# --- Include Tags and Include Referenced Notes (docs/ui/controls.md; decided 2026-12-02) ----------
+
+TAGS = '<span class="note-own-tags"> '
+
+
+def _chosen(
+    monkeypatch: pytest.MonkeyPatch, notes: dict, children_by_parent: dict, *, purpose: str, include_tags: bool,
+    include_linked_notes: bool, root_note_id: str | None,
+) -> str:
+    store = _FakeNoteStore(notes=notes, children_by_parent=children_by_parent)
+    monkeypatch.setattr(export_module, "note_store", store)
+    monkeypatch.setattr(snapshot_module, "note_store", store)
+    monkeypatch.setattr(export_module, "file_registry", _FakeFileRegistry(set()))
+    return _notes_markup(build_notes_export_document(
+        purpose=purpose, title="", sort_mode="normal", date_filter=None, file_filter=None, is_untagged_view=False,
+        search=None, theme="light", stats_style="strip", token="token", root_note_id=root_note_id,
+        include_credentials=False, editing_note_id=None, include_tags=include_tags, include_linked_notes=include_linked_notes,
+    ))
+
+
+def _tagged_tree() -> tuple[dict, dict]:
+    notes = {
+        "run": _Note("run", None, None, "plan", False, "<div>Morning run</div><div>Along the river</div>",
+                     "jogging:miles=3 Travel/Europe/ @copy health jogging:miles=3"),
+        "lap": _Note("lap", "run", None, None, False, "<div>Second lap</div>", ""),
+        "plan": _Note("plan", None, "run", None, False, "<div>Plan</div>", "@todo"),
+    }
+    return notes, {None: ["run", "plan"], "run": ["lap"]}
+
+
+@pytest.mark.parametrize("purpose", ["download", "print"])
+def test_a_notes_own_tags_follow_its_first_line(monkeypatch: pytest.MonkeyPatch, purpose: str) -> None:
+    notes, children = _tagged_tree()
+    markup = _chosen(monkeypatch, notes, children, purpose=purpose, include_tags=True, include_linked_notes=False, root_note_id=None)
+
+    # Its own tags as written, values included, each once; a folder tag without its last slash.
+    tags = f"{TAGS}jogging:miles=3 Travel/Europe health</span>"
+    assert f"Morning run{tags}</div><div>Along the river</div>" in markup, "after the first line, before the second"
+    # Folded, a download's note shows its first line alone: the tags follow that line too.
+    assert markup.count(tags) == {"download": 2, "print": 1}[purpose]
+    # No tag of its own (it inherits its parent's), or only a tag that says how it looks: nothing.
+    assert markup.count(TAGS) == markup.count(tags)
+    assert "@copy" not in markup and "@todo" not in markup
+
+
+def test_tags_left_out_leave_the_page_as_it_was(monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, children = _tagged_tree()
+    markup = _chosen(monkeypatch, notes, children, purpose="download", include_tags=False, include_linked_notes=False, root_note_id=None)
+    assert "note-own-tags" not in markup and "jogging" not in markup
+
+
+def test_a_tag_is_text_in_the_page_never_markup(monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = {"a": _Note("a", None, None, None, False, "<div>Note</div>", "<b>bold</b>&co")}
+    markup = _chosen(monkeypatch, notes, {None: ["a"]}, purpose="print", include_tags=True, include_linked_notes=False, root_note_id=None)
+    assert f"Note{TAGS}&lt;b&gt;bold&lt;/b&gt;&amp;co</span>" in markup
+
+
+@pytest.mark.parametrize(("drawn", "expected"), [
+    # A line of text: before the line break or the block that ends it.
+    ("<div>One line</div>", "<div>One line[T]</div>"),
+    ("First<div>Second</div>", "First[T]<div>Second</div>"),
+    ("<div>Plain<br>with a break</div>", "<div>Plain[T]<br>with a break</div>"),
+    ("<div><b>Bold</b> and <a href=\"https://example.com\">a link</a></div><div>more</div>",
+     "<div><b>Bold</b> and <a href=\"https://example.com\">a link</a>[T]</div><div>more</div>"),
+    ('<div class="meta-markdown" data-markdown-rendered="true"><h1>Heading</h1><ul><li>item</li></ul></div>',
+     '<div class="meta-markdown" data-markdown-rendered="true"><h1>Heading[T]</h1><ul><li>item</li></ul></div>'),
+    ('<div class="meta-markdown"><ul><li class="meta-markdown-task"><span class="meta-markdown-task-toggle"><svg><rect /></svg></span>task</li><li>next</li></ul></div>',
+     '<div class="meta-markdown"><ul><li class="meta-markdown-task"><span class="meta-markdown-task-toggle"><svg><rect /></svg></span>task[T]</li><li>next</li></ul></div>'),
+    ('<div class="meta-status meta-status-todo"><span class="meta-status-toggle"><svg></svg></span><div class="meta-status-text"><div>Do it</div><div>later</div></div></div>',
+     '<div class="meta-status meta-status-todo"><span class="meta-status-toggle"><svg></svg></span><div class="meta-status-text"><div>Do it[T]</div><div>later</div></div></div>'),
+    ('<div><img src="a.png"></div><div>caption</div>', '<div><img src="a.png">[T]</div><div>caption</div>'),
+    # A password is copied on a click: the tags follow it, never inside it.
+    ('<div class="meta-credential meta-credential-password"><span class="meta-credential-value" data-copy-value="x">x</span></div>',
+     '<div class="meta-credential meta-credential-password"><span class="meta-credential-value" data-copy-value="x">x</span>[T]</div>'),
+    # A note that opens with something drawn whole (code, a table, an embedded note): after it.
+    ('<div class="meta-markdown"><div class="meta-code"><pre><code>x = 1\ny = 2</code></pre></div><p>after</p></div>',
+     '<div class="meta-markdown"><div class="meta-code"><pre><code>x = 1\ny = 2</code></pre></div>[T]<p>after</p></div>'),
+    ('<div class="meta-csv"><table><tbody><tr><td>a</td></tr></tbody></table></div>',
+     '<div class="meta-csv"><table><tbody><tr><td>a</td></tr></tbody></table></div>[T]'),
+    ('<div class="note-reference-block note-embed-block"><div>Embedded</div><div>more</div></div><div>after</div>',
+     '<div class="note-reference-block note-embed-block"><div>Embedded</div><div>more</div></div>[T]<div>after</div>'),
+    # Text, then something drawn whole: the text is the first line.
+    ('Intro<div class="note-reference-block"><div>Embedded</div></div>', 'Intro[T]<div class="note-reference-block"><div>Embedded</div></div>'),
+    # A link to a note is drawn in its line, though a div holds it: the line goes on past it.
+    ('<div>See <div class="note-reference-block note-reference-link-mode note-reference-note"><div class="note-reference-content"><span>Target</span></div></div> today</div><div>more</div>',
+     '<div>See <div class="note-reference-block note-reference-link-mode note-reference-note"><div class="note-reference-content"><span>Target</span></div></div> today[T]</div><div>more</div>'),
+    ('<div><div class="note-reference-block note-reference-link-mode note-reference-note"><span>Target</span></div></div><div>more</div>',
+     '<div><div class="note-reference-block note-reference-link-mode note-reference-note"><span>Target</span></div>[T]</div><div>more</div>'),
+    # A file's card is a block of its own: the text before it is the first line.
+    ('<div>The lease <div class="note-reference-block note-reference-link-mode note-reference-file"><span>lease.pdf</span></div></div>',
+     '<div>The lease [T]<div class="note-reference-block note-reference-link-mode note-reference-file"><span>lease.pdf</span></div></div>'),
+    # Nothing shown, or nothing that ends the line: at the end.
+    ("", "[T]"),
+    ("<div><br></div>", "<div><br></div>[T]"),
+    ("Only text", "Only text[T]"),
+])
+def test_where_a_first_line_ends(drawn: str, expected: str) -> None:
+    assert export_tags.with_tags_after_first_line(drawn, "[T]") == expected
+    assert export_tags.with_tags_after_first_line(drawn, "") == drawn, "no tags: nothing is written"
+
+
+def _linking_tree() -> tuple[dict, dict]:
+    """Trip is exported. It links to Hotel (a root with Room under it), to Room, to Day (its own
+    child) and to a note that is gone. Hotel links on to Bank, which nothing exported links to."""
+    notes = {
+        ROOT_ID: _Note(ROOT_ID, None, None, LINKED_ID, False,
+                       f"<div>Trip [[{LINKED_ID}]] and [[{ROOM_ID}]] and [[{CHILD_ID}]] and [[{GONE_ID}]]</div>", ""),
+        CHILD_ID: _Note(CHILD_ID, ROOT_ID, None, None, False, "<div>Day one</div>", ""),
+        LINKED_ID: _Note(LINKED_ID, None, ROOT_ID, BANK_ID, False, f"<div>Hotel, paid from [[{BANK_ID}]]</div>", "lodging"),
+        ROOM_ID: _Note(ROOM_ID, LINKED_ID, None, None, False, "<div>Room 12</div>", "@password"),
+        BANK_ID: _Note(BANK_ID, None, LINKED_ID, None, False, "<div>Bank</div>", ""),
+    }
+    return notes, {None: [ROOT_ID, LINKED_ID, BANK_ID], ROOT_ID: [CHILD_ID], LINKED_ID: [ROOM_ID]}
+
+
+ROOM_ID = "44444444-4444-4444-4444-444444444444"
+BANK_ID = "55555555-5555-5555-5555-555555555555"
+GONE_ID = "66666666-6666-6666-6666-666666666666"
+RULE = '<hr class="html-export-linked-rule" />'
+
+
+def test_linked_notes_follow_the_page_under_a_rule_each_with_the_notes_under_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, children = _linking_tree()
+    markup = _chosen(monkeypatch, notes, children, purpose="download", include_tags=True, include_linked_notes=True, root_note_id=ROOT_ID)
+
+    page, linked = markup.split(RULE)
+    assert f'id="note-{ROOT_ID}"' in page and f'id="note-{CHILD_ID}"' in page
+    # Called out like a references section: a heading right under the rule says what follows.
+    assert linked.lstrip().startswith('<h2 class="html-export-linked-heading">Referenced Notes:</h2>')
+    # Hotel, with Room under it: Room is linked too and goes out once, under Hotel.
+    assert linked.count(f'id="note-{LINKED_ID}"') == 1 and linked.count(f'id="note-{ROOM_ID}"') == 1
+    assert linked.index(f'id="note-{LINKED_ID}"') < linked.index('class="note-children"') < linked.index(f'id="note-{ROOM_ID}"')
+    # Hotel's own link goes to a note that is not in the page: it stays text, and Bank stays out.
+    assert f'id="note-{BANK_ID}"' not in markup
+    # A linked note shows its tags like any other, and hides its passwords like any other.
+    assert f"{TAGS}lodging</span>" in linked and "Room 12" not in markup
+
+
+def test_linked_notes_left_out_leave_their_links_as_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, children = _linking_tree()
+    markup = _chosen(monkeypatch, notes, children, purpose="download", include_tags=False, include_linked_notes=False, root_note_id=ROOT_ID)
+    assert RULE not in markup and "html-export-linked-heading" not in markup and f'id="note-{LINKED_ID}"' not in markup
+
+
+def test_a_page_with_no_link_out_of_it_has_no_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, children = _linking_tree()
+    markup = _chosen(monkeypatch, notes, children, purpose="download", include_tags=False, include_linked_notes=True, root_note_id=None)
+    # The whole list is exported: every link goes to a note of the page.
+    assert RULE not in markup and markup.count(f'id="note-{LINKED_ID}"') == 1
+
+
+def test_a_linked_note_above_the_page_draws_it_again_without_naming_it_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    notes = {
+        ROOT_ID: _Note(ROOT_ID, None, None, None, False, "<div>Trip</div>", ""),
+        CHILD_ID: _Note(CHILD_ID, ROOT_ID, None, None, False, f"<div>Day one of [[{ROOT_ID}]]</div>", ""),
+    }
+    markup = _chosen(monkeypatch, notes, {None: [ROOT_ID], ROOT_ID: [CHILD_ID]}, purpose="download", include_tags=False,
+                     include_linked_notes=True, root_note_id=CHILD_ID)
+    page, linked = markup.split(RULE)
+    assert f'id="note-{CHILD_ID}"' in page and f'id="note-{ROOT_ID}"' in linked
+    assert markup.count(f'id="note-{CHILD_ID}"') == 1 and linked.count("Day one of") > 0, "drawn under Trip, named once"
+
+
+def test_what_the_dialog_may_offer(monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, children = _linking_tree()
+    store = _FakeNoteStore(notes=notes, children_by_parent=children)
+    monkeypatch.setattr(export_module, "note_store", store)
+    monkeypatch.setattr(snapshot_module, "note_store", store)
+    monkeypatch.setattr(export_module, "file_registry", _FakeFileRegistry(set()))
+    scope = {"search": None, "sort_mode": "normal", "date_filter": None, "file_filter": None, "is_untagged_view": False}
+
+    trip = export_module.exported_choices(**scope, root_note_id=ROOT_ID)
+    # One linked note (Hotel; Room goes with it), whose tag is the only one going out.
+    assert trip == export_module.ExportChoices(linked_note_count=1, has_own_tags=False, has_own_tags_with_linked_notes=True)
+    everything = export_module.exported_choices(**scope, root_note_id=None)
+    assert everything == export_module.ExportChoices(linked_note_count=0, has_own_tags=True, has_own_tags_with_linked_notes=True)
+
+    # Room's password is in the page only with the linked notes: Trip's link goes to Room, whose
+    # first line a link shows, so it is counted either way; Hotel's file would be counted with it.
+    count = lambda include: export_module.exported_credential_counts(  # noqa: E731
+        **scope, root_note_id=ROOT_ID, include_linked_notes=include).passwords
+    assert (count(False), count(True)) == (1, 1)
+    hotel_only = dataclasses.replace(notes[ROOT_ID], content=f"<div>Trip [[{LINKED_ID}]]</div>")
+    monkeypatch.setattr(store, "_notes", {**notes, ROOT_ID: hotel_only})
+    assert (count(False), count(True)) == (0, 1), "a password under a linked note goes out with it"

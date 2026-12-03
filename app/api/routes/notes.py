@@ -5,7 +5,7 @@ import json
 import urllib.parse
 from collections.abc import Mapping
 from datetime import datetime, timezone
-from typing import Annotated, Dict
+from typing import Annotated, Dict, TypedDict
 
 import httpx
 
@@ -198,6 +198,7 @@ from app.services.search_query import parse_search_query
 from app.services.html_export import EXPORT_PURPOSES
 from app.services.html_export import build_notes_export_document
 from app.services.html_export import default_export_title
+from app.services.html_export import exported_choices
 from app.services.html_export import exported_credential_counts
 from app.services.html_export import exported_file_facts
 from app.services.html_export import notes_export_chunks
@@ -1248,7 +1249,10 @@ def search_tag_details(request: Request, payload: SearchTagDetailsRequest) -> Di
 @serialized_read_route
 def export_summary(request: Request) -> Dict[str, object]:
     """What an export or print of a note (with its children) or of the view holds,
-    for its dialog: the title it starts with, and how many passwords and usernames it shows."""
+    for its dialog: the title it starts with, how many passwords and usernames it shows, the files
+    a download would carry, whether a note going out has a tag of its own, and how many notes its
+    links go to that are not in it. `with_linked_notes` says the same of the page with those notes
+    included (docs/ui/controls.md, "Linked notes in an HTML export")."""
     token = _require_bearer_token(request)
     search_query = _required_query_param(request, "search_query")
     tab_id = _required_query_param(request, "tab_id")
@@ -1261,27 +1265,50 @@ def export_summary(request: Request) -> Dict[str, object]:
     normalized_search = search_query
     if normalized_search == "":
         normalized_search = None
-    counts = exported_credential_counts(
-        search=normalized_search, sort_mode=_resolve_tab_sort_mode(tab_id),
-        date_filter=_resolve_tab_date_filter(tab_id),
-        file_filter=_resolve_tab_file_filter(tab_id),
-        is_untagged_view=is_untagged_view == "true", root_note_id=note_id,
-    )
-    # The files a download would carry inside its page, for the choice to leave them out.
-    files = exported_file_facts(
-        search=normalized_search, sort_mode=_resolve_tab_sort_mode(tab_id),
-        date_filter=_resolve_tab_date_filter(tab_id),
-        file_filter=_resolve_tab_file_filter(tab_id),
-        is_untagged_view=is_untagged_view == "true", root_note_id=note_id, token=token,
-    )
+    scope: _ExportScope = {
+        "search": normalized_search, "sort_mode": _resolve_tab_sort_mode(tab_id),
+        "date_filter": _resolve_tab_date_filter(tab_id), "file_filter": _resolve_tab_file_filter(tab_id),
+        "is_untagged_view": is_untagged_view == "true", "root_note_id": note_id,
+    }
+    choices = exported_choices(**scope)
+    held = _export_holdings(scope=scope, token=token, include_linked_notes=False, has_own_tags=choices.has_own_tags)
+    with_linked_notes = held
+    if choices.linked_note_count > 0:
+        with_linked_notes = _export_holdings(
+            scope=scope, token=token, include_linked_notes=True, has_own_tags=choices.has_own_tags_with_linked_notes,
+        )
     return {
         "title": default_export_title(
             search=search_query, is_untagged_view=is_untagged_view == "true", root_note_id=note_id,
         ),
+        **held,
+        "linked_note_count": choices.linked_note_count,
+        "with_linked_notes": with_linked_notes,
+    }
+
+
+class _ExportScope(TypedDict):
+    """What is exported: the view as its tab shows it, or one note with the notes under it."""
+
+    search: str | None
+    sort_mode: str
+    date_filter: RootDateFilter | None
+    file_filter: str | None
+    is_untagged_view: bool
+    root_note_id: str | None
+
+
+def _export_holdings(*, scope: _ExportScope, token: str, include_linked_notes: bool, has_own_tags: bool) -> Dict[str, object]:
+    """What an export holds that its dialog offers a choice about: its passwords and usernames,
+    the files a download would carry inside its page, and whether a note has a tag of its own."""
+    counts = exported_credential_counts(**scope, include_linked_notes=include_linked_notes)
+    files = exported_file_facts(**scope, token=token, include_linked_notes=include_linked_notes)
+    return {
         "password_count": counts.passwords,
         "username_count": counts.usernames,
         "file_count": files.file_count,
         "file_bytes": files.file_bytes,
+        "has_own_tags": has_own_tags,
     }
 
 
@@ -1340,6 +1367,13 @@ def export_notes_html(request: Request) -> Response:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="include_files query parameter must be 'true' or 'false'")
     if include_files == "true" and purpose != "download":
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="include_files is for a download: a print carries no files")
+    # Each note's own tags after its first line; the notes its links go to, at the end.
+    include_tags = _required_query_param(request, "include_tags")
+    include_linked_notes = _required_query_param(request, "include_linked_notes")
+    if include_tags not in {"true", "false"} or include_linked_notes not in {"true", "false"}:
+        raise HTTPException(
+            status_code=HTTPStatus.BAD_REQUEST, detail="include_tags and include_linked_notes query parameters must be 'true' or 'false'",
+        )
     filename = build_notes_export_filename(title)
     headers = {
         "Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(filename)}",
@@ -1362,6 +1396,8 @@ def export_notes_html(request: Request) -> Response:
             include_credentials=include_credentials == "true",
             editing_note_id=editing_note_id,
             include_files=True,
+            include_tags=include_tags == "true",
+            include_linked_notes=include_linked_notes == "true",
         )
         return StreamingResponse(chunks, media_type="text/html", headers={**headers, "Cache-Control": "no-store"})
     document = build_notes_export_document(
@@ -1378,6 +1414,8 @@ def export_notes_html(request: Request) -> Response:
         title=title,
         include_credentials=include_credentials == "true",
         editing_note_id=editing_note_id,
+        include_tags=include_tags == "true",
+        include_linked_notes=include_linked_notes == "true",
     )
     return Response(content=document, media_type="text/html", headers=headers)
 

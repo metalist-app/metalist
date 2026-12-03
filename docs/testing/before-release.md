@@ -177,6 +177,18 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: the collapsed note opens and the linked note comes into sight. A link to a note that was not exported is plain text.
 
+## Tags and linked notes in an HTML export (2026-12-03)
+
+1. **A tagged note that links out:** tag a note `travel jogging:miles=3`, give it a second line and a child with no tag, and write in it a link to a root note elsewhere (tagged `lodging`, with a child). Note menu → Export ▸ Note as HTML….
+
+   Expected: the dialog has `Include 1 Referenced Note` (unticked) and `Include Tags` (ticked). Exported as offered and opened in a browser: `travel jogging:miles=3` follows the note's first line in small grey text, the child shows no tag, and the link is plain text.
+2. **The same, with the linked note:** export again with `Include 1 Referenced Note` ticked and open the file.
+
+   Expected: under a rule and a `Referenced Notes:` heading at the end, the linked note with `lodging` after its first line and its child under it; pressing the link in the first note brings it into sight.
+3. **Print ▸ Note…** on the same note.
+
+   Expected: `Include Tags` (ticked) and no linked notes box; the printed page shows the tags, and none when the box is unticked.
+
 ## The hosted profile (before the hosted service launches, not for a personal release)
 
 1. **A hosted vault in a browser:** start one from an empty folder (`METALIST_DEPLOYMENT=hosted METALIST_NOTE_LIMIT=10 METALIST_FILE_BYTES_LIMIT=1048576 METALIST_DATA_DIRECTORY=<folder> METALIST_SNAPSHOT_DIR=<another folder that exists> METALIST_VAULT_ACCESS=full METALIST_ACCOUNT_URL=https://example.com/account metalist --vault default --port <port>`) and open it. (Without the two limits, the snapshot folder, `METALIST_VAULT_ACCESS` or `METALIST_ACCOUNT_URL` it must refuse to start and say which is missing.)

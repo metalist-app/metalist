@@ -13,6 +13,7 @@ Nothing leaves the process: no socket is opened and no certificate is checked.
 from __future__ import annotations
 
 import ssl
+from typing import Final
 
 from app.services.exception_capture import CapturedExceptionContext
 
@@ -41,7 +42,7 @@ _SUPPORTED_GROUPS_EXTENSION = 10
 _KEY_SHARE_EXTENSION = 51
 _GROUP_BYTES = 2
 
-_BYTE_ORDER = "big"
+_BYTE_ORDER: Final = "big"
 
 # The name the in-memory client asks for. It never leaves the process.
 _PROBE_SERVER_NAME = "key-exchange-check.invalid"

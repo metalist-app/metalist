@@ -423,7 +423,7 @@ async function foldArrowCases(browser, page, ids) {
   await attempt('14 a downloaded export', async () => {
     const htmlText = await page.evaluate(async () => {
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
-      const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: null, includeCredentials: false, includeFiles: false, title: ''});
+      const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: null, includeCredentials: false, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
       return blob.text();
     });
     const file = await browser.newPage();

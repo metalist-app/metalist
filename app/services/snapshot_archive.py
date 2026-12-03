@@ -99,11 +99,19 @@ def _manifest_of(snapshot_folder: Path) -> dict[str, object]:
     return manifest
 
 
+def _listed(manifest: dict[str, object], key: str) -> list:
+    """A list the hosted service's manifest holds under key; anything else is no snapshot."""
+    listed = manifest[key]
+    if not isinstance(listed, list):
+        raise SnapshotManifestNotRead(f"The snapshot's manifest has no list under {key!r}")
+    return listed
+
+
 def _snapshot_in(snapshot_folder: Path) -> _Snapshot:
     manifest = _manifest_of(snapshot_folder)
     databases = [
         _SnapshotDatabase(path=str(entry["path"]), size=int(entry["size"]), sha256=str(entry["sha256"]))
-        for entry in manifest["files"]
+        for entry in _listed(manifest, "files")
     ]
     catalogs = [database for database in databases if database.path == _CATALOG_PATH]
     others = [database for database in databases if database.path != _CATALOG_PATH]
@@ -115,8 +123,8 @@ def _snapshot_in(snapshot_folder: Path) -> _Snapshot:
         taken_at=taken_at,
         notes=others[0],
         catalog=catalogs[0],
-        stored_files=tuple(str(path) for path in manifest["stored_files"]),
-        missing=tuple(str(path) for path in manifest["missing"]),
+        stored_files=tuple(str(path) for path in _listed(manifest, "stored_files")),
+        missing=tuple(str(path) for path in _listed(manifest, "missing")),
     )
 
 

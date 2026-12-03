@@ -62,6 +62,20 @@ function requireStandaloneExport(head) {
     }
 }
 
+// What an export holds that its dialog offers a choice about (the export summary's own fields,
+// and the same of the page with its linked notes included).
+function exportHoldings(payload) {
+    if (!payload || !Number.isInteger(payload.password_count) || !Number.isInteger(payload.username_count)
+        || !Number.isInteger(payload.file_count) || !Number.isInteger(payload.file_bytes)
+        || typeof payload.has_own_tags !== 'boolean') {
+        throw new Error('Export summary response missing password_count, username_count, file_count, file_bytes or has_own_tags');
+    }
+    return {
+        passwordCount: payload.password_count, usernameCount: payload.username_count,
+        fileCount: payload.file_count, fileBytes: payload.file_bytes, hasOwnTags: payload.has_own_tags,
+    };
+}
+
 function pause(ms) {
     return new Promise((resolve) => { setTimeout(resolve, ms); });
 }
@@ -1629,15 +1643,18 @@ export const NotesAPI = {
         if (options === null || typeof options !== 'object') {
             throw new Error('NotesAPI.exportCurrentViewAsHtml requires options object');
         }
-        const { noteId, includeCredentials, includeFiles, title } = options;
+        const { noteId, includeCredentials, includeFiles, includeTags, includeLinkedNotes, title } = options;
         if (noteId !== null && (typeof noteId !== 'string' || noteId.length === 0)) {
             throw new Error('NotesAPI.exportCurrentViewAsHtml requires noteId string or null');
         }
         if (typeof includeCredentials !== 'boolean' || typeof includeFiles !== 'boolean' || typeof title !== 'string') {
             throw new Error('NotesAPI.exportCurrentViewAsHtml requires includeCredentials and includeFiles booleans and title string');
         }
+        if (typeof includeTags !== 'boolean' || typeof includeLinkedNotes !== 'boolean') {
+            throw new Error('NotesAPI.exportCurrentViewAsHtml requires includeTags and includeLinkedNotes booleans');
+        }
         const { response, filename } = await this._fetchExportDocument({
-            theme, noteId, purpose: 'download', title, includeCredentials, includeFiles,
+            theme, noteId, purpose: 'download', title, includeCredentials, includeFiles, includeTags, includeLinkedNotes,
         });
         // Kept as it arrives, never as one text: a page that carries its files can be large.
         const blob = await response.blob();
@@ -1645,16 +1662,18 @@ export const NotesAPI = {
         return { blob: new Blob([blob], { type: 'text/html' }), filename };
     },
 
-    // Print: the same document, light, without collapse arrows, carrying title.
-    async fetchPrintDocument(noteId, title, includeCredentials) {
+    // Print: the same document, light, without collapse arrows, carrying title. Paper has no
+    // links to follow: a print never adds the notes its links go to.
+    async fetchPrintDocument(noteId, { title, includeCredentials, includeTags }) {
         if (noteId !== null && (typeof noteId !== 'string' || noteId.length === 0)) {
             throw new Error('NotesAPI.fetchPrintDocument requires noteId string or null');
         }
-        if (typeof title !== 'string' || typeof includeCredentials !== 'boolean') {
-            throw new Error('NotesAPI.fetchPrintDocument requires title string and includeCredentials boolean');
+        if (typeof title !== 'string' || typeof includeCredentials !== 'boolean' || typeof includeTags !== 'boolean') {
+            throw new Error('NotesAPI.fetchPrintDocument requires title string and includeCredentials and includeTags booleans');
         }
         const { response } = await this._fetchExportDocument({
-            theme: 'light', noteId, purpose: 'print', title, includeCredentials, includeFiles: false,
+            theme: 'light', noteId, purpose: 'print', title, includeCredentials, includeFiles: false, includeTags,
+            includeLinkedNotes: false,
         });
         const htmlText = await response.text();
         requireStandaloneExport(htmlText);
@@ -1664,8 +1683,10 @@ export const NotesAPI = {
         return htmlText;
     },
 
-    // What an export or print of a note (with its children) or of the view holds,
-    // for its dialog: the title it starts with, and how many passwords and usernames it shows.
+    // What an export or print of a note (with its children) or of the view holds, for its
+    // dialog: the title it starts with, how many passwords and usernames it shows, the files a
+    // download would carry, whether a note has a tag of its own, and how many notes its links go
+    // to that are not in it. withLinkedNotes says the same of the page with those notes included.
     async fetchExportSummary(noteId) {
         if (noteId !== null && (typeof noteId !== 'string' || noteId.length === 0)) {
             throw new Error('NotesAPI.fetchExportSummary requires noteId string or null');
@@ -1679,14 +1700,14 @@ export const NotesAPI = {
             params.set('note_id', noteId);
         }
         const payload = await this._apiCall(`${CONFIG.API.NOTES.EXPORT_SUMMARY}?${params.toString()}`, { method: 'GET' });
-        if (!payload || typeof payload.title !== 'string'
-            || !Number.isInteger(payload.password_count) || !Number.isInteger(payload.username_count)
-            || !Number.isInteger(payload.file_count) || !Number.isInteger(payload.file_bytes)) {
-            throw new Error('Export summary response missing title, password_count, username_count, file_count or file_bytes');
+        if (!payload || typeof payload.title !== 'string' || !Number.isInteger(payload.linked_note_count)) {
+            throw new Error('Export summary response missing title or linked_note_count');
         }
         return {
-            title: payload.title, passwordCount: payload.password_count, usernameCount: payload.username_count,
-            fileCount: payload.file_count, fileBytes: payload.file_bytes,
+            title: payload.title,
+            ...exportHoldings(payload),
+            linkedNoteCount: payload.linked_note_count,
+            withLinkedNotes: exportHoldings(payload.with_linked_notes),
         };
     },
 
@@ -1701,7 +1722,7 @@ export const NotesAPI = {
         return { tabId, searchQuery };
     },
 
-    async _fetchExportDocument({ theme, noteId, purpose, title, includeCredentials, includeFiles }) {
+    async _fetchExportDocument({ theme, noteId, purpose, title, includeCredentials, includeFiles, includeTags, includeLinkedNotes }) {
         const { tabId, searchQuery } = this._exportViewScope();
         const params = new URLSearchParams();
         params.set('theme', theme);
@@ -1719,6 +1740,9 @@ export const NotesAPI = {
         params.set('include_credentials', includeCredentials ? 'true' : 'false');
         // A download carries its files inside the page unless they were left out; a print has none.
         params.set('include_files', includeFiles ? 'true' : 'false');
+        // Each note's own tags after its first line; the notes its links go to, at the end.
+        params.set('include_tags', includeTags ? 'true' : 'false');
+        params.set('include_linked_notes', includeLinkedNotes ? 'true' : 'false');
         if (noteId !== null) {
             params.set('note_id', noteId);
         }

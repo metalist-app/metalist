@@ -24,6 +24,9 @@ from app.services.embedded_references import extract_collapsed_preview_source_ht
 from app.services.embedded_references import render_collapsed_note_content_with_embeds
 from app.services.embedded_references import render_note_content_with_embeds
 from app.services.embedded_references import resolve_held_source
+from app.services.export_tags import own_tags_markup
+from app.services.export_tags import own_tags_of
+from app.services.export_tags import with_tags_after_first_line
 from app.services.markdown_rendering import strip_latex_source_attributes
 from app.services.file_registry import file_registry
 from app.upload_limits import MAX_IN_MEMORY_FILE_BYTES
@@ -158,6 +161,42 @@ html[data-theme="dark"] .html-export-body .note:not(.editing):not(.locked):hover
     font-weight: 600;
 }
 
+/* A note's own tags, after its first line (export_tags.py): small and muted whatever the line
+   is (a heading, bold, a folded note's line, which sets its own size on all it holds). */
+body.html-export-body .note .note-content span.note-own-tags {
+    margin-left: 0.5em;
+    color: #666;
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 12px !important;
+    font-weight: 400;
+    font-style: normal;
+    letter-spacing: normal;
+    text-decoration: none;
+    text-transform: none;
+    white-space: normal;
+}
+
+html[data-theme="dark"] body.html-export-body .note .note-content span.note-own-tags {
+    color: var(--app-text-subtle);
+}
+
+/* The notes the page's links go to that were not exported themselves follow the rest, under a rule. */
+.html-export-body .html-export-linked-rule {
+    margin: 24px 0 16px;
+    border: 0;
+    border-top: 1px solid #c8c8c8;
+}
+
+html[data-theme="dark"] .html-export-body .html-export-linked-rule {
+    border-top-color: var(--app-border-strong);
+}
+
+.html-export-linked-heading {
+    margin: 0 0 12px;
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+
 /* Images and diagrams never split across pages (below). On paper the print sets its own margins, on every page: that leaves the
    browser no room for its header and footer (title, address, date, page
    number). The page's full width is used: no column, no room for arrows. */
@@ -242,6 +281,10 @@ _BASE64_GROUP_BYTES = 3
 _CARRIED_LINE_GROUPS = 16384
 _CARRIED_LINE_BYTES = _BASE64_GROUP_BYTES * _CARRIED_LINE_GROUPS
 _MAX_TITLE_CHARACTERS = 120
+# Above the linked notes an export includes, like a references section (docs/ui/controls.md, "Linked
+# notes in an HTML export"): a rule, then a heading that says what follows.
+_LINKED_NOTES_RULE = '<hr class="html-export-linked-rule" />'
+_LINKED_NOTES_HEADING = '<h2 class="html-export-linked-heading">Referenced Notes:</h2>'
 
 # Exported files (downloads) work like MetaList where a file can: they start
 # collapsed and expanded as MetaList shows the notes, a click on a note's arrow
@@ -429,6 +472,8 @@ def build_notes_export_document(
     title: str,
     include_credentials: bool,
     editing_note_id: str | None,
+    include_tags: bool,
+    include_linked_notes: bool,
 ) -> str:
     """The page with no file carried inside it: a print, or a download whose files were left
     out (their cards then show their names)."""
@@ -436,7 +481,7 @@ def build_notes_export_document(
         search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter,
         is_untagged_view=is_untagged_view, theme=theme, stats_style=stats_style, token=token, root_note_id=root_note_id,
         purpose=purpose, title=title, include_credentials=include_credentials, editing_note_id=editing_note_id,
-        include_files=False,
+        include_files=False, include_tags=include_tags, include_linked_notes=include_linked_notes,
     )
     assert not page.carried
     return page.before + _LINE_END + page.after
@@ -457,6 +502,8 @@ def notes_export_chunks(
     include_credentials: bool,
     editing_note_id: str | None,
     include_files: bool,
+    include_tags: bool,
+    include_linked_notes: bool,
 ) -> Iterator[bytes]:
     """The page as it is sent. With its files included (the maintainer, 2026-11-29: an export
     never leaves information out unasked), every file drawn as a card is inside the page, after
@@ -466,7 +513,7 @@ def notes_export_chunks(
         search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter,
         is_untagged_view=is_untagged_view, theme=theme, stats_style=stats_style, token=token, root_note_id=root_note_id,
         purpose=purpose, title=title, include_credentials=include_credentials, editing_note_id=editing_note_id,
-        include_files=include_files,
+        include_files=include_files, include_tags=include_tags, include_linked_notes=include_linked_notes,
     )
     yield (page.before + _LINE_END).encode("utf-8")
     for record in page.carried:
@@ -518,13 +565,17 @@ def _export_page(
     include_credentials: bool,
     editing_note_id: str | None,
     include_files: bool,
+    include_tags: bool,
+    include_linked_notes: bool,
 ) -> _ExportPage:
     """A note with its children, or the view as it is shown (its search, sort order
     and kind), with the user's title as its heading and page title (blank: no
     heading, and "MetaList"). A download has collapse arrows and starts collapsed
     and expanded as MetaList shows it (the note being edited open, with its
     ancestors); a print has no arrows and shows every note expanded. Passwords
-    and usernames show only when the user chose to include them."""
+    and usernames show only when the user chose to include them. With its tags included, each
+    note's own follow its first line (export_tags.py); with its linked notes included, the notes
+    its links go to that are not in it follow the rest under a rule, each with the notes under it."""
     if purpose not in EXPORT_PURPOSES:
         raise ValueError(f"Unknown export purpose: {purpose}")
     if not isinstance(title, str):
@@ -535,6 +586,8 @@ def _export_page(
         raise TypeError("sort_mode must be a string and is_untagged_view a bool")
     if not isinstance(include_credentials, bool) or not isinstance(include_files, bool):
         raise TypeError("include_credentials and include_files must be bools")
+    if not isinstance(include_tags, bool) or not isinstance(include_linked_notes, bool):
+        raise TypeError("include_tags and include_linked_notes must be bools")
     if include_files and purpose != "download":
         raise ValueError("A print carries no files: paper holds none")
     if not isinstance(theme, str):
@@ -557,9 +610,14 @@ def _export_page(
         search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter, is_untagged_view=is_untagged_view,
         root_note_id=root_note_id,
     )
+    linked_note_ids: list[str] = []
+    if include_linked_notes:
+        linked_note_ids = _linked_notes_outside(root_ids, allowed_note_ids)
     notes_markup, carried = _render_exported_notes_markup(
         root_ids=root_ids,
         allowed_note_ids=allowed_note_ids,
+        linked_note_ids=linked_note_ids,
+        shows_tags=include_tags,
         token=token,
         collapsible=is_download,
         open_note_ids=_open_while_editing(editing_note_id),
@@ -702,11 +760,11 @@ class CredentialCounts:
 
 def exported_credential_counts(
     *, search: str | None, sort_mode: str, date_filter: RootDateFilter | None, file_filter: str | None, is_untagged_view: bool,
-    root_note_id: str | None,
+    root_note_id: str | None, include_linked_notes: bool,
 ) -> CredentialCounts:
     """How many @password and @username notes an export or print would show: those
     exported, and those shown inside them (embedded notes with their children,
-    and the notes references point to)."""
+    and the notes references point to). With its linked notes included, theirs too."""
     root_ids, allowed_note_ids = resolve_export_scope(
         search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter, is_untagged_view=is_untagged_view,
         root_note_id=root_note_id,
@@ -714,8 +772,10 @@ def exported_credential_counts(
     passwords: set[str] = set()
     usernames: set[str] = set()
     # (note, whether the export's scope limits its children): an embedded note
-    # shows all of its children.
+    # shows all of its children, and so does a linked note that is included.
     pending = [(root_id, True) for root_id in root_ids]
+    if include_linked_notes:
+        pending.extend((linked_id, False) for linked_id in _linked_notes_outside(root_ids, allowed_note_ids))
     visited: set[tuple[str, bool]] = set()
     while pending:
         visit = pending.pop()
@@ -755,10 +815,15 @@ class CarriedFileFacts:
     file_bytes: int
 
 
-def _notes_drawn_whole(root_ids: list[str], allowed_note_ids: set[str] | None) -> Iterator[str]:
-    """Every note an export draws with its text: the exported notes, and the notes embedded in
-    them with all their children (as exported_credential_counts walks them)."""
-    pending = [(root_id, True) for root_id in root_ids]
+def _notes_drawn_whole(
+    root_ids: list[str], allowed_note_ids: set[str] | None, *, linked_note_ids: list[str],
+) -> Iterator[str]:
+    """Every note an export draws with its text, in the order the page shows them: the exported
+    notes, the notes embedded in them with all their children (as exported_credential_counts
+    walks them), then the linked notes it includes, with all of theirs."""
+    # Taken from the end: the next note to draw is last.
+    pending = [(linked_id, False) for linked_id in reversed(linked_note_ids)]
+    pending.extend((root_id, True) for root_id in reversed(root_ids))
     visited: set[tuple[str, bool]] = set()
     while pending:
         visit = pending.pop()
@@ -767,14 +832,94 @@ def _notes_drawn_whole(root_ids: list[str], allowed_note_ids: set[str] | None) -
         visited.add(visit)
         note_id, in_scope = visit
         yield note_id
-        pending.extend(
+        children = [
             (child, in_scope) for child in note_store.get_children(note_id)
             if not in_scope or allowed_note_ids is None or child in allowed_note_ids
-        )
-        pending.extend(
+        ]
+        embedded = [
             (reference.note_id, False) for reference in collect_active_reference_tokens(note_store.get_note(note_id).content)
             if reference.is_embed and note_store.has_note(reference.note_id)
+        ]
+        # A note's embeds are in its text, above the notes under it.
+        pending.extend(reversed(children))
+        pending.extend(reversed(embedded))
+
+
+def _exported_note_ids(root_ids: list[str], allowed_note_ids: set[str] | None) -> set[str]:
+    """The notes an export draws as notes of the page (a link to one goes to it)."""
+    exported: set[str] = set()
+    pending = list(root_ids)
+    while pending:
+        note_id = pending.pop()
+        if note_id in exported:
+            continue
+        exported.add(note_id)
+        pending.extend(
+            child for child in note_store.get_children(note_id) if allowed_note_ids is None or child in allowed_note_ids
         )
+    return exported
+
+
+def _is_under_one_of(note_id: str, note_ids: dict[str, None]) -> bool:
+    seen = {note_id}
+    parent_id = note_store.get_note(note_id).parent_id
+    while parent_id is not None:
+        if parent_id in note_ids:
+            return True
+        if parent_id in seen:
+            raise RuntimeError("Cycle in linked note ancestry")
+        seen.add(parent_id)
+        parent_id = note_store.get_note(parent_id).parent_id
+    return False
+
+
+def _linked_notes_outside(root_ids: list[str], allowed_note_ids: set[str] | None) -> list[str]:
+    """The notes an export's links go to that it does not draw as its own, in the order the
+    links are met (the links in the exported notes and in the notes embedded in them). A linked
+    note under another linked note is left to it: it goes out once, with the notes above it."""
+    exported = _exported_note_ids(root_ids, allowed_note_ids)
+    linked: dict[str, None] = {}
+    for note_id in _notes_drawn_whole(root_ids, allowed_note_ids, linked_note_ids=[]):
+        for reference in collect_active_reference_tokens(note_store.get_note(note_id).content):
+            if not reference.is_embed and reference.note_id not in exported and note_store.has_note(reference.note_id):
+                linked[reference.note_id] = None
+    outside = [note_id for note_id in linked if not _is_under_one_of(note_id, linked)]
+    assert exported.isdisjoint(outside), "a note of the page is never also one of its linked notes"
+    return outside
+
+
+@dataclass(frozen=True, slots=True)
+class ExportChoices:
+    """What an export's dialog may offer besides passwords and files."""
+
+    # The notes its links go to that are not in it: what "Include N Referenced Notes" would add.
+    linked_note_count: int
+    # Whether a note going out has a tag of its own, without those notes and with them.
+    has_own_tags: bool
+    has_own_tags_with_linked_notes: bool
+
+
+def exported_choices(
+    *, search: str | None, sort_mode: str, date_filter: RootDateFilter | None, file_filter: str | None, is_untagged_view: bool,
+    root_note_id: str | None,
+) -> ExportChoices:
+    root_ids, allowed_note_ids = resolve_export_scope(
+        search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter, is_untagged_view=is_untagged_view,
+        root_note_id=root_note_id,
+    )
+    linked_note_ids = _linked_notes_outside(root_ids, allowed_note_ids)
+    has_own_tags = any(
+        own_tags_of(note_store.get_note(note_id).tags) for note_id in _exported_note_ids(root_ids, allowed_note_ids)
+    )
+    has_own_tags_with_linked_notes = has_own_tags
+    if not has_own_tags:
+        has_own_tags_with_linked_notes = any(
+            own_tags_of(note_store.get_note(note_id).tags) for note_id in _exported_note_ids(linked_note_ids, None)
+        )
+    return ExportChoices(
+        linked_note_count=len(linked_note_ids), has_own_tags=has_own_tags,
+        has_own_tags_with_linked_notes=has_own_tags_with_linked_notes,
+    )
 
 
 def _is_whole_in_the_page(*, is_embed: bool, thumbnail_kind: str, size_bytes: int) -> bool:
@@ -786,18 +931,22 @@ def _is_whole_in_the_page(*, is_embed: bool, thumbnail_kind: str, size_bytes: in
 
 def exported_file_facts(
     *, search: str | None, sort_mode: str, date_filter: RootDateFilter | None, file_filter: str | None, is_untagged_view: bool,
-    root_note_id: str | None, token: str,
+    root_note_id: str | None, token: str, include_linked_notes: bool,
 ) -> CarriedFileFacts:
     """What an export's files would add to its page: every file some note shows as a card, and
-    every diagram's scene, each once. Worked out from the notes' references, without drawing the page."""
+    every diagram's scene, each once (with its linked notes included, theirs too). Worked out from
+    the notes' references, without drawing the page."""
     if not isinstance(token, str) or token == "":
         raise TypeError("token must be a non-empty string")
     root_ids, allowed_note_ids = resolve_export_scope(
         search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter, is_untagged_view=is_untagged_view,
         root_note_id=root_note_id,
     )
+    linked_note_ids: list[str] = []
+    if include_linked_notes:
+        linked_note_ids = _linked_notes_outside(root_ids, allowed_note_ids)
     size_of_carried: dict[str, int] = {}
-    for note_id in _notes_drawn_whole(root_ids, allowed_note_ids):
+    for note_id in _notes_drawn_whole(root_ids, allowed_note_ids, linked_note_ids=linked_note_ids):
         for reference in collect_active_reference_tokens(note_store.get_note(note_id).content):
             file_id = reference.note_id
             if file_id in size_of_carried or not file_registry.has_file(file_id):
@@ -832,11 +981,12 @@ def _export_credentials(include_credentials: bool) -> CredentialDisplay:
 
 
 def _render_exported_notes_markup(
-    *, root_ids: list[str], allowed_note_ids: set[str] | None, token: str, collapsible: bool,
-    open_note_ids: frozenset[str], credentials: CredentialDisplay, carries_files: bool,
+    *, root_ids: list[str], allowed_note_ids: set[str] | None, linked_note_ids: list[str], shows_tags: bool, token: str,
+    collapsible: bool, open_note_ids: frozenset[str], credentials: CredentialDisplay, carries_files: bool,
 ) -> tuple[str, tuple[_ExportFileRecord, ...]]:
     """The notes as the page draws them, and the files its cards name (none unless files are
-    carried): every file drawn as a card, each once, in the order first met."""
+    carried): every file drawn as a card, each once, in the order first met. The linked notes it
+    includes follow the rest under a rule, each with all the notes under it."""
     if not isinstance(token, str) or token == "":
         raise TypeError("token must be a non-empty string")
 
@@ -904,7 +1054,21 @@ def _render_exported_notes_markup(
                 collapsible=collapsible,
                 open_note_ids=open_note_ids,
                 credentials=credentials,
+                shows_tags=shows_tags,
+                drawn_above=frozenset(),
             )
+        )
+    if linked_note_ids:
+        parts.extend((_LINKED_NOTES_RULE, _LINKED_NOTES_HEADING))
+        # A linked note above a note of the page draws it again under itself: the page's own
+        # stays the one its links go to.
+        drawn_above = frozenset(_exported_note_ids(root_ids, allowed_note_ids))
+        parts.extend(
+            _render_exported_note(
+                note_id=linked_id, allowed_note_ids=None, embed_render_context=embed_render_context, collapsible=collapsible,
+                open_note_ids=open_note_ids, credentials=credentials, shows_tags=shows_tags, drawn_above=drawn_above,
+            )
+            for linked_id in linked_note_ids
         )
     markup = "\n".join(parts)
     # A picture drawn in the page got a block id too and names none: only the files the page names
@@ -924,7 +1088,7 @@ def _build_file_data_url(*, mime_type: str, content_bytes: bytes) -> str:
     return f"data:{mime_type};base64,{encoded}"
 
 
-def _render_exported_note(*, note_id, allowed_note_ids, embed_render_context, collapsible, open_note_ids, credentials):
+def _render_exported_note(*, note_id, allowed_note_ids, embed_render_context, collapsible, open_note_ids, credentials, shows_tags, drawn_above):
     pending = [(note_id, False)]
     visiting = set()
     rendered = {}
@@ -946,7 +1110,7 @@ def _render_exported_note(*, note_id, allowed_note_ids, embed_render_context, co
             continue
         visiting.remove(current)
         with showing_sites_above(sites_above.pop(current)):
-            rendered[current] = _render_exported_note_node(note_id=current, allowed_note_ids=allowed_note_ids, embed_render_context=embed_render_context, children_html_parts=[rendered.pop(child) for child in children], collapsible=collapsible, open_note_ids=open_note_ids, credentials=credentials)
+            rendered[current] = _render_exported_note_node(note_id=current, allowed_note_ids=allowed_note_ids, embed_render_context=embed_render_context, children_html_parts=[rendered.pop(child) for child in children], collapsible=collapsible, open_note_ids=open_note_ids, credentials=credentials, shows_tags=shows_tags, is_drawn_above=current in drawn_above)
     return rendered[note_id]
 
 
@@ -959,6 +1123,8 @@ def _render_exported_note_node(
     collapsible: bool,
     open_note_ids: frozenset[str],
     credentials: CredentialDisplay,
+    shows_tags: bool,
+    is_drawn_above: bool,
 ) -> str:
     record = note_store.get_note(note_id)
     record_content = record.content
@@ -968,7 +1134,10 @@ def _render_exported_note_node(
     if not isinstance(record_tags, str):
         raise TypeError("note tags must be a string")
 
-    rendered_content = _as_drawn_in_metalist(note_id=note_id, record=record, context=embed_render_context, rendered_content=strip_latex_source_attributes(render_note_content_with_embeds(
+    tags_markup = ""
+    if shows_tags:
+        tags_markup = own_tags_markup(record_tags)
+    rendered_content = _as_drawn_in_metalist(note_id=note_id, record=record, context=embed_render_context, tags_markup=tags_markup, rendered_content=strip_latex_source_attributes(render_note_content_with_embeds(
         note_id=note_id,
         content_html=record_content,
         tags=record_tags,
@@ -993,7 +1162,10 @@ def _render_exported_note_node(
             "</div>"
         )
 
-    escaped_note_id = html.escape(note_id, quote=True)
+    # The page names each note once: a link goes to the note drawn first.
+    id_attr = ""
+    if not is_drawn_above:
+        id_attr = f' id="note-{html.escape(note_id, quote=True)}"'
     class_attr = " ".join(classes)
     # The same notes get an arrow as in MetaList: those with children, or with
     # more than a first line. The first line is rendered ahead for collapsing.
@@ -1003,13 +1175,13 @@ def _render_exported_note_node(
     )
     if not can_collapse:
         lines = [
-            f'<article class="{class_attr}" id="note-{escaped_note_id}">',
+            f'<article class="{class_attr}"{id_attr}>',
             '  <div class="note-content">',
             rendered_content,
             "  </div>",
         ]
     else:
-        collapsed_content = _as_drawn_in_metalist(note_id=note_id, record=record, context=embed_render_context, rendered_content=strip_latex_source_attributes(render_collapsed_note_content_with_embeds(
+        collapsed_content = _as_drawn_in_metalist(note_id=note_id, record=record, context=embed_render_context, tags_markup=tags_markup, rendered_content=strip_latex_source_attributes(render_collapsed_note_content_with_embeds(
             note_id=note_id,
             content_html=record_content,
             tags=record_tags,
@@ -1030,7 +1202,7 @@ def _render_exported_note_node(
         if starts_collapsed:
             class_attr = f"{class_attr} collapsed"
         lines = [
-            f'<article class="{class_attr}" id="note-{escaped_note_id}" data-can-collapse="true">',
+            f'<article class="{class_attr}"{id_attr} data-can-collapse="true">',
             f'  <button type="button" class="note-collapse-toggle" aria-expanded="{expanded_attr}" aria-label="{toggle_label}"></button>',
             '  <div class="note-content">',
             rendered_content,
@@ -1045,14 +1217,15 @@ def _render_exported_note_node(
     return "\n".join(lines)
 
 
-def _as_drawn_in_metalist(*, note_id: str, record, context: EmbedRenderContext, rendered_content: str) -> str:
+def _as_drawn_in_metalist(*, note_id: str, record, context: EmbedRenderContext, rendered_content: str, tags_markup: str) -> str:
     """A note's content with the wrapper MetaList's view gives it: a holder (a note
     that is only a reference) is tinted and its embed has no panel of its own.
-    There is no Referenced by badge: a file has no Referenced by view to open. Like the view,
-    it is sanitized last (rendered_html.py), allowing the file's inline images."""
+    There is no Referenced by badge: a file has no Referenced by view to open. The note's own
+    tags, when the page shows them, follow its first line (tags_markup; '' for none). Like the
+    view, it is sanitized last (rendered_html.py), allowing the file's inline images."""
     return sanitize_exported_html(decorate_note_references(
         note_id=note_id, content_html=record.content, tags=record.tags,
-        rendered_content=rendered_content, context=context, referrer_count=0,
+        rendered_content=with_tags_after_first_line(rendered_content, tags_markup), context=context, referrer_count=0,
     ))
 
 

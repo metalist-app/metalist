@@ -8,7 +8,8 @@ import { CommandGate } from './command-gate-service.js';
 // Print a note with its children, or the view as it is shown (docs/ui/controls.md):
 // the same document as Export as HTML, but light, fully expanded and without
 // collapse arrows. A note being edited is saved first and stays in edit mode.
-// The user sets the title, and whether passwords show (askExportOptions), then
+// The user sets the title, whether passwords show and whether each note's own tags follow
+// its first line (askExportOptions), then
 // the browser's print dialog opens on the document in a hidden frame, Save as
 // PDF included. With an AI set up, the dialog's Suggest with AI asks it for a
 // title from the printed notes it may see; only pressing it does.
@@ -77,7 +78,9 @@ export async function printNotes(noteId, aiSettings) {
         return;
     }
     const printedWindow = await CommandGate.run('print.document', async () => {
-        const htmlText = await NotesAPI.fetchPrintDocument(noteId, options.title, options.includeCredentials);
+        const htmlText = await NotesAPI.fetchPrintDocument(noteId, {
+            title: options.title, includeCredentials: options.includeCredentials, includeTags: options.includeTags,
+        });
         return loadPrintFrame(htmlText);
     }, { timeoutMs: PRINT_TIMEOUT_MS });
     if (printedWindow === null) {

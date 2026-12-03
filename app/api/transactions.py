@@ -79,16 +79,6 @@ def _resolved_signature(func: Callable[..., Any]) -> inspect.Signature:
     )
 
 
-# Overloads keep each route's own type: a union parameter leaves mypy unable to tell an
-# async route from a sync one returning an awaitable.
-@overload
-def transactional_route(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]: ...
-
-
-@overload
-def transactional_route(func: Callable[P, R]) -> Callable[P, R]: ...
-
-
 def works_in_read_only_vault(func: Callable[P, R]) -> Callable[P, R]:
     """Written under transactional_route, on a route a read-only vault still answers
     (app/services/vault_access.py): one that reads, keeps what a view shows (its search, its
@@ -97,6 +87,16 @@ def works_in_read_only_vault(func: Callable[P, R]) -> Callable[P, R]:
     read-only vault until someone decides it may (tests/unit/test_read_only_vault.py lists them)."""
     setattr(func, _WORKS_IN_READ_ONLY_VAULT_MARKER, True)
     return func
+
+
+# Overloads keep each route's own type: a union parameter leaves mypy unable to tell an
+# async route from a sync one returning an awaitable.
+@overload
+def transactional_route(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]: ...
+
+
+@overload
+def transactional_route(func: Callable[P, R]) -> Callable[P, R]: ...
 
 
 def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
