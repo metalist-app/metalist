@@ -20,6 +20,10 @@ export function setLoginOverPage(isShown) {
     editorState.isLoginOverPage = isShown;
 }
 
+export function isLoginOverPage() {
+    return editorState.isLoginOverPage;
+}
+
 export function isExcalidrawEditorOpen() {
     return editorState.isOpen;
 }

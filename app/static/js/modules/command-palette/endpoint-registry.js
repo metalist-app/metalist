@@ -92,8 +92,10 @@ const SERVERS_OWN_COMMANDS = new Set([
 const STORAGE_ID = 'form.storage';
 const REMOVE_PASSWORD_ID = 'form.remove_password';
 const PASSWORD_COMMANDS_WITH_ONE = new Set(['form.change_password', REMOVE_PASSWORD_ID]);
-// What changes the notes, their files, the tag rules or the reminders: left out of a read-only
-// vault's menu (a lapsed hosted account's; the server refuses each one itself, vault_access.py).
+// What changes the notes or their files: left out of a read-only vault's menu (a lapsed hosted
+// account's; the server refuses each one itself, vault_access.py). Open Reminders and Edit Tag
+// Relationships… stay: they open for reading there (the maintainer, 2026-12-03), without the
+// controls that change anything (reminder-modal.js, ontology-modal.js).
 const CHANGING_COMMANDS = new Set([
     'form.import_wizard', 'action.attach_file_to_current_note', 'action.link_to', 'action.embed',
     'action.insert_latex', 'action.insert_csv', 'action.insert_mermaid', 'action.insert_password',
@@ -101,8 +103,7 @@ const CHANGING_COMMANDS = new Set([
     'action.prioritize_tag_front', 'action.prioritize_tag_back',
     'action.alphabetize_root_notes_asc', 'action.alphabetize_root_notes_desc',
     'action.reset_updated_at_to_created_at', 'action.tag_notes_in_view', 'action.delete_notes_in_view',
-    'action.remove_all_tag_suggestions_current_context', 'form.proposals', 'action.edit_tag_relationships',
-    'form.reminders',
+    'action.remove_all_tag_suggestions_current_context', 'form.proposals',
 ]);
 const ROOT_REORDER_COMMANDS = new Set([
     'action.prioritize_tag_front',

@@ -7,7 +7,6 @@
 import { ModeManager } from './mode-manager/mode-manager-controller.js';
 import { CommandPalette } from './command-palette/command-palette-controller.js';
 import { ReminderSurface } from './reminder-surface-service.js';
-import { isVaultReadOnly } from './deployment-profile.js';
 import { ReadOnlyVault } from './read-only-vault.js';
 import { initializeNoteHtmlSanitizer } from './note-html-sanitizer.js';
 import { AiChatPanel } from './ai-chat/ai-chat-panel-controller.js';
@@ -17,7 +16,7 @@ import { watchFoldability } from './mode-manager/services/collapse-affordance-se
 import { queueMermaidDiagramRendering } from './mode-manager/services/mermaid-render-service.js';
 // Loaded with the workspace: it sets window.ErrorHandler for the code that reads it there.
 import { ErrorHandler } from './error-handler.js';
-import { sendUnsentTextAfterReconnecting } from './mode-manager/services/reconnect-save-service.js';
+import { leaveEditingInReadOnlyVault, sendUnsentTextAfterReconnecting } from './mode-manager/services/reconnect-save-service.js';
 
 export { closeAllFloatingNotes } from './mode-manager/services/floating-note-service.js';
 
@@ -26,6 +25,8 @@ export { closeAllFloatingNotes } from './mode-manager/services/floating-note-ser
 export function resumeAfterSigningBackIn() {
     ErrorHandler.handleConnectionRestored();
     sendUnsentTextAfterReconnecting();
+    // The restarted vault may take changes again, or no longer (read-only-vault.js).
+    void ReadOnlyVault.followVaultAccess();
 }
 
 // Up to the workspace being shown and ready. onStage(stage) hears each step as it starts.
@@ -67,12 +68,15 @@ export async function startWorkspace({ auth, onStage }) {
     });
     onStage('revealing the workspace');
     auth.revealMainApp();
-    // A read-only vault's reminders rest: a reminder that came due would change (vault_access.py).
-    if (!isVaultReadOnly()) {
-        onStage('starting reminders');
-        await ReminderSurface.start();
-    }
-    ReadOnlyVault.start({ downloadOwnCopy: () => CommandPalette.downloadOwnCopy() });
+    // A read-only vault shows its card, and its reminders rest: one that came due would change
+    // the vault (vault_access.py). The same when its access changes later (read-only-vault.js).
+    onStage('starting reminders');
+    await ReadOnlyVault.start({
+        downloadOwnCopy: () => CommandPalette.downloadOwnCopy(),
+        startReminders: () => ReminderSurface.start(),
+        stopReminders: () => ReminderSurface.stop(),
+        leaveEditing: () => leaveEditingInReadOnlyVault(),
+    });
     onStage('starting the backup reminder');
     await CommandPalette.startBackupReminder();
     document.body.dataset.appReady = 'true';

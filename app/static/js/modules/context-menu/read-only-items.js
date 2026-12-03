@@ -1,7 +1,8 @@
 // A read-only vault's right-click menus (a lapsed hosted account's, docs/future-plans/
-// hosted-account-states.md §3): what would change the notes, their files, the tag rules or
-// the reminders is left out, as inapplicable items always are. The server refuses each of them
-// itself (app/services/vault_access.py); this only decides what is offered.
+// hosted-account-states.md §3): what would change the notes, their files or the folders is
+// left out, as inapplicable items always are. The server refuses each of them itself
+// (app/services/vault_access.py); this only decides what is offered. Reminders and Edit Tag
+// Relationships… stay: they open for reading (the maintainer, 2026-12-03).
 
 const CHANGING_ITEM_IDS = new Set([
     // A note's text, place and tags.
@@ -16,8 +17,7 @@ const CHANGING_ITEM_IDS = new Set([
     // Files and images in a note.
     'edit-diagram', 'rename-file', 'convert-file-to-note',
     'make-image-bigger', 'make-image-smaller', 'reset-image-size',
-    // Tag rules, reminders, folders.
-    'edit-tag-relationships', 'reminders',
+    // Folders.
     'virtual-folder-new', 'virtual-folder-new-inside', 'virtual-folder-rename', 'virtual-folder-delete',
 ]);
 

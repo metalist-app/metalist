@@ -58,6 +58,7 @@ from app.services import safe_log
 from app.services.encryption import EncryptionService
 from app.services.server_restart import restart_in_place
 from app.services.tokens import environ_for_restart, token_service
+from app.services.vault_access import vault_access
 from app.services.ai_chat import ai_chat_store
 from app.services.agent.web_evidence import web_evidence_store
 from app.services.agent.summary_batch_store import summary_batch_store
@@ -954,6 +955,9 @@ def auth_status(
         "authenticated": token is not None,
         # This server process's run: a new one means a sign-in was lost to a restart (auth.js).
         "server_run_id": token_service.run_id,
+        # Whether the vault takes changes, as this run was started: a page open across a restart
+        # hears it here, without a reload (a hosted account's state changed; vault_access.py).
+        "vault_access": vault_access().access,
         # Same answer as AuthService.has_password(), from the row already read.
         "has_password": settings is not None and bool(settings.encryption_enabled),
         "encryption_enabled": settings.encryption_enabled if settings else False,

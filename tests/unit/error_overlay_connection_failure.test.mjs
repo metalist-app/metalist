@@ -41,6 +41,23 @@ test('a request refused while the page waits to reload after a restore is no fat
 });
 
 
+// After a server restart the login screen comes over the page, which stays as it is underneath
+// and is signed out until the password is typed. Typing it is a key press, on which the trim,
+// backup and password-audit notices ask the server (2026-12-03, a restarted hosted vault: "Reading
+// unused files failed: 401" over the login screen).
+test('a request refused while the login screen is over the page after a restart is no fatal error', async (t) => {
+    const { setLoginOverPage } = await import('../../app/static/js/modules/excalidraw/excalidraw-editor-state.js');
+    const refused = new HttpRequestError('Reading unused files failed: 401 Unauthorized');
+    assert.equal(shouldSuppressFatalOverlay(refused), false, 'refused at any other time: fatal');
+
+    setLoginOverPage(true);
+    t.after(() => setLoginOverPage(false));
+
+    assert.equal(shouldSuppressFatalOverlay(refused), true);
+    assert.equal(shouldSuppressFatalOverlay(new Error('Malformed response payload')), false, 'another error still shows');
+});
+
+
 test('input the server rejected becomes a polite warning, other failures do not', () => {
     assert.equal(
         rejectedInputWarning(new ServerInputRejectedError("Unclosed quote '\"' in search query")),

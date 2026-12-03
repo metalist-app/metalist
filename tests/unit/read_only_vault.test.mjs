@@ -34,6 +34,11 @@ test('a menu of nothing but changes is left empty', () => {
     assert.deepEqual(menuItemsOfReadOnlyVault([group('add', 'add-note-at-top', 'paste-note-at-top'), item('undo'), item('redo')]), []);
 });
 
+test('the reminders and the tag relationships stay in the menus: they open for reading', () => {
+    const menu = [group('open', 'new-tab', 'reminders'), item('edit-tag-relationships'), item('virtual-folder-new')];
+    assert.deepEqual(ids(menuItemsOfReadOnlyVault(menu)), [['open', ['new-tab', 'reminders']], 'edit-tag-relationships']);
+});
+
 test('the items given are not changed', () => {
     const menu = [group('outline', 'fully-expand-note', 'indent-note')];
     menuItemsOfReadOnlyVault(menu);
@@ -50,13 +55,13 @@ test('the command menu leaves out what changes the vault, and keeps the rest', (
         'action.insert_latex', 'action.insert_csv', 'action.insert_mermaid', 'action.insert_password',
         'action.add_excalidraw_diagram', 'action.trim_unused_files', 'pref.trim_reminder', 'action.prioritize_tag_front',
         'action.alphabetize_root_notes_asc', 'action.reset_updated_at_to_created_at', 'action.tag_notes_in_view',
-        'action.delete_notes_in_view', 'action.remove_all_tag_suggestions_current_context', 'form.proposals',
-        'action.edit_tag_relationships', 'form.reminders']) {
+        'action.delete_notes_in_view', 'action.remove_all_tag_suggestions_current_context', 'form.proposals']) {
         assert.equal(isCommandAvailable(id, takesChanges), true, id);
         assert.equal(isCommandAvailable(id, readOnly), false, id);
     }
-    // Reading, exporting, the own copy, the password and the settings stay (hosted-account-states.md §2).
-    for (const id of ['action.download_own_copy', 'pref.own_copy_reminder', 'action.export_html', 'action.export_markdown',
+    // Reading, exporting, the own copy, the password and the settings stay (hosted-account-states.md §2);
+    // so do the reminders and the tag relationships, which open for reading (§3.1).
+    for (const id of ['form.reminders', 'action.edit_tag_relationships', 'action.download_own_copy', 'pref.own_copy_reminder', 'action.export_html', 'action.export_markdown',
         'action.print_view', 'action.find_in_list', 'form.change_password', 'action.logout', 'form.session_timeout',
         'form.storage', 'action.expand_all', 'action.collapse_all', 'view.sort_mode.updated', 'pref.theme',
         'form.ai_agent_settings', 'action.report_problem']) {

@@ -109,7 +109,7 @@ A server-side setting, supplied by the deployment (environment or launch configu
 
 "Download your own copy" is shown once each time a trial ends, the user cancels, the subscription lapses, or the user asks to delete the account, even when the reminder is off. A free account granted by the operator that is revoked or ends counts as a lapse (`docs/future-plans/free-accounts.md`).
 
-**Built 2026-12-03 for a lapse and a trial's end** (both make the vault read-only): the read-only card, shown each time the vault is opened, carries `Download Your Own Copy…` whatever the reminder says (`hosted-account-states.md` §3.1). It shows at every opening rather than once, since it is also what says the vault is read-only. The prompts at cancelling and at deleting the account belong to the account pages, where those two happen; MetaList has no screen for either.
+**Built 2026-12-03 for a lapse and a trial's end** (both make the vault read-only): the read-only card, shown each time the vault is opened, carries `Download Your Own Copy…` whatever the reminder says (`hosted-account-states.md` §3.1). It shows at every opening rather than once, since it is also what says the vault is read-only; in a page that was open when the account lapsed it shows once the restarted vault is signed in to. The prompts at cancelling and at deleting the account belong to the account pages, where those two happen; MetaList has no screen for either.
 
 ### 5. Never gated
 

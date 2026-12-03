@@ -168,6 +168,26 @@ def test_auth_status_names_the_server_run_which_ending_sign_ins_keeps(monkeypatc
     assert TokenService().run_id != before["server_run_id"]
 
 
+# A page open across a restart hears whether the vault takes changes from its status check: the
+# hosted service restarts a vault when its account's state changes (hosted-account-states.md §3.1).
+def test_auth_status_says_whether_the_vault_takes_changes(monkeypatch) -> None:
+    monkeypatch.setattr(auth_route, "AuthService", lambda db: SimpleNamespace(get_settings=lambda: None))
+    monkeypatch.setattr(auth_route.auth_cache_state, "cache_refresh_needed", lambda: False)
+    monkeypatch.setattr(auth_route, "load_client_preferences", lambda *, token: {})
+
+    def status() -> dict[str, object]:
+        return auth_route.auth_status(request=_status_request(), db=_FakeDb(auth_route.CURRENT_DATABASE_VERSION), token=None)
+
+    monkeypatch.delenv("METALIST_DEPLOYMENT", raising=False)
+    assert status()["vault_access"] == "full"
+    monkeypatch.setenv("METALIST_DEPLOYMENT", "hosted")
+    monkeypatch.setenv("METALIST_ACCOUNT_URL", "https://account.example")
+    monkeypatch.setenv("METALIST_VAULT_ACCESS", "read-only")
+    assert status()["vault_access"] == "read-only"
+    monkeypatch.setenv("METALIST_VAULT_ACCESS", "full")
+    assert status()["vault_access"] == "full"
+
+
 # A restore re-executes the server. The views it signs out must go to Session locked, as after a
 # Lock, not sign back in and send text typed before the restore over the restored notes; any
 # other restart (an update, new ports) starts a new run.

@@ -1660,6 +1660,13 @@ body.ontology-modal-open #ontology-modal {
     border-color: rgba(var(--modal-ink-rgb), 0.3);
 }
 
+/* A read-only vault's tag relationships are read (ontology-modal.js): nothing that adds, edits
+   or removes is shown. */
+.ontology-reading .ontology-add,
+.ontology-reading .ontology-row-actions {
+    display: none;
+}
+
 /* Without a focus tag the column buttons cannot act (ontology-modal.js renderFocusView). */
 .ontology-add:disabled {
     opacity: 0.4;
@@ -12103,6 +12110,15 @@ html[data-theme="dark"] body.loading::after {
 .reminder-modal-content {
     height: min(820px, calc(100vh - clamp(24px, 6vh, 64px)));
     margin: 0 auto;
+}
+
+/* A read-only vault's reminders are read (reminder-modal.js): the list alone, at a list's width. */
+.reminder-modal-content.reminder-modal-reading {
+    width: min(640px, 94vw);
+}
+
+.reminder-modal-reading .reminder-modal-layout {
+    grid-template-columns: 1fr;
 }
 
 .command-palette-panel {

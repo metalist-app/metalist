@@ -2,6 +2,7 @@ import { NO_SELECTION } from '../list-selection.js';
 import { parseDecimalInteger } from '../decimal-integer.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
 import { HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
+import { isVaultReadOnly } from '../deployment-profile.js';
 import { BaseModal } from './base-modal.js';
 import { contextMenuIconMarkup } from '../context-menu/context-menu-service.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
@@ -511,8 +512,11 @@ export class OntologyModal extends BaseModal {
             document.body.appendChild(modalElement);
         }
 
+        // In a read-only vault (a lapsed hosted account's) the tags and their rules are read:
+        // every control that adds, edits or removes one is left out (main.css, .ontology-reading;
+        // the maintainer, 2026-12-03; hosted-account-states.md §3.1).
         modalElement.innerHTML = `
-            <div class="modal-content ontology-modal-content">
+            <div class="modal-content ontology-modal-content ${isVaultReadOnly() ? 'ontology-reading' : ''}">
                 <div class="ontology-modal-header">
                     <h2>Edit Tag Relationships</h2>
                 </div>

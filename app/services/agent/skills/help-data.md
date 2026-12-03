@@ -32,7 +32,10 @@ When a hosted account's subscription or trial has ended, its vault is
 read-only: everything can be read, searched, exported and downloaded as your
 own copy, and the password can be changed, but nothing can be edited, added,
 imported or deleted until the person subscribes (the Subscribe button on the
-"This vault is read-only." card). Nothing is deleted meanwhile.
+"This vault is read-only." card). Reminders and tag relationships can still be
+looked at, not changed, and no reminder fires. Nothing is deleted meanwhile.
+After subscribing, an open page asks for the password once the vault has
+restarted and then takes edits again, without a reload.
 Restore from Backup… opens a picker for configured-folder snapshots. The user
 chooses and confirms a restore; success is confirmed with OK before reloading.
 Choose File… under its list restores a backup kept anywhere on this computer

@@ -27,7 +27,7 @@ import { NO_TERM, termBoundsAt } from './phone-search-terms.js';
 import { hideSearchContextsOverlay } from '../mode-manager/services/search-contexts-overlay-service.js';
 import { PHONE_MEDIA_QUERY } from '../phone-screen.js';
 import { declarePhoneLayout } from '../session-auth.js';
-import { isVaultReadOnly } from '../deployment-profile.js';
+import { VAULT_ACCESS_CHANGED_EVENT, isVaultReadOnly } from '../deployment-profile.js';
 import { phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/context-menu-events.js';
 
 // The phone (docs/ui/phone.md; docs/design/phone-same-app.md): on a phone the body gets
@@ -455,6 +455,9 @@ function installPhoneElements() {
     requireElement('phone-add-button').addEventListener('click', () => { void addNote(); });
     // A read-only vault takes no new note: ＋ stays in its place, dimmed (read-only-vault.js).
     requireElement('phone-add-button').disabled = isVaultReadOnly();
+    document.addEventListener(VAULT_ACCESS_CHANGED_EVENT, () => {
+        requireElement('phone-add-button').disabled = isVaultReadOnly();
+    });
     requireElement('phone-folders-button').addEventListener('click', onFoldersButton);
     requireElement('phone-ai-button').addEventListener('click', onAiButton);
     // Before the tree's own click, which draws the tree again (the row tapped is gone after it).

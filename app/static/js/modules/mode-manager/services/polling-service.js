@@ -15,6 +15,8 @@ import { leaveTakenOverEditing } from './edit-lock-service.js';
 import { askOtherTabsToCheckNow, whenAskedToCheckNow } from '../../views-in-this-browser.js';
 import { statusCheckIntervalMs } from '../../status-check-interval.js';
 import { sendUnsentTextAfterReconnecting } from './reconnect-save-service.js';
+import { noteVaultAccess } from '../../deployment-profile.js';
+import { ReadOnlyVault } from '../../read-only-vault.js';
 
 const moduleState = ApplicationState.createFields('polling-service', {
     pollingInterval: null,
@@ -179,6 +181,10 @@ async function pingAuthStatus() {
 
     if (response.ok) {
         const status = await response.json();
+        // Whether the vault takes changes, which a restart can change (deployment-profile.js):
+        // heard before signing back in, so that text typed before the restart is not sent to a
+        // vault that came back read-only (reconnect-save-service.js).
+        noteVaultAccess(status.vault_access);
         // A sign-in lost to a server restart: the page signs back in and keeps its unsent text.
         if (Auth.hasLostSignInToRestart(status)) {
             await Auth.signBackInAfterRestart(status);
@@ -197,6 +203,8 @@ async function pingAuthStatus() {
         const hasReconnected = ErrorHandler.handleConnectionRestored();
         // The text typed while disconnected is sent (reconnect-save-service.js).
         if (hasReconnected && status.authenticated === true) sendUnsentTextAfterReconnecting();
+        // The card and the reminders follow the vault's access (read-only-vault.js).
+        if (status.authenticated === true) await ReadOnlyVault.followVaultAccess();
         // The server's work beside the user's, shown as it goes (background-work-cards.js).
         if (status.authenticated === true) await checkBackgroundWork();
         return;

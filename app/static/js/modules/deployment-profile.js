@@ -1,6 +1,8 @@
 // Where this server runs, as the server says (app/deployment_profile.py,
 // docs/ready-to-build/deployment-profiles.md): the person's own computer, their own server
 // on the internet, or the hosted service. The page carries it; nothing here can change it.
+// One thing the server says again at every status check, since a restart can change it: whether
+// the vault takes changes (noteVaultAccess).
 
 export const DEPLOYMENTS = Object.freeze({
     PERSONAL: 'personal',
@@ -91,6 +93,25 @@ export function isVaultReadOnly() {
         throw new Error(`Unknown vault access on the page: ${access}`);
     }
     return access === VAULT_ACCESSES.READ_ONLY;
+}
+
+// Told to whoever shows the vault's access in a fixed control (the phone's ＋).
+export const VAULT_ACCESS_CHANGED_EVENT = 'metalist:vault-access-changed';
+
+/** The vault's access as its server says it now. The page was told at its opening, and each
+ * status check says it again: the hosted service restarts a vault when its account's state
+ * changes (someone subscribed, or a subscription lapsed), and a page open across that restart
+ * goes on without a reload (the maintainer, 2026-12-03; hosted-account-states.md §3.1). */
+export function noteVaultAccess(access) {
+    if (!Object.values(VAULT_ACCESSES).includes(access)) {
+        throw new Error(`Unknown vault access from the server: ${access}`);
+    }
+    const profile = profileElement();
+    if (profile.dataset.vaultAccess === access) {
+        return;
+    }
+    profile.dataset.vaultAccess = access;
+    document.dispatchEvent(new CustomEvent(VAULT_ACCESS_CHANGED_EVENT));
 }
 
 /** The hosted service's account pages, where a vault's owner subscribes. Only a hosted vault has

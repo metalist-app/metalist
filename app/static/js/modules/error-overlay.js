@@ -2,6 +2,7 @@ import { ApplicationState } from './application-state.js';
 import { isNetworkTransportError } from './api-failure-classification-service.js';
 import { ChangeAlreadyApplied, HttpRequestError, KeptWhileDisconnected, NoteChangedElsewhereError, NoteLockedElsewhereError, ServerInputRejectedError } from './expected-errors.js';
 import { isRestoringOpenVault } from './restore-session-end.js';
+import { isLoginOverPage } from './excalidraw/excalidraw-editor-state.js';
 import { CONFIG } from './config.js';
 import { HTTP_STATUS } from './http-status.js';
 import { settleResult } from './async-result.js';
@@ -104,8 +105,18 @@ function isRefusedAfterRestore(reason) {
   return isRestoringOpenVault() && reason instanceof HttpRequestError;
 }
 
+// A request the server refused while the login screen is over the page after a server restart
+// (auth.js, signBackInAfterRestart): the page underneath is signed out until the password is
+// typed, and typing it is a key press, on which the trim, backup and password-audit notices ask
+// the server (2026-12-03: a red "Reading unused files failed: 401" over the login screen). The
+// login screen already says the page is signed out. Any other error then still shows.
+function isRefusedWhileLoginIsOverPage(reason) {
+  return isLoginOverPage() && reason instanceof HttpRequestError;
+}
+
 export function shouldSuppressFatalOverlay(reason) {
-  return [isNetworkTransportError(reason), isRefusedAfterRestore(reason), reason instanceof KeptWhileDisconnected, reason instanceof ChangeAlreadyApplied,
+  return [isNetworkTransportError(reason), isRefusedAfterRestore(reason), isRefusedWhileLoginIsOverPage(reason),
+    reason instanceof KeptWhileDisconnected, reason instanceof ChangeAlreadyApplied,
     reason instanceof NoteChangedElsewhereError].includes(true);
 }
 
@@ -288,7 +299,7 @@ export function installGlobalErrorOverlay(showWarning) {
     }
     if (shouldSuppressFatalOverlay(reason)) {
       event.preventDefault();
-      console.info('[ErrorOverlay] An expected request failure (no connection, or the session a restore ended)', reason);
+      console.info('[ErrorOverlay] An expected request failure (no connection, or a session a restore or a restart ended)', reason);
       return;
     }
     let msg = null;

@@ -225,6 +225,8 @@ test('overlapping connectivity checks clear user activity once', async () => {
         Auth: { isSigningBackIn: false, hasLostSignInToRestart: () => false, noteSignedInServerRun() {} },
         buildSessionHeaders: () => ({}),
         noticeStatusRevisions() {},
+        noteVaultAccess() {},
+        ReadOnlyVault: { async followVaultAccess() {} },
         sessionStorage: { getItem: () => null },
         window: { setTimeout: () => 1, clearTimeout() {} },
     };
