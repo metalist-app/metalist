@@ -166,7 +166,25 @@ def test_a_snapshot_is_a_folder_with_both_databases_and_a_manifest(tmp_path: Pat
     assert manifest["stored_files"] == sorted(f"files/blobs/{blob.blob_id[:2]}/{blob.blob_id}.mlb" for blob in stored.values())
     for path in manifest["stored_files"]:
         assert (database_path.parent / path).is_file()
+    assert manifest["missing"] == []
     assert _notes_in(folder / "fixture.metalist.db") == ["Morning run"]
+
+
+def test_a_stored_file_that_is_not_on_disk_is_named_as_missing_and_the_snapshot_is_still_taken(tmp_path: Path) -> None:
+    # The hosted service, 2026-12-03: one lost file must not stop the backup of everything
+    # else; its uploader raises the alarm on a `missing` that is not empty.
+    database_path, stored = _vault(tmp_path, {"report": b"report bytes", "photo": b"photo bytes", "plan": b"plan bytes"})
+    area = _area(tmp_path)
+    paths = {name: f"files/blobs/{blob.blob_id[:2]}/{blob.blob_id}.mlb" for name, blob in stored.items()}
+    for lost in ("report", "plan"):
+        (database_path.parent / paths[lost]).unlink()
+
+    snapshot_id = _take(database_path, area, reason=HOURLY, at=NOON)
+
+    manifest = _manifest(area, snapshot_id)
+    assert manifest["stored_files"] == sorted(paths.values())
+    assert manifest["missing"] == sorted([paths["report"], paths["plan"]])
+    assert _notes_in(area / snapshot_id / "fixture.metalist.db") == ["Morning run"]
 
 
 def test_a_snapshot_holds_what_the_write_ahead_log_held(tmp_path: Path) -> None:

@@ -6,8 +6,11 @@ from __future__ import annotations
 
 from contextlib import closing
 from datetime import datetime, timezone
+import hashlib
+import json
 from pathlib import Path
 import sqlite3
+import tarfile
 import threading
 
 import pytest
@@ -119,6 +122,45 @@ def test_the_copy_is_named_and_restores_as_a_backup(tmp_path: Path, remembered: 
     assert _markers(database_path) == ["Morning run"]
     assert store.read_all(stored["photo"].blob_id, stored["photo"].seal) == b"photo bytes" * 100_000
     assert store.read_all(stored["report"].blob_id, stored["report"].seal) == b"report bytes"
+
+
+def test_the_manifest_is_the_last_member_and_says_what_was_sent(tmp_path: Path, remembered: list) -> None:
+    # The hosted service, 2026-12-03: bytes from the start. Each member's checksum is taken as
+    # it goes out, so the manifest closes the archive instead of opening it.
+    database_path, stored = _vault(tmp_path, {"report": b"report bytes", "photo": b"photo bytes" * 100_000})
+
+    saved = _saved(database_path, tmp_path, token=SIGNED_IN)
+
+    with tarfile.open(saved, mode="r:gz") as archive:
+        names = [member.name for member in archive.getmembers()]
+        contents = {name: archive.extractfile(name).read() for name in names}
+    assert names[-1] == "manifest.json" and names[0] == "fixture.metalist.db"
+    manifest = json.loads(contents["manifest.json"])
+    assert [entry["archive_name"] for entry in manifest["files"]] == names[:-1]
+    for entry in manifest["files"]:
+        sent = contents[entry["archive_name"]]
+        assert entry["size_bytes"] == len(sent) and entry["sha256"] == hashlib.sha256(sent).hexdigest()
+    assert {entry["database_role"] for entry in manifest["files"]} == {"notes", "catalog", "blob"}
+    assert manifest["namespace"] == "fixture" and manifest["encryption_enabled"] is False
+
+
+def test_the_download_starts_before_the_stored_files_are_read(tmp_path: Path, remembered: list) -> None:
+    database_path, stored = _vault(tmp_path, {"photo": b"photo bytes" * 100_000})
+    photo = blob_store_for_database(database_path).path_of(stored["photo"].blob_id)
+    # Out of reach until the download has started: a download that read it first would stop here.
+    elsewhere = tmp_path / "out of reach"
+    photo.rename(elsewhere)
+    pieces = own_copy_pieces(database_path=database_path, now_utc=NOON, token=SIGNED_IN)
+
+    first = next(pieces)
+
+    assert first != b""
+    elsewhere.rename(photo)
+    saved = tmp_path / "saved.metalist-backup.tar.gz"
+    saved.write_bytes(first + b"".join(pieces))
+    with tarfile.open(saved, mode="r:gz") as archive:
+        sent = archive.extractfile(f"files/blobs/{photo.parent.name}/{photo.name}").read()
+    assert sent == photo.read_bytes()
 
 
 def test_nothing_of_a_download_stays_on_the_services_disk(tmp_path: Path, remembered: list) -> None:

@@ -10,8 +10,9 @@ any other archive (the tests read every archive made here with it).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from dataclasses import dataclass
+import hashlib
 from pathlib import Path
 import tarfile
 import zlib
@@ -35,6 +36,17 @@ class ArchiveMember:
     name: str
     size: int
     source: bytes | Path
+
+
+@dataclass(frozen=True)
+class SentMember:
+    """A member that has gone out whole: what a manifest says of it."""
+
+    name: str
+    size: int
+    sha256: str
+    # What it took in the archive: its header, its bytes and the zeros that fill its last block.
+    archive_bytes: int
 
 
 def member_holding(*, name: str, payload: bytes) -> ArchiveMember:
@@ -65,26 +77,59 @@ def _zeros_up_to_a_multiple_of(unit: int, *, written: int) -> bytes:
     return tarfile.NUL * (-written % unit)
 
 
-def tar_pieces(members: Iterable[ArchiveMember], *, modified_at: int) -> Iterator[bytes]:
-    """The members as one tar archive, in the order given. A file that is not the size it had
-    when its member was described stops the archive there: its header already says the size."""
-    written = 0
+def _member_pieces(member: ArchiveMember, *, modified_at: int) -> Generator[bytes, None, SentMember]:
+    """One member as tar frames it; what went out of it is returned once it is all out. A file
+    that is not the size it had when its member was described stops the archive there: its
+    header already says the size."""
+    header = _header(member, modified_at=modified_at)
+    yield header
+    digest = hashlib.sha256()
+    sent = 0
+    for piece in _pieces_of(member):
+        digest.update(piece)
+        yield piece
+        sent += len(piece)
+    if sent != member.size:
+        raise RuntimeError(f"{member.name} is {sent} bytes, not the {member.size} its archive header says")
+    padding = _zeros_up_to_a_multiple_of(tarfile.BLOCKSIZE, written=sent)
+    yield padding
+    return SentMember(
+        name=member.name, size=sent, sha256=digest.hexdigest(), archive_bytes=len(header) + sent + len(padding),
+    )
+
+
+def _members_pieces(members: Iterable[ArchiveMember], *, modified_at: int) -> Generator[bytes, None, tuple[SentMember, ...]]:
+    """The members in the order given, each asked for only when the one before is all out."""
+    sent: list[SentMember] = []
     for member in members:
-        header = _header(member, modified_at=modified_at)
-        yield header
-        sent = 0
-        for piece in _pieces_of(member):
-            yield piece
-            sent += len(piece)
-        if sent != member.size:
-            raise RuntimeError(f"{member.name} is {sent} bytes, not the {member.size} its archive header says")
-        padding = _zeros_up_to_a_multiple_of(tarfile.BLOCKSIZE, written=sent)
-        yield padding
-        written += len(header) + sent + len(padding)
+        sent.append((yield from _member_pieces(member, modified_at=modified_at)))
+    return tuple(sent)
+
+
+def _end_pieces(sent: Iterable[SentMember]) -> Iterator[bytes]:
     ending = tarfile.NUL * (tarfile.BLOCKSIZE * _END_OF_ARCHIVE_BLOCKS)
     yield ending
     # As tarfile closes an archive: filled up to a whole record.
-    yield _zeros_up_to_a_multiple_of(tarfile.RECORDSIZE, written=written + len(ending))
+    written = sum(member.archive_bytes for member in sent) + len(ending)
+    yield _zeros_up_to_a_multiple_of(tarfile.RECORDSIZE, written=written)
+
+
+def tar_pieces(members: Iterable[ArchiveMember], *, modified_at: int) -> Iterator[bytes]:
+    """The members as one tar archive, in the order given."""
+    sent = yield from _members_pieces(members, modified_at=modified_at)
+    yield from _end_pieces(sent)
+
+
+def tar_pieces_closing_with(
+    members: Iterable[ArchiveMember], *, modified_at: int, closing_member: Callable[[tuple[SentMember, ...]], ArchiveMember],
+) -> Iterator[bytes]:
+    """The members as one tar archive, then one more made from what went out of them: each
+    one's size and checksum, taken as it was sent. So an archive whose manifest says every
+    member's checksum starts at once and reads no member twice; the manifest is its last
+    member (a reader finds members by name, wherever they are)."""
+    sent = yield from _members_pieces(members, modified_at=modified_at)
+    closing = yield from _members_pieces([closing_member(sent)], modified_at=modified_at)
+    yield from _end_pieces((*sent, *closing))
 
 
 def gzipped(pieces: Iterable[bytes]) -> Iterator[bytes]:
@@ -100,3 +145,9 @@ def gzipped(pieces: Iterable[bytes]) -> Iterator[bytes]:
 
 def tar_gz_pieces(members: Iterable[ArchiveMember], *, modified_at: int) -> Iterator[bytes]:
     return gzipped(tar_pieces(members, modified_at=modified_at))
+
+
+def tar_gz_pieces_closing_with(
+    members: Iterable[ArchiveMember], *, modified_at: int, closing_member: Callable[[tuple[SentMember, ...]], ArchiveMember],
+) -> Iterator[bytes]:
+    return gzipped(tar_pieces_closing_with(members, modified_at=modified_at, closing_member=closing_member))

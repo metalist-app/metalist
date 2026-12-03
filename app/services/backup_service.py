@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.utils.byte_sizes import MIB
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from contextlib import closing
 from datetime import datetime, timezone
@@ -35,7 +36,7 @@ from app.db.blob_store import (
 from app.db.files_sql import fetch_all_blob_ids
 from app.db.schema import NAMESPACE_LAUNCH_PROFILE_TABLE
 from app.models.database import SafeSession
-from app.services.archive_stream import ArchiveMember, member_from_file, member_holding
+from app.services.archive_stream import ArchiveMember, SentMember, member_from_file, member_holding
 from app.services.input_errors import InputRejected
 from app.services.vault_former_names import read_former_vault_names
 
@@ -831,21 +832,34 @@ def _blob_archive_name(store: BlobStore, blob_id: str) -> str:
     return f"{FILES_DIRECTORY_NAME}/{BLOBS_DIRECTORY_NAME}/{store.path_of(blob_id).relative_to(store.directory).as_posix()}"
 
 
-def _manifest_text(*, namespace: str, now_utc: datetime, archive_entries: list[tuple[str, str, Path]]) -> str:
+def _manifest_text_of(*, namespace: str, now_utc: datetime, encryption_enabled: bool, files: list[dict[str, object]]) -> str:
     """An archive's manifest.json: what it holds, each member with its size and checksum."""
-    notes_snapshot_path = next(path for role, _, path in archive_entries if role == _DATABASE_ROLE_NOTES)
     manifest = {
         "backup_format_version": _ARCHIVE_BACKUP_FORMAT_VERSION,
         "manifest_schema_version": _MANIFEST_SCHEMA_VERSION,
         "namespace": namespace,
         "created_at": now_utc.isoformat(),
-        "encryption_enabled": _detect_encryption_enabled(notes_snapshot_path),
-        "files": [
+        "encryption_enabled": encryption_enabled,
+        "files": files,
+    }
+    return json.dumps(manifest, indent=_MANIFEST_JSON_INDENT, sort_keys=True)
+
+
+def _notes_copy_of(archive_entries: Iterable[tuple[str, str, Path]]) -> Path:
+    return next(path for role, _, path in archive_entries if role == _DATABASE_ROLE_NOTES)
+
+
+def _manifest_text(*, namespace: str, now_utc: datetime, archive_entries: list[tuple[str, str, Path]]) -> str:
+    """The manifest of members on disk, each read once here for its checksum."""
+    return _manifest_text_of(
+        namespace=namespace,
+        now_utc=now_utc,
+        encryption_enabled=_detect_encryption_enabled(_notes_copy_of(archive_entries)),
+        files=[
             _build_manifest_file_entry(archive_name=archive_name, database_role=database_role, path=path)
             for database_role, archive_name, path in archive_entries
         ],
-    }
-    return json.dumps(manifest, indent=_MANIFEST_JSON_INDENT, sort_keys=True)
+    )
 
 
 @dataclass(frozen=True)
@@ -895,14 +909,34 @@ def archive_filename_for_vault(database_path: Path, *, now_utc: datetime) -> str
     return _format_archive_backup_filename(namespace=_derive_namespace_name(database_path), now_utc=now_utc)
 
 
-def archive_members_of(copied: VaultCopiedForArchive, *, now_utc: datetime) -> tuple[ArchiveMember, ...]:
-    """The archive's members, the manifest first. Making the manifest reads every member once,
-    for its checksum: it takes as long as reading the whole vault from disk."""
-    manifest = _manifest_text(namespace=copied.namespace, now_utc=now_utc, archive_entries=list(copied.entries))
-    return (
-        member_holding(name=_MANIFEST_FILENAME, payload=manifest.encode("utf-8")),
-        *(member_from_file(name=archive_name, path=path) for _, archive_name, path in copied.entries),
+def archive_members_of(copied: VaultCopiedForArchive) -> Iterator[ArchiveMember]:
+    """The vault's databases and stored files as an archive's members, each looked at only
+    when it is asked for: nothing of the vault is read before the archive starts. The
+    manifest is not among them; it closes the archive (archive_manifest_member)."""
+    for _, archive_name, path in copied.entries:
+        yield member_from_file(name=archive_name, path=path)
+
+
+def archive_manifest_member(
+    copied: VaultCopiedForArchive, *, now_utc: datetime, sent: tuple[SentMember, ...],
+) -> ArchiveMember:
+    """The manifest of an archive whose members have all gone out, from what went out of
+    each: its size and its checksum, taken as it was sent (the hosted service, 2026-12-03:
+    reading a large vault for its checksums first left the download silent for minutes)."""
+    roles = [role for role, _, _ in copied.entries]
+    assert [member.name for member in sent] == [archive_name for _, archive_name, _ in copied.entries], (
+        "the manifest lists the members sent, in the order sent"
     )
+    manifest = _manifest_text_of(
+        namespace=copied.namespace,
+        now_utc=now_utc,
+        encryption_enabled=_detect_encryption_enabled(_notes_copy_of(copied.entries)),
+        files=[
+            {"archive_name": member.name, "database_role": role, "size_bytes": member.size, "sha256": member.sha256}
+            for role, member in zip(roles, sent, strict=True)
+        ],
+    )
+    return member_holding(name=_MANIFEST_FILENAME, payload=manifest.encode("utf-8"))
 
 
 def unpin_vault_copied_for_archive(*, database_path: Path, copied: VaultCopiedForArchive) -> None:

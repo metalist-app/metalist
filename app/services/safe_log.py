@@ -368,6 +368,7 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "snapshot.hourly_resumed": {"waiting": COUNT},
     "snapshot.request_ignored": {},
     "snapshot.unfinished_deleted": {"count": COUNT},
+    "snapshot.stored_files_missing": {"count": COUNT},
     # A hosted vault's own copy, sent to its owner's browser (own_copy.py)
     "own_copy.sent": {"seconds": SECONDS},
     "own_copy.work_deleted": {"count": COUNT},

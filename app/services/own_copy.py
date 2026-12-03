@@ -12,9 +12,13 @@ What a download does, in order:
    catalog names are pinned (a file an edit retires meanwhile stays until the download ends).
    The copies go into a work folder in the vault's own folder: the container's TMPDIR is a small
    memory-backed one (commit-and-shutdown-protocol.md §4.1), and a database can be large.
-2. The manifest is made, which reads every member once for its checksum: nothing is sent while
-   that runs.
-3. The archive is sent, a piece at a time.
+2. The archive is sent, a piece at a time, each member's checksum taken as it goes out. So the
+   download starts as soon as the databases are copied, however large the stored files are
+   (the hosted service, 2026-12-03: a connection that sends nothing for a minute or two is
+   cut by home routers and mobile carriers).
+3. The manifest, which says each member's size and checksum, is the archive's last member. A
+   restore finds it by name. A download cut off has no manifest, so it is never taken for a
+   whole copy.
 4. The work folder is removed and the stored files unpinned, however the download ended.
 5. Only a download sent whole restarts the reminder's clock (client_state_service.py), with the
    moment the copy was taken: that is how old the person's copy is.
@@ -39,8 +43,9 @@ from threading import Lock
 import time
 
 from app.services import safe_log
-from app.services.archive_stream import tar_gz_pieces
+from app.services.archive_stream import ArchiveMember, SentMember, tar_gz_pieces_closing_with
 from app.services.backup_service import (
+    archive_manifest_member,
     archive_members_of,
     copy_vault_for_archive,
     unpin_vault_copied_for_archive,
@@ -144,8 +149,12 @@ def own_copy_pieces(*, database_path: Path, now_utc: datetime, token: str) -> It
         with bulk_operation_guard.holding_the_one_writer():
             copied = copy_vault_for_archive(database_path=database_path, directory=download_folder)
         try:
-            members = archive_members_of(copied, now_utc=now_utc)
-            yield from tar_gz_pieces(members, modified_at=int(now_utc.timestamp()))
+            def manifest_of(sent: tuple[SentMember, ...]) -> ArchiveMember:
+                return archive_manifest_member(copied, now_utc=now_utc, sent=sent)
+
+            yield from tar_gz_pieces_closing_with(
+                archive_members_of(copied), modified_at=int(now_utc.timestamp()), closing_member=manifest_of,
+            )
         finally:
             unpin_vault_copied_for_archive(database_path=database_path, copied=copied)
     finally:

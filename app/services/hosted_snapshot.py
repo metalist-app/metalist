@@ -5,7 +5,8 @@ A snapshot is a folder `<snapshot id>/` in the vault's snapshot area (app/db/sna
 a copy of the notes database and of the files catalog, both taken with no change landing between
 them, and `manifest.json`, written last. Stored files are not copied: the manifest names the
 ones the catalog's copy refers to, and the vault keeps them until the uploader has taken the
-snapshot away (blob_store.py). Copying needs no key, so a locked vault is snapshotted as it is.
+snapshot away (blob_store.py). One of them that is not on disk is named under `missing` as well,
+and the snapshot is still taken. Copying needs no key, so a locked vault is snapshotted as it is.
 
 Nothing here changes anything in the area, or removes anything from a finished snapshot. Every
 file is created new, in a folder created new; the manifest is written under another name,
@@ -42,7 +43,7 @@ import sqlite3
 import threading
 import time
 
-from app.db.blob_store import blob_store_for_database, resolve_file_catalog_path
+from app.db.blob_store import BlobStore, blob_store_for_database, resolve_file_catalog_path
 from app.db.files_sql import fetch_all_blob_ids
 from app.db.live_recovery import recover_pending_change
 from app.db.snapshot_area import (
@@ -193,6 +194,11 @@ def _synced_and_measured(folder: Path, name: Path) -> dict[str, object]:
     return {"path": name.as_posix(), "size": (folder / name).stat().st_size, "sha256": _sha256_of(folder / name)}
 
 
+def _path_in_vault(store: BlobStore, blob_id: str, vault_folder: Path) -> str:
+    """A stored file as a manifest names it: its path under the vault's folder."""
+    return store.path_of(blob_id).relative_to(vault_folder).as_posix()
+
+
 def _nothing_to_remember() -> None:
     """For a snapshot nobody compares later writes with."""
 
@@ -232,6 +238,11 @@ def take_snapshot(
             blob_ids = sorted(fetch_all_blob_ids(catalog_copy))
         store.pin(blob_ids)
     try:
+        # Named, not fatal (the hosted service, 2026-12-03): one lost file must not stop the
+        # backup of everything else. Its uploader raises the alarm on a `missing` with entries.
+        missing_blob_ids = store.absent(blob_ids)
+        if missing_blob_ids:
+            safe_log.log_event("ERROR", "snapshot.stored_files_missing", count=len(missing_blob_ids))
         _publish_manifest(folder, {
             "format": MANIFEST_FORMAT,
             "id": snapshot_id,
@@ -241,7 +252,8 @@ def take_snapshot(
             "database_version": _database_version_of_copy(folder / notes_name),
             "metalist_version": __version__,
             "files": [_synced_and_measured(folder, name) for name in (notes_name, catalog_name)],
-            "stored_files": [store.path_of(blob_id).relative_to(vault_folder).as_posix() for blob_id in blob_ids],
+            "stored_files": [_path_in_vault(store, blob_id, vault_folder) for blob_id in blob_ids],
+            "missing": [_path_in_vault(store, blob_id, vault_folder) for blob_id in missing_blob_ids],
             "request": request_id,
         })
         _sync_directory(directory)

@@ -370,6 +370,18 @@ class BlobStore:
         os.rename(temporary_path, final_path)
         _sync_directory(final_path.parent)
 
+    def absent(self, blob_ids: Collection[str]) -> list[str]:
+        """Which of these are not on disk, in the order given. One listing per folder, not one
+        look per file: a vault holds many thousands, and on network storage each look is a
+        round trip."""
+        names_on_disk: set[str] = set()
+        for folder in sorted({self.path_of(blob_id).parent for blob_id in blob_ids}):
+            if not folder.is_dir():
+                continue
+            with os.scandir(folder) as entries:
+                names_on_disk.update(entry.name for entry in entries)
+        return [blob_id for blob_id in blob_ids if self.path_of(blob_id).name not in names_on_disk]
+
     def stored_size(self, blob_id: str) -> int:
         return self.path_of(blob_id).stat().st_size
 
