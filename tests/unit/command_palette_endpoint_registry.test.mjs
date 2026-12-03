@@ -39,6 +39,7 @@ test('buildCommandPaletteEndpoints includes utility action endpoints', async () 
             openFindBar: noop,
             summarizeAiChat: noop,
             createBackup: noop,
+            downloadOwnCopy: noop,
             openBackupRestore: noop,
             logout: noop,
             openRandomPasswordGenerator: noop,

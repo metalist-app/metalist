@@ -5,6 +5,19 @@ import { insertFormatAtCaret } from '../mode-manager/services/insert-format-serv
 import { captureActiveAgentScope } from '../ai-chat/ai-chat-panel-controller.js';
 import { showUpdateNotice } from '../app-update-service.js';
 import { BackupReminder } from '../backup-reminder-service.js';
+import {
+    FOLDER_BACKUP_REMINDER_ACTION,
+    FOLDER_BACKUP_REMINDER_DISMISS,
+    backupReminderMessage,
+} from '../backup-reminder-schedule.js';
+import {
+    OWN_COPY_REMINDER_ACTION,
+    ownCopyDescription,
+    ownCopyDownloadAddress,
+    ownCopyReminderMessage,
+    readOwnCopyOffer,
+    startOwnCopyDownload,
+} from '../own-copy.js';
 import { TrimReminder } from '../trim-reminder-service.js';
 import { PasswordAuditReminder } from '../password-audit/password-audit-reminder.js';
 import { trimConfirmationText } from '../trim-reminder-schedule.js';
@@ -574,6 +587,7 @@ class CommandPaletteController {
                 // The chat panel does it (ai-chat-panel-controller.js), shown or not.
                 summarizeAiChat: () => document.dispatchEvent(new CustomEvent('metalist:ai-chat-summarize-requested')),
                 createBackup: this.createBackup.bind(this),
+                downloadOwnCopy: this.downloadOwnCopy.bind(this),
                 openBackupRestore: this.openBackupRestore.bind(this),
                 logout: this.logout.bind(this),
                 openRandomPasswordGenerator: this.openRandomPasswordGenerator.bind(this),
@@ -1325,6 +1339,10 @@ class CommandPaletteController {
             const label = document.createElement('div');
             label.className = 'command-palette-row-label';
             label.textContent = endpoint.label;
+            // A command's explanation, where it has one, is its tooltip (docs/ui/modals.md: no explaining text on screen).
+            if (Object.hasOwn(endpoint, 'tooltip')) {
+                row.title = endpoint.tooltip;
+            }
             if (Object.hasOwn(COMMAND_ICONS, endpoint.id)) {
                 label.classList.add('command-palette-row-label-with-icon');
                 label.insertAdjacentHTML('afterbegin', contextMenuIconMarkup(COMMAND_ICONS[endpoint.id], 'command-palette-row-icon'));
@@ -3094,9 +3112,12 @@ class CommandPaletteController {
     }
 
     async startBackupReminder() {
-        // The hosted service has no backup folder for the reminder's clock to read.
+        // The hosted service has no backup folder for the reminder's clock to read: there it
+        // reminds to keep one's own copy, by when that was last downloaded.
         if (hasFolderBackups(pageDeployment())) {
             await this._startFolderBackupReminder();
+        } else {
+            await this._startOwnCopyReminder();
         }
         await this._startOtherReminders();
     }
@@ -3106,7 +3127,52 @@ class CommandPaletteController {
             preferences: this._preferences,
             fetchBackupTimes: () => this._authRequest(CONFIG.API.BACKUP.TIMES, 'GET', null),
             openBackup: () => this.createBackup(),
+            wording: {
+                message: backupReminderMessage,
+                actionLabel: FOLDER_BACKUP_REMINDER_ACTION,
+                dismissLabel: FOLDER_BACKUP_REMINDER_DISMISS,
+            },
         });
+    }
+
+    async _startOwnCopyReminder() {
+        await BackupReminder.start({
+            preferences: this._preferences,
+            fetchBackupTimes: async () => {
+                const payload = await this._authRequest(CONFIG.API.OWN_COPY.TIMES, 'GET', null);
+                if (!payload || !Array.isArray(payload.downloaded_times)) {
+                    throw new Error('Own copy times response missing downloaded_times');
+                }
+                return { backup_times: payload.downloaded_times };
+            },
+            openBackup: () => this.downloadOwnCopy(),
+            wording: {
+                message: ownCopyReminderMessage,
+                actionLabel: OWN_COPY_REMINDER_ACTION,
+                dismissLabel: 'Hide this reminder for a day',
+            },
+        });
+    }
+
+    // Download Your Own Copy… (the hosted service): the dialog says about how large the copy
+    // is before it starts; the browser then saves it as any download, straight to disk.
+    async downloadOwnCopy() {
+        const offer = readOwnCopyOffer(await this._authRequest(CONFIG.API.OWN_COPY.TICKET, 'POST', null));
+        const confirmed = await this._confirmAction(
+            'commandPalette.downloadOwnCopy.confirm',
+            {
+                eyebrow: 'Your Own Copy',
+                title: 'Download Your Own Copy?',
+                description: ownCopyDescription(offer.sizeBytes),
+                confirmLabel: 'Download',
+                isDangerous: false,
+            },
+        );
+        if (!confirmed) {
+            return;
+        }
+        startOwnCopyDownload(ownCopyDownloadAddress(CONFIG.API.OWN_COPY.DOWNLOAD, offer.ticket));
+        await BackupReminder.ownCopyDownloadStarted();
     }
 
     async _startOtherReminders() {

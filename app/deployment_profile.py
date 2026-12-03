@@ -154,6 +154,13 @@ def refuse_test_mode_when_hosted(*, is_test_mode: bool, environ: Mapping[str, st
         )
 
 
+def refuse_own_copy_off_hosted() -> None:
+    """A vault's own copy is sent to the browser only on the hosted service
+    (hosted-own-copy.md): anywhere else a vault is backed up to a folder beside it."""
+    if not is_hosted():
+        raise InputRejected("Downloading your own copy is for the hosted service; here, use Back Up Now…")
+
+
 def refuse_backup_folders_when_hosted() -> None:
     """The hosted service never writes a backup to, or reads one from, a path a user gives
     (hosted-own-copy.md, invariant 1): every folder backup route refuses."""

@@ -21,6 +21,13 @@ shows one row per vault. The help action cannot invoke backup creation.
 Backup reminder (menu: Off, Daily, Weekly, Every 2 weeks, Monthly; Weekly by
 default) floats a card when this vault's newest backup is older than that;
 its Back Up Now opens Backup Settings and × hides it for a day.
+On the hosted service (MetaList run for you) there is no backup folder: the
+service keeps hourly snapshots, and Download Your Own Copy… saves the whole
+vault (every note and file) as one encrypted backup file through the browser,
+after a dialog that says its size. That file opens only with the vault's
+password, with Restore from Backup… in the free MetaList on your own computer.
+Remind Me to Keep My Own Copy (Off by default) floats a card with Download a
+copy when the last downloaded copy is older than the chosen interval.
 Restore from Backup… opens a picker for configured-folder snapshots. The user
 chooses and confirms a restore; success is confirmed with OK before reloading.
 Choose File… under its list restores a backup kept anywhere on this computer

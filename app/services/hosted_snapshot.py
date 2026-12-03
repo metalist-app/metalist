@@ -164,16 +164,6 @@ def _stamps_of(database_paths: tuple[Path, ...]) -> tuple[_FileStamp, ...] | Non
 
 
 @contextmanager
-def _holding_the_one_writer() -> Iterator[None]:
-    """No change runs while this is held: a request's change holds the slot, and the work beside
-    the requests (link icons and titles, a bulk operation's steps) holds the lock. Taken in a
-    request's own order, the slot first."""
-    with bulk_operation_guard.track_mutation():
-        with bulk_operation_guard.lock:
-            yield
-
-
-@contextmanager
 def _nothing_else_writes() -> Iterator[None]:
     """At a start the vault's server is not serving yet: nothing else can change the vault."""
     yield
@@ -230,7 +220,7 @@ def take_snapshot(
     store = blob_store_for_database(database_path.resolve())
     holding_writer = _nothing_else_writes
     if is_serving:
-        holding_writer = _holding_the_one_writer
+        holding_writer = bulk_operation_guard.holding_the_one_writer
     # The lifecycle lock from before the catalog is copied until its stored files are pinned:
     # none the copy names can go in between.
     with holding_writer(), store.lifecycle_lock:

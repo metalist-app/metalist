@@ -2745,6 +2745,12 @@ html[data-theme="dark"] .prioritize-modal-content input.prioritize-modal-tag-inp
     line-height: 1.45;
 }
 
+/* A confirmation that destroys nothing says its line plainly: the tinted box is for a warning. */
+.confirmation-plain-text p {
+    margin: 0;
+    line-height: 1.45;
+}
+
 .alphabetize-root-notes-actions {
     margin-top: 18px;
 }

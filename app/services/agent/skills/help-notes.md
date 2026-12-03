@@ -124,6 +124,7 @@ On macOS, `⌘ + Y` normally opens Safari History rather than performing native 
 - AI Agent Settings… (tabs: Keys for each provider's API key, Privacy, Reading for web access and the share of the model's window to use, Tagging; model and thinking level are selected beside chat Send)
 - Back Up Now… (opens Backup Settings, where you choose one backup folder, select the vaults to include, set retention, and then run the backup; typing `backups` in the palette also matches it, and the completion modal shows archive size)
 - Restore from Backup…
+- Download Your Own Copy… and Remind Me to Keep My Own Copy (only on the hosted service, in place of the three backup commands above: the whole vault as one encrypted backup file, saved through the browser)
 - Log Out… (this browser or device; tick Sign out every device to sign out all, which locks a vault with a password)
 
 Several browser tabs and devices can have one vault open at once. Each keeps its own place (the search context it shows, its scroll, its reference pages); the notes and the list of search contexts are shared, and a change made in one shows in the others at once in another tab of the same browser, within a second in another browser and within 2 seconds on a phone, without moving what they are looking at. A change waits while you scroll, drag, or have a menu, dialog or Find open.

@@ -1,6 +1,28 @@
 # Hosted MetaList: Downloading Your Own Copy, and the Backup Reminder
 
-Status: agreed design, not built. Decided 2026-10-23. Code references below checked against the repo on 2026-10-23.
+Status: the download and its reminder are built (2026-12-03, "Built 2026-12-03" below); the one-time prompt (§4) and the command that packs a service snapshot (item 6 below) are not. Decided 2026-10-23. Code references below checked against the repo on 2026-10-23. Its open questions were answered 2026-12-03 (next section); where that section and the text below differ, that section holds.
+
+## Decided 2026-12-03 (the maintainer, as passed on that morning)
+
+1. **The command is `Download Your Own Copy…`** in the menu, the same words everywhere on hosted (the reminder's card, the read-only card). Not "Back Up Now": hosted wording never says "backed up" (§3).
+2. **A download leaves no snapshot for the service.** It is made from the live vault and streamed straight to the browser; no archive stays on the service's disk. This replaces §2's "stores it with the other retained snapshots", written before the snapshot hand-off existed (`docs/ready-to-build/commit-and-shutdown-protocol.md` §4.1): the vault already takes a snapshot every hour in which something was written.
+3. **One download with everything,** its size shown before it starts, not resumable: a broken download starts over. To revisit if large vaults make it impractical (the plans hold 5 GB and 50 GB of files, `deployment-profiles.md`). No notes-only archive: today's restore refuses one whose catalog names files it doesn't hold.
+4. **No upload back in at launch.** The copy restores into a MetaList on the customer's own computer.
+5. **Restoring one of the service's snapshots happens on the account pages,** not in MetaList, which needs no screen for it. The service snapshots the vault's current state before it restores, so a restore can itself be undone ("the wrong state is never lost"). The hosted service builds that.
+6. **A vault that isn't running:** not needed on day one, since opening the vault starts it and read-only mode keeps a lapsed vault running. **Needed before any account can reach Closed** (the first early-access trial plus its Lapsed days), where "the vault doesn't open": MetaList supplies a command that packs one of the service's snapshots into the archive format, and the service calls it. To build straight after read-only mode, not "later": the promise is that the own copy can be downloaded in every account state.
+7. **Decided while preparing, accepted the same day:** the reminder's explanation (§3's help text) goes in a tooltip, not on the screen; the texts say the copy opens "with your password" (there is no recovery key yet); the one-time prompt (§4) is built with read-only mode, since it needs the account's state.
+
+## Built 2026-12-03
+
+On the `hosted` profile only; off it the routes refuse and the menu has neither command.
+
+- **`Download Your Own Copy…`** (menu; `own-copy.js`, `CommandPaletteController.downloadOwnCopy`). A dialog says the size first: "About 3.2 GB: every note and file, encrypted. It opens only with your password.", with Cancel and Download. Download saves `<vault>-<time>.metalist-backup.tar.gz` through the browser. It is the backup format, so Restore from Backup… on a MetaList on the person's own computer opens it with the vault's password (tried: both databases and every stored file came back whole).
+- **How it is made** (`app/services/own_copy.py`, `app/services/archive_stream.py`, `app/api/routes/own_copy.py`): both databases are copied while no change runs (the one writer is held only for that), the stored files the catalog names are pinned, the manifest is made, and the archive is sent a piece at a time, straight from the vault's files. No archive is ever a file on the service's disk and no snapshot is left. The database copies sit in `own-copy-work/<random>/` in the vault's folder while the download runs (the container's `TMPDIR` is too small, `commit-and-shutdown-protocol.md` §4.1); they go when the download ends, however it ends, and a start that serves the vault removes what a stop left (`delete_work_a_stop_left`, log `own_copy.work_deleted`).
+- **The link and its ticket:** a browser saves a file from a link, which carries no session header. The page first asks `POST /api2/own-copy/ticket` (signed in), which answers the size and a ticket; the link is `GET /api2/own-copy/download?ticket=…`, a public path whose ticket is the sign-in: random, good once, for ten minutes, for the session that asked, and one waiting ticket at a time. A used, old or unknown ticket is refused in words.
+- **The reminder** is the one reminder service and the one setting (`pref.backup_reminder`, Off by default from the server) with hosted wording: the menu's `Remind Me to Keep My Own Copy` (Title Case, as every menu command; §3 wrote it in sentence case), whose tooltip is "We already keep hourly snapshots of this vault. This is a second copy on your own computer. It opens with your password in the free MetaList on your own computer."; the card's texts are §3's, its button **Download a copy** opens the same dialog, and × hides it for a day.
+- **The reminder's clock** is `pref.own_copy_downloaded_at`, inside the vault's encrypted preferences, set only by the server (`GET /api2/own-copy/times` reads it). It restarts only when an archive was sent whole, and to the moment the copy was taken, which is how old the person's copy is. A download cut off partway leaves it alone. The page hides the card as soon as a download starts and reads the true time when its tab comes back.
+- **A known limit:** between pressing Download and the first byte of the archive, the whole vault is read once for the manifest's checksums. A small vault starts at once (a 23 MB one in 0.02 s here); a vault of many gigabytes is silent for as long as its disk takes to read it, and a proxy with a short read timeout could cut that. Not measured on a large vault. This is the "to revisit if large vaults make it impractical" of item 3.
+- **Not tried:** a real browser saving the file (the link was fetched directly), a vault of several gigabytes, and the service's real proxy. Steps: `docs/testing/before-release.md`, "The hosted profile".
 
 Vocabulary as in `docs/AI-SUMMARY.md`: users see **vault**; code, APIs and backup archives say **namespace**.
 
@@ -17,7 +39,7 @@ The self-hosted backup feature assumes the server runs on the user's machine. In
 - **A backup** is a `<namespace>-<timestamp>.metalist-backup.tar.gz` with the notes, files and search-history databases plus `manifest.json` (`app/services/backup_service.py:694`). Encrypted vaults stay encrypted inside it, and the manifest records `encryption_enabled` (`backup_service.py:449`).
 - **Destination:** a folder on the machine running the server, chosen with a native picker run on that machine (`POST /api2/backup/folder/pick`, `backups.py:840`) or typed as an absolute path (`PUT /api2/backup/settings`, `backups.py:819`; `POST /api2/backup/run`, `backups.py:893`).
 - **Browser downloads** exist only for the notes HTML export (`GET /api2/notes/export-html`, `app/api/routes/notes.py:915`). Nothing downloads a backup archive to the browser.
-- **The hosted-mode flag exists** (2026-11-28): `METALIST_DEPLOYMENT=hosted` (`app/deployment_profile.py`). It refuses the folder routes, hides Back Up Now…, Backup Reminder and Restore from Backup…, and makes the reminder's default Off, supplied by the server. The own-copy download and the hosted reminder below are not built.
+- **The hosted-mode flag exists** (2026-11-28): `METALIST_DEPLOYMENT=hosted` (`app/deployment_profile.py`). It refuses the folder routes, hides Back Up Now…, Backup Reminder and Restore from Backup…, and makes the reminder's default Off, supplied by the server. The own-copy download and the hosted reminder are built ("Built 2026-12-03" above).
 
 ## Problems in a hosted deployment
 
@@ -73,6 +95,8 @@ The own-copy download works in every account state (trial, active, lapsed, cance
 6. Hosted mode is set by the deployment, never by a user setting.
 
 ## Open questions
+
+The second and third were answered 2026-12-03 ("Decided 2026-12-03", items 3 and 4).
 
 - **File storage layout.** If hosted file storage differs from the single files database in today's archive (for example, sealed shards), either pack it into the self-hosted format on download or teach self-hosted restore to read the hosted layout. Direction agreed (2026-10-23, filed 2026-10-27): one encrypted file per attachment with a catalog, for self-hosted and hosted alike, sealed shards rejected (`docs/design/file-storage.md`).
 - **Large vaults.** Archives with many files could be many GB. Offer "notes only" and "notes and files" separately? Make the download resumable?

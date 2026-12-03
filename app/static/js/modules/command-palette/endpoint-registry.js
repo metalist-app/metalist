@@ -10,6 +10,7 @@ import {
     BACKUP_REMINDER_PREFERENCE,
 } from '../backup-reminder-schedule.js';
 import { serverBackupReminderDefault } from '../deployment-profile.js';
+import { OWN_COPY_COMMAND_LABEL, OWN_COPY_REMINDER_LABEL, OWN_COPY_REMINDER_TOOLTIP } from '../own-copy.js';
 import {
     TRIM_REMINDER_DEFAULT,
     TRIM_REMINDER_OPTIONS,
@@ -79,6 +80,8 @@ export const COMMAND_ICONS = Object.freeze({
 const PASSWORD_COMMANDS_WITHOUT_ONE = new Set(['form.add_password']);
 // Backing up to a folder and restoring from one: not on the hosted service (deployment-profile.js).
 const FOLDER_BACKUP_COMMANDS = new Set(['action.create_backup', 'pref.backup_reminder', 'form.restore_backup']);
+// Its place there: the vault's own copy, downloaded through the browser, and the reminder to keep one (own-copy.js).
+const OWN_COPY_COMMANDS = new Set(['action.download_own_copy', 'pref.own_copy_reminder']);
 // The server's own controls: the operator's on the hosted service (deployment-profile.js). A
 // container there runs one vault, so opening, creating, renaming and deleting vaults are too.
 const SERVERS_OWN_COMMANDS = new Set([
@@ -115,6 +118,9 @@ export function isCommandAvailable(commandId, state) {
     }
     if (FOLDER_BACKUP_COMMANDS.has(commandId)) {
         return state.hasFolderBackups;
+    }
+    if (OWN_COPY_COMMANDS.has(commandId)) {
+        return !state.hasFolderBackups;
     }
     if (SERVERS_OWN_COMMANDS.has(commandId)) {
         return state.hasServersOwnControls;
@@ -160,6 +166,7 @@ export function buildCommandPaletteEndpoints(deps) {
     const openRemovePassword = requireAction(actions, 'openRemovePassword');
     const openSessionTimeoutSettings = requireAction(actions, 'openSessionTimeoutSettings');
     const createBackup = requireAction(actions, 'createBackup');
+    const downloadOwnCopy = requireAction(actions, 'downloadOwnCopy');
     const openBackupRestore = requireAction(actions, 'openBackupRestore');
     const logout = requireAction(actions, 'logout');
     const openRandomPasswordGenerator = requireAction(actions, 'openRandomPasswordGenerator');
@@ -669,6 +676,26 @@ export function buildCommandPaletteEndpoints(deps) {
             label: 'Backup Reminder',
             persistenceKey: BACKUP_REMINDER_PREFERENCE,
             // The server supplies it: Weekly, or Off on the hosted service (deployment-profile.js).
+            get defaultValue() {
+                return serverBackupReminderDefault();
+            },
+            options: BACKUP_REMINDER_OPTIONS,
+            apply: (next) => applyPreference(BACKUP_REMINDER_PREFERENCE, next),
+        },
+        {
+            id: 'action.download_own_copy',
+            kind: 'action',
+            label: OWN_COPY_COMMAND_LABEL,
+            execute: async () => downloadOwnCopy(),
+        },
+        {
+            // The hosted service's Backup Reminder: the same choices and the same saved setting,
+            // in the hosted words (own-copy.js).
+            id: 'pref.own_copy_reminder',
+            kind: 'select',
+            label: OWN_COPY_REMINDER_LABEL,
+            tooltip: OWN_COPY_REMINDER_TOOLTIP,
+            persistenceKey: BACKUP_REMINDER_PREFERENCE,
             get defaultValue() {
                 return serverBackupReminderDefault();
             },

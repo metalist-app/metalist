@@ -62,6 +62,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # A problem report from the login page: redacted and checked, kept nowhere, no vault read
         # (app/api/routes/problem_reports.py).
         f"{API_PREFIX}/problem-reports/unsaved",
+        # A hosted vault's own copy: a link starts the download and can carry no header, so its
+        # one-use ticket, issued to a signed-in session, is the sign-in (app/services/own_copy.py).
+        f"{API_PREFIX}/own-copy/download",
         "/favicon.ico",
         "/locked",
         "/namespace-deleted",

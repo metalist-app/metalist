@@ -35,6 +35,7 @@ from app.db.blob_store import (
 from app.db.files_sql import fetch_all_blob_ids
 from app.db.schema import NAMESPACE_LAUNCH_PROFILE_TABLE
 from app.models.database import SafeSession
+from app.services.archive_stream import ArchiveMember, member_from_file, member_holding
 from app.services.input_errors import InputRejected
 from app.services.vault_former_names import read_former_vault_names
 
@@ -830,16 +831,8 @@ def _blob_archive_name(store: BlobStore, blob_id: str) -> str:
     return f"{FILES_DIRECTORY_NAME}/{BLOBS_DIRECTORY_NAME}/{store.path_of(blob_id).relative_to(store.directory).as_posix()}"
 
 
-def _write_archive(
-    *,
-    backup_path: Path,
-    namespace: str,
-    now_utc: datetime,
-    temp_directory_path: Path,
-    backup_directory: Path,
-    archive_entries: list[tuple[str, str, Path]],
-) -> None:
-    """The manifest and every member written to .partial, then published under the backup's name."""
+def _manifest_text(*, namespace: str, now_utc: datetime, archive_entries: list[tuple[str, str, Path]]) -> str:
+    """An archive's manifest.json: what it holds, each member with its size and checksum."""
     notes_snapshot_path = next(path for role, _, path in archive_entries if role == _DATABASE_ROLE_NOTES)
     manifest = {
         "backup_format_version": _ARCHIVE_BACKUP_FORMAT_VERSION,
@@ -852,9 +845,83 @@ def _write_archive(
             for database_role, archive_name, path in archive_entries
         ],
     }
+    return json.dumps(manifest, indent=_MANIFEST_JSON_INDENT, sort_keys=True)
+
+
+@dataclass(frozen=True)
+class VaultCopiedForArchive:
+    """A vault copied to be sent as one archive (docs/future-plans/hosted-own-copy.md): each
+    member's role, name in the archive and place on disk, and the stored files pinned for it,
+    which whoever sends the archive unpins when it is sent or given up."""
+
+    namespace: str
+    entries: tuple[tuple[str, str, Path], ...]
+    pinned_blob_ids: tuple[str, ...]
+
+
+def vault_archive_size_bytes(database_path: Path) -> int:
+    """What a vault's archive holds before it is compressed: its databases as they are on disk
+    and every stored file its catalog names. Said before a download starts, so about right is
+    right: the archive is a little smaller or larger."""
+    store = blob_store_for_database(database_path)
+    # The lifecycle lock, so no stored file the catalog names goes while it is measured.
+    with store.lifecycle_lock:
+        database_bytes = sum(path.stat().st_size for _, path in _collect_existing_database_sources(database_path))
+        blob_bytes = sum(
+            store.stored_size(blob_id) for blob_id in _catalog_blob_ids(resolve_file_catalog_path(database_path))
+        )
+    return database_bytes + blob_bytes
+
+
+def copy_vault_for_archive(*, database_path: Path, directory: Path) -> VaultCopiedForArchive:
+    """The vault at this instant, to be sent as one archive in the backup format: its databases
+    copied into directory and its stored files pinned. The caller keeps every change out while
+    this runs, so the two databases agree, and afterwards unpins the stored files and removes
+    directory. No archive is written anywhere."""
+    store = blob_store_for_database(database_path)
+    snapshot_entries, blob_ids = _snapshot_databases(database_path, directory)
+    return VaultCopiedForArchive(
+        namespace=_derive_namespace_name(database_path),
+        entries=(
+            *snapshot_entries,
+            *((_DATABASE_ROLE_BLOB, _blob_archive_name(store, blob_id), store.path_of(blob_id)) for blob_id in blob_ids),
+        ),
+        pinned_blob_ids=tuple(blob_ids),
+    )
+
+
+def archive_filename_for_vault(database_path: Path, *, now_utc: datetime) -> str:
+    """The name an archive of this vault made now has, as a backup's."""
+    return _format_archive_backup_filename(namespace=_derive_namespace_name(database_path), now_utc=now_utc)
+
+
+def archive_members_of(copied: VaultCopiedForArchive, *, now_utc: datetime) -> tuple[ArchiveMember, ...]:
+    """The archive's members, the manifest first. Making the manifest reads every member once,
+    for its checksum: it takes as long as reading the whole vault from disk."""
+    manifest = _manifest_text(namespace=copied.namespace, now_utc=now_utc, archive_entries=list(copied.entries))
+    return (
+        member_holding(name=_MANIFEST_FILENAME, payload=manifest.encode("utf-8")),
+        *(member_from_file(name=archive_name, path=path) for _, archive_name, path in copied.entries),
+    )
+
+
+def unpin_vault_copied_for_archive(*, database_path: Path, copied: VaultCopiedForArchive) -> None:
+    blob_store_for_database(database_path).unpin(copied.pinned_blob_ids)
+
+
+def _write_archive(
+    *,
+    backup_path: Path,
+    namespace: str,
+    now_utc: datetime,
+    temp_directory_path: Path,
+    backup_directory: Path,
+    archive_entries: list[tuple[str, str, Path]],
+) -> None:
+    """The manifest and every member written to .partial, then published under the backup's name."""
     manifest_path = temp_directory_path / _MANIFEST_FILENAME
     manifest_path.write_text(
-        json.dumps(manifest, indent=_MANIFEST_JSON_INDENT, sort_keys=True),
+        _manifest_text(namespace=namespace, now_utc=now_utc, archive_entries=archive_entries),
         encoding="utf-8",
     )
 

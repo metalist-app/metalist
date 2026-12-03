@@ -851,6 +851,7 @@ Nothing else decides it, and nothing overrides it.
 - Public application/API endpoints are matched by exact path. Login, passwordless session creation, status, pre-login namespace selection, and the namespace restart landing pages are individually allowlisted.
 - Prefix matching is reserved for static assets and opaque namespace delete/rename job polling paths.
 - Similar-looking paths do not inherit public access: for example, `/api2/auth/session` is public while `/api2/auth/sessions` remains authenticated.
+- `GET /api2/own-copy/download` (the hosted service's own-copy download, `docs/future-plans/hosted-own-copy.md`) is public because a browser saves a file from a link, which carries no session header. Its `ticket` is the sign-in: 32 random bytes issued by `POST /api2/own-copy/ticket` to a signed-in session, compared in constant time, good once and for ten minutes, one waiting at a time, and refused if that session has signed out since. What it sends is the vault's archive as a backup holds it: ciphertext, which opens only with the vault's password. The time of the last copy sent whole (`pref.own_copy_downloaded_at`) is kept inside the encrypted client preferences and only the server sets it.
 - The authentication-router inventory test fails if a future auth endpoint crosses the public boundary without an explicit test update.
 - `/dev/use-dev-db` and `/dev/use-file-db` are mounted only in `TEST_MODE`; production processes do not expose those routes.
 

@@ -169,6 +169,12 @@ export const CONFIG = {
         },
         // What a hosted vault holds against its limits (app/api/routes/storage.py).
         STORAGE: `${API_BASE}/storage`,
+        // A hosted vault's own copy, downloaded through the browser (app/api/routes/own_copy.py).
+        OWN_COPY: {
+            TIMES: `${API_BASE}/own-copy/times`,
+            TICKET: `${API_BASE}/own-copy/ticket`,
+            DOWNLOAD: `${API_BASE}/own-copy/download`,
+        },
         BACKUP: {
             SETTINGS: `${API_BASE}/backup/settings`,
             RUN: `${API_BASE}/backup/run`,

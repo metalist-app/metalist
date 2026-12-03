@@ -3,7 +3,7 @@
 **Status:** Agreed with the maintainer 2026-10-27.
 - **Ready to build:** §1, §2 and §3.
 - **Built 2026-11-28: §1 and §2, but not §2.1** (`app/deployment_profile.py`, `app/static/js/modules/deployment-profile.js`). `METALIST_DEPLOYMENT` is read from the process environment only (not `.env`), unset is `personal`, an unknown value stops startup, and the startup line reads `MetaList <version> · <environment> · <profile>`. The page carries the profile and the server's Backup Reminder default (`#deployment-profile`, rendered by `app/main.py`).
-  - `hosted`: `--enable-shell` stops startup, and the shell routes refuse even if the variable is set (`app/security/shell_execution.py`). Every `/backup` route refuses (a router dependency in `app/api/routes/backups.py`). The menu leaves out Back Up Now…, Backup Reminder and Restore from Backup…, and the reminder doesn't start. The reminder's default is Off, supplied by the server; the hosted reminder with the own-copy download is still `hosted-own-copy.md`'s.
+  - `hosted`: `--enable-shell` stops startup, and the shell routes refuse even if the variable is set (`app/security/shell_execution.py`). Every `/backup` route refuses (a router dependency in `app/api/routes/backups.py`). The menu leaves out Back Up Now…, Backup Reminder and Restore from Backup…, and the reminder doesn't start. The reminder's default is Off, supplied by the server. Built 2026-12-03: `Download Your Own Copy…` and the hosted reminder (`hosted-own-copy.md`, "Built 2026-12-03"); the `/own-copy` routes refuse on every other profile.
   - `self-hosted` and `hosted`: the folder and file dialogs are refused by the server (`native_folder_picker.py`); Backup Settings has no Choose Folder…, its path field takes typing, and there are no suggested folders; Restore from Backup has no Choose File… or Choose Backup Folder….
   - **The import's Choose Folder… on a server** opens the browser's own folder chooser (the maintainer, 2026-11-28, instead of §2's "type a path", which would import from the server's disk rather than the person's computer): `docs/future-plans/resumable-uploads.md`, "From the folder import". The server still refuses its own folder dialog there.
   - §2.1 (`@shell` on self-hosted): refused for launch, as on `hosted` (decided and built 2026-12-02).
@@ -98,9 +98,10 @@ Written from a read-only look at the code, without running it. A sweep found the
 |---|---|---|---|
 | `@shell` | Opt-in with `--enable-shell`, as today | **Never, for launch** (§2.1). Refused as on hosted | **Never.** The flag is refused at startup and the shell routes refuse |
 | Backup folder | Yes | Yes: a path typed on the server | **Refused by the server** (`hosted-own-copy.md`) |
+| Download Your Own Copy… (the vault as one backup archive, through the browser) | No: Back Up Now… | No: Back Up Now… | Yes (built 2026-12-03) |
 | Native folder picker | Yes | No: hide it and type a path | No |
 | Synced-folder suggestions (built: `Back Up Now…` in `docs/ui/command-palette.md`) | Yes | No | No |
-| Backup Reminder default | Weekly | Weekly | Off, per `hosted-own-copy.md`. The server supplies the default instead of the browser constant |
+| Backup Reminder default | Weekly | Weekly | Off, per `hosted-own-copy.md`. The server supplies the default instead of the browser constant. There it is `Remind Me to Keep My Own Copy` |
 
 ### 2.1 `@shell` on self-hosted (proposed; not for launch)
 

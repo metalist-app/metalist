@@ -253,6 +253,14 @@
       "tags": ["backup", "backups", "reminder", "remind", "nag", "schedule", "daily", "weekly", "monthly", "frequency", "safety"]
     },
     {
+      "id": "action.download_own_copy",
+      "tags": ["download", "copy", "own", "backup", "backups", "export", "archive", "save", "snapshot", "safety", "leave"]
+    },
+    {
+      "id": "pref.own_copy_reminder",
+      "tags": ["copy", "own", "download", "backup", "backups", "reminder", "remind", "nag", "schedule", "daily", "weekly", "monthly", "frequency", "safety"]
+    },
+    {
       "id": "pref.trim_reminder",
       "tags": ["trim", "unused", "files", "reminder", "remind", "cleanup", "clean", "storage", "space", "size"]
     },

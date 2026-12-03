@@ -33,6 +33,10 @@ Three notes lean on these states and none defines them:
 - **The state comes from the deployment,** in the `hosted` profile (`docs/ready-to-build/deployment-profiles.md`): the control plane sets it and the app reads it. Never a user setting, as hosted mode itself (`hosted-own-copy.md`, invariant 6).
 - **The server enforces read-only.** In Lapsed every write route refuses with a polite rejection (as `InputRejected`); hiding controls is not enough, as with hosted backup folders (`hosted-own-copy.md`, "Problems", 3).
 - **The screen:** editing controls dim and inapplicable menu items are hidden; one floating card says the vault is read-only, with Subscribe and Download Your Own Copy. Minimal text.
+- **Decided 2026-12-03 (the maintainer, as passed on that morning; not built):**
+  - **MetaList knows two conditions only,** everything or read-only: one environment variable read at the vault's start, and the service restarts the container when the state changes, as for the plan limits. Trial, Active and Cancelled look alike to it; Closed never reaches it. The variable's name is to be agreed with the hosted service.
+  - **The card's Subscribe button** opens the account pages' address, which the service passes in the environment.
+  - **The own-copy command** is `Download Your Own Copy…` (`hosted-own-copy.md`, "Decided 2026-12-03"; built that day for a running vault). The download from a Closed account, whose vault doesn't run, is built straight after read-only mode (the same section, item 6).
 - **State changes never touch data.** The vault stays encrypted and unchanged through Trial, Active, Cancelled, Lapsed and Closed.
 
 ## 4. Invariants
@@ -48,7 +52,7 @@ Three notes lean on these states and none defines them:
 - The periods: Lapsed (30 days *proposed*), Closed (90 days *proposed*), the warning emails (14 days *proposed*).
 - Does a trial ask for a card?
 - How many failed payment retries before Lapsed (the payment provider's settings).
-- Whether AI features work while Lapsed (they may cost the service money).
+- ~~Whether AI features work while Lapsed (they may cost the service money).~~ **Decided 2026-12-03 (the maintainer, as passed on that morning):** AI answers keep working while Lapsed; anything that would write a note is refused like any other edit.
 
 ## 6. Done when
 

@@ -54,6 +54,10 @@ export function isBackupReminderDue({ frequency, newestBackupAt, hiddenUntil, no
     return now.getTime() - newestBackupAt.getTime() >= PERIOD_DAYS_BY_FREQUENCY[frequency] * MS_PER_DAY;
 }
 
+// What the reminder's card says where a vault is backed up to a folder (backup-reminder-service.js).
+export const FOLDER_BACKUP_REMINDER_ACTION = 'Back Up Now';
+export const FOLDER_BACKUP_REMINDER_DISMISS = 'Hide the backup reminder for a day';
+
 export function backupReminderMessage({ newestBackupAt, now }) {
     requireMoment(now, 'now');
     if (newestBackupAt === null) {

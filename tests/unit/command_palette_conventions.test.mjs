@@ -91,6 +91,8 @@ const LABELS = {
     'form.delete_current_namespace': 'Delete Vault…',
     'action.create_backup': 'Back Up Now…',
     'pref.backup_reminder': 'Backup Reminder',
+    'action.download_own_copy': 'Download Your Own Copy…',
+    'pref.own_copy_reminder': 'Remind Me to Keep My Own Copy',
     'pref.trim_reminder': 'Trim Reminder',
     'pref.password_audit_reminder': 'Password Audit Reminder',
     'form.restore_backup': 'Restore from Backup…',
@@ -164,6 +166,11 @@ test('commands that cannot apply are hidden', () => {
     for (const id of ['action.create_backup', 'pref.backup_reminder', 'form.restore_backup']) {
         assert.equal(isCommandAvailable(id, withoutPassword), true);
         assert.equal(isCommandAvailable(id, { ...withoutPassword, hasFolderBackups: false }), false);
+    }
+    // In their place there: the vault's own copy, downloaded through the browser, and its reminder (hosted-own-copy.md).
+    for (const id of ['action.download_own_copy', 'pref.own_copy_reminder']) {
+        assert.equal(isCommandAvailable(id, withPassword), false);
+        assert.equal(isCommandAvailable(id, { ...withPassword, hasFolderBackups: false }), true);
     }
     // Storage… is offered only where a vault has limits: on the hosted service.
     assert.equal(isCommandAvailable('form.storage', withPassword), false);

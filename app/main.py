@@ -31,6 +31,7 @@ from .db.migrations import CURRENT_DATABASE_VERSION
 from .db.version import require_database_not_newer
 from .db.upgrade_snapshot import require_snapshot_before_upgrade
 from .services.hosted_snapshot import delete_unfinished_snapshots_at_start, served_vault_snapshots
+from .services.own_copy import delete_work_a_stop_left
 from .services.hosted_snapshot import snapshot_at_graceful_stop, snapshot_at_start_if_vault_changed
 from .services.hosted_snapshot import this_process_starts
 from .db.migrations import read_database_version
@@ -89,6 +90,7 @@ from app.api.routes.auth import router as api2_auth_router
 from app.api.routes.app_updates import router as api2_app_updates_router
 from app.api.routes.health import router as api2_health_router
 from app.api.routes.storage import router as api2_storage_router
+from app.api.routes.own_copy import router as api2_own_copy_router
 from app.api.routes.files import router as api2_files_router
 from app.api.routes.ontology import router as api2_ontology_router
 from app.api.routes.backups import router as api2_backup_router
@@ -361,6 +363,8 @@ if not SafeSession._use_memory:
     )
     # And the snapshot folders a stop left unfinished go: nothing of this start is being written.
     delete_unfinished_snapshots_at_start(environ=os.environ)
+    # So do the database copies of own-copy downloads a stop cut off (own_copy.py).
+    delete_work_a_stop_left(database_path=SafeSession._db_path)
     passwordless_upgrade_backed_up = back_up_before_passwordless_upgrade(SafeSession._db_path)
 with begin_writer() as connection:
     initialize_schema(connection.raw_connection)
@@ -503,6 +507,7 @@ app.include_router(api2_auth_router, prefix=API_PREFIX)
 app.include_router(api2_app_updates_router, prefix=API_PREFIX)
 app.include_router(api2_health_router, prefix=API_PREFIX)
 app.include_router(api2_storage_router, prefix=API_PREFIX)
+app.include_router(api2_own_copy_router, prefix=API_PREFIX)
 app.include_router(api2_backup_router, prefix=API_PREFIX)
 app.include_router(api2_files_router, prefix=API_PREFIX)
 app.include_router(api2_ontology_router, prefix=API_PREFIX)
