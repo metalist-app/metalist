@@ -10,6 +10,7 @@ const CONFLICT = 409;
 const GONE = 410;
 const TOO_MANY_REQUESTS = 429;
 const INTERNAL_SERVER_ERROR = 500;
+const SERVICE_UNAVAILABLE = 503;
 
 export const HTTP_STATUS = Object.freeze({
     OK,
@@ -21,6 +22,7 @@ export const HTTP_STATUS = Object.freeze({
     GONE,
     TOO_MANY_REQUESTS,
     INTERNAL_SERVER_ERROR,
+    SERVICE_UNAVAILABLE,
 });
 
 // Every HTTP status is below this (the 5xx class is the last).

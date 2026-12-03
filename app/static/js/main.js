@@ -2,6 +2,7 @@
 // import() once the login page shows its vaults, or at once when no login is needed, so the
 // vault list waits for none of it (the maintainer, 2026-11-12).
 import { installInputRecorder } from './modules/problem-reports/input-recorder.js';
+import { takeRestartingAnswerAsLostConnection } from './modules/restarting-answer.js';
 import { installGlobalErrorOverlay } from './modules/error-overlay.js';
 import { checkReleaseOnPageLoad } from './modules/app-update-service.js';
 import { CONFIG } from './modules/config.js';
@@ -12,6 +13,9 @@ import { FloatingMessages } from './modules/floating-messages.js';
 // Before anything else listens or fetches: the trail a problem report is made from
 // (docs/ready-to-build/error-reports.md §1), in memory only.
 installInputRecorder();
+// A vault restarting behind the hosted service's proxy is a lost connection, for every request
+// from here on (restarting-answer.js); the trail above still records the proxy's 503.
+takeRestartingAnswerAsLostConnection();
 // The red error, from the login page on (error-reports.md §8): an error before login shows
 // it too, with Export Report…, made in memory only. Its warnings are passing info cards, as
 // ErrorHandler.showInfoBanner shows them once the workspace has loaded.

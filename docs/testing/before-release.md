@@ -214,7 +214,7 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
    Then, with the server stopped: in the snapshot folder make a folder named like the others (for example `20260101T000000Z-00000000`) holding any file and no `manifest.json`, and a folder `kept` holding any file; start the server.
 
    Expected: the first folder is gone and the log says `snapshot.unfinished_deleted count=1`; `kept` and every finished snapshot are as they were.
-10. **Still to try where the hosted service runs** (not possible on this computer): a stop of the real container with a large vault, to see the last snapshot finishes before the container is killed (`METALIST_DRAIN_SECONDS` against the container's stop timeout); losing the host in the middle of a save, to see every acknowledged save is there (`synchronous=FULL` on the service's storage); what the page shows while the service's proxy answers for a stopped vault.
+10. **Still to try where the hosted service runs** (not possible on this computer): a stop of the real container with a large vault, to see the last snapshot finishes before the container is killed (`METALIST_DRAIN_SECONDS` against the container's stop timeout); losing the host in the middle of a save, to see every acknowledged save is there (`synchronous=FULL` on the service's storage); that the service's real proxy answers `503` with `{"restarting": true}` while a vault's container is stopped or starting, and that a page with a note open then shows "Not saved, reconnecting…" and sends the typing once the vault is back (tried 2026-12-02 behind a stand-in proxy only).
 
 ## A folder of text files
 

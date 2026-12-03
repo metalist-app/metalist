@@ -258,6 +258,54 @@ async function lostAnswerAppliesOnce(page, ids) {
   assert.equal(outcome.added, 1, 'lost answer: one child is added, not two');
 }
 
+// The hosted service's proxy answers in the place of a vault that is stopped or starting: 503
+// with {"restarting": true}. Every request to MetaList gets that answer, until restored.
+async function answerAsRestarting(page) {
+  await page.evaluate(async () => {
+    const {takingRestartAsLostConnection} = await import('/static/js/modules/restarting-answer.js');
+    const pageFetch = window.fetch;
+    window.connectionDropTest = {restore: () => { window.fetch = pageFetch; }};
+    window.fetch = takingRestartAsLostConnection(async (resource, options) => {
+      const url = new URL(resource instanceof Request ? resource.url : String(resource), location.href);
+      if (url.origin !== location.origin) return pageFetch(resource, options);
+      return new Response('{"restarting": true}', {status: 503, headers: {'Content-Type': 'application/json'}});
+    }, location.href);
+  });
+}
+
+// A vault restarting behind the hosted service's proxy is a lost connection, not an error
+// (commit-and-shutdown-protocol.md §2.3; the maintainer, 2026-12-02): the note stays open,
+// typing goes on, and the text is sent once the vault answers.
+async function restartingAnswerIsALostConnection(page, ids) {
+  await editNote(page, ids.shopping, ' rice');
+  const before = await attention(page);
+  // A lasting card from an earlier case may still show.
+  const cardsBefore = await cardTexts(page);
+  await answerAsRestarting(page);
+  assert.equal(await waitForCard(page, CONNECTION_LOST_TEXT), true, `restarting answer: "${CONNECTION_LOST_TEXT}" shows`);
+  await idle(page);
+  const during = await editor(page, ids.shopping);
+  assert.equal(during.editedNoteId, ids.shopping, 'restarting answer: Shopping is still being edited');
+  assert.equal(during.isEditable, true, 'restarting answer: Shopping can still be typed in');
+  assert.ok(during.text.includes(' rice'), `restarting answer: the typed text stays on screen (${during.text})`);
+  assert.deepEqual(await attention(page), before, 'restarting answer: the caret, the focus and the scroll position stay');
+  assert.deepEqual((await cardTexts(page)).filter(text => text !== CONNECTION_LOST_TEXT), cardsBefore, 'restarting answer: no error card shows');
+  assert.equal(await page.evaluate(() => document.getElementById('fatal-error-overlay') !== null), false, 'restarting answer: no red error shows');
+  await page.keyboard.type(' beans');
+  await idle(page);
+  const typed = await attention(page);
+  await restoreConnection(page);
+  assert.equal(await waitForCard(page, RECONNECTED_TEXT), true, `restarting answer: "${RECONNECTED_TEXT}" shows once the vault answers`);
+  await idle(page);
+  assert.ok((await saved(page, ids.shopping)).includes('rice beans'), 'restarting answer: the text typed before and during the restart is saved');
+  const after = await editor(page, ids.shopping);
+  assert.equal(after.editedNoteId, ids.shopping, 'restarting answer: Shopping is still being edited');
+  assert.equal(after.isDirty, false, 'restarting answer: Shopping is no longer marked unsaved');
+  assert.deepEqual(await attention(page), typed, 'restarting answer: the caret, the focus and the scroll position stay');
+  await page.keyboard.press('Escape');
+  await idle(page);
+}
+
 // Once the page is signed in and connected again and the note being edited holds nothing unsaved.
 async function waitUntilSent(page) {
   await page.waitForFunction(async () => {
@@ -420,6 +468,8 @@ export async function checkConnectionDrop(page, restartServer) {
     await staleSaveIsRefused(page, ids);
     await onlyASlowSaveShowsSaving(page, ids);
     await oneEditingPassIsOneUndoStep(page, ids);
+    // After the cases that check Shopping's exact text.
+    await restartingAnswerIsALostConnection(page, ids);
   }, async () => {
     await page.evaluate(() => {
       if (window.connectionDropTest) window.connectionDropTest.restore();
