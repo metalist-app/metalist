@@ -561,8 +561,8 @@ the HTML maintenance page.
 Restore checks archive checksums and stages both SQLite databases, checks their
 integrity and supported version, and only then copies into live destinations.
 Every stored file the archive's catalog names must be in the archive or listed
-in its manifest as missing (`missing_files`, format 3: a hosted vault's own copy
-made after the service lost a file); otherwise the archive is refused. A copy
+in its manifest as missing (`missing_files`, format 3: any backup or own copy
+made after the vault lost a stored file); otherwise the archive is refused. A copy
 that lists missing files is restored only after the person was told how many
 (`accepts_missing_files`), and their rows are dropped from the staged catalog,
 never from the archive. `missing_files` holds stored files' random names only.

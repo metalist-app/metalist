@@ -19,13 +19,22 @@ copy can be downloaded in every account state. So the service runs this on one o
 - A snapshot taken with stored files missing (its manifest's `missing`) is packed without
   them, and the archive's manifest says which it lacks (the maintainer, 2026-12-03: the person
   gets a copy without the lost file, not a refusal). The restore tells the person how many
-  before it starts. A stored file the snapshot does not list as missing must be there.
+  before it starts.
+- A stored file the snapshot names that is not under `--stored-files` when packing starts is
+  packed the same way: left out and named in the archive's manifest (the maintainer's company,
+  2026-12-03: the command finds missing files itself). Each such file is reported on standard
+  error, one line each, before the archive starts:
+
+      missing stored file: files/blobs/ab/abcd….mlb
+
+  so the service can raise the alarm. Files the snapshot already listed as missing are not
+  reported again: the service listed them.
 
 What it answers with:
-- 0: the archive is whole.
+- 0: the archive was written whole: every file it holds, and a manifest naming any it lacks.
 - 3: this snapshot cannot be packed; why is on standard error, and nothing was written.
-- anything else: it failed on the way (a file gone or changed since the snapshot). What was
-  written is not an archive: it has no manifest, and a restore refuses it.
+- anything else: it failed on the way (a file gone or changed after packing started). What
+  was written is not an archive: it has no manifest, and a restore refuses it.
 """
 
 from __future__ import annotations
@@ -57,6 +66,8 @@ from app.services.backup_service import (
 
 EXIT_PACKED = 0
 EXIT_SNAPSHOT_CANNOT_BE_PACKED = 3
+# How each stored file found missing while packing is reported on standard error, before its path.
+MISSING_STORED_FILE_REPORT = "missing stored file: "
 
 _CATALOG_PATH = f"{FILES_DIRECTORY_NAME}/{CATALOG_FILE_NAME}"
 _TAKEN_AT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -128,9 +139,21 @@ def _snapshot_in(snapshot_folder: Path) -> _Snapshot:
     )
 
 
-def _stored_files_to_send(snapshot: _Snapshot) -> tuple[str, ...]:
+def _stored_files_taken(snapshot: _Snapshot) -> tuple[str, ...]:
     """The stored files the snapshot was taken with: all it names, less those it found missing."""
     return tuple(path for path in snapshot.stored_files if path not in snapshot.missing)
+
+
+def _store_under(stored_files_folder: Path) -> BlobStore:
+    return BlobStore(stored_files_folder / FILES_DIRECTORY_NAME / BLOBS_DIRECTORY_NAME)
+
+
+def stored_files_missing_now(*, snapshot_folder: Path, stored_files_folder: Path) -> tuple[str, ...]:
+    """The stored files the snapshot was taken with that are not under stored_files_folder now,
+    by the paths its manifest gives: packed as missing too. Found with one listing per folder."""
+    taken = _stored_files_taken(_snapshot_in(snapshot_folder))
+    absent = set(_store_under(stored_files_folder).absent([_blob_id_of(path) for path in taken]))
+    return tuple(path for path in taken if _blob_id_of(path) in absent)
 
 
 def _blob_id_of(stored_file_path: str) -> str:
@@ -175,14 +198,7 @@ def problems_before_packing(*, snapshot_folder: Path, stored_files_folder: Path)
             f"The snapshot's manifest says {len(not_listed)} file(s) are missing that are not among its "
             f"stored files (the first: {not_listed[0]})."
         )
-    store = BlobStore(stored_files_folder / FILES_DIRECTORY_NAME / BLOBS_DIRECTORY_NAME)
-    # Those the snapshot was taken without are left out of the archive, which says so.
-    not_there = store.absent([_blob_id_of(path) for path in _stored_files_to_send(snapshot)])
-    if not_there:
-        found.append(
-            f"{len(not_there)} stored file(s) the snapshot names are not under {stored_files_folder} "
-            f"(the first: {store.path_of(not_there[0]).relative_to(stored_files_folder.resolve()).as_posix()})."
-        )
+    # A stored file not there is no refusal: it is packed as missing (stored_files_missing_now).
     return tuple(found)
 
 
@@ -202,17 +218,22 @@ def _require_databases_as_snapshotted(snapshot: _Snapshot, sent: tuple[SentMembe
             )
 
 
-def packed_snapshot_pieces(*, snapshot_folder: Path, stored_files_folder: Path) -> Iterator[bytes]:
-    """The snapshot as one archive in the backup format, as it is made. A database that is not
-    the one the snapshot took, or a stored file gone since, stops it before its manifest: what
-    came out by then is not an archive."""
+def packed_snapshot_pieces(
+    *, snapshot_folder: Path, stored_files_folder: Path, missing_now: tuple[str, ...],
+) -> Iterator[bytes]:
+    """The snapshot as one archive in the backup format, as it is made, without the stored files
+    it was taken without and those missing_now (stored_files_missing_now), which its manifest
+    names. A database that is not the one the snapshot took, or a stored file gone after packing
+    started, stops it before its manifest: what came out by then is not an archive."""
     snapshot = _snapshot_in(snapshot_folder)
+    taken = _stored_files_taken(snapshot)
+    assert set(missing_now) <= set(taken), "only a file the snapshot was taken with can be missing now"
     source = hosted_snapshot_for_archive(
         namespace=snapshot.vault,
         notes_path=snapshot_folder / snapshot.notes.path,
         catalog_path=snapshot_folder / snapshot.catalog.path,
-        stored_file_paths=_stored_files_to_send(snapshot),
-        missing_file_paths=snapshot.missing,
+        stored_file_paths=tuple(path for path in taken if path not in missing_now),
+        missing_file_paths=(*snapshot.missing, *missing_now),
         stored_files_folder=stored_files_folder,
     )
 
@@ -250,7 +271,14 @@ def main(argv: list[str], *, output: BinaryIO, messages: TextIO) -> int:
         output.write(f"{archive_name_of_snapshot(args.snapshot)}\n".encode("utf-8"))
         output.flush()
         return EXIT_PACKED
-    for piece in packed_snapshot_pieces(snapshot_folder=args.snapshot, stored_files_folder=args.stored_files):
+    missing_now = stored_files_missing_now(snapshot_folder=args.snapshot, stored_files_folder=args.stored_files)
+    # Said before the archive starts, so the service hears it even if packing fails later.
+    for path in missing_now:
+        print(f"{MISSING_STORED_FILE_REPORT}{path}", file=messages)
+    messages.flush()
+    for piece in packed_snapshot_pieces(
+        snapshot_folder=args.snapshot, stored_files_folder=args.stored_files, missing_now=missing_now,
+    ):
         output.write(piece)
     output.flush()
     return EXIT_PACKED

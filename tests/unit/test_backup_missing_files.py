@@ -38,6 +38,7 @@ from app.services.backup_service import (
 )
 from app.services.input_errors import InputRejected
 from app.services.own_copy import own_copy_pieces
+from app.services.update_backups import backup_all_namespaces_for_update
 
 NOON = datetime(2026, 12, 3, 12, 0, 0, tzinfo=timezone.utc)
 SIGNED_IN = "the session that asked"
@@ -214,16 +215,46 @@ def test_the_size_said_before_a_download_leaves_out_a_lost_file(tmp_path: Path) 
     assert vault_archive_size_bytes(database_path) == expected
 
 
-def test_a_backup_to_a_folder_of_a_vault_that_lost_a_file_is_not_written(tmp_path: Path) -> None:
-    # Unchanged: only a hosted vault's own copy goes out without a lost file.
-    database_path, stored = _vault(tmp_path, {"report": b"report bytes"})
-    _lose(database_path, stored["report"])
+def test_a_backup_of_a_vault_that_lost_a_file_goes_on_without_it_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The maintainer's company, 2026-12-03: one lost file must not stop every backup or block updates.
+    database_path, stored = _vault(tmp_path, {"report": b"report bytes", "photo": b"photo bytes"})
+    photo = _lose(database_path, stored["photo"])
+    logged: list[tuple[str, str, dict[str, object]]] = []
+    monkeypatch.setattr(backup_service.safe_log, "log_event", lambda level, event, **fields: logged.append((level, event, fields)))
     backups = tmp_path / "backups"
 
-    with pytest.raises(FileNotFoundError):
-        create_timestamped_backup_for_paths(database_path, backups)
+    made = create_timestamped_backup_for_paths(database_path, backups)
 
-    assert [path.name for path in backups.iterdir() if not path.name.endswith(".partial")] == []
+    saved = backups / made.filename
+    manifest = _manifest_of(saved)
+    assert manifest["backup_format_version"] == INCOMPLETE_FORMAT
+    assert manifest["missing_files"] == [photo]
+    assert photo not in _names_in(saved)
+    assert lost_file_count_of_backup(saved) == 1
+    assert ("ERROR", "backup.stored_files_missing", {"count": 1}) in logged
+    assert [path.name for path in backups.iterdir()] == [made.filename], "published, and no .partial left"
+
+
+def test_a_backup_of_a_whole_vault_is_the_format_every_metalist_restores(tmp_path: Path) -> None:
+    database_path, _ = _vault(tmp_path, {"report": b"report bytes"})
+    backups = tmp_path / "backups"
+
+    saved = backups / create_timestamped_backup_for_paths(database_path, backups).filename
+
+    assert _manifest_of(saved)["backup_format_version"] == WHOLE_FORMAT
+    assert "missing_files" not in _manifest_of(saved)
+
+
+def test_the_backup_before_an_update_goes_on_without_a_lost_file(tmp_path: Path) -> None:
+    database_path, stored = _vault(tmp_path, {"report": b"report bytes", "photo": b"photo bytes"})
+    _lose(database_path, stored["photo"])
+
+    # Read back as a restore reads it: the update goes ahead with it.
+    saved = backup_service.create_verified_backup_for_update(database_path)
+
+    assert lost_file_count_of_backup(saved) == 1
 
 
 # --- The restore says so before it starts ---
@@ -487,3 +518,25 @@ def test_a_copy_restored_under_another_name_asks_the_same(home: dict[str, object
     backups_route.import_backup(payload=request(accepts_missing_files=True), request=THIS_COMPUTER, token="token")
 
     assert _catalog_rows(home["vaults"] / "dana-at-home" / "dana-at-home.metalist.db", "files") == {"report"}
+
+
+def test_the_updater_says_which_vault_lost_files_and_goes_on(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    database_path, stored = _vault(tmp_path, {"report": b"report bytes", "photo": b"photo bytes"})
+    _lose(database_path, stored["photo"])
+
+    archives = backup_all_namespaces_for_update(namespaces_directory=database_path.parent.parent)
+
+    assert len(archives) == 1
+    said = capsys.readouterr().out
+    assert "Vault dana is missing 1 file(s): they were gone before this backup was made, so it lacks them too.\n" in said
+
+
+def test_the_backup_result_says_which_vault_lost_files(tmp_path: Path) -> None:
+    database_path, stored = _vault(tmp_path, {"report": b"report bytes", "photo": b"photo bytes"})
+    _lose(database_path, stored["photo"])
+    backups = tmp_path / "backups"
+    made = create_timestamped_backup_for_paths(database_path, backups)
+
+    # What the run route answers with for this vault (backups.py, run_backup).
+    assert backups_route.lost_file_count_of_backup(backups / made.filename) == 1
+    assert "missing_file_count" in backups_route.BackupRunDestinationResponse.model_fields

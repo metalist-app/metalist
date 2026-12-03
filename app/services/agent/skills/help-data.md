@@ -17,7 +17,10 @@ does not appear on another computer at all.
 Back Up Now… is an operation, not merely opening a dialog. It can prompt for
 backup folder/settings and creates one versioned .tar.gz archive per vault
 containing its notes database and its files (the file catalog and every stored file) when present. The result
-shows one row per vault. The help action cannot invoke backup creation.
+shows one row per vault. A vault whose stored file is gone (lost from disk) is
+still backed up, without that file: the result says "<vault> is missing 1 file.
+This backup was made without it.", and the backup before an update says the same
+and the update goes on. The help action cannot invoke backup creation.
 Backup reminder (menu: Off, Daily, Weekly, Every 2 weeks, Monthly; Weekly by
 default) floats a card when this vault's newest backup is older than that;
 its Back Up Now opens Backup Settings and × hides it for a day.
@@ -41,8 +44,8 @@ chooses and confirms a restore; success is confirmed with OK before reloading.
 Choose File… under its list restores a backup kept anywhere on this computer
 (Downloads, a USB stick): the file joins the list on top, chosen; the backup
 folder setting stays as it is. The file must keep the name MetaList gave it.
-A copy that lacks files (only a hosted vault's own copy can, when the service
-lost one) says so before the restore starts: "This copy is missing 1 file."
+A copy that lacks files (a backup made after the vault lost a stored file, or a
+hosted vault's own copy after the service lost one) says so before the restore starts: "This copy is missing 1 file."
 Going on restores everything else; a note that showed a lost file shows
 "Missing reference" where it was. The lost file cannot be brought back from
 that copy.

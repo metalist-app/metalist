@@ -243,6 +243,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: the name is `<vault>-<date>-<time>-000000.metalist-backup.tar.gz`; the command ends with status 0 and leaves both folders as they were; the restored vault asks for the hosted vault's password and has every note and file. With a stored file moved out of the vault's folder first, it ends with status 3, says how many files are not there, and writes nothing.
 
+9e. **A backup of a vault that lost a file** (2026-12-03; checked by unit tests only): in a throwaway personal vault, attach a picture to a note, quit MetaList, delete the newest `.mlb` from the vault's `files/blobs/` folder, start it and choose Back Up Now….
+
+   Expected: the backup is made; under the result's table, "<vault> is missing 1 file. This backup was made without it." Restoring that backup first says "This copy is missing 1 file."
+9f. **Packing a snapshot with a file gone since** (with the hosted service): delete one stored file under `--stored-files` that the snapshot does not list as `missing`, then pack it.
+
+   Expected: status 0, one `missing stored file: files/blobs/…` line on standard error, and the archive restores after saying it lacks 1 file.
 9d. **A copy that lacks a lost file** (2026-12-03; tried in a throwaway personal vault with the copy made by a script, not by the hosted service): on the hosted vault, attach a picture to one note and a text file to another; stop it, delete the picture's stored file from the vault's `files/blobs/` folder (the newest `.mlb` after attaching it last), start it and choose Download Your Own Copy…. Restore that file on a MetaList on your own computer (Restore from Backup…, Choose File…, Continue).
 
    Expected: the download works and the vault's log has `own_copy.stored_files_missing count=1`; the restore's confirmation shows "This copy is missing 1 file." above Restore Backup; after it, the picture's note shows "⚠ Missing reference: …" where the picture was, the text file opens, and Back Up Now makes a backup. The same for `metalist-pack-snapshot` on a snapshot taken after the file was deleted: status 0, and its archive restores the same way.

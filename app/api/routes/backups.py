@@ -161,6 +161,9 @@ class BackupRunDestinationResponse(BaseModel):
     deleted_count: int
     remaining_count: int
     message: str
+    # The vault's files that were gone when it was backed up: the backup goes on without them
+    # and says so (the maintainer's company, 2026-12-03), and the result tells the person.
+    missing_file_count: int
 
 
 class BackupRunResponse(BaseModel):
@@ -1060,6 +1063,7 @@ def run_backup(
                 deleted_count=deleted_folder_count,
                 remaining_count=len(remaining_folder_backups),
                 message=f"Folder backup completed: {folder_directory}",
+                missing_file_count=lost_file_count_of_backup(folder_directory / backup_info.filename),
             )
         )
 

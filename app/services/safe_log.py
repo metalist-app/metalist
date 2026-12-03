@@ -373,6 +373,8 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "own_copy.sent": {"seconds": SECONDS},
     "own_copy.work_deleted": {"count": COUNT},
     "own_copy.stored_files_missing": {"count": COUNT},
+    # A backup made without stored files that were gone (backup_service): the vault lost them.
+    "backup.stored_files_missing": {"count": COUNT},
     # Start-up and the note cache
     "startup.step": {"step": _choice("startup step", STARTUP_STEPS), "seconds": SECONDS},
     "startup.waiting_for_login": {},

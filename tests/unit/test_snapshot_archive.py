@@ -30,6 +30,8 @@ from app.services.snapshot_archive import (
     archive_name_of_snapshot,
     main,
     packed_snapshot_pieces,
+    stored_files_missing_now,
+    MISSING_STORED_FILE_REPORT,
     problems_before_packing,
 )
 
@@ -102,7 +104,7 @@ def _rewrite_manifest(snapshot: Path, change: dict[str, object]) -> None:
 
 def _packed(snapshot: Path, stored_files: Path, tmp_path: Path) -> Path:
     saved = tmp_path / archive_name_of_snapshot(snapshot)
-    saved.write_bytes(b"".join(packed_snapshot_pieces(snapshot_folder=snapshot, stored_files_folder=stored_files)))
+    saved.write_bytes(b"".join(packed_snapshot_pieces(snapshot_folder=snapshot, stored_files_folder=stored_files, missing_now=())))
     return saved
 
 
@@ -154,7 +156,7 @@ def test_packing_changes_nothing_in_the_snapshot_or_among_the_stored_files(tmp_p
     snapshot = _snapshot_of(database_path, tmp_path)
     snapshot_before, vault_before = _every_file(snapshot), _every_file(database_path.parent)
 
-    list(packed_snapshot_pieces(snapshot_folder=snapshot, stored_files_folder=database_path.parent))
+    list(packed_snapshot_pieces(snapshot_folder=snapshot, stored_files_folder=database_path.parent, missing_now=()))
 
     # No file beside a database it read, none changed, none gone.
     assert _every_file(snapshot) == snapshot_before
@@ -254,18 +256,33 @@ def test_a_snapshot_that_says_a_file_is_missing_it_does_not_list_is_refused(tmp_
     )
 
 
-def test_stored_files_that_were_not_put_back_are_counted_before_anything_is_written(tmp_path: Path) -> None:
-    database_path, stored = _vault(tmp_path, {"report": b"report bytes", "photo": PHOTO})
+def test_a_stored_file_missing_when_packing_is_packed_as_missing_and_reported(tmp_path: Path) -> None:
+    # The maintainer's company, 2026-12-03: the command finds missing files itself; a file the
+    # snapshot names that is not there is left out, declared in the copy and reported.
+    database_path, stored = _vault(tmp_path, {"report": b"report bytes", "photo": PHOTO, "lease": b"lease bytes"})
     snapshot = _snapshot_of(database_path, tmp_path)
-    blob_id = stored["photo"].blob_id
-    blob_store_for_database(database_path).path_of(blob_id).unlink()
+    store = blob_store_for_database(database_path)
+    lost_at_snapshot, lost_since = stored["lease"].blob_id, stored["photo"].blob_id
+    path_of = lambda blob_id: f"files/blobs/{blob_id[:2]}/{blob_id}.mlb"  # noqa: E731
+    # The lease was already missing when the snapshot was taken; the photo went afterwards.
+    _rewrite_manifest(snapshot, {"missing": [path_of(lost_at_snapshot)]})
+    store.path_of(lost_at_snapshot).unlink()
+    store.path_of(lost_since).unlink()
 
-    problems = problems_before_packing(snapshot_folder=snapshot, stored_files_folder=database_path.parent)
+    assert problems_before_packing(snapshot_folder=snapshot, stored_files_folder=database_path.parent) == ()
+    assert stored_files_missing_now(snapshot_folder=snapshot, stored_files_folder=database_path.parent) == (path_of(lost_since),)
+    status, written, said = _run(["--snapshot", str(snapshot), "--stored-files", str(database_path.parent)])
 
-    assert problems == (
-        f"1 stored file(s) the snapshot names are not under {database_path.parent} "
-        f"(the first: files/blobs/{blob_id[:2]}/{blob_id}.mlb).",
-    )
+    assert status == EXIT_PACKED
+    # Only the file found missing while packing: the service listed the other itself.
+    assert said == f"{MISSING_STORED_FILE_REPORT}{path_of(lost_since)}\n"
+    saved = tmp_path / archive_name_of_snapshot(snapshot)
+    saved.write_bytes(written)
+    with tarfile.open(saved, "r:gz") as archive:
+        manifest = json.loads(archive.extractfile("manifest.json").read())
+    assert manifest["missing_files"] == sorted([path_of(lost_at_snapshot), path_of(lost_since)])
+    assert lost_file_count_of_backup(saved) == 2
+    _check_archive_would_restore(saved, namespace="fixture")
 
 
 def test_a_database_that_is_gone_or_another_size_is_refused(tmp_path: Path) -> None:
@@ -295,7 +312,7 @@ def test_a_database_changed_since_the_snapshot_stops_the_archive_before_its_mani
     sent: list[bytes] = []
 
     with pytest.raises(RuntimeError, match="files/catalog.db is not the file its manifest lists"):
-        for piece in packed_snapshot_pieces(snapshot_folder=snapshot, stored_files_folder=database_path.parent):
+        for piece in packed_snapshot_pieces(snapshot_folder=snapshot, stored_files_folder=database_path.parent, missing_now=()):
             sent.append(piece)
 
     assert sent != []
@@ -312,9 +329,9 @@ def test_a_manifest_naming_a_path_that_is_no_stored_file_is_refused(tmp_path: Pa
     _rewrite_manifest(snapshot, {"stored_files": ["../../secret"]})
 
     with pytest.raises(ValueError, match="Not a blob ID"):
-        problems_before_packing(snapshot_folder=snapshot, stored_files_folder=database_path.parent)
+        stored_files_missing_now(snapshot_folder=snapshot, stored_files_folder=database_path.parent)
     with pytest.raises(RuntimeError, match="manifest blob name is not a blob's path"):
-        list(packed_snapshot_pieces(snapshot_folder=snapshot, stored_files_folder=database_path.parent))
+        list(packed_snapshot_pieces(snapshot_folder=snapshot, stored_files_folder=database_path.parent, missing_now=()))
 
 
 # --- The command ---

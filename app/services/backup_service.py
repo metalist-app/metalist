@@ -37,6 +37,7 @@ from app.db.files_sql import fetch_all_blob_ids
 from app.db.schema import NAMESPACE_LAUNCH_PROFILE_TABLE
 from app.models.database import SafeSession
 from app.services.archive_stream import ArchiveMember, SentMember, member_from_file, member_holding
+from app.services import safe_log
 from app.services.input_errors import InputRejected
 from app.services.vault_former_names import read_former_vault_names
 
@@ -867,16 +868,26 @@ def _create_archive_backup_for_paths(database_path: Path, backup_directory: Path
             store = blob_store_for_database(database_path)
             snapshot_entries, blob_ids = _snapshot_databases(database_path, temp_directory_path)
             try:
+                # Pinned, so none of those still there can go before they are written. One that is
+                # gone already is left out and named (the maintainer's company, 2026-12-03: one lost
+                # file must not stop every backup or block updates).
+                absent = set(store.absent(blob_ids))
                 _write_archive(
                     backup_path=backup_path, namespace=namespace, now_utc=now_utc,
                     temp_directory_path=temp_directory_path, backup_directory=backup_directory,
                     archive_entries=[
                         *snapshot_entries,
-                        *((_DATABASE_ROLE_BLOB, _blob_archive_name(store, blob_id), store.path_of(blob_id)) for blob_id in blob_ids),
+                        *(
+                            (_DATABASE_ROLE_BLOB, _blob_archive_name(store, blob_id), store.path_of(blob_id))
+                            for blob_id in blob_ids if blob_id not in absent
+                        ),
                     ],
+                    missing_files=tuple(_blob_archive_name(store, blob_id) for blob_id in blob_ids if blob_id in absent),
                 )
             finally:
                 store.unpin(blob_ids)
+            if absent:
+                safe_log.log_event("ERROR", "backup.stored_files_missing", count=len(absent))
 
     return _stat_to_backup_info(backup_path)
 
@@ -909,8 +920,11 @@ def _notes_copy_of(archive_entries: Iterable[tuple[str, str, Path]]) -> Path:
     return next(path for role, _, path in archive_entries if role == _DATABASE_ROLE_NOTES)
 
 
-def _manifest_text(*, namespace: str, now_utc: datetime, archive_entries: list[tuple[str, str, Path]]) -> str:
-    """The manifest of members on disk, each read once here for its checksum."""
+def _manifest_text(
+    *, namespace: str, now_utc: datetime, archive_entries: list[tuple[str, str, Path]], missing_files: Sequence[str],
+) -> str:
+    """The manifest of members on disk, each read once here for its checksum, naming the stored
+    files the catalog names that are gone."""
     return _manifest_text_of(
         namespace=namespace,
         now_utc=now_utc,
@@ -919,8 +933,7 @@ def _manifest_text(*, namespace: str, now_utc: datetime, archive_entries: list[t
             _build_manifest_file_entry(archive_name=archive_name, database_role=database_role, path=path)
             for database_role, archive_name, path in archive_entries
         ],
-        # A backup MetaList writes to a folder holds every stored file, or is not written.
-        missing_files=(),
+        missing_files=missing_files,
     )
 
 
@@ -1060,11 +1073,12 @@ def _write_archive(
     temp_directory_path: Path,
     backup_directory: Path,
     archive_entries: list[tuple[str, str, Path]],
+    missing_files: Sequence[str],
 ) -> None:
     """The manifest and every member written to .partial, then published under the backup's name."""
     manifest_path = temp_directory_path / _MANIFEST_FILENAME
     manifest_path.write_text(
-        _manifest_text(namespace=namespace, now_utc=now_utc, archive_entries=archive_entries),
+        _manifest_text(namespace=namespace, now_utc=now_utc, archive_entries=archive_entries, missing_files=missing_files),
         encoding="utf-8",
     )
 
@@ -1245,9 +1259,9 @@ def _lost_file_count_in(catalog_path: Path, *, missing_blob_ids: frozenset[str])
 
 
 def lost_file_count_of_backup(backup_path: Path) -> int:
-    """How many files a backup says it lacks: 0 for every backup MetaList writes to a folder.
-    A hosted vault's own copy can lack files the service lost (hosted-own-copy.md), and says
-    which; the restore tells the person this number before it starts."""
+    """How many of the person's files a backup says it lacks: those lost from the vault before
+    it was made (a backup goes on without them, and a hosted vault's own copy too; hosted-own-copy.md).
+    The backup's result and the restore tell the person this number."""
     if not _is_archive_backup_filename(backup_path.name):
         return 0
     manifest = _validate_archive_manifest(_read_archive_manifest(backup_path), expected_namespace=None)
