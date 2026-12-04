@@ -65,6 +65,8 @@ const phoneState = ApplicationState.createFields('phone-mode', {
     screen: 'notes',
     // Where a swipe began, or none.
     swipeStart: null,
+    // A pinch changing the step between levels, or none.
+    pinch: null,
 });
 
 function isPhone() {
@@ -392,6 +394,104 @@ function onSwipeEnd(event) {
     void showScreen(order[next]);
 }
 
+// --- The step between levels: a pinch on the notes (2026-12-04) --------------------------------
+
+// Each level moves a note this far right of its parent (main.css, --phone-level-step: 12px until
+// pinched). Spreading two fingers on the notes widens it, pinching them narrows it, from 0 up to the
+// step the phone had before; the page is not zoomed, so the search bar and the bar stay as they
+// are. The note between the fingers stays where it is on screen (interaction-principles.md, 1).
+// The phone keeps the step (each vault's address keeps its own).
+const STEP_KEY = 'metalist.phone.level_step';
+const STEP_PROPERTY = '--phone-level-step';
+const LEAST_STEP_PX = 0;
+// The desktop's 2rem, plus the phone row's 22px arrow column and 1px border: the step before.
+const MOST_STEP_PX = 55;
+// Each pixel the fingers spread widens the step this much.
+const STEP_PER_SPREAD_PX = 0.2;
+const TWO_FINGERS = 2;
+const NO_PINCH = null;
+const NO_ANCHOR = null;
+const PINCH_NOT_HERE = '.controls, #phone-bar, #phone-sheet, #phone-sheet-backdrop';
+
+function currentStep() {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue(STEP_PROPERTY).trim();
+    if (!raw.endsWith('px')) {
+        throw new Error(`${STEP_PROPERTY} must be in pixels, got ${raw}`);
+    }
+    return Number.parseFloat(raw);
+}
+
+function applyStep(step) {
+    document.documentElement.style.setProperty(STEP_PROPERTY, `${step}px`);
+}
+
+// The step kept on this phone, if one was pinched to.
+function applyKeptStep() {
+    const stored = window.localStorage.getItem(STEP_KEY);
+    if (stored === null) return;
+    const step = Number(stored);
+    if (!Number.isInteger(step) || step < LEAST_STEP_PX || step > MOST_STEP_PX) {
+        throw new Error(`Stored phone level step is not a step: ${stored}`);
+    }
+    applyStep(step);
+}
+
+function fingerGap(touches) {
+    return Math.hypot(touches[1].clientX - touches[0].clientX, touches[1].clientY - touches[0].clientY);
+}
+
+// The note between the fingers, held still while the step changes.
+function anchorBetween(touches) {
+    const x = (touches[0].clientX + touches[1].clientX) / TWO_FINGERS;
+    const y = (touches[0].clientY + touches[1].clientY) / TWO_FINGERS;
+    const under = document.elementFromPoint(x, y);
+    if (under === null) return NO_ANCHOR;
+    const note = under.closest('.note');
+    if (note === null) return NO_ANCHOR;
+    return { element: note, top: note.getBoundingClientRect().top };
+}
+
+function onPinchStart(event) {
+    if (!isPhone() || event.touches.length !== TWO_FINGERS || phoneState.screen !== SCREEN.NOTES) return;
+    if (ModeContext.modalStack.length > 0 || isZoomedIn()) return;
+    // Anywhere on the notes but the search controls and the bar, which stay the browser's to zoom.
+    const isOnNotes = (touch) => touch.target instanceof Element && touch.target.closest(PINCH_NOT_HERE) === null;
+    if (![...event.touches].every(isOnNotes)) return;
+    // Two fingers are no swipe.
+    if (phoneState.swipeStart !== NO_SWIPE) phoneState.swipeStart = NO_SWIPE;
+    phoneState.pinch = {
+        startGap: fingerGap(event.touches),
+        startStep: currentStep(),
+        anchor: anchorBetween(event.touches),
+    };
+}
+
+function onPinchMove(event) {
+    const pinch = phoneState.pinch;
+    if (pinch === NO_PINCH || event.touches.length !== TWO_FINGERS) return;
+    event.preventDefault();
+    const spread = fingerGap(event.touches) - pinch.startGap;
+    const step = Math.min(MOST_STEP_PX, Math.max(LEAST_STEP_PX, Math.round(pinch.startStep + spread * STEP_PER_SPREAD_PX)));
+    if (step === currentStep()) return;
+    applyStep(step);
+    if (pinch.anchor === NO_ANCHOR || !pinch.anchor.element.isConnected) return;
+    const moved = pinch.anchor.element.getBoundingClientRect().top - pinch.anchor.top;
+    if (moved !== 0) window.scrollBy(0, moved);
+}
+
+function onPinchEnd(event) {
+    if (phoneState.pinch === NO_PINCH || event.touches.length >= TWO_FINGERS) return;
+    phoneState.pinch = NO_PINCH;
+    const step = String(currentStep());
+    if (window.localStorage.getItem(STEP_KEY) !== step) window.localStorage.setItem(STEP_KEY, step);
+}
+
+// Safari zooms the page on its own gesture events, whatever touch-action says: not while the
+// fingers are pinching the step.
+function onGesture(event) {
+    if (phoneState.pinch !== NO_PINCH) event.preventDefault();
+}
+
 // --- The AI's answers (§5): a tap opens Copy Response and Save as Note at the finger ---------
 
 // A menu, not a dialog: nothing dims, and it closes on a tap elsewhere or on picking. A link in an
@@ -468,6 +568,15 @@ function installPhoneElements() {
     // A pinch changes the visual viewport's size.
     window.visualViewport.addEventListener('resize', drawZoom);
     drawZoom();
+    // Two fingers on the notes change the step between levels; not passive, so the pinch is not
+    // also the browser's zoom.
+    applyKeptStep();
+    document.addEventListener('touchstart', onPinchStart, { passive: true });
+    document.addEventListener('touchmove', onPinchMove, { passive: false });
+    document.addEventListener('touchend', onPinchEnd, { passive: true });
+    document.addEventListener('touchcancel', onPinchEnd, { passive: true });
+    document.addEventListener('gesturestart', onGesture, { passive: false });
+    document.addEventListener('gesturechange', onGesture, { passive: false });
     document.addEventListener('click', onChatTap);
     requireElement('phone-sheet-backdrop').addEventListener('click', closeSheet);
     requireElement('phone-sheet').addEventListener('click', onSheetTap);

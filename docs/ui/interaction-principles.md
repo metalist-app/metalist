@@ -77,6 +77,7 @@ from them, not decided case by case. When a new case comes up, reason from these
 | Click or tap a root note being edited in another view (a pencil on its top-left corner) | where they clicked | the note is taken over: once the other view has saved and left, what was clicked happens (editing starts where clicked, the fold arrow folds, the box ticks), and nothing else moves (1, 2) |
 | Another view takes over the root being edited here | the caret | the typing is saved, edit mode ends with the note where it is, and a floating "Editing moved to your phone" says why (1, 5); too late to save (a hidden tab), the typing stays on a card with Copy |
 | Another view moves the root being edited here | the caret | the note stays at its height while the list rearranges; when editing ends it goes to its new place and the note at the window's top stays still (1, 3) |
+| Pinch on the notes on a phone (2026-12-04) | the note between the fingers | the step between levels widens or narrows (0 to 55px) and the page scrolls under that note so it stays where it is; nothing is zoomed, and the search bar and the bottom bar do not change (1, 2; `docs/ui/phone.md`, "Levels") |
 | Move to Bottom | the place the note left | nothing scrolls: the notes above stay put and the ones below close the gap (1, 2); in a short list the note is seen landing at the end. Sending a note to the bottom is a choice to stop looking at it, so (3) does not pull the view after it. Moving the note being edited saves it and leaves edit mode |
 
 ## Applying them

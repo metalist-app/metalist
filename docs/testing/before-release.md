@@ -210,6 +210,14 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 3. Open `https://<computer>.local:<HTTPS port>`: no warning. The number address works too.
 4. Restart the vaults on another network, or after a new address from the router: still no warning, and nothing installed again.
 
+## The step between levels on a phone (2026-12-04)
+On an iPhone, in a note nested five or six levels deep (a journal):
+1. Each level sits a little right of its parent, and the deepest one's text is still readable, not a few letters wide.
+2. Spread two fingers on the notes: the levels move further apart; pinch them together: closer, down to all flush left. The text size, the search bar and the bottom bar don't change, and the note between your fingers stays where it is.
+3. Close Safari or the home-screen app and open it again: the step you pinched to is still there.
+4. After a pinch, a sideways swipe still slides to the folders or the AI.
+5. Pinch on the search bar: Safari zooms the page as before; pinching on the notes then zooms it back out.
+
 ## The hosted profile (before the hosted service launches, not for a personal release)
 
 1. **A hosted vault in a browser:** start one from an empty folder: first `mkdir -p <folder>/namespaces/default && echo 1 > <folder>/namespaces/default/.claim-generation` (the control plane's claim file), then `METALIST_DEPLOYMENT=hosted METALIST_NOTE_LIMIT=10 METALIST_FILE_BYTES_LIMIT=1048576 METALIST_DATA_DIRECTORY=<folder> METALIST_SNAPSHOT_DIR=<another folder that exists> METALIST_VAULT_ACCESS=full METALIST_ACCOUNT_URL=https://example.com/account METALIST_CLAIM_GENERATION=1 metalist --vault default --port <port>`, and open it. (Without the two limits, the snapshot folder, `METALIST_VAULT_ACCESS`, `METALIST_ACCOUNT_URL` or `METALIST_CLAIM_GENERATION` it must refuse to start and say which is missing; without the claim file, or with it naming another number, it exits 5 and creates nothing.)

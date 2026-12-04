@@ -12986,7 +12986,33 @@ iframe.print-frame {
 
     /* The expand arrow hangs in the desktop's side gutter; on the phone it sits inside the row. */
     .note {
-        padding-left: 22px;
+        padding-left: var(--phone-note-arrow-column);
+    }
+
+    /* The step between levels (2026-12-04): each level moves a note's box and text this far
+       right of its parent's, 12px unless pinched to another (0 up to 55px, the step the phone had
+       before: the desktop's 2rem plus the row's arrow column and border). phone-mode.js sets the
+       pinched step on <html>. The children's box starts the step past the parent's own left edge,
+       so it reaches back over the parent's arrow column and border. */
+    :root {
+        --phone-level-step: 12px;
+        --phone-note-arrow-column: 22px;
+        --phone-note-border: 1px;
+    }
+
+    .note-children {
+        --phone-children-inset: calc(var(--phone-level-step) - var(--phone-note-arrow-column) - var(--phone-note-border));
+        margin-left: var(--phone-children-inset);
+        /* The basis, not only the width: the note is a wrapping flex row, and its basis of 100%
+           would keep the children's box full width, shifted left, ending short on the right. */
+        flex-basis: calc(100% - var(--phone-children-inset));
+        width: calc(100% - var(--phone-children-inset));
+    }
+
+    /* A pinch on the notes changes the step (phone-mode.js), so it is not the browser's zoom; zoomed
+       in already, it is the browser's again, to zoom back out. */
+    html:not(.phone-zoomed) #notes-container {
+        touch-action: pan-y;
     }
 
     /* The search bar: one field on a black header holding the term pills, the typed text when
