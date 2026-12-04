@@ -189,6 +189,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: `Include Tags` (ticked) and no linked notes box; the printed page shows the tags, and none when the box is unticked.
 
+## A replaced hosted process stops writing (2026-12-03; tried in a hosted throwaway)
+
+1. **With the hosted service's control plane:** start a vault, then start its replacement the way the control plane does (it writes the next number into `.claim-generation`), and make a change in a page still open on the old process.
+
+   Expected: the old process logs `vault.claim_lost` and exits 5, the control plane doesn't restart it, the change reaches the new process, and nothing the old process didn't commit before is in the vault.
+
 ## Post-quantum key exchange (2026-12-03)
 
 1. **An install that can't:** on a Python with OpenSSL older than 3.5 (the python.org 3.11 or 3.12 installers), start MetaList with a vault shared on the network.
@@ -200,7 +206,7 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 ## The hosted profile (before the hosted service launches, not for a personal release)
 
-1. **A hosted vault in a browser:** start one from an empty folder (`METALIST_DEPLOYMENT=hosted METALIST_NOTE_LIMIT=10 METALIST_FILE_BYTES_LIMIT=1048576 METALIST_DATA_DIRECTORY=<folder> METALIST_SNAPSHOT_DIR=<another folder that exists> METALIST_VAULT_ACCESS=full METALIST_ACCOUNT_URL=https://example.com/account metalist --vault default --port <port>`) and open it. (Without the two limits, the snapshot folder, `METALIST_VAULT_ACCESS` or `METALIST_ACCOUNT_URL` it must refuse to start and say which is missing.)
+1. **A hosted vault in a browser:** start one from an empty folder: first `mkdir -p <folder>/namespaces/default && echo 1 > <folder>/namespaces/default/.claim-generation` (the control plane's claim file), then `METALIST_DEPLOYMENT=hosted METALIST_NOTE_LIMIT=10 METALIST_FILE_BYTES_LIMIT=1048576 METALIST_DATA_DIRECTORY=<folder> METALIST_SNAPSHOT_DIR=<another folder that exists> METALIST_VAULT_ACCESS=full METALIST_ACCOUNT_URL=https://example.com/account METALIST_CLAIM_GENERATION=1 metalist --vault default --port <port>`, and open it. (Without the two limits, the snapshot folder, `METALIST_VAULT_ACCESS`, `METALIST_ACCOUNT_URL` or `METALIST_CLAIM_GENERATION` it must refuse to start and say which is missing; without the claim file, or with it naming another number, it exits 5 and creates nothing.)
 
    Expected: no notes, only the MetaList logo with "Create your vault's password…", New password, Confirm password and Create Password. Two different passwords, or a weak one, are refused under the button. A good one opens the empty vault at once, signed in.
 2. **Then on that vault:** Log Out…, sign in, Change Password….

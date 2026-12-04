@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.db.upgrade_snapshot import require_snapshot_before_upgrade
+from app.db.vault_claim import require_claim_held
 from app.db.version import require_database_not_newer
 from app.utils.tcp_ports import PORT_RANGE_TEXT, is_tcp_port
 import argparse
@@ -226,6 +227,8 @@ def _connect_namespace_database(
     create_if_missing: bool,
 ) -> sqlite3.Connection | None:
     database_path = resolve_namespaced_database_path(namespace=namespace)
+    # On hosted, first of all: a process the control plane has already replaced opens nothing.
+    require_claim_held(database_path.parent)
     # Before anything writes to it: an older MetaList would set up its own tables in a newer vault.
     require_database_not_newer(database_path)
     # Nor, on the hosted service, in an older vault the deploy took no snapshot of.

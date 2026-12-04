@@ -31,6 +31,7 @@ from .db.schema import initialize_schema
 from .db.migrations import CURRENT_DATABASE_VERSION
 from .db.version import require_database_not_newer
 from .db.upgrade_snapshot import require_snapshot_before_upgrade
+from .db.vault_claim import require_claim_held, resolve_vault_claim
 from .services.hosted_snapshot import delete_unfinished_snapshots_at_start, served_vault_snapshots
 from .services.own_copy import delete_work_a_stop_left
 from .services.hosted_snapshot import snapshot_at_graceful_stop, snapshot_at_start_if_vault_changed
@@ -205,6 +206,8 @@ cache_size_pragma(environ=os.environ)
 resolve_storage_limits(environ=os.environ)
 # Nor without knowing whether it takes changes, and where its account pages are (vault_access.py).
 resolve_vault_access(environ=os.environ)
+# Nor without the claim the control plane gave this process; off hosted, none may be given (vault_claim.py).
+resolve_vault_claim(environ=os.environ)
 token_service.continue_run_after_restore(environ=os.environ)
 
 # Link titles and icons no note links to go, each time the notes have been loaded.
@@ -355,6 +358,8 @@ _log_startup_step("runtime hardening checks", time.perf_counter() - hardening_st
 schema_start = time.perf_counter()
 passwordless_upgrade_backed_up = False
 if not SafeSession._use_memory:
+    # On hosted, first of all: a process the control plane has already replaced opens nothing.
+    require_claim_held(SafeSession._db_path.parent)
     # Before anything writes to it: an older MetaList would set up its own tables in a newer vault.
     require_database_not_newer(SafeSession._db_path)
     # On hosted the deploy's snapshot is the safety copy: without one, no upgrade and no start.

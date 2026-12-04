@@ -43,6 +43,7 @@ import sqlite3
 import threading
 import time
 
+from app.db.vault_claim import require_claim_held
 from app.db.blob_store import BlobStore, blob_store_for_database, resolve_file_catalog_path
 from app.db.files_sql import fetch_all_blob_ids
 from app.db.live_recovery import recover_pending_change
@@ -230,6 +231,8 @@ def take_snapshot(
     # The lifecycle lock from before the catalog is copied until its stored files are pinned:
     # none the copy names can go in between.
     with holding_writer(), store.lifecycle_lock:
+        # A replaced process's copy is not the vault's (vault_claim.py).
+        require_claim_held(vault_folder)
         _copy_database(database_path, folder / notes_name)
         _copy_database(catalog_path, folder / catalog_name)
         live_files = _stamps_of((database_path, catalog_path))
@@ -243,6 +246,8 @@ def take_snapshot(
         missing_blob_ids = store.absent(blob_ids)
         if missing_blob_ids:
             safe_log.log_event("ERROR", "snapshot.stored_files_missing", count=len(missing_blob_ids))
+        # Published only while it is still this process's vault: the uploader takes a finished one.
+        require_claim_held(vault_folder)
         _publish_manifest(folder, {
             "format": MANIFEST_FORMAT,
             "id": snapshot_id,

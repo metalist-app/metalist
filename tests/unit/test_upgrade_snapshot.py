@@ -164,8 +164,12 @@ def test_a_hosted_vault_is_not_copied_before_it_upgrades_at_unlock(tmp_path: Pat
     monkeypatch.setattr("app.services.auth_service.create_timestamped_backup", lambda: events.append("backup"))
     monkeypatch.setattr("app.services.auth_service.trim_safety_backups", lambda: events.append("trim"))
     monkeypatch.setenv(DEPLOYMENT_VARIABLE_NAME, HOSTED_DEPLOYMENT)
+    # This process holds the vault's claim (vault_claim.py): checked before the upgrade commits.
+    claims: list[Path] = []
+    monkeypatch.setattr("app.services.auth_service.require_claim_held", claims.append)
 
     result = AuthService(_DatabaseHandle(connection)).run_authenticated_database_migrations(dek=b"d" * 32)
+    assert len(claims) == 1
 
     assert result.final_version == CURRENT_DATABASE_VERSION
     assert events == ["trim"]

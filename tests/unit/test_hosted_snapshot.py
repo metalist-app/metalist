@@ -20,6 +20,8 @@ import pytest
 
 import main as main_module
 
+from app.db import vault_claim as vault_claim_module
+from app.db.vault_claim import CLAIM_FILE_NAME, CLAIM_GENERATION_VARIABLE_NAME
 from app.db.blob_store import StoredBlob, blob_store_for_database, resolve_file_catalog_path
 from app.db.file_schema import initialize_file_schema
 from app.db.snapshot_area import (
@@ -79,6 +81,8 @@ def _vault(tmp_path: Path, contents: dict[str, bytes]) -> tuple[Path, dict[str, 
     """A vault's two databases, in write-ahead-log mode as MetaList keeps them, and its stored files."""
     database_path = tmp_path / "vaults" / "fixture" / "fixture.metalist.db"
     database_path.parent.mkdir(parents=True)
+    # The hosted control plane's claim file, naming the generation _hosted starts with (vault_claim.py).
+    (database_path.parent / CLAIM_FILE_NAME).write_text(f"{GENERATION}\n", encoding="ascii")
     with closing(sqlite3.connect(database_path)) as connection:
         connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("CREATE TABLE notes (text TEXT)")
@@ -111,8 +115,14 @@ def _area(tmp_path: Path) -> Path:
     return area
 
 
+GENERATION = 7
+
+
 def _hosted(area: Path) -> dict[str, str]:
-    return {DEPLOYMENT_VARIABLE_NAME: HOSTED_DEPLOYMENT, SNAPSHOT_DIRECTORY_VARIABLE_NAME: str(area)}
+    return {
+        DEPLOYMENT_VARIABLE_NAME: HOSTED_DEPLOYMENT, SNAPSHOT_DIRECTORY_VARIABLE_NAME: str(area),
+        CLAIM_GENERATION_VARIABLE_NAME: str(GENERATION),
+    }
 
 
 def _take(database_path: Path, area: Path, *, reason: str, at: datetime) -> str:
@@ -812,3 +822,23 @@ def test_a_hosted_stop_waits_a_bounded_time_for_the_requests_running(tmp_path: P
     for written in ("0", "-3", "ten", "2.5", ""):
         with pytest.raises(RuntimeError, match="whole number of seconds"):
             drain_seconds(environ={**_hosted(area), DRAIN_VARIABLE_NAME: written})
+
+
+def test_a_replaced_process_takes_and_publishes_no_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # vault_claim.py: the uploader takes a finished snapshot as the vault's, so a replaced
+    # process must not leave one.
+    database_path, _ = _vault(tmp_path, {})
+    area = _area(tmp_path)
+    for name, value in _hosted(area).items():
+        monkeypatch.setenv(name, value)
+
+    def leave(status: int) -> None:
+        raise RuntimeError(f"exited {status}")
+
+    monkeypatch.setattr(vault_claim_module, "_leave", leave)
+    (database_path.parent / CLAIM_FILE_NAME).write_text(f"{GENERATION + 1}\n", encoding="ascii")
+
+    with pytest.raises(RuntimeError, match="exited 5"):
+        _take(database_path, area, reason=HOURLY, at=NOON)
+
+    assert finished_snapshots(area) == ()

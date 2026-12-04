@@ -11,6 +11,7 @@ from typing import Optional, Tuple, TypedDict
 from cryptography.exceptions import InvalidTag
 from zxcvbn import zxcvbn
 
+from app.db.vault_claim import require_claim_held
 from app.models.database import SafeSession
 from app.config import (
     KDF_ALGORITHM,
@@ -463,6 +464,9 @@ class AuthService:
                 applied_versions=(),
                 rewritten_payload_count=0,
             )
+        # The upgrade commits on its own connection: only while this process holds the claim.
+        if not SafeSession._use_memory:
+            require_claim_held(SafeSession._db_path.parent)
         maintenance_service.enter_maintenance("Upgrading vault database")
         try:
             # On the hosted service the deploy's snapshot is the safety copy, and the start has

@@ -9,6 +9,7 @@ import sys
 from threading import RLock
 from typing import Iterator, Optional
 
+from app.db.vault_claim import require_claim_held
 from app.config import DATABASE_URL, SQL_TRACE_ENABLED
 from app.db.cache_size import cache_size_pragma
 from app.db.durability import synchronous_pragma
@@ -181,6 +182,9 @@ class SafeSession:
             cls._context_reads_allowed.reset(token)
 
     def commit(self) -> None:
+        # A write is committed only while this process holds the vault's claim (vault_claim.py).
+        if self._connection.in_transaction and not type(self)._use_memory:
+            require_claim_held(type(self)._db_path.parent)
         self._connection.commit()
 
     def rollback(self) -> None:

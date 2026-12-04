@@ -105,6 +105,8 @@ LOOP_STALL_STATES = frozenset({"held", "over"})
 PROXY_STAGES = frozenset({"upstream", "response"})
 DATABASES = frozenset({"notes", "files"})
 SNAPSHOT_REASONS = frozenset({"hourly", "graceful_stop", "after_abrupt_stop", "before_upgrade", "on_request"})
+# What a hosted vault's claim file held when its process found it had lost the claim (vault_claim.py).
+CLAIM_FILE_STATES = frozenset({"another", "missing", "unreadable"})
 DEV_DATABASES = frozenset({"test", "file"})
 SQL_VERBS = frozenset({"SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "CREATE", "DROP", "ALTER",
                        "PRAGMA", "BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE", "WITH", "OTHER"})
@@ -367,6 +369,8 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "snapshot.hourly_stopped": {"waiting": COUNT},
     "snapshot.hourly_resumed": {"waiting": COUNT},
     "snapshot.request_ignored": {},
+    # A hosted vault's process found its claim taken over and exits 5 (vault_claim.py).
+    "vault.claim_lost": {"generation": COUNT, "found": COUNT, "file": _choice("claim file", CLAIM_FILE_STATES)},
     "snapshot.unfinished_deleted": {"count": COUNT},
     "snapshot.stored_files_missing": {"count": COUNT},
     # A hosted vault's own copy, sent to its owner's browser (own_copy.py)
