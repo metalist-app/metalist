@@ -322,6 +322,9 @@ async function showScreen(target) {
     }
     phoneState.screen = target;
     drawScreen();
+    if (target === SCREEN.AI) {
+        await AiChatPanel.loadModelsForPhone();
+    }
 }
 
 function onFoldersButton() {

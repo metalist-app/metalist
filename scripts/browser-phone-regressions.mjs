@@ -866,6 +866,57 @@ async function levelStepCase(page) {
   await search(page, '');
 }
 
+// A finger has no hover: touches in the chat show no privacy preview (the notes it would send,
+// lit up while the mouse is over the chat), and Safari's way of sending them stops nothing. On an
+// iPhone (2026-12-04) a second tap in the chat sent "pointerenter" again with no "pointerleave"
+// between, and the second "hovered" stopped MetaList with a redundant state change.
+//
+// The chat offers its models on the phone, whatever the desktop's Show Chat says: the phone shows
+// the chat either way, and with Show Chat off it had never asked for them ("No models", Send dim;
+// the same iPhone, 2026-12-04).
+const MODELS_WAIT_MS = 5000;
+
+async function chatTouchCase(page) {
+  await search(page, 'phonetest');
+  assert.equal(await page.$eval('body', body => body.classList.contains('pref-show-ai-chat')), false,
+    'the desktop\'s Show Chat is off here, as by default');
+  await page.tap('#phone-ai-button');
+  await waitForScreen(page, 'ai');
+  const models = await page.evaluate(waitMs => new Promise(resolve => {
+    const startedAt = performance.now();
+    const look = () => {
+      const offered = [...document.getElementById('ai-chat-model').options].map(option => option.textContent);
+      if (!offered.includes('No models') || performance.now() - startedAt > waitMs) {
+        resolve(offered);
+        return;
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  }), MODELS_WAIT_MS);
+  assert(models.length > 0 && !models.includes('No models'), `the chat on the phone offers its models, not ${JSON.stringify(models)}`);
+  const errors = [];
+  const collect = error => errors.push(error.message);
+  page.on('pageerror', collect);
+  try {
+    await page.evaluate(() => {
+      const panel = document.querySelector('.ai-chat-panel');
+      const send = type => panel.dispatchEvent(new PointerEvent(type, {pointerType: 'touch', isPrimary: true}));
+      send('pointerenter');
+      send('pointerenter');
+      send('pointerleave');
+      send('pointerleave');
+    });
+    await settle(page);
+  } finally {
+    page.off('pageerror', collect);
+  }
+  assert.deepEqual(errors, [], 'touches in the chat, as Safari sends them, stop nothing');
+  assert.equal(await page.$$eval('.note.cloud-ai-private-preview', notes => notes.length), 0, 'a touch lights up no notes');
+  await page.tap('#phone-ai-button');
+  await waitForScreen(page, 'notes');
+}
+
 // Reduce Motion: every switch is instant. The phone always opens on the notes.
 async function reduceMotionAndStartCase(page) {
   await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]);
@@ -1074,7 +1125,7 @@ export async function checkPhone(browser, page, origin) {
       ['☰ acts on the note', sheetNoteActionsCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
-      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
+      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['touches in the chat', chatTouchCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
       ['no long-press menu', noMenuCase],
       // Last: it reloads the page.
       ['lock and sign out', signOutCase],

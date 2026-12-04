@@ -129,6 +129,8 @@ const QUESTION_TYPED_SHARE_MS = 300;
 // Clear Chat waits this long, asking this often, for a stopped answer to end.
 const ANSWER_END_WAIT_MS = 10000;
 const ANSWER_END_ASK_MS = 200;
+// A pointer event from a finger (PointerEvent.pointerType).
+const TOUCH_POINTER = 'touch';
 
 function renderWaitingQuestion(waiting) {
     const article = document.createElement('article');
@@ -768,12 +770,21 @@ class AiChatPanelController {
         }
     }
 
-    _handlePrivacyPointerEnter() {
+    // The preview follows a hovering pointer. A finger has no hover: on a phone the notes are off
+    // screen behind the chat anyway, and Safari sends a touch's enter again with no leave between
+    // (2026-12-04). A browser may also repeat an enter or a leave for a mouse; the second changes nothing.
+    _handlePrivacyPointerEnter(event) {
+        if (event.pointerType === TOUCH_POINTER || this._isPrivacyPreviewHovered) {
+            return;
+        }
         this._isPrivacyPreviewHovered = true;
         void this._refreshPrivacyPreview();
     }
 
-    _handlePrivacyPointerLeave() {
+    _handlePrivacyPointerLeave(event) {
+        if (event.pointerType === TOUCH_POINTER || !this._isPrivacyPreviewHovered) {
+            return;
+        }
         this._isPrivacyPreviewHovered = false;
         this._clearPrivacyPreview();
     }
@@ -950,6 +961,12 @@ class AiChatPanelController {
             position: { x: event.clientX, y: event.clientY },
             onClose: null,
         });
+    }
+
+    // The phone shows the chat whatever the desktop's Show Chat says, so it asks for the models when
+    // it slides the chat in, as showing the chat does on the desktop (phone-mode.js, showScreen).
+    async loadModelsForPhone() {
+        await this._loadModels();
     }
 
     // The phone's menu for a tapped answer (phone-mode.js; phone-same-app.md §5): Copy Response, as
