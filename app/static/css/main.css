@@ -12885,7 +12885,21 @@ iframe.print-frame {
         left: 0;
     }
 
-    .search-controls {
+    /* Safari on an iPhone zooms in on any field whose text is under 16px when it is tapped, and
+       stays zoomed, cutting off the right of the page. Every field typed in or picked from is at
+       least 16px on the phone; !important, so no desktop rule written more specifically wins, as
+       the search bar's, the tag bar's (11.5px), the AI box's (13px) and its pickers' (12px) did
+       (found on an iPhone 2026-12-03). */
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+    textarea,
+    select {
+        font-size: max(16px, 1em) !important;
+    }
+
+    /* Each phone rule for the search bar names .controls as the desktop's does: with less, the
+       desktop's won, and the field kept 14px text (Safari zoomed in on it), the icon's 36px gap
+       and a narrow, centred suggestion list (found on an iPhone 2026-12-03). */
+    .controls .search-controls {
         --search-input-width: 100%;
     }
 
@@ -12915,23 +12929,40 @@ iframe.print-frame {
         display: none;
     }
 
-    .search-input {
+    /* 16px: Safari on an iPhone zooms in on a field whose text is smaller, and stays zoomed. No
+       padding: the white row's own 8px either side is the text's margin. */
+    .controls .search-input {
         flex: 1 1 120px;
         width: auto;
         min-width: 0;
-        padding-right: 0;
+        padding: 0;
         border: none;
         background: transparent;
         color: #111;
         font-size: 16px;
     }
 
-    .search-input-chips {
+    .controls .search-input-chips {
         position: static;
         display: contents;
     }
 
-    .search-results-count {
+    /* Under the white field, as wide as it, from its left edge, each suggestion's text starting
+       where the typed text does: the row's 8px is the box's border and the suggestion's own
+       border and 6px. */
+    .controls .search-suggestions {
+        left: 0;
+        right: 0;
+        width: auto;
+        margin: 0;
+        padding: 6px 0;
+    }
+
+    .controls .search-suggestion {
+        padding-inline: 6px;
+    }
+
+    .controls .search-results-count {
         position: static;
         width: auto;
         margin-left: auto;

@@ -135,6 +135,61 @@ async function layoutCase(page) {
   assert(lastNoteBottom.notes > 0, 'the list must show notes');
 }
 
+// Safari on an iPhone zooms in on a field under 16px when it is tapped, and stays zoomed, cutting
+// off the page's right (2026-12-03): every field is at least 16px. The search text starts the row's
+// 8px in from the white field's left edge, as far as it ends from the right, and the suggestions
+// span the field with their text starting exactly where the typed text does. Desktop rules written
+// more specifically had won over the phone's, so each is measured here, not read from the CSS.
+const PHONE_FIELD_MIN_FONT_PX = 16;
+const SEARCH_TEXT_INSET_PX = 8;
+
+async function smallFields(page) {
+  return page.evaluate(minimum => [...document.querySelectorAll(
+    'input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]):not([type=range]):not([type=color]), textarea, select',
+  )].filter(field => parseFloat(getComputedStyle(field).fontSize) < minimum)
+    .map(field => `${field.id || field.className} ${getComputedStyle(field).fontSize}`), PHONE_FIELD_MIN_FONT_PX);
+}
+
+async function fieldsAndSearchBarCase(page) {
+  assert.deepEqual(await smallFields(page), [], 'every field on the phone must be at least 16px');
+  const geometry = await page.evaluate(async () => {
+    const input = document.getElementById('search-input');
+    input.focus();
+    input.value = 'phonet';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    const list = document.querySelector('.controls .search-suggestions');
+    for (let tries = 0; tries < 40 && !list.querySelector('.search-suggestion'); tries += 1) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const first = list.querySelector('.search-suggestion');
+    const words = [...first.querySelectorAll('*')].map(element => element.firstChild)
+      .find(node => node !== null && node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== '');
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    const row = input.parentElement.getBoundingClientRect();
+    const field = input.getBoundingClientRect();
+    const result = {
+      rowLeft: row.left, rowRight: row.right, typedLeft: field.left + parseFloat(getComputedStyle(input).paddingLeft),
+      listLeft: list.getBoundingClientRect().left, listRight: list.getBoundingClientRect().right,
+      suggestionLeft: range.getBoundingClientRect().left, pageWidth: document.documentElement.scrollWidth,
+    };
+    input.value = '';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    input.blur();
+    return result;
+  });
+  assert.equal(geometry.typedLeft - geometry.rowLeft, SEARCH_TEXT_INSET_PX, 'the search text must start 8px in from the field');
+  assert.equal(geometry.listLeft, geometry.rowLeft, 'the suggestions must start at the field\'s left edge');
+  assert.equal(geometry.listRight, geometry.rowRight, 'the suggestions must be as wide as the field');
+  assert.equal(geometry.suggestionLeft, geometry.typedLeft, 'a suggestion\'s text must start where the typed text does');
+  assert.equal(geometry.pageWidth, page.viewport().width, 'the page must be no wider than the screen');
+  await waitQuiet(page);
+  await tapNote(page, 'Phone noodle machine');
+  assert.deepEqual(await smallFields(page), [], 'the tag bar of a note being edited must be at least 16px');
+  await page.keyboard.press('Escape');
+  await waitQuiet(page);
+}
+
 // Places the caret in a field at index, as a tap there does, and lets the tap's click follow.
 async function tapFieldAt(page, selector, index) {
   await page.$eval(selector, (field, at) => {
@@ -814,7 +869,7 @@ export async function checkPhone(browser, page, origin) {
     await phone.waitForSelector('[data-app-ready="true"]');
     await waitQuiet(phone);
     const cases = [
-      ['layout', layoutCase], ['search as text', searchTextCase], ['tag bar as text', tagBarTextCase],
+      ['layout', layoutCase], ['fields and the search bar', fieldsAndSearchBarCase], ['search as text', searchTextCase], ['tag bar as text', tagBarTextCase],
       ['search contexts', searchContextsCase], ['tapping edits', tapEditsCase],
       ['☰ acts on the note', sheetNoteActionsCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
