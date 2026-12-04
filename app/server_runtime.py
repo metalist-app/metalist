@@ -19,10 +19,9 @@ import sqlite3
 from urllib.parse import urlsplit
 
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives.asymmetric.types import CertificatePublicKeyTypes, PrivateKeyTypes, PublicKeyTypes
-from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from cryptography.hazmat.primitives.asymmetric.types import PrivateKeyTypes
 from app.data_directory import resolve_data_directory
 from app.deployment_profile import HOSTED_DEPLOYMENT, resolve_deployment_profile
 from app.db.schema import NAMESPACE_LAUNCH_PROFILE_TABLE
@@ -36,7 +35,10 @@ from app.security.trusted_proxies import NO_TRUSTED_PROXIES, TrustedProxies, rea
 from app.security.shell_execution import enable_shell_execution_for_launch
 from app.security.shell_execution import SHELL_EXECUTION_ENV_NAME
 from app.services.input_errors import NamespaceInputRejected
-from app.security.own_addresses import own_host_names
+from app.security.own_addresses import multicast_dns_name, own_host_names
+from app.security.local_certificate_authority import IssuedPair, ROOT_CERT_FILE_NAME, ROOT_KEY_FILE_NAME
+from app.security.local_certificate_authority import certificate_pem, key_matches, make_root, make_server_certificate
+from app.security.local_certificate_authority import private_key_pem, root_replace_reason, server_names, server_replace_reason
 
 if sys.platform == "win32":
     import msvcrt
@@ -71,12 +73,8 @@ CHOSEN_BIND_HOST_ENV_NAME = "METALIST_CHOSEN_BIND_HOST"
 # Connecting a UDP socket here sends nothing; it only makes the OS pick the outgoing address.
 _LAN_PROBE_HOST = "8.8.8.8"
 _LAN_PROBE_PORT = 80
-_TLS_RSA_PUBLIC_EXPONENT = 65537
-_TLS_RSA_KEY_SIZE_BITS = 2048
-# Apple refuses TLS server certificates valid longer than 825 days (support.apple.com/103769).
-_TLS_CERT_VALID_DAYS = 825
-# A vault reads the certificate only when it starts, so renew well before the end.
-_TLS_CERT_RENEW_DAYS_BEFORE_EXPIRY = 30
+# Where a phone downloads MetaList's root, on a shared vault's plain HTTP port (docs/ui/phone.md).
+ROOT_CERTIFICATE_DOWNLOAD_PATH = "/metalist-root.cer"
 _TLS_RENEW_LOCK_FILE_NAME = "renew.lock"
 # The byte msvcrt locks: a lock file needs one to lock.
 _TLS_RENEW_LOCK_WINDOWS_BYTES = 1
@@ -1057,7 +1055,9 @@ def _detect_lan_ip(*, environ: Mapping[str, str]) -> str | None:
     return None
 
 
-def ensure_default_tls_pair(*, environ: Mapping[str, str]) -> tuple[str, str] | None:
+def ensure_default_tls_pair_applies(*, environ: Mapping[str, str]) -> bool:
+    """Whether the vaults use MetaList's own certificate: not with files the operator named, not
+    with METALIST_AUTO_GENERATE_TLS=0, and not on the hosted service, whose proxy ends TLS."""
     explicit_certfile = _read_optional_text(environ=environ, name="METALIST_SSL_CERTFILE")
     explicit_keyfile = _read_optional_text(environ=environ, name="METALIST_SSL_KEYFILE")
     if explicit_certfile is None:
@@ -1065,22 +1065,27 @@ def ensure_default_tls_pair(*, environ: Mapping[str, str]) -> tuple[str, str] | 
     if explicit_keyfile is None:
         explicit_keyfile = _read_optional_text(environ=environ, name="METALIST_TLS_KEY")
     if explicit_certfile is not None or explicit_keyfile is not None:
-        return None
+        return False
     if not _read_flag(environ=environ, name="METALIST_AUTO_GENERATE_TLS", fallback=True):
-        return None
+        return False
     # On the hosted service the operator's proxy ends TLS (deployment-profiles.md §4): no
     # certificate is made, so the vault has no HTTPS port to redirect the proxy's requests to.
-    if resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT:
-        return None
+    return resolve_deployment_profile(environ=environ) != HOSTED_DEPLOYMENT
 
+
+def ensure_default_tls_pair(*, environ: Mapping[str, str]) -> tuple[str, str] | None:
+    """MetaList's own root and the vaults' certificate it signs, made or renewed as needed
+    (app/security/local_certificate_authority.py), or None where they don't apply."""
+    if not ensure_default_tls_pair_applies(environ=environ):
+        return None
     _DEFAULT_CERT_PATH.parent.mkdir(parents=True, exist_ok=True)
     _DEFAULT_KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    # Vaults start as separate processes: one checks and replaces the pair at a time,
+    # Vaults start as separate processes: one checks and replaces the files at a time,
     # so none reads a new certificate with the old key.
     with _default_tls_pair_lock():
-        replace_reason = _default_tls_pair_replace_reason(now=datetime.now(timezone.utc))
-        if replace_reason is not None:
-            _write_default_tls_pair(environ=environ, reason=replace_reason)
+        now = datetime.now(timezone.utc)
+        root = _ensure_default_root(now=now)
+        _ensure_default_server_certificate(environ=environ, root=root, now=now)
     return (str(_DEFAULT_CERT_PATH), str(_DEFAULT_KEY_PATH))
 
 
@@ -1102,96 +1107,91 @@ def _default_tls_pair_lock() -> Iterator[None]:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
-def _default_tls_pair_replace_reason(*, now: datetime) -> str | None:
-    """Why MetaList's own pair must be made anew, or None while it still serves."""
-    if not _DEFAULT_CERT_PATH.is_file() or not _DEFAULT_KEY_PATH.is_file():
+def _ensure_default_root(*, now: datetime) -> IssuedPair:
+    """MetaList's root, made once. A phone trusts it once; replacing it means installing it on
+    each phone again, so only a missing, unreadable or expiring one is replaced."""
+    root_cert_path = _DEFAULT_CERT_PATH.parent / ROOT_CERT_FILE_NAME
+    root_key_path = _DEFAULT_CERT_PATH.parent / ROOT_KEY_FILE_NAME
+    loaded = _load_own_pair(cert_path=root_cert_path, key_path=root_key_path)
+    reason = loaded
+    if isinstance(loaded, IssuedPair):
+        reason = root_replace_reason(loaded, now=now)
+    if reason is None:
+        assert isinstance(loaded, IssuedPair)
+        return loaded
+    root = make_root(computer_name=multicast_dns_name().removesuffix(".local"), now=now)
+    _write_own_pair(cert_path=root_cert_path, key_path=root_key_path, pair=root)
+    print(
+        f"Made MetaList's root certificate ({reason}), valid until {root.certificate.not_valid_after_utc:%Y-%m-%d}: "
+        f"{root_cert_path}. A phone trusts it once (docs/ui/phone.md)."
+    )
+    return root
+
+
+def _ensure_default_server_certificate(*, environ: Mapping[str, str], root: IssuedPair, now: datetime) -> None:
+    """The vaults' certificate, signed by the root. Replacing it asks nothing of a phone that
+    trusts the root, so it is made anew whenever it lacks a name or address this computer has."""
+    wanted_names = server_names(host_names=own_host_names(), network_address=_detect_lan_ip(environ=environ))
+    loaded = _load_own_pair(cert_path=_DEFAULT_CERT_PATH, key_path=_DEFAULT_KEY_PATH)
+    reason = loaded
+    if isinstance(loaded, IssuedPair):
+        reason = server_replace_reason(loaded, root=root.certificate, wanted_names=wanted_names, now=now)
+    if reason is None:
+        return
+    server = make_server_certificate(root=root, names=wanted_names, now=now)
+    _write_own_pair(cert_path=_DEFAULT_CERT_PATH, key_path=_DEFAULT_KEY_PATH, pair=server)
+    print(
+        f"Generated default TLS certificate ({reason}), valid until {server.certificate.not_valid_after_utc:%Y-%m-%d}: "
+        f"cert={_DEFAULT_CERT_PATH} key={_DEFAULT_KEY_PATH}"
+    )
+
+
+def _load_own_pair(*, cert_path: Path, key_path: Path) -> IssuedPair | str:
+    """A certificate and key MetaList made, or why they can't serve. MetaList made these files and
+    nothing else uses them: an unreadable one is replaced."""
+    if not cert_path.is_file() or not key_path.is_file():
         return "none yet"
-    # MetaList made these files and nothing else uses them: an unreadable one is replaced.
-    certificate_capture = CapturedExceptionContext(ValueError, boundary="app/server_runtime.py:_default_tls_pair_replace_reason:certificate_capture")
-    certificate_bytes = _DEFAULT_CERT_PATH.read_bytes()
+    certificate_capture = CapturedExceptionContext(ValueError, boundary="app/server_runtime.py:_load_own_pair:certificate_capture")
+    certificate_bytes = cert_path.read_bytes()
     certificate: x509.Certificate | None = None
     with certificate_capture:
         certificate = x509.load_pem_x509_certificate(certificate_bytes)
     if certificate_capture.captured_exception is not None:
         return "certificate unreadable"
-    key_capture = CapturedExceptionContext(ValueError, boundary="app/server_runtime.py:_default_tls_pair_replace_reason:key_capture")
-    key_bytes = _DEFAULT_KEY_PATH.read_bytes()
+    key_capture = CapturedExceptionContext(ValueError, boundary="app/server_runtime.py:_load_own_pair:key_capture")
+    key_bytes = key_path.read_bytes()
     private_key: PrivateKeyTypes | None = None
     with key_capture:
         private_key = serialization.load_pem_private_key(key_bytes, password=None)
     if key_capture.captured_exception is not None:
         return "key unreadable"
     assert certificate is not None
-    assert private_key is not None
-    if _public_key_der(certificate.public_key()) != _public_key_der(private_key.public_key()):
+    if not isinstance(private_key, rsa.RSAPrivateKey):
+        return "key is not the RSA kind MetaList makes"
+    if not key_matches(certificate, private_key):
         return "key does not match the certificate"
-    renew_from = certificate.not_valid_after_utc - timedelta(days=_TLS_CERT_RENEW_DAYS_BEFORE_EXPIRY)
-    if now >= renew_from:
-        return f"certificate expires {certificate.not_valid_after_utc:%Y-%m-%d}"
-    return None
+    return IssuedPair(certificate=certificate, private_key=private_key)
 
 
-def _public_key_der(public_key: CertificatePublicKeyTypes | PublicKeyTypes) -> bytes:
-    return public_key.public_bytes(
-        encoding=serialization.Encoding.DER,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
+def _write_own_pair(*, cert_path: Path, key_path: Path, pair: IssuedPair) -> None:
+    """The key is created readable by its owner only, before anything is written to it."""
+    key_descriptor = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, _TLS_KEY_FILE_MODE)
+    with os.fdopen(key_descriptor, "wb") as key_file:
+        key_file.write(private_key_pem(pair.private_key))
+    os.chmod(key_path, _TLS_KEY_FILE_MODE)
+    cert_path.write_bytes(certificate_pem(pair.certificate))
+    os.chmod(cert_path, _TLS_CERT_FILE_MODE)
 
 
-def _write_default_tls_pair(*, environ: Mapping[str, str], reason: str) -> None:
-    hostname = _resolve_tls_hostname()
-    lan_ip = _detect_lan_ip(environ=environ)
-    common_name = hostname
-    if lan_ip is not None:
-        common_name = lan_ip
-    san_entries: list[x509.GeneralName] = [
-        x509.DNSName("localhost"),
-        x509.DNSName(hostname),
-        x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
-    ]
-    # The computer's .local name too, the one a shared vault is best opened at from another
-    # device: it stays the same when the router gives the computer a new address.
-    for own_name in sorted(own_host_names()):
-        if own_name != hostname.casefold():
-            san_entries.append(x509.DNSName(own_name))
-    if lan_ip is not None and lan_ip != "127.0.0.1":
-        san_entries.append(x509.IPAddress(ipaddress.ip_address(lan_ip)))
-
-    private_key = rsa.generate_private_key(public_exponent=_TLS_RSA_PUBLIC_EXPONENT, key_size=_TLS_RSA_KEY_SIZE_BITS)
-    subject = issuer = x509.Name(
-        [x509.NameAttribute(NameOID.COMMON_NAME, common_name)]
-    )
-    # Starts a minute early for clocks slightly behind; Apple counts the days from this start.
-    not_valid_before = datetime.now(timezone.utc) - timedelta(minutes=1)
-    certificate = (
-        x509.CertificateBuilder()
-        .subject_name(subject)
-        .issuer_name(issuer)
-        .public_key(private_key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(not_valid_before)
-        .not_valid_after(not_valid_before + timedelta(days=_TLS_CERT_VALID_DAYS))
-        .add_extension(x509.SubjectAlternativeName(san_entries), critical=False)
-        # Apple requires serverAuth on every TLS server certificate (support.apple.com/103769).
-        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
-        .sign(private_key=private_key, algorithm=hashes.SHA256())
-    )
-
-    _DEFAULT_KEY_PATH.write_bytes(
-        private_key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.TraditionalOpenSSL,
-            encryption_algorithm=serialization.NoEncryption(),
-        )
-    )
-    os.chmod(_DEFAULT_KEY_PATH, _TLS_KEY_FILE_MODE)
-    _DEFAULT_CERT_PATH.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
-    os.chmod(_DEFAULT_CERT_PATH, _TLS_CERT_FILE_MODE)
-    print(
-        f"Generated default TLS certificate ({reason}), valid until {certificate.not_valid_after_utc:%Y-%m-%d}: "
-        f"cert={_DEFAULT_CERT_PATH.expanduser()} "
-        f"key={_DEFAULT_KEY_PATH.expanduser()}"
-    )
+def default_root_certificate_der(*, environ: Mapping[str, str]) -> bytes | None:
+    """MetaList's root as a phone installs it (DER), or None where the vaults don't use MetaList's
+    own certificate (files the operator named, a proxy that ends TLS, none made)."""
+    if ensure_default_tls_pair_applies(environ=environ) is False:
+        return None
+    root_cert_path = _DEFAULT_CERT_PATH.parent / ROOT_CERT_FILE_NAME
+    if not root_cert_path.is_file():
+        return None
+    return x509.load_pem_x509_certificate(root_cert_path.read_bytes()).public_bytes(serialization.Encoding.DER)
 
 
 def _resolve_tls_pair(*, environ: Mapping[str, str]) -> tuple[str | None, str | None]:
@@ -1293,6 +1293,10 @@ def resolve_https_redirect_url(
     if request_host is None or request_host.strip() == "":
         raise RuntimeError("request_host must not be empty when HTTPS redirect is enabled")
     if _is_loopback_host(host=request_host):
+        return None
+    # A phone fetches MetaList's root over plain HTTP: over HTTPS it would first be refused the
+    # certificate the root is there to vouch for.
+    if request_path == ROOT_CERTIFICATE_DOWNLOAD_PATH:
         return None
 
     formatted_host = _format_host_for_url(host=request_host.strip())

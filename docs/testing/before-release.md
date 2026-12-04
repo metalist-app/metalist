@@ -204,6 +204,12 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: no startup line; Version Info says `Yes`; no line in AI Agent Settings.
 
+## A phone trusts MetaList once (2026-12-03)
+1. Start MetaList with a vault shared. The start says it made MetaList's root certificate.
+2. On an iPhone on the same Wi-Fi, open `http://<computer>.local:<the vault's HTTP port>/metalist-root.cer` in Safari: it offers a configuration profile. Install it (Settings → General → VPN & Device Management) and turn on "MetaList on <computer>" in Settings → General → About → Certificate Trust Settings.
+3. Open `https://<computer>.local:<HTTPS port>`: no warning. The number address works too.
+4. Restart the vaults on another network, or after a new address from the router: still no warning, and nothing installed again.
+
 ## The hosted profile (before the hosted service launches, not for a personal release)
 
 1. **A hosted vault in a browser:** start one from an empty folder: first `mkdir -p <folder>/namespaces/default && echo 1 > <folder>/namespaces/default/.claim-generation` (the control plane's claim file), then `METALIST_DEPLOYMENT=hosted METALIST_NOTE_LIMIT=10 METALIST_FILE_BYTES_LIMIT=1048576 METALIST_DATA_DIRECTORY=<folder> METALIST_SNAPSHOT_DIR=<another folder that exists> METALIST_VAULT_ACCESS=full METALIST_ACCOUNT_URL=https://example.com/account METALIST_CLAIM_GENERATION=1 metalist --vault default --port <port>`, and open it. (Without the two limits, the snapshot folder, `METALIST_VAULT_ACCESS`, `METALIST_ACCOUNT_URL` or `METALIST_CLAIM_GENERATION` it must refuse to start and say which is missing; without the claim file, or with it naming another number, it exits 5 and creates nothing.)

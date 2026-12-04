@@ -54,15 +54,28 @@ Built 2026-11-28 (phone-same-app.md §3, step 2). ＋ does what Enter does on th
 ## Logging in on a phone
 - The vault's HTTPS address on the local network, at the computer's `.local` name, e.g.
   `https://Thomass-MacBook-Air.local:9443` (each vault has its own port; MetaList's startup lists
-  it for each shared vault). Never its number (`https://10.0.0.31:9443`): the router can hand out
-  a new one at any time, and the certificate keeps the number it was made at, so Safari refuses
-  the new one, and its Visit Website may do nothing (seen 2026-12-03). The name stays the same on
-  every network, and the certificate always names it.
-- Install the **public** certificate (`certs/metalist-cert.pem`, never the key) on the iPhone
-  once: AirDrop it, install the downloaded profile in Settings, and turn on full trust under
-  Settings → General → About → Certificate Trust Settings. Without it Safari warns at every
-  visit. The certificate lasts 825 days; MetaList replaces it at a start in
-  its last 30 days, and the phone then warns once more (or needs the new one installed).
+  it for each shared vault). The name stays the same on every network; the number
+  (`https://10.0.0.31:9443`) works too, once a start has signed a certificate for the current
+  one.
+- **Trust MetaList once (built 2026-12-03).** An iPhone fully trusts only a certificate marked
+  as an authority, so MetaList's old self-signed certificate warned at every visit however it was
+  installed. MetaList now makes its own root (`certs/metalist-root-cert.pem`) and signs every
+  vault certificate with it (`app/security/local_certificate_authority.py`). On the phone, once:
+  1. Safari: `http://<computer>.local:<a shared vault's HTTP port>/metalist-root.cer` (plain
+     HTTP, the one page not switched to HTTPS). It asks to download a configuration profile:
+     Allow.
+  2. Settings → General → VPN & Device Management → the downloaded profile "MetaList on
+     <computer>" → Install (it is not offered at the top of Settings).
+  3. Settings → General → About → Certificate Trust Settings → turn on "MetaList on <computer>".
+  After that a renewed certificate, a new address or a renamed computer needs nothing on the
+  phone. The root lasts ten years; a new one (when it expires, or if its file is lost) is
+  installed the same way.
+- The root can vouch only for `localhost`, names under `.local` and home-network addresses
+  (name constraints), so its key, kept in the data folder like the vaults' key, can't be used to
+  impersonate a real website to the phone.
+- What iOS needed, found 2026-12-03: an AirDropped `.pem` stays a plain file; Safari offers a
+  profile for DER sent as `application/x-x509-ca-cert`, and only without
+  `Content-Disposition: attachment` (with it, Safari saves a file).
 - The login form carries the vault's name as a hidden username, so iOS saves one password per
   vault and fills it in.
 - The manifest (`app/static/manifest.json`) is `display: standalone`, so Add to Home Screen opens

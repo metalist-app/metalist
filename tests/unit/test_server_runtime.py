@@ -808,12 +808,11 @@ def test_ensure_default_tls_pair_replaces_expired_or_expiring_default_certificat
 def test_ensure_default_tls_pair_keeps_default_certificate_with_time_left(tmp_path, monkeypatch) -> None:
     cert_path = tmp_path / "certs" / "metalist-cert.pem"
     key_path = tmp_path / "certs" / "metalist-key.pem"
-    now = datetime.now(timezone.utc)
-    _write_self_signed_pair(cert_path=cert_path, key_path=key_path, not_valid_after=now + timedelta(days=300))
-    old_cert_bytes = cert_path.read_bytes()
-    old_key_bytes = key_path.read_bytes()
     monkeypatch.setattr(server_runtime, "_DEFAULT_CERT_PATH", cert_path)
     monkeypatch.setattr(server_runtime, "_DEFAULT_KEY_PATH", key_path)
+    ensure_default_tls_pair(environ={})
+    old_cert_bytes = cert_path.read_bytes()
+    old_key_bytes = key_path.read_bytes()
 
     pair = ensure_default_tls_pair(environ={})
 

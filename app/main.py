@@ -13,7 +13,7 @@ from app.services.file_edit_sessions import FileEditSessionMissing
 from app.services.hierarchy import HierarchyError
 from app.services.sync import ClipboardCapacityError
 from app.services.shell_session_service import shell_session_service, ShellCapacityError, ShellRunNotFound
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.exceptions import RequestValidationError
 from pathlib import Path
 from typing import Annotated
@@ -69,6 +69,7 @@ from app.security.request_hosts import binds_to_every_interface
 from app.server_runtime import chosen_bind_host
 from app.security.validation_errors import summarize_validation_errors
 from app.server_runtime import resolve_https_redirect_url
+from app.server_runtime import ROOT_CERTIFICATE_DOWNLOAD_PATH, default_root_certificate_der
 from app.server_runtime import resolve_request_host_for_https_redirect
 from app.server_runtime import validate_namespace
 from app.services.fetch_pace import stop_waiting_fetches
@@ -962,6 +963,19 @@ def key_timing_page(request: Request):
         asset_version=static_files_version.for_page(),
         page_title=_resolve_page_title(base_title="MetaList – Key Timing"),
     )
+
+
+# MetaList's root, which a phone installs once to trust every vault certificate MetaList signs
+# (app/security/local_certificate_authority.py). Public: it is the public half, and a phone has
+# no session. Served as a certificate so iOS offers it as a profile; never as an attachment, which
+# Safari only saves as a file.
+@app.get(ROOT_CERTIFICATE_DOWNLOAD_PATH)
+@one_step_read_route
+def root_certificate_download() -> Response:
+    certificate_der = default_root_certificate_der(environ=os.environ)
+    if certificate_der is None:
+        return JSONResponse(status_code=HTTPStatus.NOT_FOUND, content={"detail": "This MetaList uses no certificate of its own."})
+    return Response(content=certificate_der, media_type="application/x-x509-ca-cert")
 
 
 @app.get("/locked", response_class=HTMLResponse)

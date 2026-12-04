@@ -68,6 +68,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         "/favicon.ico",
         # How long this device takes to derive a key: random input, nothing of the vault (main.py).
         "/key-timing",
+        # MetaList's root, which a phone with no session installs (app/server_runtime.py).
+        "/metalist-root.cer",
         "/locked",
         "/namespace-deleted",
         "/namespace-deleted/open",

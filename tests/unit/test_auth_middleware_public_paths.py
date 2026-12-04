@@ -48,6 +48,7 @@ def test_auth_router_public_route_inventory_is_explicit_and_complete() -> None:
         "/api2/auth/status",
         "/locked",
         "/key-timing",
+        "/metalist-root.cer",
         "/namespace-renamed?job=11111111-1111-1111-1111-111111111111",
         "/namespace-renamed/open?job=11111111-1111-1111-1111-111111111111",
         "/api2/auth/namespaces/rename-jobs/11111111-1111-1111-1111-111111111111",
