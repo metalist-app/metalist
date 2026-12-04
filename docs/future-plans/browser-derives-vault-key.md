@@ -43,7 +43,7 @@ On hosted, **the vault password never leaves the user's device.** The browser de
 
 - **Proposed, not decided:** the same protocol for every client and deployment profile, so the personal install doesn't keep a second path.
 - How the browser's key is checked (§4, first point).
-- The Argon2id settings on phones: measure the current 64 MiB, time cost 3 on a real phone before choosing. **The page to measure with is built (2026-12-03):** `/key-timing` on any MetaList, no sign-in. It derives one key five times at the settings a new password gets on that server (from `GET /auth/key-settings`), with the same vendored Argon2id a hosted sign-in uses, from a random password and salt made in the page, and shows each time, the median and the device, with Copy Result (`app/templates/key_timing.html`, `app/static/js/key-timing.js`, `key-timing-report.js`). Only that page's script policy allows WebAssembly off the hosted service. A run that fails (a phone out of memory) shows as `Failed: …` in the report. On the maintainer's Mac: a median of about 110 ms. To measure: open `https://<this Mac's address>:8443/key-timing` on the phone, with the vault shared on the network, and send the copied report.
+- The Argon2id settings on phones: measure the current 64 MiB, time cost 3 on a real phone before choosing. **The page to measure with is built (2026-12-03):** `/key-timing` on any MetaList, no sign-in. It derives one key five times at the settings a new password gets on that server (from `GET /auth/key-settings`), with the same vendored Argon2id a hosted sign-in uses, from a random password and salt made in the page, and shows each time, the median and the device, with Copy Result (`app/templates/key_timing.html`, `app/static/js/key-timing.js`, `key-timing-report.js`). Only that page's script policy allows WebAssembly off the hosted service. A run that fails (a phone out of memory) shows as `Failed: …` in the report. On the maintainer's Mac: a median of about 110 to 120 ms. **Measured on a real phone 2026-12-03:** the maintainer's iPhone (iOS 26.6 Safari), at 64 MiB, 3 passes, parallelism 4: runs of 137, 124, 194, 120 and 190 ms, a median of 137 ms, with no failure. The phone needs no lighter settings for its speed; the choice is still the maintainer's. The page scrolls since that day: on the phone the report ran past the window and hid its buttons. To measure again: open `https://<computer>.local:<HTTPS port>/key-timing` on the phone, with the vault shared on the network and MetaList's root trusted (`docs/ui/phone.md`).
 
 ## 6. Built 2026-11-29: the server's half
 
@@ -65,7 +65,7 @@ On hosted, **the vault password never leaves the user's device.** The browser de
 **Still open:**
 
 - **The same protocol in every profile?** (§5, proposed.) The server takes keys in every profile; the browser's half decides who uses them. Nothing forces the answer yet.
-- **The settings on phones** (§5): still to measure on a real phone.
+- **The settings on phones** (§5): measured 2026-12-03, a median of 137 ms on an iPhone at the current settings; still to be chosen.
 - **Restore over a vault with a password** (`target_password`): not changed. Restore is refused on `hosted`.
 - **`key_wrappers`** (§4, last point): not touched; the recovery key and passkeys come with it.
 
@@ -81,11 +81,11 @@ On hosted, **the vault password never leaves the user's device.** The browser de
 
 **Still open:**
 
-- **A real phone** (§5): not measured.
+- **A real phone** (§5): measured 2026-12-03, a median of 137 ms a derivation on an iPhone (iOS 26.6).
 - **Remove Password on hosted: left out** (decided 2026-11-29, the maintainer). Hosted never has a vault without a password. Built 2026-11-30: the command is not offered and its route refuses.
 - **The first password on hosted** (decided 2026-11-29, the maintainer; built 2026-11-30): the account's first sign-in sets the vault password before anything else is shown, through the key route. It is separate from the account's own sign-in credential.
   - **The page:** a hosted vault without a password opens on the sign-in screen as the form that creates one: one line ("Create your vault's password. Write it down: MetaList can't recover a forgotten password."), `New password`, `Confirm password`, `Create Password`. The server renders it so (`creates_first_password`, `app/templates/index.html`), and only there: every other page has the sign-in form alone, so a password manager never sees a second password field. A mismatch or a weak password is said under the button, in the Add Password dialog's words. Creating it signs this window in and opens the vault; the form is the sign-in form from then on (`Auth._createFirstPassword`, `_becomeSignInForm`).
   - **The server:** the session a vault without a password hands out is refused on hosted (`refuse_opening_a_vault_without_a_password_when_hosted` on `POST /auth/session`), so no vault route answers until the password is set. The route that sets it needs no sign-in, as everywhere: whoever reaches the container first sets the password, so the hosted service must let only the account's owner reach it.
   - No strength or length meters on this screen yet (the Add Password dialog has them); the refusal says what is wrong.
-- **The same protocol in every profile:** to be decided after the phone measurement, which the maintainer runs on a real phone from a small page that times one derivation at these settings. The page is built (`/key-timing`, §5); the measurement is not taken yet.
+- **The same protocol in every profile:** to be decided after the phone measurement, which the maintainer runs on a real phone from a small page that times one derivation at these settings. The page is built (`/key-timing`, §5), and the measurement was taken 2026-12-03 (137 ms on an iPhone), so this can now be decided.
 - **The new vault walkthrough** sets its password through the same requests (`Auth.setPasswordKeepingThisWindow`), so it derives too; not tried in a browser on hosted.

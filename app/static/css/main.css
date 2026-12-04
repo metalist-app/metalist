@@ -267,7 +267,13 @@ html:has(> body > .login-page[style*="display: flex"]:not(.login-page-covering):
     transition: opacity 200ms ease-in;
 }
 
-/* The key timing page (key-timing.js): the locked panel's look, the report as selectable text. */
+/* The key timing page (key-timing.js): the locked panel's look, the report as selectable text.
+   Unlike the sign-in screen it scrolls: on a phone the report runs past the window's bottom,
+   and the buttons under it were out of reach (2026-12-03). */
+.login-page.key-timing-page {
+    overflow-y: auto;
+}
+
 .key-timing-panel {
     color: #f4f4f4;
 }
