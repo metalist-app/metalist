@@ -750,7 +750,10 @@ Nothing else decides it, and nothing overrides it.
   service the routes that take a password refuse, so the password never reaches the server.
   The page derives with a vendored Argon2id (hash-wasm, WebAssembly), so a hosted server's
   script policy adds `'wasm-unsafe-eval'` (WebAssembly only, never `eval`); no other
-  deployment's policy has it. There the page also checks a new password's strength itself,
+  deployment's policy has it, except on one page of every deployment: `/key-timing`
+  (2026-12-03), public, which times key derivation on the device from a random password
+  and salt made in the page, reads only the public key settings, and sends nothing.
+  There the page also checks a new password's strength itself,
   since the server never sees it.
 - **On a server an import reads only what the browser sent** (`self-hosted` and `hosted`;
   2026-11-29): the import routes refuse any other folder path before looking at it, so a

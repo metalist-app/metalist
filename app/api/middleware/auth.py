@@ -66,6 +66,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # one-use ticket, issued to a signed-in session, is the sign-in (app/services/own_copy.py).
         f"{API_PREFIX}/own-copy/download",
         "/favicon.ico",
+        # How long this device takes to derive a key: random input, nothing of the vault (main.py).
+        "/key-timing",
         "/locked",
         "/namespace-deleted",
         "/namespace-deleted/open",

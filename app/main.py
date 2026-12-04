@@ -666,7 +666,8 @@ async def add_security_headers(request: Request, call_next):
     apply_security_headers(
         response=response, nonce=nonce, is_static_file=request.url.path.startswith(STATIC_URL_PREFIX),
         extra_connect_sources=own_host_on_any_port(scheme=request.url.scheme, hostname=request.url.hostname),
-        compiles_webassembly=derives_keys_in_the_browser(),
+        # The key timing page derives keys on every server: it measures the device, not the vault.
+        compiles_webassembly=any((derives_keys_in_the_browser(), request.url.path == KEY_TIMING_PATH)),
     )
     return response
 
@@ -944,6 +945,23 @@ async def namespace_renamed_open_page(request: Request):
     response = RedirectResponse(url="/?force_reauth=1", status_code=HTTPStatus.TEMPORARY_REDIRECT)
     clear_auth_cookie(response=response)
     return response
+
+
+# How long this device takes to derive a vault key (docs/future-plans/browser-derives-vault-key.md
+# §5): opened on a phone to choose the settings phones get. No sign-in, nothing of the vault read.
+KEY_TIMING_PATH = "/key-timing"
+
+
+@app.get(KEY_TIMING_PATH, response_class=HTMLResponse)
+@one_step_read_route
+def key_timing_page(request: Request):
+    template = templates.get_template("key_timing.html")
+    return template.render(
+        request=request,
+        version=VERSION,
+        asset_version=static_files_version.for_page(),
+        page_title=_resolve_page_title(base_title="MetaList – Key Timing"),
+    )
 
 
 @app.get("/locked", response_class=HTMLResponse)
