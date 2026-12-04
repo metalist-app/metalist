@@ -874,7 +874,7 @@ def test_print_namespace_bootstrap_results_shows_http_and_https_urls(monkeypatch
     monkeypatch.setattr(main_entrypoint, "seconds_since_launch", lambda: 3.4712)
     # "cla" is shared on the network, "default" kept to this computer.
     monkeypatch.setattr(main_entrypoint, "is_vault_shared_on_network", lambda *, environ, namespace: namespace == "cla")
-    monkeypatch.setattr(main_entrypoint, "detect_network_ip", lambda *, environ: "10.0.0.76")
+    monkeypatch.setattr(main_entrypoint, "multicast_dns_name", lambda: "Thomass-MacBook-Air.local")
     main_entrypoint._print_namespace_bootstrap_results(
         environ={},
         launch_results=[
@@ -917,7 +917,7 @@ def test_print_namespace_bootstrap_results_shows_http_and_https_urls(monkeypatch
         "   http://127.0.0.1:8001",
         "   disabled",
         # The address other devices open, for the shared vault only.
-        "   http://10.0.0.76:8001",
+        "   http://Thomass-MacBook-Air.local:8001",
         "",
         # Since this process started, every import included, to two decimal places.
         " Ready in 3.47 s",

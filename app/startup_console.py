@@ -88,20 +88,24 @@ _HTTPS_DISABLED = "disabled"
 
 
 def vault_urls(
-    *, local_host: str, port: int, https_port: int | None, is_shared: bool, network_ip: str | None,
+    *, local_host: str, port: int, https_port: int | None, is_shared: bool, network_name: str,
 ) -> tuple[str, ...]:
     """A vault's addresses for the startup table: on this computer over HTTP and HTTPS, and,
-    when the vault is shared on the network and this computer has an address there, the one
-    other devices open (it changes when the router hands out a new address)."""
+    when the vault is shared on the network, the one other devices open. That one is the
+    computer's .local name, never its address: the router can hand out a new address at any
+    time, and MetaList's certificate keeps the address it was made at, so a phone opening the
+    new one is refused (docs/ui/phone.md). The name stays, and the certificate names it."""
+    if not network_name.endswith(".local"):
+        raise ValueError(f"network_name must be a .local name, got {network_name!r}")
     https_url = _HTTPS_DISABLED
     if https_port is not None:
         https_url = f"https://{local_host}:{https_port}"
     urls = [f"http://{local_host}:{port}", https_url]
-    if is_shared and network_ip is not None:
+    if is_shared:
         if https_port is not None:
-            urls.append(f"https://{network_ip}:{https_port}")
+            urls.append(f"https://{network_name}:{https_port}")
         else:
-            urls.append(f"http://{network_ip}:{port}")
+            urls.append(f"http://{network_name}:{port}")
     return tuple(urls)
 
 

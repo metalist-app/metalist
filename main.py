@@ -27,7 +27,6 @@ from app.server_runtime import https_listener_trusted_proxies
 from app.server_runtime import plain_listener_forwarded_allow_ips
 from app.server_runtime import plain_listener_host
 from app.server_runtime import CHOSEN_BIND_HOST_ENV_NAME
-from app.server_runtime import detect_network_ip
 from app.server_runtime import ensure_default_tls_pair
 from app.server_runtime import is_vault_shared_on_network
 from app.server_runtime import MainCliArgs
@@ -52,6 +51,7 @@ from app.startup_console import print_check_passed
 from app.startup_console import print_environment
 from app.deployment_profile import HOSTED_DEPLOYMENT, PERSONAL_DEPLOYMENT, SELF_HOSTED_DEPLOYMENT, resolve_deployment_profile
 from app.services.key_exchange_status import key_exchange_status, listener_uses_post_quantum, shared_vault_warning
+from app.security.own_addresses import multicast_dns_name
 from app.security.setup_code import pending_setup_code, setup_code_announcement
 from app.startup_console import print_namespace_table
 from app.startup_console import print_ready_in
@@ -449,8 +449,9 @@ def _print_namespace_bootstrap_results(
 ) -> None:
     main_server_config = resolve_main_server_config(environ=environ)
     browser_host = resolve_local_browser_host(host=main_server_config.host)
-    # Where other devices open a shared vault: it changes when the router hands out a new address.
-    network_ip = detect_network_ip(environ=environ)
+    # Where other devices open a shared vault: the computer's .local name, which the certificate
+    # names and which stays the same when the router hands out a new address.
+    network_name = multicast_dns_name()
     rows = []
     for result in launch_results:
         port = result.saved_profile.port
@@ -460,7 +461,7 @@ def _print_namespace_bootstrap_results(
             result.action,
             vault_urls(
                 local_host=browser_host, port=port, https_port=result.saved_profile.https_port,
-                is_shared=is_vault_shared_on_network(environ=environ, namespace=result.namespace), network_ip=network_ip,
+                is_shared=is_vault_shared_on_network(environ=environ, namespace=result.namespace), network_name=network_name,
             ),
         ))
     console = make_startup_console(environ=os.environ)

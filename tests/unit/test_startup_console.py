@@ -3,6 +3,8 @@ spinners only on real terminals."""
 
 import io
 
+import pytest
+
 from app.startup_console import make_startup_console, print_namespace_table, print_report, vault_urls
 
 
@@ -45,28 +47,33 @@ HTTP_PORT = 8000
 HTTPS_PORT = 8443
 
 
-def test_a_vault_shared_on_the_network_lists_its_network_address_too() -> None:
+NETWORK_NAME = "Thomass-MacBook-Air.local"
+
+
+def test_a_vault_shared_on_the_network_lists_the_computers_local_name_too() -> None:
+    # The name, never the address: the router can hand out a new address, and the certificate
+    # keeps the one it was made at, so a phone opening the new address is refused.
     urls = vault_urls(
-        local_host="127.0.0.1", port=HTTP_PORT, https_port=HTTPS_PORT, is_shared=True, network_ip="10.0.0.76",
+        local_host="127.0.0.1", port=HTTP_PORT, https_port=HTTPS_PORT, is_shared=True, network_name=NETWORK_NAME,
     )
-    assert urls == ("http://127.0.0.1:8000", "https://127.0.0.1:8443", "https://10.0.0.76:8443")
+    assert urls == ("http://127.0.0.1:8000", "https://127.0.0.1:8443", "https://Thomass-MacBook-Air.local:8443")
 
 
 def test_a_vault_kept_to_this_computer_lists_no_network_address() -> None:
     urls = vault_urls(
-        local_host="127.0.0.1", port=HTTP_PORT, https_port=HTTPS_PORT, is_shared=False, network_ip="10.0.0.76",
+        local_host="127.0.0.1", port=HTTP_PORT, https_port=HTTPS_PORT, is_shared=False, network_name=NETWORK_NAME,
     )
     assert urls == ("http://127.0.0.1:8000", "https://127.0.0.1:8443")
 
 
-def test_a_shared_vault_on_a_computer_with_no_network_lists_no_network_address() -> None:
-    urls = vault_urls(local_host="127.0.0.1", port=HTTP_PORT, https_port=HTTPS_PORT, is_shared=True, network_ip=None)
-    assert urls == ("http://127.0.0.1:8000", "https://127.0.0.1:8443")
+def test_a_network_name_that_is_not_a_local_name_is_refused() -> None:
+    with pytest.raises(ValueError, match=".local name"):
+        vault_urls(local_host="127.0.0.1", port=HTTP_PORT, https_port=HTTPS_PORT, is_shared=True, network_name="10.0.0.76")
 
 
 def test_a_shared_vault_without_https_lists_its_plain_network_address() -> None:
-    urls = vault_urls(local_host="127.0.0.1", port=HTTP_PORT, https_port=None, is_shared=True, network_ip="10.0.0.76")
-    assert urls == ("http://127.0.0.1:8000", "disabled", "http://10.0.0.76:8000")
+    urls = vault_urls(local_host="127.0.0.1", port=HTTP_PORT, https_port=None, is_shared=True, network_name=NETWORK_NAME)
+    assert urls == ("http://127.0.0.1:8000", "disabled", "http://Thomass-MacBook-Air.local:8000")
 
 
 def test_the_table_prints_every_address_of_a_vault_on_its_own_line() -> None:

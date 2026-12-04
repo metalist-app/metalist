@@ -150,7 +150,7 @@ Useful env flags:
 - `--share` (with a named vault, as in `metalist --vault notes --port 8000 --share`): switch on that vault's Shared setting, the same one Manage Vault Ports shows, for a server nobody can reach to share its first vault from the page. The setting is kept; untick Shared to take it back
 
 ### Remote Access / HTTPS
-Open Manage Vault Ports (`Cmd/Ctrl+/`, then "Manage Vault Ports…"), tick Shared for each vault other computers may open, and save. The vault restarts at once and listens on the network; untick it to take it back. Other computers open `https://<this computer's name>.local:<the vault's HTTPS port>` or `https://<its address>:<port>`. A shared vault accepts this computer's own names and addresses as they are now, so nothing needs changing when the router gives it a new address.
+Open Manage Vault Ports (`Cmd/Ctrl+/`, then "Manage Vault Ports…"), tick Shared for each vault other computers may open, and save. The vault restarts at once and listens on the network; untick it to take it back. Other computers open `https://<this computer's name>.local:<the vault's HTTPS port>`, the address MetaList's startup lists for each shared vault. Use the name, not the number: the router can give the computer a new number, and MetaList's certificate keeps the one it was made at. A shared vault accepts this computer's own names and addresses as they are now, so nothing needs changing when the router gives it a new address.
 
 Another computer sees only the vault it is in and the shared ones: a vault not shared does not appear on its login page or in its lists, and it cannot open one.
 

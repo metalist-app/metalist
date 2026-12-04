@@ -52,11 +52,16 @@ address, so the vault stays picked and getting back in is just the password.
 Built 2026-11-28 (phone-same-app.md §3, step 2). ＋ does what Enter does on the desktop with no note edited (`createNoteAtTop`): a blank note at the top of the list, in edit mode, with the current search's tags in its tag bar; from a note being edited too, which is saved first. A note added on the phone is an ordinary note; sort by Created to see recent ones on any device. Refused while disconnected, as the desktop's + is. The web clipper, for adding a web page from a browser, is still being worked out: `docs/future-plans/web-clipper.md`.
 
 ## Logging in on a phone
-- The vault's HTTPS address on the local network, e.g. `https://10.0.0.31:9443` (each vault has
-  its own port). The certificate is MetaList's own: Safari warns once; after accepting, refresh.
-  To skip the warning, install the **public** certificate (`certs/metalist-cert.pem`, never the
-  key) on the iPhone as a profile and turn on full trust under Settings → General → About →
-  Certificate Trust Settings. The certificate lasts 825 days; MetaList replaces it at a start in
+- The vault's HTTPS address on the local network, at the computer's `.local` name, e.g.
+  `https://Thomass-MacBook-Air.local:9443` (each vault has its own port; MetaList's startup lists
+  it for each shared vault). Never its number (`https://10.0.0.31:9443`): the router can hand out
+  a new one at any time, and the certificate keeps the number it was made at, so Safari refuses
+  the new one, and its Visit Website may do nothing (seen 2026-12-03). The name stays the same on
+  every network, and the certificate always names it.
+- Install the **public** certificate (`certs/metalist-cert.pem`, never the key) on the iPhone
+  once: AirDrop it, install the downloaded profile in Settings, and turn on full trust under
+  Settings → General → About → Certificate Trust Settings. Without it Safari warns at every
+  visit. The certificate lasts 825 days; MetaList replaces it at a start in
   its last 30 days, and the phone then warns once more (or needs the new one installed).
 - The login form carries the vault's name as a hidden username, so iOS saves one password per
   vault and fills it in.
