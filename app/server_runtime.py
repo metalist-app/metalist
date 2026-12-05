@@ -1113,7 +1113,11 @@ def _ensure_default_root(*, now: datetime) -> IssuedPair:
     root_cert_path = _DEFAULT_CERT_PATH.parent / ROOT_CERT_FILE_NAME
     root_key_path = _DEFAULT_CERT_PATH.parent / ROOT_KEY_FILE_NAME
     loaded = _load_own_pair(cert_path=root_cert_path, key_path=root_key_path)
-    reason: str | None = loaded if isinstance(loaded, str) else root_replace_reason(loaded, now=now)
+    reason: str | None
+    if isinstance(loaded, str):
+        reason = loaded
+    else:
+        reason = root_replace_reason(loaded, now=now)
     if reason is None:
         assert isinstance(loaded, IssuedPair)
         return loaded
@@ -1131,8 +1135,11 @@ def _ensure_default_server_certificate(*, environ: Mapping[str, str], root: Issu
     trusts the root, so it is made anew whenever it lacks a name or address this computer has."""
     wanted_names = server_names(host_names=own_host_names(), network_address=_detect_lan_ip(environ=environ))
     loaded = _load_own_pair(cert_path=_DEFAULT_CERT_PATH, key_path=_DEFAULT_KEY_PATH)
-    reason: str | None = (loaded if isinstance(loaded, str)
-                          else server_replace_reason(loaded, root=root.certificate, wanted_names=wanted_names, now=now))
+    reason: str | None
+    if isinstance(loaded, str):
+        reason = loaded
+    else:
+        reason = server_replace_reason(loaded, root=root.certificate, wanted_names=wanted_names, now=now)
     if reason is None:
         return
     server = make_server_certificate(root=root, names=wanted_names, now=now)

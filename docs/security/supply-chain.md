@@ -49,6 +49,10 @@ GitHub's Dependabot reported open alerts on 2026-10-23. Each was checked against
 
 Alerts that were already fixed: `pillow` (13.0.0, the first fixed version for every open pillow alert, including the critical GHSA-5x8w-8jj5-q52h, GHSA-332p-7hrc-92wf, GHSA-8g5g-8vmr-9782, GHSA-v9pv-5gc8-w2m6 and GHSA-w889-685w-c8fh), `aiohttp` (3.14.4), `certifi` (2026.10.19) and `uv` (0.13.4) were already locked at their fixed versions on `main`; those alerts were stale. Older pypdf alerts (fixed in 6.20.0–6.21.1) were also already met. The local audit then reported no known advisories across 99 Python versions and 86 vendor versions.
 
+## Update dated 2026-12-05 (America/Los_Angeles)
+
+The branch check before merging found two new DOMPurify advisories, published in December 2026, on the vendored 3.4.17: GHSA-qm7q-q8h9-jg8q (fixed in 3.4.18) and GHSA-hrxw-jjj6-2g2j (fixed in **3.5.0**). Both concern `SAFE_FOR_TEMPLATES`: sanitized output that reassembles a `{{…}}` expression when a template engine (Vue, AngularJS) reparses it. MetaList never sets that option and uses no template engine, so neither reached it; the audit has no exceptions, and 3.5.0 was vendored from the npm archive after its registry integrity digest was verified (license unchanged). The same check found `filelock` 4.2.4, a CI-only dependency (`pip-audit` → `cachecontrol`) that installs never had, with 30 advisories fixed in 4.2.12; locked at **4.3.3** (`uv lock --upgrade-package filelock`; exports regenerated, `requirements/runtime.txt` unchanged).
+
 ## Update dated 2026-10-23 (America/Los_Angeles)
 
 The main-branch release audit for 0.23.0 failed on three DOMPurify advisories published on 2026-10-22, all fixed in **3.4.17**: GHSA-cg2g-xh64-v4q7 (critical: `SAFE_FOR_TEMPLATES` with a DOM-returning mode leaves template expressions in shadow roots), GHSA-mrv2-3pqr-j5jr (high: an `IN_PLACE` hook that removes a parent or sibling leaves its event handlers armed) and GHSA-c6gr-qvv4-5v3f (low: the SMIL `attributeName=href` guard skipped with `PARSER_MEDIA_TYPE: 'application/xhtml+xml'`). DOMPurify **3.4.17** is vendored: the npm archive's sha512 matched the registry integrity before `package/dist/purify.min.js` and `package/LICENSE` (unchanged) were copied. MetaList sanitizes to a string with the default HTML parser, never sets `SAFE_FOR_TEMPLATES`, `RETURN_DOM`, `IN_PLACE` or `PARSER_MEDIA_TYPE`, and registers only an `uponSanitizeAttribute` hook that removes no node, so none of the three applied; the upgrade keeps the version-based audit clean. The Excalidraw build lockfile also resolves DOMPurify 3.4.16, but it is not among the packages compiled into that bundle (`bundle-packages.json`).
@@ -81,7 +85,7 @@ Each bundle was compared with an npm archive whose registry integrity digest was
 
 | npm package | Shipped version | Bundle SHA-256 |
 |---|---|---|
-| dompurify | 3.4.17 | `cd37898f9782adf54820c413191b5691803f0f137c799d6edcfd38523b4c2c31` |
+| dompurify | 3.5.0 | `f69a46022ab1f53e969c8ebbca98172c8995785a9b3be72ea4a12d25b1a1bf67` |
 | mermaid | 11.16.1 | `18327bef70d96fb505fe7287d9f6a7362ebf07ff6576ddfaffb1a06f3e1a2954` |
 | zxcvbn | 4.4.2 | `f42c651f40506acb6b662490f338dd47a5951d3312039c4ab8fe5090484f351a` |
 | hash-wasm (its Argon2 file only) | 4.13.0 | `acfe11b015852f593aaddc51116f71dc7850e4551e6b34d42c1f88cf39635f03` |

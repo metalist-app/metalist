@@ -1066,7 +1066,7 @@ try {
       executed: window.__auditXss === 1,
     };
   });
-  assert.equal(vendorChecks.purifier, '3.4.17');
+  assert.equal(vendorChecks.purifier, '3.5.0');
   assert(vendorChecks.clean && vendorChecks.mermaid && !vendorChecks.executed);
   console.log('PASS actual vendored sanitization and Mermaid rendering');
 
