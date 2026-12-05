@@ -12876,8 +12876,30 @@ iframe.print-frame {
 }
 
 /* Undo and Redo, first in the sheet: no space above, a row's space below. */
-.phone-sheet-buttons.phone-sheet-history {
-    margin: 0 0 10px;
+/* Undo and Redo, just above Lock and Sign Out. */
+.phone-sheet-buttons.phone-sheet-history + .phone-sheet-buttons {
+    margin-top: 10px;
+}
+
+/* More of the sheet below its edge: the edge fades and a ⌄ says so; gone at the end. */
+.phone-sheet-more {
+    display: none;
+}
+
+.phone-sheet.has-more-below .phone-sheet-more {
+    position: sticky;
+    bottom: 0;
+    display: block;
+    height: 44px;
+    /* Over the rows above it, taking no room: showing or hiding it changes nothing's height. */
+    margin: -44px -16px 0;
+    padding-top: 12px;
+    background: linear-gradient(to bottom, transparent, var(--modal-surface) 60%);
+    color: var(--modal-text-muted);
+    font-size: 22px;
+    line-height: 1;
+    text-align: center;
+    pointer-events: none;
 }
 
 .phone-sheet-buttons button {

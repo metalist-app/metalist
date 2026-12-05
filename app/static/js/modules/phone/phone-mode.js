@@ -319,12 +319,15 @@ function historyHtml() {
         </div>`;
 }
 
+// The note's commands and the view's options first; Undo and Redo, used less, go near the bottom
+// (2026-12-05, the maintainer: they took "the valuable top"). The ⌄ at the bottom shows while
+// more of the sheet is below its edge (drawSheetMore).
 function sheetHtml() {
     return `
         <div class="phone-sheet-handle" aria-hidden="true"></div>
-        ${historyHtml()}
         ${noteActionsHtml()}
         ${viewOptionsHtml()}
+        ${historyHtml()}
         <div class="phone-sheet-buttons">
             <button type="button" class="secondary-btn" data-phone-choice="lock">${iconHtml('lock')}Lock</button>
             <button type="button" class="secondary-btn" data-phone-choice="sign-out">${iconHtml('log_out')}Sign Out</button>
@@ -336,10 +339,24 @@ function openSheet() {
     // html.phone-keyboard-up). Putting it down and bringing it back shifted the whole page twice
     // around a move (2026-12-05); nothing on the page moves now.
     const sheet = requireElement('phone-sheet');
-    sheet.innerHTML = sheetHtml();
+    sheet.innerHTML = `${sheetHtml()}<div class="phone-sheet-more" aria-hidden="true">⌄</div>`;
+    sheet.scrollTop = 0;
     sheet.hidden = false;
     requireElement('phone-sheet-backdrop').hidden = false;
     ModeContext.pushModal(SHEET_MODAL);
+    drawSheetMore();
+}
+
+// Whether more of the sheet is below its edge: then its bottom fades and shows ⌄.
+const SHEET_MORE_CLASS = 'has-more-below';
+// A part of a pixel left over is the end.
+const SHEET_END_SLACK_PX = 1;
+
+function drawSheetMore() {
+    const sheet = requireElement('phone-sheet');
+    if (sheet.hidden) return;
+    const hasMore = sheet.scrollTop + sheet.clientHeight < sheet.scrollHeight - SHEET_END_SLACK_PX;
+    if (sheet.classList.contains(SHEET_MORE_CLASS) !== hasMore) sheet.classList.toggle(SHEET_MORE_CLASS, hasMore);
 }
 
 function keepFocusWhereItIs(event) {
@@ -405,6 +422,7 @@ function onSheetTap(event) {
     if (group !== null) {
         const items = requireElement('phone-sheet').querySelector(`[data-phone-group-items="${group.dataset.phoneGroup}"]`);
         items.hidden = !items.hidden;
+        drawSheetMore();
         return;
     }
     const choiceButton = event.target.closest('[data-phone-choice]');
@@ -723,6 +741,8 @@ function installPhoneElements() {
     document.addEventListener('click', onChatTap);
     requireElement('phone-sheet-backdrop').addEventListener('click', closeSheet);
     requireElement('phone-sheet').addEventListener('click', onSheetTap);
+    requireElement('phone-sheet').addEventListener('scroll', drawSheetMore, { passive: true });
+    window.visualViewport.addEventListener('resize', drawSheetMore);
     // A press on the bar, the sheet or the dimmed list behind it leaves the focus where it is, so
     // the keyboard stays up.
     requireElement('phone-sheet').addEventListener('mousedown', keepFocusWhereItIs);

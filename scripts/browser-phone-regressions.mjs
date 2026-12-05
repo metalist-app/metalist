@@ -675,6 +675,45 @@ async function movesWithKeyboardCase(page) {
   await waitQuiet(page);
 }
 
+// ☰'s order and its cue (2026-12-05, the maintainer, with the keyboard up and a short sheet: Undo
+// and Redo "are taking up the valuable top", and "it's not immediately obvious ... that there are
+// more options" below): the note's commands come first, Undo and Redo just above Lock and Sign
+// Out; while more of the sheet is below its edge, a ⌄ shows there, gone at the end.
+async function sheetOrderAndMoreCase(page) {
+  await search(page, 'phonemoves');
+  await tapNote(page, 'Moves second');
+  await showKeyboard(page, KEYBOARD_PX);
+  await page.tap('#phone-menu-button');
+  await page.waitForSelector('#phone-sheet', {visible: true});
+  await settle(page);
+  const order = await page.evaluate(() => {
+    const sheet = document.getElementById('phone-sheet');
+    const tops = [...sheet.querySelectorAll('.phone-sheet-row, .phone-sheet-buttons')].filter(row => row.closest('.phone-sheet-group') === null);
+    return tops.map(row => row.matches('.phone-sheet-buttons') ? [...row.querySelectorAll('[data-phone-choice]')].map(button => button.dataset.phoneChoice).join('+') : 'row');
+  });
+  assert.equal(order[0], 'row', '☰ starts with the note\'s commands');
+  assert.deepEqual(order.slice(-2), ['undo+redo', 'lock+sign-out'], 'Undo and Redo sit just above Lock and Sign Out');
+  const more = () => page.$eval('#phone-sheet', sheet => ({cue: getComputedStyle(sheet.querySelector('.phone-sheet-more')).display !== 'none',
+    overflows: sheet.scrollHeight > sheet.clientHeight}));
+  assert.deepEqual(await more(), {cue: true, overflows: true}, 'with more below the edge, ⌄ shows');
+  await page.$eval('#phone-sheet', sheet => { sheet.scrollTop = sheet.scrollHeight; });
+  await settle(page);
+  assert.equal((await more()).cue, false, 'scrolled to the end, ⌄ goes');
+  await page.touchscreen.tap(page.viewport().width / 2, 10);
+  await settle(page);
+  await showKeyboard(page, 0);
+  await page.keyboard.press('Escape');
+  await waitQuiet(page);
+
+  // With nothing below the edge, no ⌄.
+  await page.tap('#phone-menu-button');
+  await page.waitForSelector('#phone-sheet', {visible: true});
+  await settle(page);
+  assert.deepEqual(await more(), {cue: false, overflows: false}, 'all of ☰ in view: no ⌄');
+  await page.touchscreen.tap(page.viewport().width / 2, 10);
+  await settle(page);
+}
+
 // What the phone is not offered, the server refuses it (phone_client.py).
 async function refusedRoutesCase(page) {
   const status = await page.evaluate(async () => {
@@ -1425,7 +1464,7 @@ export async function checkPhone(browser, page, origin) {
     const cases = [
       ['layout', layoutCase], ['fields and the search bar', fieldsAndSearchBarCase], ['search as text', searchTextCase], ['tag bar as text', tagBarTextCase],
       ['search contexts', searchContextsCase], ['tapping edits', tapEditsCase], ['a tap iOS takes as a hover', hoverOnlyTapCase],
-      ['☰ acts on the note', sheetNoteActionsCase], ['indent from ☰', indentFromSheetCase], ['moves with the keyboard up', movesWithKeyboardCase], ['undo and redo', undoRedoCase], ['refused routes', refusedRoutesCase],
+      ['☰ acts on the note', sheetNoteActionsCase], ['indent from ☰', indentFromSheetCase], ['moves with the keyboard up', movesWithKeyboardCase], ['☰ order and more below', sheetOrderAndMoreCase], ['undo and redo', undoRedoCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
       ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['the search bar stays at the top', searchBarPinnedCase], ['the bar on the keyboard', barOnKeyboardCase], ['touches in the chat', chatTouchCase], ['an error in the share sheet', shareSheetErrorCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
