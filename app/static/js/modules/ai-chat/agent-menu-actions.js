@@ -3,21 +3,23 @@ import { HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js'
 // Dialog destinations open their forms; operation destinations only highlight a menu entry.
 const ERROR_DIALOG_TEXT = '#error-dialog .error-dialog-text';
 
-// Highlights the palette row or opens the dialog: false when the palette does not offer the row now.
-async function presentMenuEntry(target, endpoints, showMenuEntry) {
+// Highlights the palette row or opens the dialog: false when the palette does not offer the row or
+// the command now (isOffered: the palette's own rule, as command-palette-controller.js gives it).
+async function presentMenuEntry(target, endpoints, showMenuEntry, isOffered) {
     if (target.presentation === 'palette') {
-        const isOffered = await showMenuEntry(target.id);
-        if (isOffered !== true && isOffered !== false) throw new Error('showMenuEntry says whether the row is offered');
-        return isOffered;
+        const isRowShown = await showMenuEntry(target.id);
+        if (isRowShown !== true && isRowShown !== false) throw new Error('showMenuEntry says whether the row is offered');
+        return isRowShown;
     }
     if (target.presentation !== 'dialog') throw new Error('Invalid menu presentation');
     const endpoint = endpoints.find((entry) => entry.id === target.id);
     if (!endpoint || typeof endpoint.execute !== 'function') throw new Error(`Missing menu command: ${target.id}`);
+    if (!isOffered(target.id)) return false;
     await endpoint.execute();
     return true;
 }
 
-export async function openAgentMenu({ menuId, endpoints, isCurrent, hasOpenModal, queryElement, showMenuEntry, signal }) {
+export async function openAgentMenu({ menuId, endpoints, isCurrent, hasOpenModal, queryElement, showMenuEntry, isOffered, signal }) {
     const response = await fetch('/static/config/agent-menu-actions.json', { signal });
     if (!response.ok) throw new HttpRequestError('Could not load menu catalog');
     const catalog = await response.json();
@@ -26,7 +28,8 @@ export async function openAgentMenu({ menuId, endpoints, isCurrent, hasOpenModal
     if (signal.aborted) return { status: 'cancelled', detail: 'Request was cancelled.' };
     if (!isCurrent()) return { status: 'unavailable', detail: 'The active context changed.' };
     if (hasOpenModal()) return { status: 'unavailable', detail: 'Another dialog is already open.' };
-    const isPresented = await presentMenuEntry(target, endpoints, showMenuEntry);
+    if (typeof isOffered !== 'function') throw new Error('openAgentMenu requires isOffered');
+    const isPresented = await presentMenuEntry(target, endpoints, showMenuEntry, isOffered);
     // A row the view does not offer now (File size sort while Notes with Files is off).
     if (!isPresented) return { status: 'unavailable', detail: `${target.label} is not offered in this view right now.` };
     const isShown = (selector) => {

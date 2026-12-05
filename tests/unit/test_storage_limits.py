@@ -138,7 +138,7 @@ def test_every_file_that_writes_new_notes_asks_for_room_first() -> None:
     for path in sorted(APP.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         if "apply_insert_note(" in source or "apply_restore_records(" in source:
-            writers.append((str(path.relative_to(APP)), source))
+            writers.append((path.relative_to(APP).as_posix(), source))
     assert {name for name, _source in writers} - NEVER_REFUSED == {
         "usecases/create_child.py", "usecases/create_sibling.py", "usecases/import_bookmarks.py",
         "usecases/import_obsidian_vault.py", "usecases/paste_sibling.py",

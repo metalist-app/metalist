@@ -580,7 +580,9 @@ def smoke_installed_package(*, browsers: list[str], https_browsers: list[str],
             is_successful = False
             try:
                 assert process.wait(timeout=NAMESPACE_STARTUP_TIMEOUT_SECONDS) == 0, "Installed CLI namespace startup failed"
-                certificate = data_directory / 'certs' / 'metalist-cert.pem'
+                # The vaults' certificate is signed by MetaList's own root: a client trusts the root,
+                # as a phone that installed it does (app/security/local_certificate_authority.py).
+                certificate = data_directory / 'certs' / 'metalist-root-cert.pem'
                 tls_context = ssl.create_default_context(cafile=str(certificate))
                 for namespace, http_port, https_port in profiles:
                     _verify_namespace(host="127.0.0.1", namespace=namespace, http_port=http_port, https_port=https_port,

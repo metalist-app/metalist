@@ -192,6 +192,7 @@ import {
     COMMAND_ICONS, COMMAND_SHORTCUTS,
     buildCommandPaletteEndpoints,
     isCommandAvailable,
+    explainsWhyNotOffered,
 } from './endpoint-registry.js';
 import { formatMenuShortcut } from '../context-menu/context-menu-registry.js';
 import { contextMenuIconMarkup } from '../context-menu/context-menu-service.js';
@@ -2883,6 +2884,7 @@ class CommandPaletteController {
             hasOpenModal: () => ModeContext.modalStack.length > 0 || ModeContext.isLoading,
             queryElement: (selector) => document.querySelector(selector),
             showMenuEntry: (id) => this.showAgentMenuEntry(id),
+            isOffered: (id) => [explainsWhyNotOffered(id), this._availableEndpoints().some((endpoint) => endpoint.id === id)].includes(true),
         });
     }
 

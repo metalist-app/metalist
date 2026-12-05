@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import ipaddress
+import os
+from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
@@ -25,6 +27,8 @@ from app.server_runtime import default_root_certificate_der, ensure_default_tls_
 HOST_NAMES = frozenset({"testbox", "testbox.local"})
 LOCAL_NAME = "testbox.local"
 HOME_ADDRESS = "10.0.0.31"
+# Read and write for the owner alone.
+OWNER_ONLY = 0o600
 NEW_HOME_ADDRESS = "10.0.0.76"
 
 
@@ -56,7 +60,13 @@ def _handshake(*, folder, server_hostname: str) -> None:
     verifier.verify(server, [])
 
 
-def test_a_first_start_makes_a_root_and_a_vault_certificate_it_signs(certs) -> None:
+def test_a_first_start_makes_a_root_and_a_vault_certificate_it_signs(certs, monkeypatch) -> None:
+    # Every system: MetaList asks for the root's key to be its owner's alone. Windows keeps only a
+    # read-only flag in a mode, so there the file's own mode is not checked: a file under the
+    # person's folder is private by that folder's permissions.
+    asked_modes: dict[str, int] = {}
+    real_chmod = os.chmod
+    monkeypatch.setattr(server_runtime.os, "chmod", lambda path, mode: (asked_modes.__setitem__(Path(path).name, mode), real_chmod(path, mode)))
     ensure_default_tls_pair(environ={"METALIST_LAN_IP": HOME_ADDRESS})
 
     root = _certificate(certs / authority.ROOT_CERT_FILE_NAME)
@@ -71,7 +81,9 @@ def test_a_first_start_makes_a_root_and_a_vault_certificate_it_signs(certs) -> N
     names = server.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     assert names.get_values_for_type(x509.DNSName) == ["localhost", LOCAL_NAME]
     assert names.get_values_for_type(x509.IPAddress) == [ipaddress.ip_address("10.0.0.31"), ipaddress.ip_address("127.0.0.1")]
-    assert (certs / authority.ROOT_KEY_FILE_NAME).stat().st_mode & 0o777 == 0o600
+    assert asked_modes[authority.ROOT_KEY_FILE_NAME] == OWNER_ONLY
+    if os.name != "nt":
+        assert (certs / authority.ROOT_KEY_FILE_NAME).stat().st_mode & 0o777 == OWNER_ONLY
 
 
 @pytest.mark.parametrize("server_hostname", [LOCAL_NAME, HOME_ADDRESS, "localhost"])

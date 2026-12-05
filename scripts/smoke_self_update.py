@@ -221,6 +221,7 @@ def run(wheel: Path, *, repair: bool) -> None:
                 smoke._seed_namespaces(directory=launch_directory, environment=environment, profiles=profiles)
                 subprocess.run([str(executable)], env=environment, cwd=launch_directory, stdout=log,
                                stderr=subprocess.STDOUT, check=True, timeout=_FIRST_START_TIMEOUT_SECONDS)
+                # The published version before the update made a self-signed certificate: trusted as is.
                 certificate = directory / 'data/certs/metalist-cert.pem'
                 tls_context = ssl.create_default_context(cafile=str(certificate))
                 for namespace, port, https_port in profiles:
@@ -259,6 +260,9 @@ def run(wheel: Path, *, repair: bool) -> None:
                     time.sleep(_READY_POLL_INTERVAL_SECONDS)
                 else:
                     raise AssertionError("Updated namespaces did not become ready")
+                # Updated, the vaults' certificate is signed by MetaList's own root, which replaced the
+                # self-signed one: a client trusts the root, as a phone that installed it does.
+                tls_context = ssl.create_default_context(cafile=str(directory / 'data/certs/metalist-root-cert.pem'))
                 for namespace, port, https_port in profiles:
                     smoke._verify_namespace(host="127.0.0.1", namespace=namespace, http_port=port, https_port=https_port,
                                             version=version, tls_context=tls_context)

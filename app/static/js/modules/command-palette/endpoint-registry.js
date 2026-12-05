@@ -92,6 +92,14 @@ const SERVERS_OWN_COMMANDS = new Set([
 const STORAGE_ID = 'form.storage';
 const REMOVE_PASSWORD_ID = 'form.remove_password';
 const PASSWORD_COMMANDS_WITH_ONE = new Set(['form.change_password', REMOVE_PASSWORD_ID]);
+
+// The commands that say themselves why they cannot open now (an error dialog: "A password is
+// already set…"), so the AI hears that reason. Any other command the palette does not offer in
+// this view is not opened for the AI either (2026-12-05: Storage… on a vault with no limits asked
+// the server for them and failed).
+export function explainsWhyNotOffered(commandId) {
+    return [PASSWORD_COMMANDS_WITHOUT_ONE.has(commandId), PASSWORD_COMMANDS_WITH_ONE.has(commandId)].includes(true);
+}
 // What changes the notes or their files: left out of a read-only vault's menu (a lapsed hosted
 // account's; the server refuses each one itself, vault_access.py). Open Reminders and Edit Tag
 // Relationships… stay: they open for reading there (the maintainer, 2026-12-03), without the
