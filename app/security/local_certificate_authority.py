@@ -225,7 +225,8 @@ def make_server_certificate(*, root: IssuedPair, names: frozenset[x509.GeneralNa
         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(private_key.public_key()), critical=False)
         .add_extension(
-            x509.AuthorityKeyIdentifier.from_issuer_public_key(root.certificate.public_key()), critical=False,
+            # The root's own key, typed as the RSA key it is (its certificate's key type is any).
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(root.private_key.public_key()), critical=False,
         )
         .sign(private_key=root.private_key, algorithm=hashes.SHA256())
     )
