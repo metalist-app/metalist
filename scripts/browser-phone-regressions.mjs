@@ -915,20 +915,17 @@ async function swipeCase(page) {
   await zoomedSwipeCase(page);
 }
 
-// The step between levels (2026-12-04): on the phone each level of a note moves its text 12px
-// right, not the desktop's 55px, and a pinch on the notes widens or narrows that step, from 0 up
-// to the old 55px, without zooming the page: the search bar and the bottom bar stay exactly as they
-// are. The note between the fingers stays where it is on screen, and the phone keeps the step.
-const PHONE_DEFAULT_STEP_PX = 12;
-const PHONE_MOST_STEP_PX = 55;
-const STEP_PER_SPREAD_PX = 0.2;
+// The step between levels: on the phone each level of a note moves its text 12px right, not the
+// desktop's 55px. Fixed (2026-12-04): for a day a pinch on the notes changed it and the phone kept
+// it, until a pinch had flattened every level; a pinch is the browser's zoom again, and a step a
+// phone kept then is cleared.
+const PHONE_STEP_PX = 12;
 const DEPTH_LEVELS = 6;
 const PHONE_NOTE_RIGHT_EDGE_PX = 5;
 const DEPTH_FILLER_NOTES = 8;
-const STEP_KEY = 'metalist.phone.level_step';
-const PINCH_SMALL_GAP_PX = 60;
-const PINCH_SPREAD_PX = 100;
-const PINCH_WIDE_GAP_PX = 340;
+const KEPT_STEP_KEY = 'metalist.phone.level_step';
+const FINGERS_NEAR_PX = 60;
+const FINGERS_FAR_PX = 340;
 
 async function seedDepthNotes(page) {
   await page.evaluate(async (levels, fillers) => {
@@ -976,41 +973,6 @@ function stepsBetween(levels) {
   return levels.slice(1).map((level, index) => hundredths(level.text - levels[index].text));
 }
 
-async function depthNoteBox(page, level) {
-  return page.evaluate(wanted => {
-    const note = [...document.querySelectorAll('#notes-container .note')]
-      .find(element => element.querySelector(':scope > .note-content').textContent.trim().startsWith(`Depth ${wanted} `));
-    const rect = note.querySelector(':scope > .note-content').getBoundingClientRect();
-    // Across the screen's middle, so the widest pinch still has both fingers on it.
-    return {x: window.innerWidth / 2, y: rect.top + rect.height / 2, top: rect.top};
-  }, level);
-}
-
-// Two fingers on the page, through the browser, from one gap to another around a point.
-async function pinch(page, center, fromGap, toGap) {
-  const browserSession = await page.createCDPSession();
-  const fingers = gap => [{x: center.x - gap / 2, y: center.y, id: 1}, {x: center.x + gap / 2, y: center.y, id: 2}];
-  await browserSession.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: fingers(fromGap)});
-  for (const step of SWIPE_STEPS) {
-    await browserSession.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: fingers(fromGap + (toGap - fromGap) * step)});
-  }
-  await browserSession.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
-  await browserSession.detach();
-  await settle(page);
-}
-
-function expectedStep(start, fromGap, toGap) {
-  return Math.min(PHONE_MOST_STEP_PX, Math.max(0, Math.round(start + (toGap - fromGap) * STEP_PER_SPREAD_PX)));
-}
-
-// At the widest step, the step the phone had before, six levels do not fit a phone: the deepest
-// boxes reach their least width, as they did then. Those that have room still end where they should.
-const LEVELS_WITH_ROOM_AT_MOST = 4;
-
-function levelsWithRoom(step) {
-  if (step === PHONE_MOST_STEP_PX) return LEVELS_WITH_ROOM_AT_MOST;
-  return DEPTH_LEVELS;
-}
 
 async function assertStep(page, step, label) {
   const levels = await depthLevels(page);
@@ -1019,28 +981,13 @@ async function assertStep(page, step, label) {
     `${label}: each level's box ${step}px right of its parent's`);
   // Each level ends where its parent's text area does: the parent's 4px right padding and 1px
   // border in from its right edge, whatever the step.
-  const withRoom = levelsWithRoom(step);
-  assert.deepEqual(levels.slice(1, withRoom + 1).map((level, index) => hundredths(levels[index].right - level.right)), Array(withRoom).fill(PHONE_NOTE_RIGHT_EDGE_PX),
+  assert.deepEqual(levels.slice(1).map((level, index) => hundredths(levels[index].right - level.right)), Array(DEPTH_LEVELS).fill(PHONE_NOTE_RIGHT_EDGE_PX),
     `${label}: each level ends ${PHONE_NOTE_RIGHT_EDGE_PX}px in from its parent's right edge`);
 }
 
-function pageFrame(page) {
-  return page.evaluate(() => ({
-    scale: window.visualViewport.scale,
-    // Floating at the top, it stays put while the page scrolls under it to keep the pinched note still.
-    search: JSON.stringify(document.querySelector('.search-input-row').getBoundingClientRect()),
-    searchText: getComputedStyle(document.getElementById('search-input')).fontSize,
-    bar: JSON.stringify(document.getElementById('phone-bar').getBoundingClientRect()),
-  }));
-}
-
-// Zoomed in, a pinch is the browser's, to zoom back out: the step stays.
-async function zoomedPinchCase(page) {
-  await zoomTo(page, ZOOMED_IN);
-  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('notes-container')).touchAction), 'auto',
-    'zoomed in, a pinch on the notes is the browser\'s');
-  // Given to the page itself: a real pinch here would zoom the browser (see sendSwipeToPage).
-  await page.evaluate((anchorLevel, fromGap, toGap) => {
+// Two fingers given to the page itself (a real pinch would zoom the browser): they change nothing.
+function twoFingersOnDepthNote(page, fromGap, toGap) {
+  return page.evaluate((anchorLevel, from, to) => {
     const note = [...document.querySelectorAll('#notes-container .note')]
       .find(element => element.querySelector(':scope > .note-content').textContent.trim().startsWith(`Depth ${anchorLevel} `));
     const target = note.querySelector(':scope > .note-content');
@@ -1048,70 +995,29 @@ async function zoomedPinchCase(page) {
     const fingers = gap => [1, 2].map(identifier => new Touch({identifier, target,
       clientX: rect.left + rect.width / 2 + (identifier === 1 ? -gap / 2 : gap / 2), clientY: rect.top + rect.height / 2}));
     const send = (type, touches) => target.dispatchEvent(new TouchEvent(type, {bubbles: true, cancelable: true, touches, changedTouches: touches}));
-    send('touchstart', fingers(fromGap));
-    send('touchmove', fingers(toGap));
+    send('touchstart', fingers(from));
+    send('touchmove', fingers(to));
     send('touchend', []);
-  }, DEPTH_LEVELS / 2, PINCH_WIDE_GAP_PX, PINCH_SMALL_GAP_PX);
-  await settle(page);
-  await zoomTo(page, NOT_ZOOMED);
-  await assertStep(page, PHONE_MOST_STEP_PX, 'zoomed in, a pinch is the browser\'s and leaves the step');
+  }, DEPTH_LEVELS / 2, fromGap, toGap);
 }
 
 async function levelStepCase(page) {
-  await page.evaluate(key => window.localStorage.removeItem(key), STEP_KEY);
+  // A phone that kept a step from the day a pinch set it: 0, every level flush left.
+  await page.evaluate(key => window.localStorage.setItem(key, '0'), KEPT_STEP_KEY);
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
   await waitQuiet(page);
   await seedDepthNotes(page);
   await search(page, 'phonedepth');
-  await assertStep(page, PHONE_DEFAULT_STEP_PX, 'by default');
-  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('notes-container')).touchAction), 'pan-y',
-    'a pinch on the notes is MetaList\'s, not the browser\'s zoom');
-
-  // Scrolled so the page can move both ways to keep the note between the fingers still.
-  await page.evaluate(level => [...document.querySelectorAll('#notes-container .note')]
-    .find(element => element.querySelector(':scope > .note-content').textContent.trim().startsWith(`Depth ${level} `))
-    .querySelector(':scope > .note-content').scrollIntoView({block: 'center'}), DEPTH_LEVELS / 2);
-  await settle(page);
-  assert(await page.evaluate(() => window.scrollY) > 0, 'the page can scroll up as well as down around the pinched note');
-  const frame = await pageFrame(page);
-  let step = PHONE_DEFAULT_STEP_PX;
-  const pinches = [
-    ['pinched out', PINCH_SMALL_GAP_PX, PINCH_SMALL_GAP_PX + PINCH_SPREAD_PX],
-    ['pinched in', PINCH_SMALL_GAP_PX + PINCH_SPREAD_PX, PINCH_SMALL_GAP_PX],
-    ['pinched in past the least', PINCH_WIDE_GAP_PX, PINCH_SMALL_GAP_PX],
-    ['pinched out past the most', PINCH_SMALL_GAP_PX, PINCH_WIDE_GAP_PX],
-  ];
-  for (const [label, fromGap, toGap] of pinches) {
-    const anchor = await depthNoteBox(page, DEPTH_LEVELS / 2);
-    await pinch(page, anchor, fromGap, toGap);
-    step = expectedStep(step, fromGap, toGap);
-    await assertStep(page, step, label);
-    assert.equal((await depthNoteBox(page, DEPTH_LEVELS / 2)).top, anchor.top, `${label}: the note between the fingers stays where it was`);
-    assert.deepEqual(await pageFrame(page), frame, `${label}: the page is not zoomed, and the search bar and the bottom bar are unchanged`);
-    assert.equal(await page.evaluate(key => window.localStorage.getItem(key), STEP_KEY), String(step), `${label}: the phone keeps the step`);
+  await assertStep(page, PHONE_STEP_PX, 'a step kept from a pinch');
+  assert.equal(await page.evaluate(key => window.localStorage.getItem(key), KEPT_STEP_KEY), null, 'the kept step is cleared');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('notes-container')).touchAction), 'auto',
+    'a pinch on the notes is the browser\'s zoom');
+  for (const [label, fromGap, toGap] of [['pinched in', FINGERS_FAR_PX, FINGERS_NEAR_PX], ['spread out', FINGERS_NEAR_PX, FINGERS_FAR_PX]]) {
+    await twoFingersOnDepthNote(page, fromGap, toGap);
+    await settle(page);
+    await assertStep(page, PHONE_STEP_PX, `two fingers ${label} on the notes`);
   }
-  assert.equal(step, PHONE_MOST_STEP_PX, 'the last pinch reaches the most');
-
-  await page.reload();
-  await page.waitForSelector('[data-app-ready="true"]');
-  await waitQuiet(page);
-  await search(page, 'phonedepth');
-  await assertStep(page, PHONE_MOST_STEP_PX, 'after a reload');
-
-  // A swipe still switches screens after a pinch.
-  const width = page.viewport().width;
-  await swipe(page, width * SWIPE_FROM, width * SWIPE_TO);
-  await waitForScreen(page, 'folders');
-  await swipe(page, width * SWIPE_TO, width * SWIPE_FROM);
-  await waitForScreen(page, 'notes');
-
-  await zoomedPinchCase(page);
-
-  await page.evaluate(key => window.localStorage.removeItem(key), STEP_KEY);
-  await page.reload();
-  await page.waitForSelector('[data-app-ready="true"]');
-  await waitQuiet(page);
   await search(page, '');
 }
 

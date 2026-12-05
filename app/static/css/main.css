@@ -13001,6 +13001,7 @@ iframe.print-frame {
        pinched step on <html>. The children's box starts the step past the parent's own left edge,
        so it reaches back over the parent's arrow column and border. */
     :root {
+        /* Fixed (decided 2026-12-04; a pinch no longer changes it). */
         --phone-level-step: 12px;
         /* How far the keyboard covers the page's bottom while the bar rides on it (phone-mode.js). */
         --phone-keyboard-lift: 0px;
@@ -13033,12 +13034,6 @@ iframe.print-frame {
         font-size: 16px;
         caret-color: transparent;
         display: block;
-    }
-
-    /* A pinch on the notes changes the step (phone-mode.js), so it is not the browser's zoom; zoomed
-       in already, it is the browser's again, to zoom back out. */
-    html:not(.phone-zoomed) #notes-container {
-        touch-action: pan-y;
     }
 
     /* The search bar: one field on a black header holding the term pills, the typed text when
