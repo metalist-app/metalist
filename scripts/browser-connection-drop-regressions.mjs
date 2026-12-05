@@ -358,6 +358,28 @@ async function restartWithoutPassword(page, ids, restartServer) {
   await idle(page);
 }
 
+// A restart that brought new code (an update, a changed file): once the page is signed back in, it
+// loads the new code (2026-12-04: restarting the vault left an iPhone on code from an hour before,
+// signed back in as it was). The new code is the server's page naming another version. Nothing is
+// typed: the next case checks Shopping's exact text (a page with unsaved typing waits, code-freshness.js).
+async function restartWithNewCodeReloads(page, restartServer) {
+  await page.evaluate(() => {
+    window.connectionDropMark = true;
+    const pageFetch = window.fetch;
+    window.fetch = async (resource, options) => {
+      const address = new URL(String(resource instanceof Request ? resource.url : resource), location.href);
+      if (address.pathname !== '/') return pageFetch(resource, options);
+      const html = await (await pageFetch(resource, options)).text();
+      return new Response(html.replace(/\/static\/v\/[0-9a-f]+\//g, '/static/v/0123456789abcdef/'), {status: 200, headers: {'Content-Type': 'text/html'}});
+    };
+  });
+  await restartServer();
+  await page.waitForFunction(() => window.connectionDropMark !== true, {timeout: CONNECTION_WAIT_MS, polling: POLL_MS});
+  await untilReady(page);
+  assert.equal(await page.evaluate(() => window.connectionDropMark), undefined, 'restart with new code: the page loads it');
+  await search(page, TAG);
+}
+
 function loginShows(page) {
   return page.evaluate(() => getComputedStyle(document.getElementById('login-page')).display !== 'none');
 }
@@ -492,6 +514,7 @@ export async function checkConnectionDrop(page, restartServer) {
     await lostRequestIsSentAgain(page, ids);
     await lostAnswerAppliesOnce(page, ids);
     await restartWithoutPassword(page, ids, restartServer);
+    await restartWithNewCodeReloads(page, restartServer);
     // Last: the vault keeps its password.
     await restartWithPassword(page, ids, restartServer);
     await staleSaveIsRefused(page, ids);

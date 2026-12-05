@@ -61,7 +61,7 @@ async function waitWhileBusy() {
     }
 }
 
-async function loadNewCodeIfChanged() {
+export async function loadNewCodeIfChanged() {
     if (document.visibilityState !== 'visible') return;
     // A page that can't ask (no connection) asks the next time it is shown.
     const asked = await settleResult(servedVersion);

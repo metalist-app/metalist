@@ -11,7 +11,7 @@ import { ReadOnlyVault } from './read-only-vault.js';
 import { initializeNoteHtmlSanitizer } from './note-html-sanitizer.js';
 import { AiChatPanel } from './ai-chat/ai-chat-panel-controller.js';
 import { PhoneMode } from './phone/phone-mode.js';
-import { seeWorkspaceBusyWith } from './code-freshness.js';
+import { loadNewCodeIfChanged, seeWorkspaceBusyWith } from './code-freshness.js';
 import { CommandGate } from './mode-manager/services/command-gate-service.js';
 import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
 import { editedNoteHoldsUnsavedWork } from './mode-manager/actions/content-actions.js';
@@ -31,6 +31,8 @@ export function resumeAfterSigningBackIn() {
     sendUnsentTextAfterReconnecting();
     // The restarted vault may take changes again, or no longer (read-only-vault.js).
     void ReadOnlyVault.followVaultAccess();
+    // A restart may bring new code (an update): loaded once the text above is saved.
+    void loadNewCodeIfChanged();
 }
 
 // Up to the workspace being shown and ready. onStage(stage) hears each step as it starts.
