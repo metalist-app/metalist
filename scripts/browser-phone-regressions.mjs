@@ -554,12 +554,19 @@ async function barOnKeyboardCase(page) {
     scrollY: window.scrollY, focus: document.activeElement.className, vv: window.visualViewport.height, inner: window.innerHeight}));
   assert.equal(await caretLineBottom(page), await barTop(), `the line tapped low on the screen sits right above the bar (${JSON.stringify(lowState)})`);
 
-  // Enter at the end: the new line is kept just above the bar too.
+  // Enter at the end: the new line is kept above the bar too, moved the least distance. Where
+  // it lands depends on the line height (the fonts differ by system): behind the bar, the page
+  // scrolls to put it exactly on the bar; above it, nothing scrolls.
+  const scrolledBeforeNewLine = await page.evaluate(() => window.scrollY);
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('x');
   await settle(page);
-  assert.equal(await caretLineBottom(page), await barTop(), 'a new line typed at the bottom sits right above the bar');
+  if (await page.evaluate(() => window.scrollY) !== scrolledBeforeNewLine) {
+    assert.equal(await caretLineBottom(page), await barTop(), 'a new line typed behind the bar is brought right above it');
+  } else {
+    assert.ok(await caretLineBottom(page) <= await barTop(), 'a new line typed above the bar stays where it is, above the bar');
+  }
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Backspace');
   await showKeyboard(page, 0);
