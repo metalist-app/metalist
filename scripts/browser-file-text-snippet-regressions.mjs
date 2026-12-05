@@ -89,7 +89,7 @@ async function seedNotes(page) {
     const upload = async (text, name) => (await FilesAPI.uploadFile(new File([text], name, {type: 'application/pdf'}))).file_id;
     const make = async html => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tag);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tag);
       return note.id;
     };
     const cardFile = await upload(lease, 'Lease.pdf');

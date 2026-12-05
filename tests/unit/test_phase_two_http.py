@@ -1,4 +1,4 @@
-import asyncio
+from functools import partial
 from email.message import Message
 from types import SimpleNamespace
 import sqlite3
@@ -6,7 +6,6 @@ from app.api.note_requests import SearchSuggestionsRequest, MoveNoteEndpointRequ
 import os
 import subprocess
 import sys
-from starlette import formparsers
 from datetime import datetime, timedelta, timezone
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,17 +19,17 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-from fastapi import FastAPI, UploadFile, HTTPException
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
 from app.https_proxy import BoundedProxyServer, make_proxy_handler
-from app.api import upload_limits
 from app.api.transactions import transactional_route
 from app.api.note_requests import ViewDiffRequest, ResizeNoteImageRequest
 from app.security.request_boundary import RequestBoundaryMiddleware
 from app.services import file_storage
 from main import _build_https_proxy_forward_headers
+from app.security.trusted_proxies import NO_TRUSTED_PROXIES
 
 
 def test_https_delivers_first_chunk_before_backend_finishes(tmp_path):
@@ -56,7 +55,7 @@ def test_https_delivers_first_chunk_before_backend_finishes(tmp_path):
     cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     key_path.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     backend = ThreadingHTTPServer(('127.0.0.1', 0), Backend)
-    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=_build_https_proxy_forward_headers))
+    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES)))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert_path, key_path)
     proxy.socket = context.wrap_socket(proxy.socket, server_side=True, do_handshake_on_connect=False)
@@ -84,18 +83,7 @@ def test_https_delivers_first_chunk_before_backend_finishes(tmp_path):
             thread.join(3)
 
 
-@pytest.mark.parametrize('limit_delta', [0, 1])
-def test_upload_checks_limit_and_closes_file(monkeypatch, limit_delta):
-    monkeypatch.setattr(upload_limits, 'MAX_IN_MEMORY_FILE_BYTES', 64)
-    stream = BytesIO(b'a' * (64 + limit_delta))
-    upload = UploadFile(stream, filename='fixture')
-    if limit_delta:
-        with pytest.raises(HTTPException) as exc:
-            asyncio.run(upload_limits.read_attachment(upload))
-        assert exc.value.status_code == 413
-    else:
-        assert asyncio.run(upload_limits.read_attachment(upload)) == b'a'*64
-    assert stream.closed
+
 
 
 @pytest.mark.parametrize('header,value', [('Host','[broken'),('Origin','http://[broken')])
@@ -144,7 +132,7 @@ def transport_proxy():
         def log_message(self, *args):
             return
     backend = ThreadingHTTPServer(('127.0.0.1', 0), Backend)
-    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=_build_https_proxy_forward_headers))
+    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES)))
     threads = [Thread(target=server.serve_forever, kwargs={'poll_interval': .01}, daemon=True) for server in (backend, proxy)]
     for thread in threads:
         thread.start()
@@ -234,7 +222,7 @@ def test_proxy_retries_one_bodyless_get_after_upstream_reset(monkeypatch):
     )
     handler_type = make_proxy_handler(
         backend_host="127.0.0.1", backend_port=1,
-        forward_headers=_build_https_proxy_forward_headers,
+        forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES),
     )
     handler = object.__new__(handler_type)
     handler.headers = Message()
@@ -284,7 +272,7 @@ def test_proxy_does_not_replay_post_and_logs_sanitized_failure(monkeypatch):
     )
     handler_type = make_proxy_handler(
         backend_host="127.0.0.1", backend_port=1,
-        forward_headers=_build_https_proxy_forward_headers,
+        forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES),
     )
     handler = object.__new__(handler_type)
     handler.headers = Message()
@@ -307,47 +295,6 @@ def test_proxy_does_not_replay_post_and_logs_sanitized_failure(monkeypatch):
     assert connections[0].is_closed
     assert any("proxy.transport_failed stage=upstream method=POST error_type=ConnectionResetError" in record for record in records)
     assert "private transport details" not in "".join(records)
-
-
-def test_multipart_limit_without_content_length_closes_spooled_files(monkeypatch):
-    created = []
-    original = formparsers.SpooledTemporaryFile
-    def spool(*args, **kwargs):
-        stream = original(*args, **kwargs)
-        created.append(stream)
-        return stream
-    monkeypatch.setattr(formparsers, 'SpooledTemporaryFile', spool)
-    monkeypatch.setattr(upload_limits, 'MAX_IN_MEMORY_REQUEST_BYTES', 200)
-    app = FastAPI()
-    app.add_middleware(upload_limits.UploadLimitMiddleware)
-    @app.put('/files/id/content')
-    @transactional_route
-    async def upload(file: UploadFile):
-        raise AssertionError('Oversized file reached endpoint')
-    async def scenario():
-        parts = iter([b'--boundary\r\nContent-Disposition: form-data; name="file"; filename="fixture"\r\n\r\n'+b'a'*20, b'b'*300+b'\r\n--boundary--\r\n'])
-        messages = []
-        async def receive():
-            return {'type': 'http.request', 'body': next(parts), 'more_body': True}
-        async def send(message):
-            messages.append(message)
-        await app({'type':'http','asgi':{'version':'3.0'},'http_version':'1.1','method':'PUT','scheme':'http','path':'/files/id/content','query_string':b'', 'headers':[(b'content-type',b'multipart/form-data; boundary=boundary')], 'client':('127.0.0.1',1),'server':('127.0.0.1',80)}, receive, send)
-        assert messages[0]['status'] == 413
-    asyncio.run(scenario())
-    assert created and all(stream.closed for stream in created)
-
-
-def test_canceled_attachment_read_closes_file():
-    class CanceledUpload:
-        closed = False
-        async def read(self, size):
-            raise asyncio.CancelledError()
-        async def close(self):
-            self.closed = True
-    upload = CanceledUpload()
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(upload_limits.read_attachment(upload))
-    assert upload.closed
 
 
 def test_real_application_rejects_invalid_input_without_disclosing_body(tmp_path):
@@ -414,7 +361,7 @@ def test_proxy_closes_upstream_when_transfer_disconnects(monkeypatch, disconnect
     response = SimpleNamespace(length=10, status=200, reason='OK', headers=Message(), getheaders=lambda:[], getheader=lambda name:None, read1=read_chunk)
     connection = SimpleNamespace(putrequest=lambda *a,**k:None, putheader=lambda *a:None, endheaders=lambda:None, getresponse=lambda:response, close=closed.set)
     monkeypatch.setattr(http.client, 'HTTPConnection', lambda *a,**k:connection)
-    handler_type = make_proxy_handler(backend_host='127.0.0.1', backend_port=1, forward_headers=_build_https_proxy_forward_headers)
+    handler_type = make_proxy_handler(backend_host='127.0.0.1', backend_port=1, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES))
     handler = object.__new__(handler_type)
     handler.headers = Message()
     handler.headers['Host'] = 'localhost'

@@ -4,12 +4,12 @@ from __future__ import annotations
 import csv
 import html
 import io
+import json
 import re
-import subprocess
-import sys
 from dataclasses import dataclass
 from typing import Callable, Dict, FrozenSet, List, Mapping, Tuple
 
+from app.services.exception_capture import CapturedExceptionContext
 from app.services.inline_image_occurrences import INLINE_IMAGE_TAG_RE
 
 
@@ -30,8 +30,13 @@ _CSV_IMAGE_PLACEHOLDER_SUFFIX = "TOKEN"
 _CSV_HEADER_ROW_NUMBER = 1
 # A backslash and the character it escapes.
 _JSON_ESCAPE_LENGTH = 2
-# `python -m json.tool` indents each level by this many spaces.
-_JSON_TOOL_INDENT_SPACES = 4
+# A JSON note indents each level by this many spaces.
+_JSON_INDENT_SPACES = 2
+# JSON nested deeper than this is not laid out: deeper than any real document, and the layout's
+# indentation grows with the square of the depth (Python 3.14 parses 20,000 levels, which is
+# 800 MB of spaces from a 40 KB note). Older Pythons stop near 1,000 levels by themselves.
+_MAX_JSON_NESTING = 200
+_JSON_TOO_DEEP_MESSAGE = "Nested too deeply to read"
 
 
 JSON_LABEL_HTML = '<span class="meta-code-language">JSON</span>'
@@ -83,52 +88,56 @@ def _render_json_error(*, raw_text: str, message: str, copy_attr: str) -> str:
 
 
 def _pretty_print_json(raw_text: str) -> tuple[bool, str, str]:
+    """A note's JSON laid out as Python's `json.tool` lays it out (two spaces a level), or why it
+    is not JSON. Parsed in process: a process per block cost a vault of JSON notes seconds a view
+    (deployment-profiles.md §4, Sizing)."""
     if not isinstance(raw_text, str):
         raise TypeError("raw_text must be a string")
 
-    completed = subprocess.run(
-        [sys.executable, "-m", "json.tool"],
-        input=raw_text,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
+    # Boundary (.shockharness.toml): a note's text is the user's; what is not JSON draws as such.
+    parse_capture = CapturedExceptionContext(
+        json.JSONDecodeError, RecursionError,
+        boundary="app/services/structured_note_renderers.py:_pretty_print_json:parse_capture",
     )
-    if completed.returncode != 0:
-        error_message = completed.stderr.strip()
-        if error_message == "":
-            error_message = "Invalid JSON"
-        return False, "", error_message
-
-    pretty = completed.stdout
-    if pretty.endswith("\n"):
-        pretty = pretty[:-1]
-    pretty = _normalize_json_indent(pretty)
+    parsed: object = None
+    with parse_capture:
+        parsed = json.loads(raw_text)
+    if isinstance(parse_capture.captured_exception, RecursionError):
+        return False, "", _JSON_TOO_DEEP_MESSAGE
+    if parse_capture.captured_exception is not None:
+        return False, "", str(parse_capture.captured_exception)
+    if _nests_deeper_than(parsed, _MAX_JSON_NESTING):
+        return False, "", _JSON_TOO_DEEP_MESSAGE
+    # The writer that indents recurses in Python, so it stops sooner than the parser.
+    layout_capture = CapturedExceptionContext(
+        RecursionError, boundary="app/services/structured_note_renderers.py:_pretty_print_json:layout_capture",
+    )
+    pretty = ""
+    with layout_capture:
+        pretty = json.dumps(parsed, indent=_JSON_INDENT_SPACES)
+    if layout_capture.captured_exception is not None:
+        return False, "", _JSON_TOO_DEEP_MESSAGE
     return True, pretty, ""
 
 
-def _normalize_json_indent(text: str) -> str:
-    if not isinstance(text, str):
-        raise TypeError("text must be a string")
-
-    lines = text.splitlines()
-    if not lines:
-        return text
-
-    adjusted_lines: List[str] = []
-    for line in lines:
-        stripped = line.lstrip(" ")
-        leading_spaces = len(line) - len(stripped)
-        if leading_spaces == 0:
-            adjusted_lines.append(line)
-            continue
-        if leading_spaces % _JSON_TOOL_INDENT_SPACES != 0:
-            adjusted_lines.append(line)
-            continue
-        indent_level = leading_spaces // _JSON_TOOL_INDENT_SPACES
-        adjusted_lines.append(("  " * indent_level) + stripped)
-
-    return "\n".join(adjusted_lines)
+def _nests_deeper_than(value: object, limit: int) -> bool:
+    """Whether a parsed JSON value nests lists and objects more than limit levels deep (`[[1]]`
+    is two). Walked level by level, without recursion: the value may be far deeper than Python
+    recurses."""
+    level: list[object] = [value]
+    for _depth in range(limit):
+        below: list[object] = []
+        for item in level:
+            children: list[object] = []
+            if isinstance(item, dict):
+                children = list(item.values())
+            elif isinstance(item, list):
+                children = item
+            below.extend(child for child in children if isinstance(child, (dict, list)))
+        if not below:
+            return False
+        level = below
+    return True
 
 
 def _extract_plain_text(content_html: str) -> str:

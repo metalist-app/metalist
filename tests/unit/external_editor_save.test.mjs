@@ -11,7 +11,8 @@ function harness() {
     const note = {innerHTML:'<p>Choas</p>', dataset:{noteTags:''}, tags:''};
     const mode = {
         currentNoteId:'note-1', currentContent:note.innerHTML, lastSavedContent:null,
-        isDirty:false, editSessionHasEdits:false, isActive:false,
+        isDirty:false, editSessionHasEdits:false, isActive:false, isEditing:true,
+        isEditingNote(noteId) { return this.isEditing && this.currentNoteId === noteId; },
         setCurrentContent(value) { assert.notEqual(this.currentContent, value); this.currentContent = value; },
         setLastSavedContent(value) { assert.notEqual(this.lastSavedContent, value); this.lastSavedContent = value; },
         setDirty(value) { assert.notEqual(this.isDirty, value); this.isDirty = value; },
@@ -20,7 +21,10 @@ function harness() {
     const dependencies = {
         ModeContext:mode,
         Logger:{logAction() {}, logDebug() {}, LogCategory:{DEBUG:'debug', STATE:'state'}},
-        NotesAPI:{async saveNote(...args) { saves.push(args); during.save(); return {status:'success'}; }},
+        NotesAPI:{async saveNote(noteId, content, tags, baseRevision) { assert.equal(baseRevision, 3); saves.push([noteId, content, tags]); during.save(); return {status:'success', revision:4}; }},
+        // The revision the note was opened at, and the one each save answers with (note-revision.js).
+        noteRevisionOf:() => 3,
+        recordNoteRevision(element, revision) { assert.equal(revision, 4); },
         DOMUtils:{getNoteContentHTML:element => element.innerHTML},
         findNoteElement:() => note,
         getTagBarValue:element => element.tags,
@@ -29,7 +33,7 @@ function harness() {
         markTagBarSaved(element, value) { element.savedTags = value; },
         sanitizeNoteHtmlForStorage:html => html.replaceAll(' data-render-only="true"', ''),
     };
-    const actions = new Function(...Object.keys(dependencies), `${source}\nreturn {actionSaveNote, actionSaveNoteOnIdle, editedNoteHoldsUnsavedWork};`)(...Object.values(dependencies));
+    const actions = new Function(...Object.keys(dependencies), `${source}\nreturn {actionSaveNote, actionSaveNoteOnIdle, editedNoteHoldsUnsavedWork, editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh};`)(...Object.values(dependencies));
     return {note, mode, saves, during, ...actions};
 }
 
@@ -130,4 +134,54 @@ test('a tag-only save marks the note changed when text arrived during it', async
     assert.equal(h.mode.editSessionHasEdits, true);
     await h.actionSaveNote('note-1');
     assert.deepEqual(h.saves[1], ['note-1', '<p>Choas spoken</p>', 'books']);
+});
+
+// A list refresh hands its callers the edited note's text, and they record it as the note's.
+// Dictation during Move Note Down (2026-12-03): the text arrived while the command ran, no
+// input recorded it, the refresh's caller recorded it as unchanged, and Escape skipped the save.
+test('text the editor kept through a refresh, with no input recorded, counts as a change', async () => {
+    const h = harness();
+    h.note.innerHTML = '<p>Choas spoken</p>';
+    const before = h.editedNoteTextBeforeRefresh('note-1');
+    assert.equal(before, '<p>Choas spoken</p>');
+    h.recordTextEditorKeptThroughRefresh(before, h.note.innerHTML);
+    assert.equal(h.mode.currentContent, '<p>Choas spoken</p>');
+    assert.equal(h.mode.isDirty, true);
+    assert.equal(h.mode.editSessionHasEdits, true);
+    await h.actionSaveNote('note-1');
+    assert.deepEqual(h.saves, [['note-1', '<p>Choas spoken</p>', '']]);
+});
+
+test('a refresh that left recorded text alone records nothing', () => {
+    const h = harness();
+    h.recordTextEditorKeptThroughRefresh(h.editedNoteTextBeforeRefresh('note-1'), h.note.innerHTML);
+    assert.equal(h.mode.isDirty, false);
+    assert.equal(h.mode.editSessionHasEdits, false);
+    // Only how the note is drawn differs: not an edit.
+    h.note.innerHTML = '<p data-render-only="true">Choas</p>';
+    h.recordTextEditorKeptThroughRefresh(h.editedNoteTextBeforeRefresh('note-1'), h.note.innerHTML);
+    assert.equal(h.mode.isDirty, false);
+    assert.equal(h.mode.currentContent, '<p>Choas</p>');
+});
+
+test('a refresh that drew other text for the edited note records no change', () => {
+    const h = harness();
+    // An undo: the server's text replaces the editor's, and the caller records it.
+    const before = h.editedNoteTextBeforeRefresh('note-1');
+    h.note.innerHTML = '<p>Before the edit</p>';
+    h.recordTextEditorKeptThroughRefresh(before, h.note.innerHTML);
+    assert.equal(h.mode.isDirty, false);
+    assert.equal(h.mode.currentContent, '<p>Choas</p>');
+});
+
+test('a note that is not edited, not shown or still opening has no text to compare', () => {
+    const h = harness();
+    assert.equal(h.editedNoteTextBeforeRefresh(null), null);
+    assert.equal(h.editedNoteTextBeforeRefresh('note-2'), null);
+    h.mode.currentContent = null;
+    assert.equal(h.editedNoteTextBeforeRefresh('note-1'), null);
+    // Nothing to compare: nothing is recorded, whatever the refresh returns.
+    h.recordTextEditorKeptThroughRefresh(null, '<p>Choas</p>');
+    h.recordTextEditorKeptThroughRefresh('<p>Choas</p>', null);
+    assert.equal(h.mode.isDirty, false);
 });

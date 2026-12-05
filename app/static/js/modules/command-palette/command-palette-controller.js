@@ -5,6 +5,19 @@ import { insertFormatAtCaret } from '../mode-manager/services/insert-format-serv
 import { captureActiveAgentScope } from '../ai-chat/ai-chat-panel-controller.js';
 import { showUpdateNotice } from '../app-update-service.js';
 import { BackupReminder } from '../backup-reminder-service.js';
+import {
+    FOLDER_BACKUP_REMINDER_ACTION,
+    FOLDER_BACKUP_REMINDER_DISMISS,
+    backupReminderMessage,
+} from '../backup-reminder-schedule.js';
+import {
+    OWN_COPY_REMINDER_ACTION,
+    ownCopyDescription,
+    ownCopyDownloadAddress,
+    ownCopyReminderMessage,
+    readOwnCopyOffer,
+    startOwnCopyDownload,
+} from '../own-copy.js';
 import { TrimReminder } from '../trim-reminder-service.js';
 import { PasswordAuditReminder } from '../password-audit/password-audit-reminder.js';
 import { trimConfirmationText } from '../trim-reminder-schedule.js';
@@ -79,6 +92,9 @@ import { bookmarksFileChoices } from '../wizard/bookmarks-file.js';
 import { droppedFilesChoices, droppedFilesStartStep, droppedFolderChoices } from '../wizard/import-wizard-steps.js';
 import { holdDroppedFolder } from '../mode-manager/services/dropped-folders.js';
 import { MemoryUsageModal } from '../modals/memory-usage-modal.js';
+import { StorageModal } from '../modals/storage-modal.js';
+import { StorageWarnings } from '../storage/storage-warnings.js';
+import { readStorageUse } from '../storage/storage-use.js';
 import { showErrorDialogFor } from '../modals/error-dialog.js';
 import { RecentMessagesModal } from '../modals/recent-messages-modal.js';
 import { NoteLayoutAppearanceModal } from '../modals/note-layout-appearance-modal.js';
@@ -97,7 +113,7 @@ import {
 import { receiveDictationPhrases } from '../mode-manager/services/dictation-paste-service.js';
 import { SearchSuggestionStatisticsModal } from '../modals/search-suggestion-statistics-modal.js';
 import { ConfirmationModal } from '../modals/confirmation-modal.js';
-import { AiAgentSettingsModal, TAGGING_VOCABULARIES } from '../modals/ai-agent-settings-modal.js';
+import { AiAgentSettingsModal, DEFAULT_WARN_ABOVE_MB, NEVER_WARNS } from '../modals/ai-agent-settings-modal.js';
 import {
     AI_THINKING_LEVEL_OPTIONS,
     DEFAULT_AI_THINKING_LEVEL,
@@ -176,10 +192,12 @@ import {
     COMMAND_ICONS, COMMAND_SHORTCUTS,
     buildCommandPaletteEndpoints,
     isCommandAvailable,
+    explainsWhyNotOffered,
 } from './endpoint-registry.js';
 import { formatMenuShortcut } from '../context-menu/context-menu-registry.js';
 import { contextMenuIconMarkup } from '../context-menu/context-menu-service.js';
 import { Auth } from '../auth.js';
+import { canRemovePassword, hasFolderBackups, hasServersOwnControls, hasStorageLimits, isVaultReadOnly, pageDeployment } from '../deployment-profile.js';
 import { PreferencesStore } from './preferences-store.js';
 import {
     collectCommandPaletteTags,
@@ -278,8 +296,10 @@ function trimToken(token) {
 const BACKUP_COMMAND_AVAILABILITY_TIMEOUT_MS = 30000;
 const BACKUP_COMMAND_AVAILABILITY_POLL_INTERVAL_MS = 50;
 const MAX_SUGGESTED_TAGS = 10;
-// Which tags the AI may propose (app/services/agent/tagging.py, TAGGING_POLICY_KEY).
-const TAGGING_VOCABULARY_PREFERENCE_KEY = 'pref.ai.tagging.vocabulary';
+// The AI Privacy tab's Send file text (app/services/agent/cloud_privacy.py, FILE_TEXT_PREFERENCE_KEY).
+const FILE_TEXT_PREFERENCE_KEY = 'pref.ai.send_file_text';
+// Warn before sending more than this many MB of text, 0 never (cloud_privacy.py, SEND_WARNING_PREFERENCE_KEY).
+const SEND_WARNING_PREFERENCE_KEY = 'pref.ai.warn_above_mb';
 
 function tokenizeQuery(rawQuery) {
     if (typeof rawQuery !== 'string') {
@@ -495,6 +515,7 @@ class CommandPaletteController {
         this._deleteFolderModal = null;
         this._logOutModal = null;
         this._memoryUsageModal = null;
+        this._storageModal = null;
         this._problemReportModal = null;
         this._problemReportsExportModal = null;
         // Whether a problem report is kept, for Export Problem Reports… (asked at start, then
@@ -567,6 +588,7 @@ class CommandPaletteController {
                 // The chat panel does it (ai-chat-panel-controller.js), shown or not.
                 summarizeAiChat: () => document.dispatchEvent(new CustomEvent('metalist:ai-chat-summarize-requested')),
                 createBackup: this.createBackup.bind(this),
+                downloadOwnCopy: this.downloadOwnCopy.bind(this),
                 openBackupRestore: this.openBackupRestore.bind(this),
                 logout: this.logout.bind(this),
                 openRandomPasswordGenerator: this.openRandomPasswordGenerator.bind(this),
@@ -609,6 +631,7 @@ class CommandPaletteController {
                 openVersionInfo: this.openVersionInfo.bind(this),
                 openImportWizard: this.openImportWizard.bind(this),
                 openMemoryUsage: this.openMemoryUsage.bind(this),
+                openStorage: this.openStorage.bind(this),
                 openRecentMessages: this.openRecentMessages.bind(this),
                 openNoteLayoutAppearance: this.openNoteLayoutAppearance.bind(this),
                 openVisualCues: this.openVisualCues.bind(this),
@@ -644,7 +667,6 @@ class CommandPaletteController {
                         await removeAllTagSuggestionsFromCurrentContext();
                     }
                 },
-                openTaggingVocabulary: async () => this.openAiAgentSettings('tagging'),
             },
         });
 
@@ -939,7 +961,8 @@ class CommandPaletteController {
                 (key) => this._preferences.getRaw(key),
             ),
             openAiRetrievalSettings,
-            taggingVocabulary: this._taggingVocabulary(),
+            sendsFileText: this._getSelect(FILE_TEXT_PREFERENCE_KEY, ['true', 'false'], 'false') === 'true',
+            warnAboveMb: this._warnAboveMb(),
             cloudPrivacyPolicy: readCloudPrivacyPolicy(
                 (key) => this._preferences.getRaw(key),
             ),
@@ -1048,27 +1071,23 @@ class CommandPaletteController {
         await this._saveAiSettings(settings);
     }
 
-    // Which tags the AI may propose: '' until chosen, in AI Agent Settings or when a tagging run asks.
-    _taggingVocabulary() {
-        const saved = this._preferences.getRaw(TAGGING_VOCABULARY_PREFERENCE_KEY);
-        if (saved === null) return '';
-        if (!TAGGING_VOCABULARIES.includes(saved)) {
-            throw new Error(`Unsupported tagging vocabulary preference: ${saved}`);
-        }
-        return saved;
+    // 1 MB until changed; 0 when turned off.
+    _warnAboveMb() {
+        const saved = this._preferences.getRaw(SEND_WARNING_PREFERENCE_KEY);
+        if (saved === null) return DEFAULT_WARN_ABOVE_MB;
+        if (!/^(0|[1-9][0-9]*)$/.test(saved)) throw new Error(`Unsupported send warning preference: ${saved}`);
+        return Number(saved);
     }
 
     async _saveAiAgentSettings(settings) {
         if (!settings || typeof settings !== 'object') {
             throw new Error('_saveAiAgentSettings requires settings object');
         }
-        if (!TAGGING_VOCABULARIES.includes(settings.taggingVocabulary)) {
-            throw new Error(`Unsupported tagging vocabulary: ${settings.taggingVocabulary}`);
+        if (typeof settings.sendsFileText !== 'boolean') {
+            throw new Error('_saveAiAgentSettings requires sendsFileText');
         }
-        // Not chosen yet stays not chosen; a choice is saved only when it changed (_saveChangedPreferences).
-        const vocabularyUpdate = {};
-        if (settings.taggingVocabulary !== '') {
-            vocabularyUpdate[TAGGING_VOCABULARY_PREFERENCE_KEY] = settings.taggingVocabulary;
+        if (!Number.isInteger(settings.warnAboveMb) || settings.warnAboveMb < NEVER_WARNS) {
+            throw new Error('_saveAiAgentSettings requires warnAboveMb, a whole number of MB');
         }
         const openAiRetrievalSettings = validateAgentRetrievalSettings(
             settings.openAiRetrievalSettings,
@@ -1085,7 +1104,8 @@ class CommandPaletteController {
                 cloudPrivacyPolicy,
             ),
             [AGENT_WEB_ACCESS_MODE_PREFERENCE_KEY]: webAccessMode,
-            ...vocabularyUpdate,
+            [FILE_TEXT_PREFERENCE_KEY]: settings.sendsFileText ? 'true' : 'false',
+            [SEND_WARNING_PREFERENCE_KEY]: String(settings.warnAboveMb),
         });
         if (!didChange) return;
         document.dispatchEvent(new CustomEvent(
@@ -1320,6 +1340,10 @@ class CommandPaletteController {
             const label = document.createElement('div');
             label.className = 'command-palette-row-label';
             label.textContent = endpoint.label;
+            // A command's explanation, where it has one, is its tooltip (docs/ui/modals.md: no explaining text on screen).
+            if (Object.hasOwn(endpoint, 'tooltip')) {
+                row.title = endpoint.tooltip;
+            }
             if (Object.hasOwn(COMMAND_ICONS, endpoint.id)) {
                 label.classList.add('command-palette-row-label-with-icon');
                 label.insertAdjacentHTML('afterbegin', contextMenuIconMarkup(COMMAND_ICONS[endpoint.id], 'command-palette-row-icon'));
@@ -1383,6 +1407,11 @@ class CommandPaletteController {
             isRootReorderLocked: isRootReorderLocked(this.getSortMode()),
             hasFileFilter: this.getFileFilterKind() !== FILE_FILTER_KINDS.NONE,
             hasProblemReports: this._hasProblemReports,
+            hasFolderBackups: hasFolderBackups(pageDeployment()),
+            hasServersOwnControls: hasServersOwnControls(pageDeployment()),
+            canRemovePassword: canRemovePassword(pageDeployment()),
+            hasStorageLimits: hasStorageLimits(pageDeployment()),
+            takesChanges: !isVaultReadOnly(),
         };
         return this._endpoints.filter((endpoint) => isCommandAvailable(endpoint.id, state));
     }
@@ -2855,6 +2884,7 @@ class CommandPaletteController {
             hasOpenModal: () => ModeContext.modalStack.length > 0 || ModeContext.isLoading,
             queryElement: (selector) => document.querySelector(selector),
             showMenuEntry: (id) => this.showAgentMenuEntry(id),
+            isOffered: (id) => [explainsWhyNotOffered(id), this._availableEndpoints().some((endpoint) => endpoint.id === id)].includes(true),
         });
     }
 
@@ -3085,11 +3115,70 @@ class CommandPaletteController {
     }
 
     async startBackupReminder() {
+        // The hosted service has no backup folder for the reminder's clock to read: there it
+        // reminds to keep one's own copy, by when that was last downloaded.
+        if (hasFolderBackups(pageDeployment())) {
+            await this._startFolderBackupReminder();
+        } else {
+            await this._startOwnCopyReminder();
+        }
+        await this._startOtherReminders();
+    }
+
+    async _startFolderBackupReminder() {
         await BackupReminder.start({
             preferences: this._preferences,
             fetchBackupTimes: () => this._authRequest(CONFIG.API.BACKUP.TIMES, 'GET', null),
             openBackup: () => this.createBackup(),
+            wording: {
+                message: backupReminderMessage,
+                actionLabel: FOLDER_BACKUP_REMINDER_ACTION,
+                dismissLabel: FOLDER_BACKUP_REMINDER_DISMISS,
+            },
         });
+    }
+
+    async _startOwnCopyReminder() {
+        await BackupReminder.start({
+            preferences: this._preferences,
+            fetchBackupTimes: async () => {
+                const payload = await this._authRequest(CONFIG.API.OWN_COPY.TIMES, 'GET', null);
+                if (!payload || !Array.isArray(payload.downloaded_times)) {
+                    throw new Error('Own copy times response missing downloaded_times');
+                }
+                return { backup_times: payload.downloaded_times };
+            },
+            openBackup: () => this.downloadOwnCopy(),
+            wording: {
+                message: ownCopyReminderMessage,
+                actionLabel: OWN_COPY_REMINDER_ACTION,
+                dismissLabel: 'Hide this reminder for a day',
+            },
+        });
+    }
+
+    // Download Your Own Copy… (the hosted service): the dialog says about how large the copy
+    // is before it starts; the browser then saves it as any download, straight to disk.
+    async downloadOwnCopy() {
+        const offer = readOwnCopyOffer(await this._authRequest(CONFIG.API.OWN_COPY.TICKET, 'POST', null));
+        const confirmed = await this._confirmAction(
+            'commandPalette.downloadOwnCopy.confirm',
+            {
+                eyebrow: 'Your Own Copy',
+                title: 'Download Your Own Copy?',
+                description: ownCopyDescription(offer.sizeBytes),
+                confirmLabel: 'Download',
+                isDangerous: false,
+            },
+        );
+        if (!confirmed) {
+            return;
+        }
+        startOwnCopyDownload(ownCopyDownloadAddress(CONFIG.API.OWN_COPY.DOWNLOAD, offer.ticket));
+        await BackupReminder.ownCopyDownloadStarted();
+    }
+
+    async _startOtherReminders() {
         await TrimReminder.start({
             preferences: this._preferences,
             fetchUnusedFiles: () => FilesAPI.fetchUnusedFiles(),
@@ -3100,6 +3189,14 @@ class CommandPaletteController {
             fetchPasswordCount: () => NotesAPI.passwordCount(),
             openAudit: () => this.openPasswordAudit(),
         });
+        // Only a hosted vault has limits to warn about (storage-warnings.js).
+        if (hasStorageLimits(pageDeployment())) {
+            await StorageWarnings.start({
+                preferences: this._preferences,
+                fetchStorage: () => this._authRequest(CONFIG.API.STORAGE, 'GET', null),
+                openStorage: () => this.openStorage(),
+            });
+        }
     }
 
     async notifyAppUpdate() {
@@ -3114,6 +3211,19 @@ class CommandPaletteController {
             rethrowUnexpectedError(error);
             showFatalError('The update notice could not be shown', error.stack, error.name);
         });
+    }
+
+    // Storage… (the hosted service): what the vault holds against its limits, read as it opens.
+    async openStorage() {
+        const isReady = await this._prepareForModalOpen('commandPalette.openStorage');
+        if (!isReady) {
+            return;
+        }
+        const use = readStorageUse(await this._authRequest(CONFIG.API.STORAGE, 'GET', null));
+        if (this._storageModal === null) {
+            this._storageModal = new StorageModal();
+        }
+        this._storageModal.openWith(use);
     }
 
     async openMemoryUsage() {

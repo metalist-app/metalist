@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from app.deployment_profile import is_hosted
 from app.db.version import EXIT_VAULT_NEEDS_NEWER_METALIST, VaultNeedsNewerMetaList
 from app.utils.tcp_ports import PORT_RANGE_TEXT, is_tcp_port
 from http import HTTPStatus
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 import json
 import os
@@ -21,6 +22,7 @@ import app.server_runtime as server_runtime
 from app.server_runtime import NamespaceLaunchProfile
 from app.server_runtime import load_all_namespace_launch_profiles
 from app.server_runtime import load_all_namespace_launch_profiles_read_only
+from app.server_runtime import is_vault_shared_on_network
 from app.server_runtime import load_namespace_network_sharing
 from app.server_runtime import resolve_api_prefix
 from app.server_runtime import resolve_backend_connect_host
@@ -214,7 +216,7 @@ def build_namespace_catalog(
             has_launch_profile=saved_profile is not None,
             saved_profile=saved_profile,
             default_profile=default_profile,
-            shared_on_network=saved_profile is not None and load_namespace_network_sharing(namespace=namespace),
+            shared_on_network=saved_profile is not None and is_vault_shared_on_network(environ=os.environ, namespace=namespace),
         )
         entries.append(_serialize_catalog_entry(entry=entry))
     current_profile_port = None
@@ -738,10 +740,13 @@ def namespaces_shown_to_other_computers(*, current_namespace: str) -> frozenset[
     maintainer, 2026-11-13)."""
     if not isinstance(current_namespace, str) or current_namespace == "":
         raise RuntimeError("Shown vaults need the current namespace")
+    if is_hosted():
+        # One vault per container (deployment-profiles.md §4): whatever else the data folder holds.
+        return frozenset({current_namespace})
     saved_profiles = _load_saved_profiles_by_namespace()
     shown = {current_namespace}
     for namespace in _discover_namespaces(saved_profiles=saved_profiles, current_namespace=current_namespace):
-        if namespace in saved_profiles and load_namespace_network_sharing(namespace=namespace):
+        if namespace in saved_profiles and is_vault_shared_on_network(environ=os.environ, namespace=namespace):
             shown.add(namespace)
     return frozenset(shown)
 
@@ -752,6 +757,9 @@ def build_login_namespace_catalog(*, current_namespace: str | None) -> dict[str,
     which made the vault list take 2.7 s (the maintainer's dad's problem report, 2026-11-12)."""
     if not isinstance(current_namespace, str) or current_namespace == "":
         raise RuntimeError("Namespace catalog missing current_namespace")
+    if is_hosted():
+        # One vault per container (deployment-profiles.md §4): the data folder is not searched.
+        return {"current_namespace": current_namespace, "namespaces": [current_namespace]}
     namespaces = list(_discover_namespaces(
         saved_profiles=_load_saved_profiles_by_namespace(),
         current_namespace=current_namespace,
@@ -2028,7 +2036,9 @@ def _probe_namespace_status(
     api_prefix: str,
 ) -> dict[str, object] | None:
     connection = HTTPConnection(host=host, port=port, timeout=_PORT_PROBE_TIMEOUT_SECONDS)
-    request_capture = CapturedExceptionContext(OSError, boundary='app/services/namespace_switcher.py:_probe_namespace_status:request_capture')
+    # No connection, or an answer that is no HTTP reply (a connection to a port nobody listens
+    # on yet can loop back to itself and return the request): the vault is not ready.
+    request_capture = CapturedExceptionContext(OSError, HTTPException, boundary='app/services/namespace_switcher.py:_probe_namespace_status:request_capture')
     payload_bytes: bytes | None = None
     with request_capture:
         payload_bytes = _status_payload(connection, api_prefix=api_prefix)

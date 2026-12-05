@@ -19,6 +19,7 @@ from typing import Dict, List, Tuple
 
 from app.services.bookmark_import import Bookmark, BookmarksFile, read_bookmarks
 from app.services.input_errors import InputRejected
+from app.services.storage_limits import require_room_for_notes
 from app.services.note_store import store as note_store
 from app.services.obsidian_import.notes import (
     SOURCE_TAG_FORMAT, folder_tag_of_names, import_folder_prefix, source_tag_for, tag_of_name,
@@ -26,7 +27,7 @@ from app.services.obsidian_import.notes import (
 from app.services.obsidian_import.tree import NoteNode
 from app.usecases.base import QueryCommand
 from app.usecases.delete_subtree import apply_restore_records
-from app.usecases.import_obsidian_vault import WrittenRoot, first_root_id, import_folder_exists, is_new_import_folder, root_records
+from app.usecases.import_obsidian_vault import WrittenRoot, first_root_id, is_new_import_folder, root_records
 
 # The source tag's value: `imported:source=bookmarks:at=…`.
 BOOKMARKS_SOURCE = "bookmarks"
@@ -131,6 +132,7 @@ def _written(bookmark: Bookmark, *, plan: _BookmarkPlan, imported_at: datetime) 
     node = NoteNode(
         note_id=str(uuid.uuid4()), content_html=_content(bookmark),
         tags=_tags(bookmark, folder_prefix=plan.folder_prefix, source_tag=plan.source_tag), anchors=(), children=(),
+        is_collapsed=False,
     )
     return WrittenRoot(node=node, created_at=created_at, updated_at=updated_at)
 
@@ -172,14 +174,11 @@ class CmdImportBookmarks(QueryCommand):
 
     file_text: str
     folder_prefix: str
-    add_to_existing: bool
     token: str
     imported_at: datetime
 
     def execute(self) -> Dict[str, object]:
         plan = _plan(file_text=self.file_text, folder_prefix=self.folder_prefix, imported_at=self.imported_at)
-        if import_folder_exists(plan.folder_prefix) and not self.add_to_existing:
-            raise InputRejected(f"{plan.folder_prefix} already exists. Tick Add to it, or choose another name.")
         is_new_folder = is_new_import_folder(plan.folder_prefix)
         earlier = _earlier_bookmarks(plan.folder_prefix).addresses
         bookmarks = tuple(bookmark for bookmark in plan.bookmarks_file.bookmarks if bookmark.address not in earlier)
@@ -190,6 +189,9 @@ class CmdImportBookmarks(QueryCommand):
                 where = "MetaList"
             raise InputRejected(_ALL_ALREADY_THERE.format(folder=where))
         roots = [_written(bookmark, plan=plan, imported_at=self.imported_at) for bookmark in bookmarks]
-        apply_restore_records(root_records(roots), self.token)
+        records = root_records(roots)
+        # Refused whole where the vault has a limit of notes (storage_limits.py).
+        require_room_for_notes(len(records))
+        apply_restore_records(records, self.token)
         return {"status": "success", "noteCount": len(roots), "skippedCount": skipped, "sourceTag": plan.source_tag,
                 "firstRootId": first_root_id(roots), "prefixFolder": plan.folder_prefix, "isNewFolder": is_new_folder}

@@ -1,5 +1,5 @@
 """What the importer can import (PLAN.md, slices 1 and 1c): an Obsidian vault, a plain folder
-of Markdown files from any app, or a folder of any files (folder-import-and-file-previews.md).
+of Markdown files from any app, a Logseq graph, or a folder of any files (folder-import-and-file-previews.md).
 The first two go through the same importer, differing in their source tag, their words and
 whether Obsidian's own line breaks apply; a folder of files has its own (every file a note)."""
 
@@ -37,4 +37,10 @@ FILES = ImportSource(
     key="files", label="Any folder", folder_word="folder", follows_obsidian_line_breaks=False,
     folder_prompt="Choose a folder to import into MetaList",
 )
-IMPORT_SOURCES: Dict[str, ImportSource] = {source.key: source for source in (OBSIDIAN, MARKDOWN, FILES)}
+# A Logseq graph (Markdown files): its pages and journal days, each block a note
+# (logseq_import/; docs/ready-to-build/import-export-launch.md §3).
+LOGSEQ = ImportSource(
+    key="logseq", label="Logseq", folder_word="graph", follows_obsidian_line_breaks=False,
+    folder_prompt="Choose a Logseq graph to import into MetaList",
+)
+IMPORT_SOURCES: Dict[str, ImportSource] = {source.key: source for source in (OBSIDIAN, MARKDOWN, FILES, LOGSEQ)}

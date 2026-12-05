@@ -6,7 +6,7 @@ import re
 import sys
 import time
 from dataclasses import replace
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
@@ -120,8 +120,7 @@ def _snapshot(*, large_tail: bool) -> ScopedSearchSnapshot:
         disclosable_search_query=_descriptor().search_query,
         date_filter=None, file_filter=None,
         preparation_ms=0.0, text_extraction=TextExtractionMeter.start(),
-        selected_note=NO_SELECTED_NOTE,
-    )
+        selected_note=NO_SELECTED_NOTE, warns_above_bytes=0)
 
 
 # How long a batch waits for the one it finishes after; longer means it never will.
@@ -453,8 +452,7 @@ def _summary_snapshot(root_count: int) -> ScopedSearchSnapshot:
         disclosable_search_query=_descriptor().search_query,
         date_filter=None, file_filter=None,
         preparation_ms=0.0, text_extraction=TextExtractionMeter.start(),
-        selected_note=NO_SELECTED_NOTE,
-    )
+        selected_note=NO_SELECTED_NOTE, warns_above_bytes=0)
 
 
 def _multi_batch_summary_snapshot() -> ScopedSearchSnapshot:
@@ -502,7 +500,11 @@ def test_a_summary_reaches_its_final_answer_with_every_provider(provider_label: 
     assert inference.final_messages, "the final answer was asked for"
 
 
-def test_summary_progress_is_a_percentage_starting_above_zero() -> None:
+def test_summary_progress_is_a_percentage_starting_above_zero(monkeypatch) -> None:
+    # The bar also creeps with the clock (advanced_progress_percent), so on a busy machine its
+    # first value read 5.2 (2026-12-02). The clock stands still here: the values are the
+    # estimate's alone. The tests below let it run.
+    monkeypatch.setattr(runtime_module, "time", SimpleNamespace(perf_counter=lambda: 0.0))
     inference = _FakeInference()
 
     events = _summary_events(
@@ -971,8 +973,7 @@ def _structural_root_summary_snapshot(root_count: int) -> ScopedSearchSnapshot:
         disclosable_search_query=_descriptor().search_query,
         date_filter=None, file_filter=None,
         preparation_ms=0.0, text_extraction=TextExtractionMeter.start(),
-        selected_note=NO_SELECTED_NOTE,
-    )
+        selected_note=NO_SELECTED_NOTE, warns_above_bytes=0)
 
 
 def test_staged_summary_asks_once_to_correct_structural_placeholder_citations() -> None:

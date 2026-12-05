@@ -1,8 +1,10 @@
 # First: the launch clock starts before every other import (app/launch_clock.py).
 from app.launch_clock import seconds_since_launch
+from functools import partial
 import uvicorn
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 import logging
 import errno
 import os
@@ -19,11 +21,14 @@ from pathlib import Path
 from socketserver import TCPServer
 
 from app.https_proxy import BoundedProxyServer, make_proxy_handler
+from app.security.trusted_proxies import TrustedProxies, is_trusted_proxy
 from app.server_runtime import apply_main_cli_args_to_environ
+from app.server_runtime import https_listener_trusted_proxies
+from app.server_runtime import plain_listener_forwarded_allow_ips
+from app.server_runtime import plain_listener_host
 from app.server_runtime import CHOSEN_BIND_HOST_ENV_NAME
-from app.server_runtime import detect_network_ip
 from app.server_runtime import ensure_default_tls_pair
-from app.server_runtime import load_namespace_network_sharing
+from app.server_runtime import is_vault_shared_on_network
 from app.server_runtime import MainCliArgs
 from app.server_runtime import prepare_database_runtime_path
 from app.server_runtime import refuse_retired_host_setting
@@ -31,8 +36,10 @@ from app.server_runtime import resolve_backend_connect_host
 from app.server_runtime import resolve_database_runtime_config
 from app.server_runtime import resolve_local_browser_host
 from app.server_runtime import resolve_main_server_config
+from app.server_runtime import resolve_namespace_directory
 from app.server_runtime import resolve_namespaces_directory
 from app.server_runtime import resolve_vault_bind_host
+from app.server_runtime import LOOPBACK_BIND_HOST
 from app.server_runtime import resolve_test_mode
 from app.server_runtime import save_namespace_launch_profile
 from app.db.live_recovery import recover_pending_namespaces
@@ -42,6 +49,10 @@ from app.startup_console import make_startup_console
 from app.startup_console import print_audit_namespaces
 from app.startup_console import print_check_passed
 from app.startup_console import print_environment
+from app.deployment_profile import HOSTED_DEPLOYMENT, PERSONAL_DEPLOYMENT, SELF_HOSTED_DEPLOYMENT, resolve_deployment_profile
+from app.services.key_exchange_status import key_exchange_status, listener_uses_post_quantum, shared_vault_warning
+from app.security.own_addresses import multicast_dns_name
+from app.security.setup_code import pending_setup_code, setup_code_announcement
 from app.startup_console import print_namespace_table
 from app.startup_console import print_ready_in
 from app.startup_console import print_report
@@ -61,6 +72,8 @@ from app.services.exception_capture import CapturedExceptionContext
 from app.services.namespace_switcher import build_namespace_catalog
 from app.services.namespace_switcher import NamespaceOpenResult
 from app.services.namespace_switcher import ORCHESTRATED_CHILD_ENV_NAME
+from app.db.upgrade_snapshot import EXIT_UPGRADE_NEEDS_SNAPSHOT, UpgradeNeedsSnapshot
+from app.services.hosted_snapshot import drain_seconds, snapshot_before_upgrade
 from app.db.version import (
     EXIT_VAULT_NEEDS_NEWER_METALIST, VaultNeedsNewerMetaList,
 )
@@ -106,6 +119,9 @@ _EXPLICIT_NAMESPACE_LAUNCH_ENV_NAMES = (
     "METALIST_PORT",
     "METALIST_HTTPS_PORT",
 )
+_FORWARDED_FOR = "x-forwarded-for"
+_FORWARDED_PROTO = "x-forwarded-proto"
+_HTTPS_SCHEME = "https"
 _HTTPS_PROXY_STRIPPED_REQUEST_HEADERS = frozenset(
     {
         "connection",
@@ -152,7 +168,10 @@ def _run_startup_sanity_gates(*, repo_root: Path) -> None:
         environ=os.environ,
     )
     console = make_startup_console(environ=os.environ)
-    print_environment(console, version=__version__, environment=startup_environment)
+    print_environment(
+        console, version=__version__, environment=startup_environment,
+        deployment=resolve_deployment_profile(environ=os.environ),
+    )
     if startup_environment != DEVELOPMENT_ENVIRONMENT:
         return
 
@@ -349,22 +368,22 @@ def _prompt_for_missing_namespace_launch_profile(*, entry: dict[str, object]) ->
     )
 
 
-def _save_missing_default_namespace_launch_profile(*, entry: dict[str, object]) -> None:
+def _save_suggested_launch_profile(*, entry: dict[str, object]) -> None:
     namespace = entry["namespace"]
-    if namespace != "default":
-        raise RuntimeError(f"Expected default namespace entry, got: {namespace!r}")
+    if not isinstance(namespace, str) or namespace == "":
+        raise RuntimeError("Namespace catalog entry missing namespace")
     raw_profile = entry["default_profile"]
     if not isinstance(raw_profile, dict):
-        raise RuntimeError("Namespace default missing default profile")
+        raise RuntimeError(f"Namespace {namespace} missing default profile")
     port = raw_profile["port"]
     https_port = raw_profile["https_port"]
     if not isinstance(port, int):
-        raise RuntimeError("Namespace default missing suggested HTTP port")
+        raise RuntimeError(f"Namespace {namespace} missing suggested HTTP port")
     if https_port is not None and not isinstance(https_port, int):
-        raise RuntimeError("Namespace default has invalid suggested HTTPS port")
-    print("Vault default has no saved launch profile. Saving suggested default ports.")
+        raise RuntimeError(f"Namespace {namespace} has invalid suggested HTTPS port")
+    print(f"Vault {namespace} has no saved launch profile. Saving suggested default ports.")
     save_namespace_launch_profile(
-        namespace="default",
+        namespace=namespace,
         port=port,
         https_port=https_port,
         mcp_port=None,
@@ -389,8 +408,10 @@ def _prompt_for_missing_namespace_launch_profiles(*, environ: dict[str, str]) ->
         if missing_entry is None:
             return
         raw_namespace = missing_entry["namespace"]
-        if raw_namespace == "default":
-            _save_missing_default_namespace_launch_profile(entry=missing_entry)
+        # A server outside `personal` may have no terminal (systemd, Docker): it never asks, it
+        # saves the suggested ports (deployment-profiles.md §3 item 4), as for `default` anywhere.
+        if raw_namespace == "default" or resolve_deployment_profile(environ=environ) != PERSONAL_DEPLOYMENT:
+            _save_suggested_launch_profile(entry=missing_entry)
             continue
         _prompt_for_missing_namespace_launch_profile(entry=missing_entry)
 
@@ -428,8 +449,9 @@ def _print_namespace_bootstrap_results(
 ) -> None:
     main_server_config = resolve_main_server_config(environ=environ)
     browser_host = resolve_local_browser_host(host=main_server_config.host)
-    # Where other devices open a shared vault: it changes when the router hands out a new address.
-    network_ip = detect_network_ip(environ=environ)
+    # Where other devices open a shared vault: the computer's .local name, which the certificate
+    # names and which stays the same when the router hands out a new address.
+    network_name = multicast_dns_name()
     rows = []
     for result in launch_results:
         port = result.saved_profile.port
@@ -439,12 +461,26 @@ def _print_namespace_bootstrap_results(
             result.action,
             vault_urls(
                 local_host=browser_host, port=port, https_port=result.saved_profile.https_port,
-                is_shared=load_namespace_network_sharing(namespace=result.namespace), network_ip=network_ip,
+                is_shared=is_vault_shared_on_network(environ=environ, namespace=result.namespace), network_name=network_name,
             ),
         ))
     console = make_startup_console(environ=os.environ)
     print_namespace_table(console, rows=rows)
+    _print_waiting_setup_codes(environ=environ, namespaces=[result.namespace for result in launch_results])
     print_ready_in(console, seconds=seconds_since_launch())
+
+
+def _print_waiting_setup_codes(*, environ: Mapping[str, str], namespaces: list[str]) -> None:
+    """On a person's own server a vault without a password is given one only with its setup code
+    (app/security/setup_code.py). Each vault's server wrote its code when it started, into its
+    log; here it is printed where whoever started MetaList reads it."""
+    if resolve_deployment_profile(environ=environ) != SELF_HOSTED_DEPLOYMENT:
+        return
+    for namespace in namespaces:
+        vault_folder = resolve_namespace_directory(namespace=namespace)
+        code = pending_setup_code(vault_folder)
+        if code is not None:
+            print(setup_code_announcement(vault_folder=vault_folder, code=code), flush=True)
 
 
 def _read_process_state(*, pid: int) -> str | None:
@@ -616,6 +652,9 @@ def _run_main_listener(
         access_log=False,
         # uvicorn's own handlers would print its records as they are: they reach the safe log instead.
         log_config=None,
+        # Asked to stop, uvicorn takes no new request and waits for the ones running: on the hosted
+        # service only so long, so the last snapshot is taken before the container is killed.
+        timeout_graceful_shutdown=drain_seconds(environ=os.environ),
     )
 
 
@@ -623,22 +662,36 @@ def _build_https_proxy_forward_headers(
     *,
     incoming_headers: Iterable[tuple[str, str]],
     client_ip: str,
+    trusted_proxies: TrustedProxies,
 ) -> dict[str, str]:
+    """The request's headers as the plain listener gets them. What the caller says about where
+    the request came from is dropped and written anew, naming the caller. A trusted proxy
+    (app/security/trusted_proxies.py) is believed about the client before it: its
+    X-Forwarded-For is kept, with the proxy's own address added after it, and its
+    X-Forwarded-Proto is kept. So the web server, reading from the right past every trusted
+    address, finds the real client."""
     if not isinstance(client_ip, str) or client_ip.strip() == "":
         raise TypeError("client_ip must be a non-empty string")
 
+    is_trusted = is_trusted_proxy(trusted_proxies, client_ip)
     forwarded_headers: dict[str, str] = {}
+    clients_before: list[str] = []
+    scheme = _HTTPS_SCHEME
     for key, value in incoming_headers:
         if not isinstance(key, str) or key.strip() == "":
             raise TypeError("Incoming proxy header names must be non-empty strings")
         if not isinstance(value, str):
             raise TypeError("Incoming proxy header values must be strings")
+        if is_trusted and key.casefold() == _FORWARDED_FOR and value.strip() != "":
+            clients_before.append(value.strip())
+        if is_trusted and key.casefold() == _FORWARDED_PROTO and value.strip() != "":
+            scheme = value.strip()
         if key.casefold() in _HTTPS_PROXY_STRIPPED_REQUEST_HEADERS:
             continue
         forwarded_headers[key] = value
 
-    forwarded_headers["X-Forwarded-For"] = client_ip
-    forwarded_headers["X-Forwarded-Proto"] = "https"
+    forwarded_headers["X-Forwarded-For"] = ", ".join([*clients_before, client_ip])
+    forwarded_headers["X-Forwarded-Proto"] = scheme
     return forwarded_headers
 
 
@@ -661,6 +714,16 @@ def _bind_https_proxy_server(*, host: str, https_port: int, handler_class):
         time.sleep(_WAIT_POLL_INTERVAL_SECONDS)
 
 
+def _say_when_a_shared_vault_cannot_use_post_quantum(*, host: str, listener_context: ssl.SSLContext) -> None:
+    """One line at start when other computers can reach this vault and its listener can't use
+    post-quantum key exchange (post-quantum-key-exchange.md, section 3). Never a refusal. Not for
+    a vault on this computer only, and not on the hosted service, whose proxy ends TLS."""
+    if host == LOOPBACK_BIND_HOST or resolve_deployment_profile(environ=os.environ) == HOSTED_DEPLOYMENT:
+        return
+    if not listener_uses_post_quantum(listener_context):
+        print(shared_vault_warning(key_exchange_status().openssl_version), flush=True)
+
+
 def _start_https_proxy_server(
     *,
     host: str,
@@ -669,10 +732,11 @@ def _start_https_proxy_server(
     backend_port: int,
     ssl_certfile: str,
     ssl_keyfile: str,
+    trusted_proxies: TrustedProxies,
 ) -> None:
     ProxyHandler = make_proxy_handler(
         backend_host=backend_host, backend_port=backend_port,
-        forward_headers=_build_https_proxy_forward_headers,
+        forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=trusted_proxies),
     )
 
     _evict_processes_listening_on_port(port=https_port)
@@ -681,6 +745,7 @@ def _start_https_proxy_server(
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certfile=ssl_certfile, keyfile=ssl_keyfile)
     server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    _say_when_a_shared_vault_cannot_use_post_quantum(host=host, listener_context=context)
 
     def _run() -> None:
         server.serve_forever()
@@ -732,13 +797,27 @@ def main(argv: list[str]) -> None:
 def run_refusing_newer_vaults_plainly(run: Callable[[], None]) -> None:
     """Run an entry point (the `metalist` command, `python main.py`, a vault's server). A vault saved
     by a newer MetaList is an expected refusal: its message and its own exit status, which the
-    launcher reports for a vault's server, not a traceback."""
+    launcher reports for a vault's server, not a traceback. So is a hosted vault that would
+    upgrade with no confirmed snapshot of it (upgrade_snapshot.py): the hosted service reads its
+    status."""
     needs_newer_capture = CapturedExceptionContext(VaultNeedsNewerMetaList, boundary='main.py:run_refusing_newer_vaults_plainly:needs_newer_capture')
-    with needs_newer_capture:
+    needs_snapshot_capture = CapturedExceptionContext(UpgradeNeedsSnapshot, boundary='main.py:run_refusing_newer_vaults_plainly:needs_snapshot_capture')
+    with needs_newer_capture, needs_snapshot_capture:
         run()
     if needs_newer_capture.captured_exception is not None:
         print(needs_newer_capture.captured_exception, file=sys.stderr, flush=True)
         raise SystemExit(EXIT_VAULT_NEEDS_NEWER_METALIST)
+    refusal = needs_snapshot_capture.captured_exception
+    if refusal is not None:
+        assert isinstance(refusal, UpgradeNeedsSnapshot)
+        print(refusal, file=sys.stderr, flush=True)
+        # This start writes the snapshot the hosted service waits for (hosted_snapshot.py).
+        if refusal.database_path is not None:
+            snapshot_id = snapshot_before_upgrade(
+                database_path=refusal.database_path, environ=os.environ, now=datetime.now(timezone.utc),
+            )
+            print(f"Snapshot {snapshot_id} in the snapshot area holds the vault as it is.", file=sys.stderr, flush=True)
+        raise SystemExit(EXIT_UPGRADE_NEEDS_SNAPSHOT)
 
 
 def cli() -> None:
@@ -819,6 +898,10 @@ def _run_namespace_server_for_current_env(*, argv: list[str]) -> None:
         f"ssl_certfile={main_server_config.ssl_certfile!r} "
         f"ssl_keyfile={main_server_config.ssl_keyfile!r}"
     )
+    # On the hosted service with a certificate, on this computer alone (plain_listener_host).
+    plain_host = plain_listener_host(
+        environ=os.environ, bind_host=main_server_config.host, https_port=main_server_config.https_port,
+    )
     if main_server_config.https_port is not None:
         assert main_server_config.ssl_certfile is not None
         assert main_server_config.ssl_keyfile is not None
@@ -829,9 +912,10 @@ def _run_namespace_server_for_current_env(*, argv: list[str]) -> None:
             backend_port=main_server_config.port,
             ssl_certfile=main_server_config.ssl_certfile,
             ssl_keyfile=main_server_config.ssl_keyfile,
+            trusted_proxies=https_listener_trusted_proxies(environ=os.environ),
         )
         print(
-            f"MetaList HTTP listener: http://{main_server_config.host}:{main_server_config.port}"
+            f"MetaList HTTP listener: http://{plain_host}:{main_server_config.port}"
         )
     print(
         "MetaList local URL: "
@@ -839,10 +923,12 @@ def _run_namespace_server_for_current_env(*, argv: list[str]) -> None:
     )
     _run_main_listener(
         app_object=metalist_app,
-        host=main_server_config.host,
+        host=plain_host,
         port=main_server_config.port,
         proxy_headers=main_server_config.proxy_headers,
-        forwarded_allow_ips=main_server_config.forwarded_allow_ips,
+        forwarded_allow_ips=plain_listener_forwarded_allow_ips(
+            configured=main_server_config.forwarded_allow_ips, has_https_listener=main_server_config.https_port is not None,
+        ),
         ssl_certfile=None,
         ssl_keyfile=None,
     )

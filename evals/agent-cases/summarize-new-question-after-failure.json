@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "summarize-new-question-after-failure",
   "description": "After a whole-view summary failed, a different summary question starts fresh.",
   "reviewed": true,
@@ -82,7 +82,8 @@
         "tags": "ml",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

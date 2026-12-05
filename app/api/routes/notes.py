@@ -4,12 +4,12 @@ from http import HTTPStatus
 import json
 import urllib.parse
 from collections.abc import Mapping
-from datetime import date, datetime, timezone
-from typing import Annotated, Dict
+from datetime import datetime, timezone
+from typing import Annotated, Dict, TypedDict
 
 import httpx
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
@@ -68,6 +68,7 @@ from app.api.note_requests import (
     ToggleMarkdownTaskRequest,
     UnformatNoteContentRequest,
     ResizeNoteImageRequest,
+    ConvertFileToNoteRequest,
     EditingImageSizesRequest,
     RunShellEndpointRequest,
     MoveNoteEndpointRequest,
@@ -88,7 +89,7 @@ from app.api.note_requests import (
     PasteSiblingEndpointRequest,
     PasteChildEndpointRequest,
 )
-from app.api.transactions import one_step_read_route, read_only_route, serialized_read_route, transactional_route
+from app.api.transactions import one_step_read_route, read_only_route, serialized_read_route, transactional_route, works_in_read_only_vault
 from app.services.sync import touch_client
 from app.services.edit_previews import edit_preview_at_caret, format_preview_html
 from app.services.file_filter_types import list_file_filter_kinds
@@ -121,7 +122,7 @@ from app.usecases.create_sibling import CmdCreateSibling
 from app.services.file_registry import file_registry
 from app.services.file_text_snippets import file_text_snippet
 from app.usecases.create_child import CmdCreateChild
-from app.usecases.update_content import CmdUpdateContent
+from app.usecases.update_content import CmdUpdateContent, note_revision
 from app.usecases.prefetch_link_titles import CmdPrefetchLinkTitles
 from app.services.link_title_retry import (
     link_title_retry_snapshot,
@@ -129,6 +130,7 @@ from app.services.link_title_retry import (
     stop_link_title_retry,
 )
 from app.usecases.add_selected_text_tag import CmdAddSelectedTextTag
+from app.usecases.convert_file_to_note import CmdConvertFileToNote
 from app.usecases.tag_proposals import (
     CmdAcceptTagProposal,
     CmdAddTagProposals,
@@ -196,7 +198,10 @@ from app.services.search_query import parse_search_query
 from app.services.html_export import EXPORT_PURPOSES
 from app.services.html_export import build_notes_export_document
 from app.services.html_export import default_export_title
+from app.services.html_export import exported_choices
 from app.services.html_export import exported_credential_counts
+from app.services.html_export import exported_file_facts
+from app.services.html_export import notes_export_chunks
 from app.services.html_export import build_notes_export_filename
 from app.services.markdown_export.document import LAYOUTS, METADATA_CHOICES, ExportOptions
 from app.services.markdown_export.vault_export import (
@@ -216,9 +221,11 @@ from app.services.selected_text_tag import SelectedTextTagValidationError
 from app.api.request_auth import require_request_auth_token
 from app.security.shell_execution import is_loopback_host
 from app.services.input_errors import InputRejected, ResourceNotFound
+from app.deployment_profile import refuse_servers_own_controls_when_hosted
 from app.services.editing_image_sizes import editing_image_size_factors
 from app.services.memory_breakdown import measure_memory_breakdown
 from app.services.memory_usage import describe_memory_usage
+from app.services.viewer_time import viewer_now, viewer_today
 
 
 
@@ -233,6 +240,7 @@ class LinkTitlePrefetchRequest(BaseModel):
 
 @router.post("/notes/link-titles/prefetch")
 @transactional_route
+@works_in_read_only_vault
 def prefetch_link_titles(request: Request, draft: LinkTitlePrefetchRequest) -> dict[str, str]:
     require_request_auth_token(request)
     return CmdPrefetchLinkTitles(content=draft.content, tags=draft.tags).execute()
@@ -247,6 +255,7 @@ def link_title_retry_progress(request: Request) -> dict[str, object]:
 
 @router.post("/notes/link-titles/retry")
 @transactional_route
+@works_in_read_only_vault
 def start_link_title_retry_route(request: Request) -> dict[str, object]:
     require_request_auth_token(request)
     return start_link_title_retry()
@@ -254,6 +263,7 @@ def start_link_title_retry_route(request: Request) -> dict[str, object]:
 
 @router.post("/notes/link-titles/retry/stop")
 @transactional_route
+@works_in_read_only_vault
 def stop_link_title_retry_route(request: Request) -> dict[str, object]:
     require_request_auth_token(request)
     return stop_link_title_retry()
@@ -366,8 +376,16 @@ def _block_root_prioritization_when_sorted(*, tab_id: object) -> None:
     )
 
 
+def _revision_of_edited(note_id: str | None) -> int | None:
+    """The revision of the note this view edits; None when it edits none in the list."""
+    if note_id is None:
+        return None
+    return note_revision(note_id)
+
+
 @router.post("/notes/view")
 @transactional_route
+@works_in_read_only_vault
 def view_diff(payload: ViewDiffRequest):
     # Strict: require keys, let FastAPI raise if invalid
     client_id = payload["clientId"]
@@ -510,6 +528,8 @@ def view_diff(payload: ViewDiffRequest):
         "rootBandMargin": state.metadata["rootBandMargin"],
         "rootSortKeyBeforeWindow": state.metadata["rootSortKeyBeforeWindow"],
         "editingNoteId": list_editing_note_id,
+        # The edited note's revision, which its saves start from (commit-and-shutdown-protocol.md §3.3).
+        "editingNoteRevision": _revision_of_edited(list_editing_note_id),
         "windowEditingNoteId": window_editing_note_id,
         # Reference pages closed with their deleted notes: the browser takes the tabs again.
         "pagesClosedAtVersion": tab_state_store.pages_closed_at_version(),
@@ -570,6 +590,7 @@ def take_over_editing(payload: TakeOverEditingRequest, view_id: ViewId) -> Dict[
 
 @router.post("/notes/tab-state/search")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_search(payload: UpdateTabSearchRequest, view_id: ViewId) -> Dict[str, object]:
     """The search of a tab is now this, as its view typed or chose it. While another view types
     that search it is refused, said calmly as rejected input (multi-view step 4)."""
@@ -578,6 +599,7 @@ def update_tab_search(payload: UpdateTabSearchRequest, view_id: ViewId) -> Dict[
 
 @router.post("/notes/tab-state/shown")
 @transactional_route
+@works_in_read_only_vault
 def show_tab(payload: ShowTabRequest, view_id: ViewId) -> Dict[str, object]:
     """This view now shows this tab, as it switched to or opened it."""
     return tab_state_store.show_tab(view_id=view_id, tab_id=payload["tabId"])
@@ -585,6 +607,7 @@ def show_tab(payload: ShowTabRequest, view_id: ViewId) -> Dict[str, object]:
 
 @router.post("/notes/tab-state/move")
 @transactional_route
+@works_in_read_only_vault
 def move_tab(payload: MoveTabRequest, view_id: ViewId) -> Dict[str, object]:
     """This tab now sits where the other was, as its view dragged it."""
     return tab_state_store.move_tab(view_id=view_id, tab_id=payload["tabId"], to_tab_id=payload["toTabId"])
@@ -592,6 +615,7 @@ def move_tab(payload: MoveTabRequest, view_id: ViewId) -> Dict[str, object]:
 
 @router.post("/notes/tab-state/reference-page")
 @transactional_route
+@works_in_read_only_vault
 def set_reference_page(payload: SetReferencePageRequest, view_id: ViewId) -> Dict[str, object]:
     """This tab of the view is a reference page showing this, opened from that tab."""
     return tab_state_store.set_reference_page(
@@ -603,6 +627,7 @@ def set_reference_page(payload: SetReferencePageRequest, view_id: ViewId) -> Dic
 
 @router.post("/notes/tab-state/scroll")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_scroll(payload: UpdateTabScrollRequest, view_id: ViewId) -> Dict[str, object]:
     """This view's scroll in a tab is now this, as it scrolled there."""
     scroll: Dict[str, object] = {"scrollY": payload["scrollY"], "anchorRootId": payload["anchorRootId"], "scrollAnchor": payload["scrollAnchor"]}
@@ -613,6 +638,7 @@ def update_tab_scroll(payload: UpdateTabScrollRequest, view_id: ViewId) -> Dict[
 
 @router.post("/notes/tab-state/sort-mode")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_sort_mode(payload: UpdateTabSortModeRequest, view_id: ViewId) -> Dict[str, object]:
     if "tabId" not in payload:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="tabId is required")
@@ -640,6 +666,7 @@ def update_tab_sort_mode(payload: UpdateTabSortModeRequest, view_id: ViewId) -> 
 
 @router.post("/notes/tab-state/date-filter")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_date_filter(payload: UpdateTabDateFilterRequest, view_id: ViewId) -> Dict[str, object]:
     """Set or clear a tab's date range filter (root_date_filter.py). A range that is
     not one (its start after its end, say) is answered as rejected input."""
@@ -657,6 +684,7 @@ def update_tab_date_filter(payload: UpdateTabDateFilterRequest, view_id: ViewId)
 
 @router.post("/notes/tab-state/file-filter")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_file_filter(payload: UpdateTabFileFilterRequest, view_id: ViewId) -> Dict[str, object]:
     """Set or clear a tab's Files filter (file_kinds.py)."""
     file_filter: str | None = None
@@ -670,6 +698,7 @@ def update_tab_file_filter(payload: UpdateTabFileFilterRequest, view_id: ViewId)
 
 @router.post("/notes/tab-state/untagged-view")
 @transactional_route
+@works_in_read_only_vault
 def update_tab_untagged_view(payload: UpdateTabUntaggedViewRequest, view_id: ViewId) -> Dict[str, object]:
     """Show a tab's untagged notes, or its search again."""
     response = tab_state_store.set_untagged_view(view_id=view_id, tab_id=payload["tabId"], is_untagged_view=payload["isUntaggedView"])
@@ -680,6 +709,7 @@ def update_tab_untagged_view(payload: UpdateTabUntaggedViewRequest, view_id: Vie
 
 @router.post("/notes/tab-state/search-context-for-search")
 @transactional_route
+@works_in_read_only_vault
 def search_context_for_search(payload: SearchContextForSearchRequest, view_id: ViewId) -> Dict[str, object]:
     """The search context a search link switches to: the one with the same terms, else none
     (found false), and the browser opens a new one (docs/design/search-links.md §3)."""
@@ -689,6 +719,7 @@ def search_context_for_search(payload: SearchContextForSearchRequest, view_id: V
 
 @router.post("/notes/tab-state/new-tab")
 @transactional_route
+@works_in_read_only_vault
 def create_new_tab(payload: CreateNewTabRequest, view_id: ViewId) -> Dict[str, object]:
     if "copyFromTabId" not in payload:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="copyFromTabId is required")
@@ -715,6 +746,7 @@ def create_new_tab(payload: CreateNewTabRequest, view_id: ViewId) -> Dict[str, o
 
 @router.post("/notes/tab-state/delete-tab")
 @transactional_route
+@works_in_read_only_vault
 def delete_tab(payload: DeleteTabRequest, view_id: ViewId) -> Dict[str, object]:
     if "tabId" not in payload:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="tabId is required")
@@ -849,6 +881,7 @@ def _property_suggestions_response(suggestions: list[PropertySuggestion], *, per
 
 @router.post("/notes/prioritize-tag-suggestions")
 @transactional_route
+@works_in_read_only_vault
 def prioritize_tag_suggestions(payload: PrioritizeTagSuggestionsRequest) -> Dict[str, object]:
     query = payload["query"]
     search_query = payload["search_query"]
@@ -871,6 +904,7 @@ def prioritize_tag_suggestions(payload: PrioritizeTagSuggestionsRequest) -> Dict
 
 @router.post("/notes/tag-interactions")
 @transactional_route
+@works_in_read_only_vault
 def tag_interactions(request: Request, payload: TagInteractionsRequest) -> Dict[str, object]:
     token = _require_bearer_token(request)
     note_id = payload["noteId"]
@@ -891,6 +925,7 @@ def tag_interactions(request: Request, payload: TagInteractionsRequest) -> Dict[
 
 @router.post("/notes/tag-interactions/search-suggestion")
 @transactional_route
+@works_in_read_only_vault
 def search_suggestion_interaction(request: Request, payload: SearchSuggestionInteractionRequest) -> Dict[str, object]:
     token = _require_bearer_token(request)
     tag = payload["tag"]
@@ -906,6 +941,7 @@ def search_suggestion_interaction(request: Request, payload: SearchSuggestionInt
 
 @router.post("/notes/tag-interactions/tab-selection")
 @transactional_route
+@works_in_read_only_vault
 def tab_search_interaction(request: Request, payload: TabSearchInteractionRequest) -> Dict[str, object]:
     token = _require_bearer_token(request)
     search_query = payload["searchQuery"]
@@ -928,6 +964,7 @@ def get_tag_interactions(request: Request) -> Dict[str, object]:
 
 @router.get("/notes/file-filter-kinds")
 @transactional_route
+@works_in_read_only_vault
 def file_filter_kinds() -> Dict[str, object]:
     """The kinds the Notes with Files menu lists, asked each time the menu opens."""
     return {"kinds": list_file_filter_kinds()}
@@ -943,6 +980,7 @@ def get_memory_usage(request: Request) -> Dict[str, object]:
 
 @router.post("/notes/find")
 @transactional_route
+@works_in_read_only_vault
 def find_in_list(payload: FindInListRequest) -> Dict[str, object]:
     """One step of find through the list a tab shows (docs/ui/find.md): the notes the
     text occurs in, in list order, from a root position forward or before it backward."""
@@ -979,6 +1017,7 @@ def find_in_list(payload: FindInListRequest) -> Dict[str, object]:
 
 @router.post("/notes/find/file-snippet")
 @transactional_route
+@works_in_read_only_vault
 def find_file_snippet(payload: FindFileSnippetRequest) -> Dict[str, object]:
     """The snippet find shows under a file's card when it stops on the file: a line of its
     text around the first place the find text is (docs/ui/find.md). Empty when it isn't there."""
@@ -989,7 +1028,8 @@ def find_file_snippet(payload: FindFileSnippetRequest) -> Dict[str, object]:
     return {"snippet": file_text_snippet(payload["fileId"], (payload["text"],))}
 
 
-@router.get("/notes/memory-usage/breakdown")
+# Not on the hosted service: it holds every write for seconds (deployment-profiles.md §4).
+@router.get("/notes/memory-usage/breakdown", dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @serialized_read_route
 def get_memory_breakdown(request: Request) -> Dict[str, object]:
     """What holds the server's memory, part by part (sizes only, never content). It takes
@@ -1000,6 +1040,7 @@ def get_memory_breakdown(request: Request) -> Dict[str, object]:
 
 @router.delete("/notes/tag-interactions")
 @transactional_route
+@works_in_read_only_vault
 def delete_tag_interactions(request: Request) -> Dict[str, object]:
     token = _require_bearer_token(request)
     deleted_count = reset_search_history(token=token)
@@ -1008,6 +1049,7 @@ def delete_tag_interactions(request: Request) -> Dict[str, object]:
 
 @router.post("/notes/dictation-paste")
 @transactional_route
+@works_in_read_only_vault
 def dictation_paste(payload: DictationPasteRequest) -> Dict[str, object]:
     """Read-only: the cleaned-up text to insert for a paste (docs/ui/dictation-paste.md)."""
     text = clean_dictated_paste(
@@ -1024,6 +1066,7 @@ def dictation_paste(payload: DictationPasteRequest) -> Dict[str, object]:
 
 @router.post("/notes/reference-suggestions")
 @transactional_route
+@works_in_read_only_vault
 def reference_suggestions(request: Request, payload: ReferenceSuggestionsRequest) -> Dict[str, object]:
     """Notes to reference, for the list `[[` opens in a note (docs/ui/references.md)."""
     token = _require_bearer_token(request)
@@ -1059,6 +1102,7 @@ def reference_suggestions(request: Request, payload: ReferenceSuggestionsRequest
 
 @router.post("/notes/reference-lines")
 @transactional_route
+@works_in_read_only_vault
 def reference_lines(request: Request, payload: ReferenceLinesRequest) -> Dict[str, object]:
     """The lines of a note, for the list `[[` opens once a `#` is typed (docs/ui/references.md,
     "Links to a place in a note"): the note is the one the text before the `#` names, its id or
@@ -1095,6 +1139,7 @@ def reference_lines(request: Request, payload: ReferenceLinesRequest) -> Dict[st
 
 @router.post("/notes/tag-suggestions")
 @transactional_route
+@works_in_read_only_vault
 def tag_suggestions(payload: TagSuggestionsRequest) -> Dict[str, object]:
     note_id = payload["note_id"]
     anchors = payload["anchors"]
@@ -1154,6 +1199,7 @@ def tag_suggestions(payload: TagSuggestionsRequest) -> Dict[str, object]:
 
 @router.post("/notes/tag-details")
 @transactional_route
+@works_in_read_only_vault
 def tag_details(payload: TagDetailsRequest) -> Dict[str, object]:
     """About a tag in a note's tag bar, shown when it is right-clicked (docs/ui/tag-bar.md)."""
     note_id = payload["note_id"]
@@ -1178,6 +1224,7 @@ def edit_preview(payload: EditPreviewRequest) -> Dict[str, object]:
 
 @router.post("/notes/format-preview")
 @transactional_route
+@works_in_read_only_vault
 def format_preview(payload: FormatPreviewRequest) -> Dict[str, object]:
     """Read-only: pasted text drawn in the format the "Apply as …" card offers (docs/ui/content-formatting.md)."""
     return {"html": format_preview_html(text=payload["text"], tags=payload["tags_text"])}
@@ -1185,6 +1232,7 @@ def format_preview(payload: FormatPreviewRequest) -> Dict[str, object]:
 
 @router.post("/notes/search-tag-details")
 @transactional_route
+@works_in_read_only_vault
 def search_tag_details(request: Request, payload: SearchTagDetailsRequest) -> Dict[str, object]:
     """About a tag in the search box, shown when it is right-clicked (docs/ui/controls.md)."""
     window_days = tuple(payload["windowDays"])
@@ -1201,8 +1249,11 @@ def search_tag_details(request: Request, payload: SearchTagDetailsRequest) -> Di
 @serialized_read_route
 def export_summary(request: Request) -> Dict[str, object]:
     """What an export or print of a note (with its children) or of the view holds,
-    for its dialog: the title it starts with, and how many passwords and usernames it shows."""
-    _require_bearer_token(request)
+    for its dialog: the title it starts with, how many passwords and usernames it shows, the files
+    a download would carry, whether a note going out has a tag of its own, and how many notes its
+    links go to that are not in it. `with_linked_notes` says the same of the page with those notes
+    included (docs/ui/controls.md, "Linked notes in an HTML export")."""
+    token = _require_bearer_token(request)
     search_query = _required_query_param(request, "search_query")
     tab_id = _required_query_param(request, "tab_id")
     is_untagged_view = _required_query_param(request, "is_untagged_view")
@@ -1214,18 +1265,50 @@ def export_summary(request: Request) -> Dict[str, object]:
     normalized_search = search_query
     if normalized_search == "":
         normalized_search = None
-    counts = exported_credential_counts(
-        search=normalized_search, sort_mode=_resolve_tab_sort_mode(tab_id),
-        date_filter=_resolve_tab_date_filter(tab_id),
-        file_filter=_resolve_tab_file_filter(tab_id),
-        is_untagged_view=is_untagged_view == "true", root_note_id=note_id,
-    )
+    scope: _ExportScope = {
+        "search": normalized_search, "sort_mode": _resolve_tab_sort_mode(tab_id),
+        "date_filter": _resolve_tab_date_filter(tab_id), "file_filter": _resolve_tab_file_filter(tab_id),
+        "is_untagged_view": is_untagged_view == "true", "root_note_id": note_id,
+    }
+    choices = exported_choices(**scope)
+    held = _export_holdings(scope=scope, token=token, include_linked_notes=False, has_own_tags=choices.has_own_tags)
+    with_linked_notes = held
+    if choices.linked_note_count > 0:
+        with_linked_notes = _export_holdings(
+            scope=scope, token=token, include_linked_notes=True, has_own_tags=choices.has_own_tags_with_linked_notes,
+        )
     return {
         "title": default_export_title(
             search=search_query, is_untagged_view=is_untagged_view == "true", root_note_id=note_id,
         ),
+        **held,
+        "linked_note_count": choices.linked_note_count,
+        "with_linked_notes": with_linked_notes,
+    }
+
+
+class _ExportScope(TypedDict):
+    """What is exported: the view as its tab shows it, or one note with the notes under it."""
+
+    search: str | None
+    sort_mode: str
+    date_filter: RootDateFilter | None
+    file_filter: str | None
+    is_untagged_view: bool
+    root_note_id: str | None
+
+
+def _export_holdings(*, scope: _ExportScope, token: str, include_linked_notes: bool, has_own_tags: bool) -> Dict[str, object]:
+    """What an export holds that its dialog offers a choice about: its passwords and usernames,
+    the files a download would carry inside its page, and whether a note has a tag of its own."""
+    counts = exported_credential_counts(**scope, include_linked_notes=include_linked_notes)
+    files = exported_file_facts(**scope, token=token, include_linked_notes=include_linked_notes)
+    return {
         "password_count": counts.passwords,
         "username_count": counts.usernames,
+        "file_count": files.file_count,
+        "file_bytes": files.file_bytes,
+        "has_own_tags": has_own_tags,
     }
 
 
@@ -1278,6 +1361,45 @@ def export_notes_html(request: Request) -> Response:
     else:
         _require_note_present(editing_note_id, context="notes.export-html")
 
+    # A download carries its files inside the page unless the user left them out; a print has none.
+    include_files = _required_query_param(request, "include_files")
+    if include_files not in {"true", "false"}:
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="include_files query parameter must be 'true' or 'false'")
+    if include_files == "true" and purpose != "download":
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="include_files is for a download: a print carries no files")
+    # Each note's own tags after its first line; the notes its links go to, at the end.
+    include_tags = _required_query_param(request, "include_tags")
+    include_linked_notes = _required_query_param(request, "include_linked_notes")
+    if include_tags not in {"true", "false"} or include_linked_notes not in {"true", "false"}:
+        raise HTTPException(
+            status_code=HTTPStatus.BAD_REQUEST, detail="include_tags and include_linked_notes query parameters must be 'true' or 'false'",
+        )
+    filename = build_notes_export_filename(title)
+    headers = {
+        "Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(filename)}",
+        "X-MetaList-Export": "notes-html-v1",
+    }
+    if include_files == "true":
+        # Sent as it is made: the files are read from the store a piece at a time.
+        chunks = notes_export_chunks(
+            search=normalized_search,
+            sort_mode=_resolve_tab_sort_mode(tab_id),
+            date_filter=_resolve_tab_date_filter(tab_id),
+            file_filter=_resolve_tab_file_filter(tab_id),
+            is_untagged_view=is_untagged_view == "true",
+            theme=normalized_theme,
+            stats_style=stats_style,
+            token=token,
+            root_note_id=note_id,
+            purpose=purpose,
+            title=title,
+            include_credentials=include_credentials == "true",
+            editing_note_id=editing_note_id,
+            include_files=True,
+            include_tags=include_tags == "true",
+            include_linked_notes=include_linked_notes == "true",
+        )
+        return StreamingResponse(chunks, media_type="text/html", headers={**headers, "Cache-Control": "no-store"})
     document = build_notes_export_document(
         search=normalized_search,
         sort_mode=_resolve_tab_sort_mode(tab_id),
@@ -1292,17 +1414,10 @@ def export_notes_html(request: Request) -> Response:
         title=title,
         include_credentials=include_credentials == "true",
         editing_note_id=editing_note_id,
+        include_tags=include_tags == "true",
+        include_linked_notes=include_linked_notes == "true",
     )
-    filename = build_notes_export_filename(title)
-    quoted_filename = urllib.parse.quote(filename)
-    return Response(
-        content=document,
-        media_type="text/html",
-        headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quoted_filename}",
-            "X-MetaList-Export": "notes-html-v1",
-        },
-    )
+    return Response(content=document, media_type="text/html", headers=headers)
 
 
 # --- The Markdown export (docs/design/markdown-export.md) --------------------------------------
@@ -1387,7 +1502,7 @@ def export_markdown_preview(request: Request) -> Dict[str, object]:
         focus=_choice_param(request, "focus", PREVIEW_FOCUSES),
         includes_files=_flag_param(request, "includes_files"),
         includes_passwords=_flag_param(request, "includes_passwords"),
-        token=token, exported_at=datetime.now().astimezone(),
+        token=token, exported_at=viewer_now(),
     )
     return {"markdown": markdown}
 
@@ -1406,7 +1521,7 @@ def export_notes_markdown(request: Request) -> StreamingResponse:
         vault_name = ACTIVE_NAMESPACE
     export = build_markdown_export(
         scope=scope, options=_markdown_export_options(request), title=_required_query_param(request, "title"),
-        vault=vault_name, exported_at=datetime.now().astimezone(),
+        vault=vault_name, exported_at=viewer_now(),
         includes_files=_flag_param(request, "includes_files"),
         includes_passwords=_flag_param(request, "includes_passwords"), token=token,
     )
@@ -1457,7 +1572,20 @@ def note_floating_window_editing(note_id: str, editingNoteId: str) -> dict[str, 
     if not is_in_window(window_note_id=note_id, note_id=editingNoteId):
         return {"status": "outside", "structure": [], "notes": {}, "editingNoteId": editingNoteId}
     state = build_window_state(window_note_id=note_id, editing_note_id=editingNoteId)
-    return {"status": "ready", "structure": state.structure, "notes": state.payloads, "editingNoteId": editingNoteId}
+    return {
+        "status": "ready", "structure": state.structure, "notes": state.payloads, "editingNoteId": editingNoteId,
+        # The edited note's revision, which its saves start from (commit-and-shutdown-protocol.md §3.3).
+        "editingNoteRevision": note_revision(editingNoteId),
+    }
+
+
+# A note's revision (commit-and-shutdown-protocol.md §3.3), for a change made without an editor
+# (NotesAPI.saveNoteAtCurrentRevision).
+@router.get("/notes/{note_id}/revision")
+@serialized_read_route
+def note_revision_now(note_id: str) -> dict[str, int]:
+    _require_note_present(note_id, context="notes.revision")
+    return {"revision": note_revision(note_id)}
 
 
 @router.get("/notes/{note_id}/preview")
@@ -1587,6 +1715,8 @@ def save_note(request: Request, note_id: str, body: SaveNoteRequest):
         note_id=note_id,
         content=content,
         tags=tags,
+        base_revision=body["baseRevision"],
+        edit_pass=body["editPass"],
         token=token,
         client_id=client_id,
         undo_context=body["undoContext"],
@@ -1761,7 +1891,7 @@ def replace_password(note_id: str, request: Request, body: ReplacePasswordReques
     _require_note_present(note_id, context="notes.password-replace")
     return CmdReplacePassword(
         note_id=note_id, kind=body["kind"], region_index=body["regionIndex"], fingerprint=body["fingerprint"],
-        password_id=body["passwordId"], new_password=body["newPassword"], on=date.today(), token=_require_bearer_token(request),
+        password_id=body["passwordId"], new_password=body["newPassword"], on=viewer_today(), token=_require_bearer_token(request),
         client_id=body["clientId"], undo_context=body["undoContext"], viewport=_require_viewport(body),
     ).execute()
 
@@ -1933,6 +2063,25 @@ def unformat_note_content(request: Request, note_id: str, body: UnformatNoteCont
     return cmd.execute()
 
 
+@router.post("/notes/{note_id}/convert-file-to-note")
+@transactional_route
+def convert_file_to_note(request: Request, note_id: str, body: ConvertFileToNoteRequest):
+    """A text or Markdown file's card in this note becomes the file's text (Convert to Note)."""
+    viewport = _require_viewport(body)
+    token = _require_bearer_token(request)
+    _require_note_present(note_id, context="notes.convert-file-to-note")
+    cmd = CmdConvertFileToNote(
+        note_id=note_id,
+        file_id=body["fileId"],
+        occurrence_index=body["occurrenceIndex"],
+        token=token,
+        client_id=body["clientId"],
+        undo_context=body["undoContext"],
+        viewport=viewport,
+    )
+    return cmd.execute()
+
+
 @router.post("/notes/{note_id}/resize-image")
 @transactional_route
 def resize_note_image(request: Request, note_id: str, body: ResizeNoteImageRequest):
@@ -2088,6 +2237,7 @@ def outdent_note_endpoint(request: Request, note_id: str, body: OutdentNoteEndpo
 
 @router.post("/notes/{note_id}/collapse")
 @transactional_route
+@works_in_read_only_vault
 def collapse_endpoint(note_id: str, body: CollapseEndpointRequest):
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.collapse")
@@ -2097,6 +2247,7 @@ def collapse_endpoint(note_id: str, body: CollapseEndpointRequest):
 
 @router.post("/notes/{note_id}/expand")
 @transactional_route
+@works_in_read_only_vault
 def expand_endpoint(note_id: str, body: ExpandEndpointRequest):
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.expand")
@@ -2106,6 +2257,7 @@ def expand_endpoint(note_id: str, body: ExpandEndpointRequest):
 
 @router.post("/notes/set-collapsed-bulk")
 @transactional_route
+@works_in_read_only_vault
 def set_collapsed_bulk_endpoint(body: SetCollapsedBulkEndpointRequest):
     viewport = _require_viewport(body)
     note_ids = body["note_ids"]
@@ -2133,6 +2285,7 @@ def set_collapsed_bulk_endpoint(body: SetCollapsedBulkEndpointRequest):
 
 @router.post("/notes/set-collapsed-in-context")
 @transactional_route
+@works_in_read_only_vault
 def set_collapsed_in_context_endpoint(body: SetCollapsedInContextEndpointRequest):
     viewport = _require_viewport(body)
     search_query = body["search_query"]
@@ -2164,6 +2317,7 @@ def set_collapsed_in_context_endpoint(body: SetCollapsedInContextEndpointRequest
 
 @router.post("/notes/{note_id}/set-collapsed-subtree")
 @transactional_route
+@works_in_read_only_vault
 def set_collapsed_subtree_endpoint(note_id: str, body: SetCollapsedSubtreeEndpointRequest):
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.set_collapsed_subtree")
@@ -2273,6 +2427,7 @@ def delete_note(note_id: str, body: DeleteNoteRequest):
 
 @router.post("/notes/{note_id}/copy")
 @transactional_route
+@works_in_read_only_vault
 def copy_note_endpoint(request: Request, note_id: str, body: CopyNoteEndpointRequest):
     token = _require_bearer_token(request)
     result = CmdCopyNote(note_id=note_id, client_id=body["clientId"]).execute()

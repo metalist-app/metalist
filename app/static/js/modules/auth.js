@@ -1,6 +1,10 @@
+import { pagePasswordRequests } from './password-requests.js';
 import { isServerErrorStatus } from './http-status.js';
 import { ApplicationState } from './application-state.js';
-import { HttpRequestError, rethrowUnexpectedError } from './expected-errors.js';
+import { HttpRequestError, UserInputRejected, rethrowUnexpectedError } from './expected-errors.js';
+import { settleResult } from './async-result.js';
+import { pageDeployment, setsFirstPasswordAtSignIn } from './deployment-profile.js';
+import { SETUP_CODE_FIELD_ID, SETUP_CODE_HEADER, setupCodeAsSent } from './setup-code.js';
 import { FloatingMessages } from './floating-messages.js';
 /**
  * Authentication module for handling login/logout and password management
@@ -21,6 +25,8 @@ import { formatElapsedDuration } from './elapsed-time.js';
 import { MS_PER_SECOND } from './time-units.js';
 import { escapeHtml } from './html-escape.js';
 import { beginStartupTiming, enterStartupStage, finishStartupTiming } from './startup-timing.js';
+import { setLoginOverPage, setPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
+import { NO_RUN_KNOWN, hasLostSignInToRestart } from './lost-sign-in.js';
 
 // Matches the 350 ms slide in main.css (.login-view-leaving).
 const LOGIN_SLIDE_MS = 350;
@@ -59,6 +65,12 @@ export const Auth = {
     _isUpgradePending: false,
     // Counts login-screen fades, so a fade's late finish never hides a login screen shown since.
     _loginFadeCount: 0,
+    // The server's run this page signed in under (GET /auth/status, server_run_id); null before.
+    _signedInServerRunId: NO_RUN_KNOWN,
+    // The login screen shows over the page after a server restart (signBackInAfterRestart).
+    _isSigningBackIn: false,
+    // Where the page stood when the login screen came over it: the scroll position and the caret.
+    _pageBeforeSigningBackIn: null,
     
     // The workspace's code: app-start.js and the ~290 modules under it, loaded once. The login
     // page asks for it only after showing its vaults, so the vault list waits for none of it
@@ -132,18 +144,127 @@ export const Auth = {
         console.log('[Auth] Status response received');
 
         if (this.hasPassword) {
+            // Given its password meanwhile (another window): this page signs in like any other.
+            if (this._createsFirstPassword()) this._becomeSignInForm();
             if (!status.authenticated) {
                 this.showLoginModal();
                 return false;
             }
+            this.noteSignedInServerRun(status.server_run_id);
             return true;
+        }
+
+        // On a server a vault has a password before anything of it is shown.
+        if (setsFirstPasswordAtSignIn(pageDeployment())) {
+            if (!this._createsFirstPassword()) {
+                throw new Error('On a server a vault without a password must be served the form that creates one');
+            }
+            this.showLoginModal();
+            return false;
         }
 
         if (!status.authenticated) {
             await this.claimPasswordlessSession();
         }
+        this.noteSignedInServerRun(status.server_run_id);
 
         return true;
+    },
+
+    // Whether the sign-in form is the one that creates the vault's password, on a server: the
+    // server renders it so (index.html, data-first-password), and it becomes the sign-in form after.
+    _createsFirstPassword() {
+        return this._requireElement('login-form').dataset.firstPassword === 'true';
+    },
+
+    _becomeSignInForm() {
+        const password = this._requireElement('login-password');
+        this._requireElement('login-form').dataset.firstPassword = 'false';
+        this._requireElement('login-first-password-note').remove();
+        this._requireElement('login-password-confirm').remove();
+        // Only a person's own server asks for one (index.html).
+        const setupCode = document.getElementById(SETUP_CODE_FIELD_ID);
+        if (setupCode !== null) setupCode.remove();
+        password.value = '';
+        password.placeholder = 'Password';
+        password.setAttribute('aria-label', 'Password');
+        password.autocomplete = 'current-password';
+        this._setLoginSubmitBusy(false);
+    },
+
+    // The server's run this page is signed in under, from a status check that found it signed in.
+    noteSignedInServerRun(runId) {
+        if (typeof runId !== 'string' || runId.length === 0) {
+            throw new Error('Auth.noteSignedInServerRun requires the server run id');
+        }
+        if (this._signedInServerRunId !== runId) this._signedInServerRunId = runId;
+    },
+
+    get isSigningBackIn() {
+        return this._isSigningBackIn;
+    },
+
+    // A status check found this page signed out because the server restarted (lost-sign-in.js).
+    hasLostSignInToRestart(status) {
+        return hasLostSignInToRestart({ signedInRunId: this._signedInServerRunId, status });
+    },
+
+    /**
+     * A sign-in lost to a server restart (an update, a crash): the page signs back in where it
+     * stands, and the note being edited keeps its text, sent once signed in (saves that survive a
+     * bad connection, case 4; docs/ui/state-handling.md). Without a password at once; with one,
+     * the login screen shows over the page, which stays as it is underneath. A Lock or a timeout
+     * still sends the page to Session locked (forceLogout).
+     */
+    async signBackInAfterRestart(status) {
+        if (!this.hasLostSignInToRestart(status)) {
+            throw new Error('Auth.signBackInAfterRestart requires a sign-in lost to a restart');
+        }
+        if (this._isSigningBackIn) {
+            throw new Error('The page is already signing back in');
+        }
+        if (this._app === null) {
+            throw new Error('Signing back in requires the running workspace');
+        }
+        console.log('[Auth] The server restarted; signing back in');
+        this._isSigningBackIn = true;
+        setPageFoundSignedOut(true);
+        if (status.has_password !== true) {
+            await this.claimPasswordlessSession().finally(() => {
+                this._isSigningBackIn = false;
+            });
+            this.noteSignedInServerRun(status.server_run_id);
+            setPageFoundSignedOut(false);
+            this._app.resumeAfterSigningBackIn();
+            return;
+        }
+        const selection = window.getSelection();
+        const ranges = [];
+        for (let index = 0; index < selection.rangeCount; index++) ranges.push(selection.getRangeAt(index));
+        this._pageBeforeSigningBackIn = { scrollY: window.scrollY, focused: document.activeElement, ranges };
+        setLoginOverPage(true);
+        this._showLoginScreen();
+    },
+
+    // Signed back in after a restart: the page shows again as it was, and the text is sent.
+    _returnToThePage() {
+        const before = this._pageBeforeSigningBackIn;
+        if (before === null) {
+            throw new Error('Returning to the page requires where it stood');
+        }
+        this.revealMainApp();
+        setLoginOverPage(false);
+        setPageFoundSignedOut(false);
+        window.scrollTo(window.scrollX, before.scrollY);
+        if (before.focused instanceof HTMLElement && before.focused.isConnected) {
+            before.focused.focus({ preventScroll: true });
+        }
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        for (const range of before.ranges) selection.addRange(range);
+        this._pageBeforeSigningBackIn = null;
+        this._isSigningBackIn = false;
+        this._app.resumeAfterSigningBackIn();
     },
 
     async claimPasswordlessSession() {
@@ -425,10 +546,10 @@ export const Auth = {
         // A login that upgrades the database takes longer; say why (PLAN.md case 7).
         this._requireElement('login-note').hidden = !(isBusy && this._isUpgradePending);
         if (isBusy) {
-            button.textContent = 'Checking…';
+            button.textContent = this._createsFirstPassword() ? 'Creating…' : 'Checking…';
             return;
         }
-        button.textContent = 'Log In';
+        button.textContent = this._createsFirstPassword() ? 'Create Password' : 'Log In';
     },
 
     /**
@@ -436,6 +557,11 @@ export const Auth = {
      */
     showLoginModal() {
         this._closeFloatingNotes();
+        this._showLoginScreen();
+    },
+
+    // The login screen, over the page or alone.
+    _showLoginScreen() {
         const loginPage = this._requireElement('login-page');
         const mainApp = this._requireElement('main-app');
         const passwordInput = this._requireElement('login-password');
@@ -653,10 +779,12 @@ export const Auth = {
             throw new Error('This vault has a password already');
         }
         await this.runPasswordChange(async () => {
-            const response = await fetch(CONFIG.API.AUTH.SETTINGS.PASSWORD.CREATE, {
-                method: 'POST',
+            // The password itself, or what this page derived from it (password-requests.js).
+            const request = await pagePasswordRequests().create(password, true);
+            const response = await fetch(request.url, {
+                method: request.method,
                 headers: buildSessionHeaders(true),
-                body: JSON.stringify({ password, keeps_window_logged_in: true }),
+                body: JSON.stringify(request.body),
             });
             const answer = await readPasswordOperationResponse(response);
             if (answer.hydrationRequired !== true) {
@@ -766,6 +894,10 @@ export const Auth = {
      */
     async handleLogin(event) {
         event.preventDefault();
+        if (this._createsFirstPassword()) {
+            await this._createFirstPassword();
+            return;
+        }
 
         const passwordInput = this._requireElement('login-password');
         const password = passwordInput.value;
@@ -780,15 +912,18 @@ export const Auth = {
         this._setLoginSubmitBusy(true);
         beginStartupTiming('checking the password');
 
+        // The password itself, or the vault's key this page derives from it, where the password
+        // must not leave the device (password-requests.js).
+        const request = await pagePasswordRequests().login(password);
         let response;
         try {
-            response = await fetch(CONFIG.API.AUTH.LOGIN, {
-                method: 'POST',
+            response = await fetch(request.url, {
+                method: request.method,
                 headers: {
                     'Content-Type': 'application/json',
                     'X-Metalist-Tab-Id': getRequiredTabId(),
                 },
-                body: JSON.stringify({ password })
+                body: JSON.stringify(request.body)
             });
         } catch (error) {
             rethrowUnexpectedError(error);
@@ -807,21 +942,94 @@ export const Auth = {
             return;
         }
 
-        const responseText = await response.text();
-        let startupPhase = enterStartupStage('reading the login response');
-        try {
-            const data = JSON.parse(responseText);
-
-            if (!data || typeof data !== 'object') {
-                throw new Error('Login response missing body');
-            }
+        await this._openWorkspaceSignedIn(await response.text(), (data) => {
             console.log('[Auth] Login successful');
-
             if (data.hydration_required !== true) {
                 throw new Error('Login response must require the progress flow');
             }
+        });
+    },
+
+    // A vault's first password on a server (hosted: the maintainer, 2026-11-29; a person's own
+    // server: 2026-12-02): typed twice and set through the route this server takes (the key
+    // derived here on the hosted service, the password itself on a person's own server, with
+    // the setup code that server printed). It signs this window in; then the vault opens as
+    // after any sign-in.
+    async _createFirstPassword() {
+        const passwordInput = this._requireElement('login-password');
+        const confirmInput = this._requireElement('login-password-confirm');
+        const password = passwordInput.value;
+        if (!password) {
+            this.showLoginError('Please enter a password');
+            return;
+        }
+        if (confirmInput.value !== password) {
+            this.showLoginError('The two passwords don\'t match.');
+            return;
+        }
+        const headers = { 'Content-Type': 'application/json', 'X-Metalist-Tab-Id': getRequiredTabId() };
+        const setupCodeInput = document.getElementById(SETUP_CODE_FIELD_ID);
+        if (setupCodeInput !== null) {
+            const setupCode = setupCodeAsSent(setupCodeInput.value);
+            if (setupCode === '') {
+                this.showLoginError('Enter the setup code');
+                setupCodeInput.focus();
+                return;
+            }
+            headers[SETUP_CODE_HEADER] = setupCode;
+        }
+        this._clearLoginError();
+        this._setLoginSubmitBusy(true);
+        beginStartupTiming('creating the password');
+        // The page itself refuses a weak password: the server never sees it (password-requests.js).
+        const built = await settleResult(() => pagePasswordRequests().create(password, true));
+        if (!built.ok) {
+            if (!(built.error instanceof UserInputRejected)) throw built.error;
+            this._rejectFirstPassword(built.error.message);
+            return;
+        }
+        const response = await fetch(built.value.url, {
+            method: built.value.method,
+            headers,
+            body: JSON.stringify(built.value.body),
+        });
+        if (!response.ok) {
+            this._rejectFirstPassword(await this._readResponseDetail(response, 'The password could not be created'));
+            return;
+        }
+        this.hasPassword = true;
+        await this._openWorkspaceSignedIn(await response.text(), (data) => {
+            if (data.hydrationRequired !== true) {
+                throw new Error('Creating the password did not sign this window in');
+            }
+        });
+        // The form is the sign-in form from here on (a later lock shows it).
+        this._becomeSignInForm();
+    },
+
+    _rejectFirstPassword(message) {
+        this._setLoginSubmitBusy(false);
+        this.showLoginError(message);
+        this._requireElement('login-password').focus();
+    },
+
+    // After the server accepted a sign-in: its answer is read and checked by `checkAnswer`, then
+    // the notes load and the workspace starts, each stage named if it fails.
+    async _openWorkspaceSignedIn(responseText, checkAnswer) {
+        let startupPhase = enterStartupStage('reading the login response');
+        try {
+            const data = JSON.parse(responseText);
+            if (!data || typeof data !== 'object') {
+                throw new Error('Login response missing body');
+            }
+            checkAnswer(data);
             startupPhase = enterStartupStage('hydrating the workspace');
             await this._runHydrationFlow();
+            if (this._isSigningBackIn) {
+                finishStartupTiming();
+                this._returnToThePage();
+                return;
+            }
 
             console.log('[Auth] Login successful, starting the workspace');
             startupPhase = enterStartupStage('loading the workspace code');
@@ -901,10 +1109,47 @@ export const Auth = {
             console.log('[Auth] Session ended by the restore; closing its dialog reloads the page');
             return;
         }
+        setPageFoundSignedOut(true);
+        if (this._isSigningBackIn) {
+            console.log('[Auth] Not signed in while signing back in after a restart');
+            return;
+        }
         if (this._forcingLogout) {
             return;
         }
         this._forcingLogout = true;
+        if (this._signedInServerRunId === NO_RUN_KNOWN) {
+            this._lockPage(message);
+            return;
+        }
+        void this._lockUnlessServerRestarted(message);
+    },
+
+    // A request found this page signed out. Lost to a server restart, the page signs back in
+    // instead of locking. A server that can't be reached fails this check as a lost connection,
+    // which the status check shows, and handles once the server answers.
+    async _lockUnlessServerRestarted(message) {
+        const response = await fetch(CONFIG.API.AUTH.STATUS, { headers: { 'X-Metalist-Tab-Id': getRequiredTabId() } })
+            .finally(() => {
+                this._forcingLogout = false;
+            });
+        if (!response.ok) {
+            this._lockPage(message);
+            return;
+        }
+        const status = await response.json();
+        // The status check found the restart first and is signing the page back in.
+        if (this._isSigningBackIn) return;
+        if (!this.hasLostSignInToRestart(status)) {
+            this._lockPage(message);
+            return;
+        }
+        await this.signBackInAfterRestart(status);
+    },
+
+    _lockPage(message) {
+        // Later answers that the page is signed out find it locking already.
+        if (!this._forcingLogout) this._forcingLogout = true;
         console.warn('[Auth] Forcing logout:', message);
         this.clearSessionState();
 

@@ -40,7 +40,7 @@ async function createNotes(page, spec) {
       ids[name] = note.id;
     }
     for (const [name, html, tags] of spec) {
-      await NotesAPI.saveNote(ids[name], html.replace(/\[\[(\w+)\]\]/g, (_, ref) => `[[${ids[ref]}]]`), tags);
+      await NotesAPI.saveNoteAtCurrentRevision(ids[name], html.replace(/\[\[(\w+)\]\]/g, (_, ref) => `[[${ids[ref]}]]`), tags);
     }
     return ids;
   }, spec);

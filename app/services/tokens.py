@@ -2,16 +2,31 @@
 
 import hashlib
 import secrets
+import string
 from functools import wraps
 from threading import RLock
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
 from app.services.session_timeout_service import get_session_timeout_minutes
 from app.utils.time_units import SECONDS_PER_MINUTE
 
 # Random bytes in each authentication token (256 bits).
 _TOKEN_RANDOM_BYTES = 32
+# Random bytes naming this server process's run (128 bits).
+_RUN_ID_RANDOM_BYTES = 16
+# Set only for the process a restore re-executes: the run it continues (continue_run_after_restore).
+RESTORED_RUN_VARIABLE = "METALIST_RUN_CONTINUED_AFTER_RESTORE"
+
+
+def environ_for_restart(*, environ: Mapping[str, str], keeps_run: str | None) -> dict[str, str]:
+    """The environment a re-executed server starts with: a restore's keeps the run it ends
+    (keeps_run), so the views it signs out go to Session locked as after a Lock, rather than
+    signing back in and sending text typed before the restore; any other restart starts a new run."""
+    restarted = {name: value for name, value in environ.items() if name != RESTORED_RUN_VARIABLE}
+    if keeps_run is not None:
+        restarted[RESTORED_RUN_VARIABLE] = keeps_run
+    return restarted
 
 
 def _synchronized(method):
@@ -32,6 +47,11 @@ class TokenService:
         # In-memory storage: {token_hash: {client_info, expires_at, created_at}}
         self._lock = RLock()
         self.tokens: Dict[str, Dict[str, Any]] = {}
+        # This server process's run: its sign-ins end with it. A view whose sign-in the server no
+        # longer knows tells by it whether the server restarted (the view signs back in and keeps
+        # its unsent text) or the sign-in was ended, by a Lock or a timeout (Session locked).
+        # Unchanged by reset(), which ends sign-ins without a restart.
+        self.run_id = secrets.token_hex(_RUN_ID_RANDOM_BYTES)
 
     def _hash_token(self, token: str) -> str:
         """Hash a token for storage.
@@ -47,6 +67,16 @@ class TokenService:
     @_synchronized
     def reset(self) -> None:
         self.tokens.clear()
+
+    @_synchronized
+    def continue_run_after_restore(self, *, environ: Mapping[str, str]) -> None:
+        """At start: a process a restore re-executed keeps the run the restore ended."""
+        if RESTORED_RUN_VARIABLE not in environ:
+            return
+        continued = environ[RESTORED_RUN_VARIABLE]
+        if len(continued) != len(self.run_id) or any(character not in string.hexdigits for character in continued):
+            raise ValueError(f"{RESTORED_RUN_VARIABLE} must name a server run")
+        self.run_id = continued
 
     def _build_expiry_datetime(self, *, now: datetime) -> datetime | None:
         timeout_minutes = get_session_timeout_minutes()

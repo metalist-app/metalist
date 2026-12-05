@@ -4,12 +4,14 @@ import { downloadEmailAttachment, downloadFileReference } from './file-reference
 import { formatByteSize } from '../../byte-sizes.js';
 import { hydrateRemoteImageProxies } from './remote-image-proxy-service.js';
 import { serverRenderedHtml } from '../../server-rendered-html.js';
+import { convertsToNote } from './file-to-note.js';
 
 // The file viewer (docs/ready-to-build/files-shown-not-copied.md §4; the maintainer, 2026-11-03):
 // a file opened from its card, over MetaList as Zoom Image is, made when opened and never
 // stored. A PDF in the browser's own viewer, from a blob: made of the downloaded file (the
 // page's policy frames blob: only); every other kind as the server draws it, as its note would
-// look. Its bar: the file's name, Download and ×; Esc or a click outside closes it. Cmd+F in
+// look. Its bar: the file's name, Download, Convert to Note (a text or Markdown file opened
+// from its card, §6) and ×; Esc or a click outside closes it. Cmd+F in
 // it is the browser's own find; no key reaches MetaList meanwhile. Every other kind is drawn
 // in a frame of its own: drawn as a note, it is no note of the list's, and in the page the
 // list's handlers for notes took it for one (2026-11-03: moving the pointer off it failed
@@ -53,14 +55,23 @@ export function isFileViewerOpen() {
     return moduleState.overlay !== null;
 }
 
-/** Open fileId in the viewer (closing any viewer open). */
-export async function openFileViewer(fileId) {
+/**
+ * Open fileId in the viewer (closing any viewer open). `convertToNote` turns the card it was
+ * opened from into the file's text, or is null where there is no such card (a gallery tile, a
+ * floating window): a text or Markdown file then has no Convert to Note.
+ */
+export async function openFileViewer(fileId, convertToNote) {
     if (typeof fileId !== 'string' || fileId === '') {
         throw new Error('openFileViewer requires a file id');
     }
+    if (convertToNote !== null && typeof convertToNote !== 'function') {
+        throw new Error('openFileViewer requires convertToNote: a function, or null');
+    }
     const view = await FilesAPI.viewFile(fileId);
     closeFileViewer();
-    const overlay = buildOverlay(fileId, view.name);
+    let convert = null;
+    if (convertToNote !== null && convertsToNote(view.name)) convert = convertToNote;
+    const overlay = buildOverlay(fileId, view.name, convert);
     const body = overlay.querySelector('.file-viewer-body');
     if (view.kind === PDF_VIEW) {
         const downloaded = await FilesAPI.downloadFile(fileId);
@@ -94,7 +105,7 @@ export function closeFileViewer() {
     window.removeEventListener('keydown', handleViewerKeyDown, { capture: true });
 }
 
-function buildOverlay(fileId, name) {
+function buildOverlay(fileId, name, convert) {
     const overlay = document.createElement('div');
     overlay.className = 'file-viewer-overlay';
     overlay.setAttribute('role', 'dialog');
@@ -123,7 +134,21 @@ function buildOverlay(fileId, name) {
     close.title = 'Close (Esc)';
     close.textContent = '×';
     close.addEventListener('click', closeFileViewer);
-    bar.append(title, download, close);
+    bar.append(title, download);
+    if (convert !== null) {
+        const toNote = document.createElement('button');
+        toNote.type = 'button';
+        toNote.className = 'file-viewer-convert';
+        toNote.textContent = 'Convert to Note';
+        toNote.title = `Replace this file's card with its text`;
+        // The card goes, so the viewer closes first; the note then shows the text.
+        toNote.addEventListener('click', () => {
+            closeFileViewer();
+            void convert();
+        });
+        bar.append(toNote);
+    }
+    bar.append(close);
     const body = document.createElement('div');
     body.className = 'file-viewer-body';
     panel.append(bar, body);

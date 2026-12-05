@@ -294,6 +294,20 @@ function buildNoteContextItems(context, handlers) {
     if (context.fileCardFileId !== null) {
         items.push(buildRenameFileItem(context.fileCardFileId, onRenameFile));
     }
+    // A text or Markdown file's card: its text takes the card's place, at once
+    // (docs/ready-to-build/files-shown-not-copied.md §6).
+    if (context.fileCardToConvert !== null) {
+        if (typeof handlers.onConvertFileToNote !== 'function') {
+            throw new Error('Note context missing onConvertFileToNote handler');
+        }
+        items.push({
+            id: 'convert-file-to-note',
+            label: 'Convert to Note',
+            icon: 'outline',
+            enabled: true,
+            onSelect: () => handlers.onConvertFileToNote(context.fileCardToConvert),
+        });
+    }
     const imageContext = context.imageContext;
     const isDiagram = imageContext !== null && typeof imageContext === 'object' && imageContext.fileKind === 'excalidraw';
     if (isDiagram) {

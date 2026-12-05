@@ -92,18 +92,18 @@ async function seed(page) {
     for (const note of [...notes].reverse()) {
       const created = await NotesAPI.createNote(null, '');
       ids.unshift(created.id);
-      await NotesAPI.saveNote(created.id, html(note.lines), note.tags);
+      await NotesAPI.saveNoteAtCurrentRevision(created.id, html(note.lines), note.tags);
       if (note.children) {
         for (const child of [...note.children].reverse()) {
           const made = await NotesAPI.createChild(created.id, '');
-          await NotesAPI.saveNote(made.id, html([child]), '');
+          await NotesAPI.saveNoteAtCurrentRevision(made.id, html([child]), '');
         }
       }
       if (note.depth) {
         let parent = created.id;
         for (let level = 1; level <= note.depth; level += 1) {
           const made = await NotesAPI.createChild(parent, '');
-          await NotesAPI.saveNote(made.id, html([`Level ${level}`]), '');
+          await NotesAPI.saveNoteAtCurrentRevision(made.id, html([`Level ${level}`]), '');
           parent = made.id;
         }
       }
@@ -111,7 +111,7 @@ async function seed(page) {
     }
     for (const [index, note] of notes.entries()) {
       const withIds = note.lines.map(line => line.replace(/REF:(\d+)/g, (_, at) => ids[Number(at)]));
-      if (withIds.join() !== note.lines.join()) await NotesAPI.saveNote(ids[index], html(withIds), note.tags);
+      if (withIds.join() !== note.lines.join()) await NotesAPI.saveNoteAtCurrentRevision(ids[index], html(withIds), note.tags);
     }
   }, sampleNotes());
 }

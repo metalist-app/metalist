@@ -32,15 +32,15 @@ async function createTrip(page) {
   return page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const trip = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(trip.id, '<p>Kyoto trip</p><p>Second line of the plan</p>', 'travel');
+    await NotesAPI.saveNoteAtCurrentRevision(trip.id, '<p>Kyoto trip</p><p>Second line of the plan</p>', 'travel');
     const day1 = await NotesAPI.createChild(trip.id, '');
-    await NotesAPI.saveNote(day1.id, '<p>Day one temples</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(day1.id, '<p>Day one temples</p>', '');
     const day2 = await NotesAPI.createSibling(day1.id, '');
-    await NotesAPI.saveNote(day2.id, '<p>Day two ramen</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(day2.id, '<p>Day two ramen</p>', '');
     const wifi = await NotesAPI.createSibling(day2.id, '');
-    await NotesAPI.saveNote(wifi.id, '<p>hunter22</p>', '@password');
+    await NotesAPI.saveNoteAtCurrentRevision(wifi.id, '<p>hunter22</p>', '@password');
     const guest = await NotesAPI.createSibling(wifi.id, '');
-    await NotesAPI.saveNote(guest.id, '<p>kyoto-guest</p>', '@username');
+    await NotesAPI.saveNoteAtCurrentRevision(guest.id, '<p>kyoto-guest</p>', '@username');
     await NotesAPI.setCollapsedSubtree(trip.id, true);
     return {trip: trip.id, day1: day1.id, day2: day2.id, wifi: wifi.id, guest: guest.id};
   });
@@ -49,7 +49,7 @@ async function createTrip(page) {
 async function exportedFileCase(browser, page, ids) {
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
     return blob.text();
   }, ids.trip);
   const file = await browser.newPage();
@@ -127,8 +127,9 @@ function optionsState(page) {
     const frame = document.querySelector('iframe.print-frame');
     const dialog = document.getElementById('export-options-modal');
     const input = document.getElementById('export-title-input');
-    const choice = document.querySelector('#export-options-modal .export-password-toggle');
     const include = document.getElementById('export-passwords-include');
+    // The passwords' own box: other boxes (tags, linked notes, files) may sit above it.
+    const choice = include === null ? null : include.closest('.export-password-toggle');
     const warning = document.querySelector('#export-options-modal .export-password-warning');
     const content = document.querySelector('#export-options-modal .modal-content');
     return {
@@ -561,14 +562,14 @@ async function wrappingCase(browser, page) {
   const created = await page.evaluate(async ({formats, embed}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const root = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(root.id, '<p>Wrapping</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(root.id, '<p>Wrapping</p>', '');
     const ids = [];
     let previous = null;
     for (const [, tags, content] of formats) {
       let note;
       if (previous === null) note = await NotesAPI.createChild(root.id, '');
       else note = await NotesAPI.createSibling(previous, '');
-      await NotesAPI.saveNote(note.id, content === embed ? `<p>![[${ids[0]}]]</p>` : content, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, content === embed ? `<p>![[${ids[0]}]]</p>` : content, tags);
       ids.push(note.id);
       previous = note.id;
     }
@@ -602,7 +603,7 @@ async function wrappingCase(browser, page) {
 
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: true, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: true, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
     return blob.text();
   }, created.root);
   const file = await browser.newPage();
@@ -658,7 +659,7 @@ async function imageBoundsCase(browser, page) {
       if (parent === null) note = await NotesAPI.createNote(null, '');
       else if (previous === null) note = await NotesAPI.createChild(parent, '');
       else note = await NotesAPI.createSibling(previous, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       return note.id;
     };
     const root = await make(null, null, '<p>Images</p>', '');
@@ -698,7 +699,7 @@ async function imageBoundsCase(browser, page) {
 
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
     return blob.text();
   }, created.root);
   const file = await browser.newPage();
@@ -724,24 +725,206 @@ async function imageBoundsCase(browser, page) {
 
 // A holder showing a source whose collapsed child has a child of its own: in
 // the file, the embedded child starts collapsed and its arrow folds it.
+// A link to a note that is in the exported page goes to it: the notes it sits in open, and it
+// comes into sight; a link to a note outside the page stays text (import-export-launch.md §6.7).
+const FILLER_NOTES = 40;
+
+async function linksInThePageCase(browser, page) {
+  const ids = await page.evaluate(async fillers => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const written = async (note, html) => { await NotesAPI.saveNoteAtCurrentRevision(note.id, html, ''); return note.id; };
+    const outside = await written(await NotesAPI.createNote(null, ''), '<p>Outside the export</p>');
+    const root = await written(await NotesAPI.createNote(null, ''), '<p>Linked page</p>');
+    const linker = await NotesAPI.createChild(root, '');
+    for (let index = 0; index < fillers; index += 1) await written(await NotesAPI.createChild(root, ''), `<p>Filler ${index}</p>`);
+    const parent = await written(await NotesAPI.createChild(root, ''), '<p>Folded parent</p>');
+    const target = await written(await NotesAPI.createChild(parent, ''), '<p>The target note</p>');
+    await written(linker, `<p>To the target: [[${target}]]</p><p>And away: [[${outside}]]</p>`);
+    await NotesAPI.setCollapsedBulk([parent], true);
+    return {outside, root, linker: linker.id, parent, target};
+  }, FILLER_NOTES);
+  await reloadApp(page);
+  const htmlText = await page.evaluate(async id => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
+    return blob.text();
+  }, ids.root);
+  const file = await browser.newPage();
+  try {
+    await file.setContent(htmlText, {waitUntil: 'load'});
+    const state = () => file.evaluate(ids => {
+      const links = [...document.querySelectorAll(`#note-${ids.linker} > .note-content:not(.note-content-collapsed) .note-reference-link-static`)];
+      const target = document.getElementById(`note-${ids.target}`).getBoundingClientRect();
+      return {
+        links: links.map(link => ({text: link.textContent.trim(), goes: link.classList.contains('note-reference-link-in-page'),
+          role: link.getAttribute('role'), cursor: getComputedStyle(link).cursor})),
+        parentFolded: document.getElementById(`note-${ids.parent}`).classList.contains('collapsed'),
+        targetInSight: target.height > 0 && target.top >= 0 && target.bottom <= window.innerHeight,
+        scrollY: window.scrollY,
+      };
+    }, ids);
+    const before = await state();
+    assert.deepEqual(before.links, [
+      {text: 'The target note', goes: true, role: 'link', cursor: 'pointer'},
+      {text: 'Outside the export', goes: false, role: null, cursor: 'default'},
+    ], 'a link to a note in the page goes there; one to a note outside it is text');
+    assert.deepEqual([before.parentFolded, before.targetInSight], [true, false], 'the target starts folded away, far down the page');
+    await file.click(`#note-${ids.linker} > .note-content:not(.note-content-collapsed) .note-reference-link-in-page`);
+    const after = await state();
+    assert.deepEqual([after.parentFolded, after.targetInSight], [false, true], 'pressing the link opens the note it is in and brings it into sight');
+    // Already in sight: pressing again moves nothing.
+    const linkAgain = await file.evaluate(ids => {
+      const again = document.createElement('p');
+      again.innerHTML = document.querySelector(`#note-${ids.linker} [data-ref-note-id="${ids.target}"]`).outerHTML;
+      document.querySelector(`#note-${ids.target} > .note-content`).appendChild(again);
+      return true;
+    }, ids);
+    assert.ok(linkAgain);
+    await file.click(`#note-${ids.target} > .note-content .note-reference-link-static`);
+    assert.equal((await state()).scrollY, after.scrollY, 'a note already in sight stays where it is');
+  } finally {
+    await file.close();
+  }
+  await page.evaluate(async ids => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    for (const id of ids) await NotesAPI.deleteNote(id);
+  }, [ids.root, ids.outside]);
+  await reloadApp(page);
+}
+
+// Include Tags and Include N Referenced Notes (docs/ui/controls.md; decided 2026-12-02): a note's own
+// tags follow its first line unless unticked, and the notes the page's links go to follow it
+// under a rule only when ticked; the link then goes there.
+const TAG_FONT_PX = 12;
+
+async function tagsAndLinkedNotesCase(browser, page) {
+  const ids = await page.evaluate(async fillers => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const written = async (note, html, tags) => { await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags); return note.id; };
+    const bank = await written(await NotesAPI.createNote(null, ''), '<p>Bank</p>', '');
+    const hotel = await written(await NotesAPI.createNote(null, ''), `<p>Hotel Granvia</p><p>Paid from [[${bank}]]</p>`, 'lodging');
+    const room = await written(await NotesAPI.createChild(hotel, ''), '<p>Room 12</p>', '');
+    const root = await written(await NotesAPI.createNote(null, ''), `<p>Tagged trip</p><p>Staying at [[${hotel}]]</p>`,
+      'travel jogging:miles=3 @serif');
+    for (let index = 0; index < fillers; index += 1) await written(await NotesAPI.createChild(root, ''), `<p>Filler ${index}</p>`, '');
+    return {bank, hotel, room, root};
+  }, FILLER_NOTES);
+  await reloadApp(page);
+  await catchDownloads(page);
+  const boxes = () => page.evaluate(() => [...document.querySelectorAll('#export-options-modal .export-password-toggle')].map(
+    label => ({id: label.querySelector('input').id, label: label.textContent, checked: label.querySelector('input').checked})));
+  const TAGS_BOX = {id: 'export-tags-include', label: 'Include Tags', checked: true};
+  const exportWith = async ticks => {
+    await page.evaluate(async id => {
+      const {exportNotes} = await import('/static/js/modules/mode-manager/services/export-service.js');
+      const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+      window.exporting = exportNotes(id, CommandPalette.getAiSettings());
+    }, ids.root);
+    await waitForAppFinished(page);
+    const asked = await boxes();
+    for (const id of ticks) await page.click(`#${id}`);
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => window.exporting);
+    await idle(page);
+    return {asked, html: (await caughtDownloads(page)).at(-1)};
+  };
+  const opened = async html => {
+    const file = await browser.newPage();
+    await file.setContent(html, {waitUntil: 'load'});
+    return file;
+  };
+  const read = file => file.evaluate(ids => {
+    const firstLine = document.querySelector(`#note-${ids.root} > .note-content:not(.note-content-collapsed) p`);
+    const tags = firstLine.querySelector('.note-own-tags');
+    const link = document.querySelector(`#note-${ids.root} > .note-content:not(.note-content-collapsed) .note-reference-link-static`);
+    const rule = document.querySelector('.html-export-linked-rule');
+    const heading = document.querySelector('.html-export-linked-heading');
+    const hotel = document.getElementById(`note-${ids.hotel}`);
+    return {
+      firstLine: firstLine.textContent,
+      tags: tags === null ? null : {text: tags.textContent, size: getComputedStyle(tags).fontSize,
+        isMuted: getComputedStyle(tags).color !== getComputedStyle(firstLine).color},
+      linkGoes: link.classList.contains('note-reference-link-in-page'),
+      // The linked notes sit under the rule: Hotel after it, Room inside Hotel.
+      linked: rule === null ? null : {
+        heading: heading === null ? null : heading.textContent,
+        headingUnderRule: heading !== null && rule.nextElementSibling === heading,
+        hotelUnderRule: hotel !== null && (rule.compareDocumentPosition(hotel) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+        roomUnderHotel: hotel !== null && hotel.querySelector(`:scope > .note-children > #note-${ids.room}`) !== null,
+        hotelTags: hotel === null ? null : (found => found === null ? null : found.textContent)(hotel.querySelector(':scope > .note-content .note-own-tags')),
+        hotelLinkGoes: hotel !== null && hotel.querySelector(':scope > .note-content .note-reference-link-static').classList.contains('note-reference-link-in-page'),
+        hotelInSight: hotel !== null && (box => box.height > 0 && box.top >= 0 && box.top < window.innerHeight)(hotel.getBoundingClientRect()),
+      },
+      hasBank: document.getElementById(`note-${ids.bank}`) !== null,
+    };
+  }, ids);
+
+  // As the dialog opens: tags ticked, linked notes not.
+  const asOffered = await exportWith([]);
+  assert.deepEqual(asOffered.asked, [{id: 'export-linked-notes-include', label: 'Include 1 Referenced Note', checked: false}, TAGS_BOX],
+    'the linked notes are offered unticked, above the tags, which are ticked');
+  let file = await opened(asOffered.html);
+  try {
+    assert.deepEqual(await read(file), {
+      firstLine: 'Tagged trip travel jogging:miles=3',
+      tags: {text: ' travel jogging:miles=3', size: `${TAG_FONT_PX}px`, isMuted: true},
+      linkGoes: false, linked: null, hasBank: false,
+    }, "the note's own tags follow its first line, small and muted, without its @ tag; the link out of the page is text");
+  } finally {
+    await file.close();
+  }
+
+  // Tags unticked, linked notes ticked.
+  const chosen = await exportWith(['export-tags-include', 'export-linked-notes-include']);
+  file = await opened(chosen.html);
+  try {
+    const before = await read(file);
+    assert.deepEqual([before.firstLine, before.tags], ['Tagged trip', null], 'unticked: no tags in the page');
+    assert.deepEqual([before.linkGoes, before.linked, before.hasBank], [true, {
+      heading: 'Referenced Notes:', headingUnderRule: true, hotelUnderRule: true, roomUnderHotel: true, hotelTags: null, hotelLinkGoes: false, hotelInSight: false,
+    }, false], 'the linked note follows the page under a rule with the note under it; its own link to yet another note stays text');
+    await file.click(`#note-${ids.root} > .note-content:not(.note-content-collapsed) .note-reference-link-in-page`);
+    assert.equal((await read(file)).linked.hotelInSight, true, 'pressing the link brings the linked note into sight');
+  } finally {
+    await file.close();
+  }
+
+  // A print offers the tags, and no linked notes: paper has no links to follow.
+  await page.evaluate(async id => {
+    const {printNotes} = await import('/static/js/modules/mode-manager/services/print-service.js');
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    window.printing = printNotes(id, CommandPalette.getAiSettings());
+  }, ids.root);
+  await waitForAppFinished(page);
+  assert.deepEqual(await boxes(), [TAGS_BOX], 'a print has the tags box alone');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.printing);
+  await idle(page);
+  await page.evaluate(async ids => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    for (const id of ids) await NotesAPI.deleteNote(id);
+  }, [ids.root, ids.hotel, ids.bank]);
+  await reloadApp(page);
+}
+
 async function exportedEmbedCase(browser, page) {
   const ids = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const source = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(source.id, '<p>Packing list</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(source.id, '<p>Packing list</p>', '');
     const kid = await NotesAPI.createChild(source.id, '');
-    await NotesAPI.saveNote(kid.id, '<p>Clothes</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(kid.id, '<p>Clothes</p>', '');
     const grandkid = await NotesAPI.createChild(kid.id, '');
-    await NotesAPI.saveNote(grandkid.id, '<p>Rain jacket</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(grandkid.id, '<p>Rain jacket</p>', '');
     await NotesAPI.setCollapsedBulk([kid.id], true);
     const holder = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(holder.id, `<p>![[${source.id}]]</p>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(holder.id, `<p>![[${source.id}]]</p>`, '');
     return {source: source.id, kid: kid.id, grandkid: grandkid.id, holder: holder.id};
   });
   await reloadApp(page);
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
     return blob.text();
   }, ids.holder);
   const file = await browser.newPage();
@@ -793,12 +976,93 @@ async function exportedEmbedCase(browser, page) {
   }, ids);
 }
 
+// A download carries its files inside the page unless the dialog's box is unticked (decided
+// 2026-11-29; docs/ui/controls.md, "Files in an HTML export"): pressing a file's card in the
+// exported page saves the file, byte for byte; a print is asked nothing about files.
+const CARRIED_NAME = 'lease terms.bin';
+const CARRIED_BYTE_VALUES = 256;
+const CARRIED_REPEATS = 300;
+
+async function carriedFilesCase(browser, page) {
+  const noteId = await page.evaluate(async ({name, values, repeats}) => {
+    const {NotesAPI, FilesAPI} = await import('/static/js/modules/api-client.js');
+    const bytes = new Uint8Array(values * repeats).map((_, index) => index % values);
+    const fileId = (await FilesAPI.uploadFile(new File([bytes], name, {type: 'application/octet-stream'}))).file_id;
+    const note = await NotesAPI.createNote(null, '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>The lease</p><p>![[${fileId}]]</p>`, '');
+    return note.id;
+  }, {name: CARRIED_NAME, values: CARRIED_BYTE_VALUES, repeats: CARRIED_REPEATS});
+  await reloadApp(page);
+  await catchDownloads(page);
+  const filesBox = () => page.evaluate(() => {
+    const box = document.getElementById('export-files-include');
+    return box === null ? null : {checked: box.checked, label: box.closest('label').textContent};
+  });
+  const exportWith = async tick => {
+    await page.evaluate(async id => {
+      const {exportNotes} = await import('/static/js/modules/mode-manager/services/export-service.js');
+      const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+      window.exporting = exportNotes(id, CommandPalette.getAiSettings());
+    }, noteId);
+    await waitForAppFinished(page);
+    const asked = await filesBox();
+    if (!tick) await page.click('#export-files-include');
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => window.exporting);
+    await idle(page);
+    return {asked, html: (await caughtDownloads(page)).at(-1)};
+  };
+
+  const carried = await exportWith(true);
+  assert.deepEqual(carried.asked, {checked: true, label: 'Include 1 File (75.0 KB)'}, 'the files are included unless unticked, their size said');
+  const file = await browser.newPage();
+  try {
+    await file.setContent(carried.html, {waitUntil: 'load'});
+    const saved = await file.evaluate(async () => {
+      const caught = [];
+      const createObjectURL = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = blob => { caught.push({blob}); return createObjectURL(blob); };
+      HTMLAnchorElement.prototype.click = function () { caught.at(-1).name = this.download; };
+      const card = document.querySelector('.note-file-reference-link-static[data-export-file]');
+      card.click();
+      const bytes = new Uint8Array(await caught[0].blob.arrayBuffer());
+      return {
+        name: caught[0].name, length: bytes.length, type: caught[0].blob.type,
+        isSame: bytes.every((value, index) => value === index % 256),
+        cursor: getComputedStyle(card).cursor, saves: caught.length,
+      };
+    });
+    assert.deepEqual(saved, {name: CARRIED_NAME, length: CARRIED_BYTE_VALUES * CARRIED_REPEATS, type: 'application/octet-stream',
+      isSame: true, cursor: 'pointer', saves: 1}, 'pressing the card in the exported page saves the file as it was');
+  } finally {
+    await file.close();
+  }
+
+  const leftOut = await exportWith(false);
+  assert.ok(!leftOut.html.includes(' data-export-file="file-') && !leftOut.html.includes('<script type="application/octet-stream"'),
+    'unticked: the page carries no file');
+  assert.ok(leftOut.html.includes(CARRIED_NAME), 'unticked: the card still names the file');
+
+  // A print is asked nothing about files.
+  await openNoteMenu(page, noteId);
+  await chooseFromMenu(page, ['Print', 'Note…']);
+  assert.equal(await filesBox(), null, 'a print has no box for files');
+  await page.keyboard.press('Escape');
+  await idle(page);
+  await page.evaluate(async id => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    await NotesAPI.deleteNote(id);
+  }, noteId);
+  await reloadApp(page);
+}
+
 export async function checkExportAndPrint(browser, page) {
   await reloadApp(page);
   const ids = await createTrip(page);
   await reloadApp(page);
   await exportedFileCase(browser, page, ids);
   await exportedEmbedCase(browser, page);
+  await linksInThePageCase(browser, page);
   await exportPasswordsCase(browser, page, ids);
   // Stands in for the browser's print dialog, in the print frame only.
   const printDialog = await page.evaluateOnNewDocument(() => {
@@ -814,6 +1078,9 @@ export async function checkExportAndPrint(browser, page) {
   await page.removeScriptToEvaluateOnNewDocument(printDialog.identifier);
   await wrappingCase(browser, page);
   await imageBoundsCase(browser, page);
+  // Last: they reload the page, and with it what the cases above set up on the page to catch downloads.
+  await tagsAndLinkedNotesCase(browser, page);
+  await carriedFilesCase(browser, page);
   await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     await NotesAPI.deleteNote(id);

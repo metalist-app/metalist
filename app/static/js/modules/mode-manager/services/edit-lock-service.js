@@ -257,12 +257,47 @@ export function leaveTakenOverEditing(lock) {
             throw new Error('The note being edited is not shown');
         }
         const unsaved = editor.innerText;
+        // The typing goes onto the card below; the note itself is left as saved.
+        if (ModeContext.isDirty) ModeContext.setDirty(false);
         await actionExitEditingWithoutSavingOrRefreshing();
         const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
         await actionRefreshAndMaybeSelect({ context: 'edit-lock-taken-over' });
         FloatingMessages.show({
             text: lock.isForChange ? `Not saved: changed ${lock.takenWhere}` : `Not saved: editing moved ${movedTo(lock.takenWhere)}`,
             type: 'error', detail: '',
+            isClosable: true, isLasting: true, key: NOT_SAVED_KEY,
+            action: { label: 'Copy', onSelect: () => navigator.clipboard.writeText(unsaved) },
+        });
+    });
+}
+
+// A save refused because another view changed the note since this one opened it (step 4;
+// commit-and-shutdown-protocol.md §3.4): edit mode ends without saving, the note shows as it is
+// now, and the typing waits on a card for copying, as when editing is taken over too late to save.
+export function leaveNoteChangedElsewhere() {
+    if (!ModeContext.isEditing) {
+        FloatingMessages.show({
+            text: 'Not saved: changed elsewhere', type: 'error', detail: '',
+            isClosable: true, isLasting: true, key: NOT_SAVED_KEY, action: null,
+        });
+        return;
+    }
+    const editor = findNoteContentElement(ModeContext.currentNoteId);
+    if (!(editor instanceof HTMLElement)) {
+        throw new Error('The note being edited is not shown');
+    }
+    const unsaved = editor.innerText;
+    void CommandGate.runWhenFree('editLock.changedElsewhere', async () => {
+        if (ModeContext.isEditing) {
+            // The typing goes onto the card below; the note itself is left as saved elsewhere.
+            if (ModeContext.isDirty) ModeContext.setDirty(false);
+            const { actionExitEditingWithoutSavingOrRefreshing } = await import('../actions/selection-actions.js');
+            actionExitEditingWithoutSavingOrRefreshing();
+        }
+        const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
+        await actionRefreshAndMaybeSelect({ context: 'note-changed-elsewhere' });
+        FloatingMessages.show({
+            text: 'Not saved: changed elsewhere', type: 'error', detail: '',
             isClosable: true, isLasting: true, key: NOT_SAVED_KEY,
             action: { label: 'Copy', onSelect: () => navigator.clipboard.writeText(unsaved) },
         });

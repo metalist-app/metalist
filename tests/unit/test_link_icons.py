@@ -12,8 +12,10 @@ import base64
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+import platform
 import random
 import sqlite3
+import sys
 
 import httpx
 from PIL import Image
@@ -245,16 +247,31 @@ def test_an_svg_that_reaches_outside_itself_or_draws_nothing_is_refused(svg: str
     assert normalized_icon_png(named.encode()) is None
 
 
-def test_an_svg_s_own_references_and_text_are_drawn() -> None:
+def test_an_svg_s_own_references_are_drawn() -> None:
     gradient = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><defs><linearGradient id="g">'
         '<stop offset="0" stop-color="red"/></linearGradient></defs><rect width="9" height="9" fill="url(#g)"/></svg>'
     )
     assert normalized_icon_png(gradient.encode()) is not None
-    emoji = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">\U0001F98A</text></svg>'
-    drawn = normalized_icon_png(emoji.encode())
+
+
+# An emoji site icon: a fox drawn as SVG text, with the system's color emoji font. resvg draws it on
+# Windows, macOS and Linux x86-64, and draws nothing on Linux arm64, where the same font is installed
+# (2026-12-05, GitHub's arm64 runner): there the icon is refused as blank and none is shown.
+EMOJI_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">\U0001F98A</text></svg>'
+DRAWS_NO_COLOR_EMOJI = sys.platform == "linux" and platform.machine() in {"aarch64", "arm64"}
+
+
+@pytest.mark.skipif(DRAWS_NO_COLOR_EMOJI, reason="resvg draws no color emoji on Linux arm64; the next test checks what happens there")
+def test_an_svg_s_own_text_is_drawn() -> None:
+    drawn = normalized_icon_png(EMOJI_ICON.encode())
     assert drawn is not None
     assert Image.open(BytesIO(drawn)).convert("RGBA").getchannel("A").getbbox() is not None
+
+
+@pytest.mark.skipif(not DRAWS_NO_COLOR_EMOJI, reason="Linux arm64 only: elsewhere the previous test draws the emoji")
+def test_an_emoji_icon_that_draws_nothing_is_refused_as_blank() -> None:
+    assert normalized_icon_png(EMOJI_ICON.encode()) is None
 
 
 def test_an_oversized_svg_is_refused() -> None:

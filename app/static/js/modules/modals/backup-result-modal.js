@@ -3,6 +3,18 @@ import { ApplicationState } from '../application-state.js';
 import { BaseModal } from './base-modal.js';
 import { escapeHtml } from '../html-escape.js';
 
+// A vault that lost a stored file is still backed up, without it (the maintainer's company,
+// 2026-12-03); the result says so for each such vault, under the table.
+export const LOST_FILES_DETAIL = 'These files were already gone from the vault when it was backed up, so this backup lacks them too.';
+
+export function lostFilesNotice(namespace, missingFileCount) {
+    if (typeof namespace !== 'string' || !Number.isInteger(missingFileCount) || missingFileCount < 1) {
+        throw new Error('lostFilesNotice requires a vault and a count of at least one');
+    }
+    const files = missingFileCount === 1 ? '1 file' : `${missingFileCount} files`;
+    return `${namespace} is missing ${files}. This backup was made without ${missingFileCount === 1 ? 'it' : 'them'}.`;
+}
+
 
 
 function _assertString(value, fieldName) {
@@ -168,6 +180,7 @@ export class BackupResultModal extends BaseModal {
             _assertNonNegativeInteger(result.deleted_count, 'deleted_count');
             _assertNonNegativeInteger(result.remaining_count, 'remaining_count');
             _assertString(result.message, 'message');
+            _assertNonNegativeInteger(result.missing_file_count, 'missing_file_count');
 
             const detailsText = _detailsText(result);
             const createdFilename = result.created_filename.length > 0 ? result.created_filename : '-';
@@ -186,6 +199,11 @@ export class BackupResultModal extends BaseModal {
                 </tr>
             `;
         }).join('');
+
+        const lostFilesHtml = state.results.filter((result) => result.missing_file_count > 0).map((result) => `
+                <div class="namespace-delete-warning backup-result-lost-files" title="${escapeHtml(LOST_FILES_DETAIL)}">
+                    <p>${escapeHtml(lostFilesNotice(result.namespace, result.missing_file_count))}</p>
+                </div>`).join('');
 
         modalElement.innerHTML = `
             <div class="modal-content backup-result-modal-content">
@@ -207,7 +225,7 @@ export class BackupResultModal extends BaseModal {
                             ${resultsRowsHtml}
                         </tbody>
                     </table>
-                </div>
+                </div>${lostFilesHtml}
             </div>
         `;
     }

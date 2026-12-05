@@ -9,11 +9,14 @@ import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context
 import { buildSessionHeaders } from '../session-auth.js';
 import { settleResult } from '../async-result.js';
 import { escapeHtml } from '../html-escape.js';
-import { SOURCE_CHOSEN_FILE, backupGroups, backupRow, backupsWithChosenFile } from './backup-list-row.js';
+import {
+    MISSING_FILES_DETAIL, SOURCE_CHOSEN_FILE, backupGroups, backupRow, backupsWithChosenFile, missingFilesNotice,
+} from './backup-list-row.js';
 import { actionRowHtml } from './action-row.js';
 import { failureFieldId, showErrorDialogFor } from './error-dialog.js';
 import { FloatingMessages } from '../floating-messages.js';
 import { setRestoringOpenVault } from '../restore-session-end.js';
+import { hasNativeFolderDialog, pageDeployment } from '../deployment-profile.js';
 
 const PROGRESS_CARD_KEY = 'backup-restore-progress';
 
@@ -322,14 +325,19 @@ export class BackupRestoreModal extends BaseModal {
         const chooseFileButtonHtml = state.canChooseFile === true
             ? `<button type="button" class="secondary-btn backup-restore-choose-file" id="backup-restore-choose-file-btn" title="Restore a backup kept anywhere on this computer" ${[loading, restoring, choosingFile].includes(true) ? 'disabled' : ''}>Choose File…</button>`
             : '';
-        const emptyBackupsHtml = !loading && backups.length === 0 ? `
-            <div class="backup-restore-empty-state">
-                <p>No backups are available from this vault's configured backup folder.</p>
+        // On a server (self-hosted) the folder dialog would open on nobody's screen: the folder is
+        // the one typed in Back Up Now… (docs/ready-to-build/deployment-profiles.md §2).
+        const picksFolder = hasNativeFolderDialog(pageDeployment());
+        const emptyChoicesHtml = !picksFolder ? '<p>Type the backup folder\'s path in Back Up Now… first.</p>' : `
                 <p>Choose the folder containing your MetaList backup archives${state.canChooseFile === true ? ', or one backup file' : ''}.</p>
                 <div class="backup-restore-empty-choices">
                     <button type="button" class="secondary-btn" id="backup-restore-choose-folder-btn" ${choosingFolder ? 'disabled' : ''}>${choosingFolder ? 'Choosing...' : 'Choose Backup Folder...'}</button>
                     ${chooseFileButtonHtml}
-                </div>
+                </div>`;
+        const emptyBackupsHtml = !loading && backups.length === 0 ? `
+            <div class="backup-restore-empty-state">
+                <p>No backups are available from this vault's configured backup folder.</p>
+                ${emptyChoicesHtml}
             </div>
         ` : '';
         // With no backups there is no list to show: the empty state holds both choices.
@@ -364,10 +372,18 @@ export class BackupRestoreModal extends BaseModal {
                     <p><strong>Warning:</strong> this restore overwrites the target vault.</p>
                 </div>
             ` : '';
+            // A copy that lacks files says so before it is restored (hosted-own-copy.md).
+            const missingFilesHtml = preflight.missing_file_count > 0 ? `
+                <div class="namespace-delete-warning backup-restore-danger-warning" id="backup-missing-files-notice"
+                    title="${escapeHtml(MISSING_FILES_DETAIL)}">
+                    <p>${escapeHtml(missingFilesNotice(preflight.missing_file_count))}</p>
+                </div>
+            ` : '';
             modalElement.innerHTML = `
                 <div class="modal-content backup-restore-modal-content">
                     <h3>${isImport ? 'Import Backup' : 'Restore From Backup'}</h3>
                     ${confirmationSummaryHtml}
+                    ${missingFilesHtml}
                     ${sameNamespaceWarningHtml}
                     ${overwriteWarningHtml}
 
@@ -826,6 +842,9 @@ ${backupListHtml}
         if (!preflight || typeof preflight !== 'object') {
             throw new Error('Restore preflight response missing body');
         }
+        if (!Number.isInteger(preflight.missing_file_count)) {
+            throw new Error('Restore preflight missing missing_file_count');
+        }
         const sameNamespace = preflight.same_namespace === true;
         let importLaunchProfile = null;
         if (!sameNamespace) {
@@ -853,6 +872,9 @@ ${backupListHtml}
         if (typeof preflight.target_is_active !== 'boolean') {
             throw new Error('Restore preflight missing target_is_active');
         }
+        if (!Number.isInteger(preflight.missing_file_count)) {
+            throw new Error('Restore preflight missing missing_file_count');
+        }
         const targetIsActive = preflight.target_is_active;
         const targetExists = preflight.target_exists === true;
         if (!sameNamespace && targetExists) {
@@ -875,7 +897,11 @@ ${backupListHtml}
         this.renderModalContent();
         this._showProgress('Restoring backup…');
 
-        const basePayload = this._buildRestoreBasePayload(selection.selectedBackup, selection.targetNamespace);
+        const basePayload = {
+            ...this._buildRestoreBasePayload(selection.selectedBackup, selection.targetNamespace),
+            // The confirmation said how many files the copy lacks; the server refuses one without this.
+            accepts_missing_files: preflight.missing_file_count > 0,
+        };
         if (targetIsActive) {
             this._markRestoreTransitionActive();
         }

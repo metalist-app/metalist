@@ -45,7 +45,7 @@ async function createFixture(page) {
     // createNote(null, '') inserts at the top, so create bottom-up.
     for (let index = count; index >= 1; index -= 1) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, bodies[index - 1], index <= 3 ? tag : '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, bodies[index - 1], index <= 3 ? tag : '');
       ids[`Root ${index}`] = note.id;
     }
     return ids;
@@ -89,7 +89,7 @@ function assertAt(label, what, actual, expected) {
 function saveThere(there, id, html, tags) {
   return there.evaluate(async ({id, html, tags}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(id, html, tags);
+    await NotesAPI.saveNoteAtCurrentRevision(id, html, tags);
   }, {id, html, tags});
 }
 
@@ -197,7 +197,7 @@ async function unrecordedTypingCase(here, ids) {
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
     const {actionRefreshAndMaybeSelect} = await import('/static/js/modules/mode-manager/actions/ui-actions.js');
     // The note's server copy changes (as Insert LaTeX saves the note and its tag)...
-    await NotesAPI.saveNote(id, html, '');
+    await NotesAPI.saveNoteAtCurrentRevision(id, html, '');
     // ...and text reaches the editor with no input recorded.
     document.querySelector(`[data-note-id="${id}"] > .note-content p`).append(' UNRECORDED');
     await CommandGate.runWhenFree('test.refresh', () => actionRefreshAndMaybeSelect({context: 'test-unrecorded-typing'}));

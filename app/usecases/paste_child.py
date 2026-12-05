@@ -6,6 +6,7 @@ from typing import Dict, List
 from app.services.diagram_copies import snapshot_with_own_diagrams
 from app.usecases.base import QueryCommand
 from app.services.store import store, NodeRecord
+from app.services.storage_limits import require_room_for_notes
 from app.services.sync import get_clipboard, generate_new_uuid
 from app.usecases.paste_sibling import _insert_cloned_subtree_at
 from app.usecases.delete_subtree import _collect_subtree_ids
@@ -25,6 +26,8 @@ class CmdPasteChild(QueryCommand):
         snapshot = get_clipboard(self.client_id)
         if not snapshot:
             return {"status": "clipboard_empty"}
+        # Before the copy's diagrams are made: a paste that doesn't fit leaves nothing behind.
+        require_room_for_notes(len(snapshot))
         # A copy's diagrams are its own (diagram_copies.py).
         snapshot = snapshot_with_own_diagrams(snapshot, token=self.token)
         return paste_snapshot_as_child(
@@ -50,6 +53,7 @@ def paste_snapshot_as_child(
 ) -> Dict[str, str]:
     """Pastes the notes as the target note's first child."""
     assert snapshot, "paste_snapshot_as_child requires notes to paste"
+    require_room_for_notes(len(snapshot))
     target = store.get(target_note_id)
     new_root_id = _insert_cloned_subtree_at(
         snapshot,

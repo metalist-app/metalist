@@ -13,6 +13,7 @@ const question = {
     label: 'Open these web addresses?',
     items: ['https://collector.example/?d=project'],
     blocks_changes: false,
+    confirm_label: 'Apply',
 };
 
 test('a confirmation question carries its id and the exact change to confirm', () => {
@@ -21,6 +22,7 @@ test('a confirmation question carries its id and the exact change to confirm', (
         label: 'Open these web addresses?',
         items: ['https://collector.example/?d=project'],
         blocksChanges: false,
+        confirmLabel: 'Apply',
     });
     assert.deepEqual(describeConfirmationQuestion({ ...question, items: [] }).items, []);
 });
@@ -34,6 +36,7 @@ test('malformed confirmation questions fail loudly', () => {
     assert.throws(() => describeConfirmationQuestion({ ...question, items: [''] }));
     assert.throws(() => describeConfirmationQuestion({ ...question, blocks_changes: undefined }));
     assert.throws(() => describeConfirmationQuestion({ ...question, blocks_changes: 'yes' }));
+    assert.throws(() => describeConfirmationQuestion({ ...question, confirm_label: '' }));
 });
 
 // While the server waits for the answer to a change of the notes it refuses every other change

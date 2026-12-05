@@ -51,10 +51,20 @@ _MAX_SEARCH_SUGGESTION_WINDOW_SLOTS = 20
 _MAX_SEARCH_SUGGESTION_WINDOW_DAYS = 365
 
 COPIED_NOTE_PREFERENCE_KEY = "pref.copied_note_id"
+OWN_COPY_DOWNLOADED_AT_PREFERENCE_KEY = "pref.own_copy_downloaded_at"
 
+# The shares (percent) of a storage limit at which a hosted vault says so; 0 is none yet.
+_NEARING_MARK = 80
+_NEARLY_FULL_MARK = 95
+_STORAGE_MARKS = (0, _NEARING_MARK, _NEARLY_FULL_MARK)
+_STORAGE_MARKS_SHOWN = {f"notes:{notes},files:{files}" for notes in _STORAGE_MARKS for files in _STORAGE_MARKS}
 _ALLOWED_CLIENT_PREFERENCES = {
     "pref.ai.tagging.vocabulary": {"existing", "new"},
     "pref.ai.tagging.focus": {"existing", "new", "both"},
+    # The AI Privacy tab's Send file text (ai-reads-whole-view.md §2).
+    "pref.ai.send_file_text": {"true", "false"},
+    # Warn before sending more than this many MB of text (0: never), §4.
+    "pref.ai.warn_above_mb": "whole_number",
     "pref.show_note_tags": {"true", "false"},
     "pref.show_tab_ui": {"true", "false"},
     "pref.show_search_results_count": {"true", "false"},
@@ -77,6 +87,9 @@ _ALLOWED_CLIENT_PREFERENCES = {
     "pref.backup_reminder": {"off", "daily", "weekly", "every_2_weeks", "monthly"},
     # Until when the dismissed backup reminder stays hidden.
     "pref.backup_reminder_hidden_until": "utc_timestamp",
+    # When this vault's own copy was last sent to a browser whole (own_copy.py): the clock of
+    # the hosted reminder. The server sets it.
+    "pref.own_copy_downloaded_at": "utc_timestamp",
     # Password Audit (docs/ui/password-audit.md): below which zxcvbn score a password
     # is weak, and whether it asks Have I Been Pwned about leaks (off unless turned on).
     "pref.password_audit.weak_below": {"3", "4"},
@@ -89,6 +102,9 @@ _ALLOWED_CLIENT_PREFERENCES = {
     # comes back after a month at most.
     "pref.password_audit.open_issues": "whole_number",
     "pref.password_audit_reminder_hidden_until": "utc_timestamp",
+    # On the hosted service: the shares of its limits of notes and of files the vault has
+    # already said it reached, so each is said once (storage/storage-use.js).
+    "pref.storage.marks_shown": _STORAGE_MARKS_SHOWN,
     # Whether a card offers to trim files no note uses (trim-reminder-service.js).
     "pref.trim_reminder": {"on", "off"},
     # How many bytes of unused files there were when its card was last dismissed.
@@ -131,7 +147,7 @@ _ALLOWED_CLIENT_PREFERENCES = {
 
 # Preferences only the server sets: a browser saving its preferences keeps their
 # stored values, whatever it sends (it may hold an older value, or none).
-_SERVER_OWNED_PREFERENCES = frozenset({COPIED_NOTE_PREFERENCE_KEY})
+_SERVER_OWNED_PREFERENCES = frozenset({COPIED_NOTE_PREFERENCE_KEY, OWN_COPY_DOWNLOADED_AT_PREFERENCE_KEY})
 _NOTE_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 # Saving preferences reads them, changes them and writes them back: one at a time,
@@ -565,6 +581,29 @@ def copied_note_ids(*, token: str) -> frozenset[str]:
     """The note copied last (remember_copied_note): one id, or none before any is copied."""
     preferences = load_client_preferences(token=token)
     return frozenset(value for key, value in preferences.items() if key == COPIED_NOTE_PREFERENCE_KEY)
+
+
+def _as_utc_timestamp_preference(moment: datetime) -> str:
+    """A moment as the browser writes one (Date.toISOString()), which is how a preference holds it."""
+    if moment.utcoffset() != timedelta(0):
+        raise ValueError(f"A preference holds a UTC moment, got {moment!r}")
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def remember_own_copy_downloaded(*, moment: datetime, token: str) -> None:
+    """This vault's own copy was sent to a browser whole at this moment (own_copy.py)."""
+    with _preferences_write_lock:
+        previous = load_client_preferences(token=token)
+        normalized = _validate_client_preferences(
+            {**previous, OWN_COPY_DOWNLOADED_AT_PREFERENCE_KEY: _as_utc_timestamp_preference(moment)},
+        )
+        _write_client_preferences(normalized=normalized, token=token)
+
+
+def own_copy_downloaded_times(*, token: str) -> tuple[str, ...]:
+    """When this vault's own copy was last sent whole: one moment, or none before the first."""
+    preferences = load_client_preferences(token=token)
+    return tuple(value for key, value in preferences.items() if key == OWN_COPY_DOWNLOADED_AT_PREFERENCE_KEY)
 
 
 def _write_client_preferences(*, normalized: dict[str, str], token: str) -> None:

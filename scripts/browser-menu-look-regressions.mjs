@@ -16,7 +16,7 @@ async function showOneNote(page) {
   await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, '<p>A note to right-click</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>A note to right-click</p>', '');
   });
   await page.reload({waitUntil: 'load'});
   await page.waitForSelector('[data-app-ready="true"]');

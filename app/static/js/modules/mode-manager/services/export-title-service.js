@@ -5,8 +5,9 @@ import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { actionSaveNote } from '../actions/content-actions.js';
 
 // What the Export and Print dialog needs (docs/ui/controls.md), shared by both:
-// the title it starts with, how many passwords and usernames go out, and whether Suggest with
-// AI can ask, with a way to ask.
+// the title it starts with, what goes out that it offers a choice about (passwords and
+// usernames, files, tags, the notes its links go to), and whether Suggest with AI can ask, with
+// a way to ask.
 
 // The AI's title, or why it gave none ({ title, failure }, one of them empty).
 // Stopped (signal aborted), it is neither: the dialog has moved on. madeFrom holds what this
@@ -55,8 +56,15 @@ export async function prepareExportDialog(noteId, aiSettings) {
     const madeFrom = { latest: '' };
     return {
         defaultTitle: summary.title,
-        passwordCount: summary.passwordCount,
-        usernameCount: summary.usernameCount,
+        // What goes out that the dialog offers a choice about: passwords and usernames, the files
+        // a download would carry inside its page (a print has none), and tags.
+        holdings: {
+            passwordCount: summary.passwordCount, usernameCount: summary.usernameCount,
+            fileCount: summary.fileCount, fileBytes: summary.fileBytes, hasOwnTags: summary.hasOwnTags,
+        },
+        // The notes its links go to that are not in it, and what goes out with them included.
+        linkedNoteCount: summary.linkedNoteCount,
+        holdingsWithLinkedNotes: summary.withLinkedNotes,
         aiTitle: {
             availability,
             suggest: (previousTitles, signal) => askAiForTitle({ noteId, aiSettings, scope, previousTitles, madeFrom, signal }),

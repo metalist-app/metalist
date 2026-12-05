@@ -17,7 +17,7 @@ for (const target of catalog) {
     test(`menu destination ${target.id} opens only its declared presentation`, async () => withCatalog(async () => {
         const executed = [];
         const selected = [];
-        const result = await openAgentMenu({
+        const result = await openAgentMenu({ isOffered: () => true,
             menuId: target.id,
             endpoints: catalog.map(entry => ({ id: entry.id, execute: async () => executed.push(entry.id) })),
             isCurrent: () => true, hasOpenModal: () => false,
@@ -39,7 +39,7 @@ for (const target of catalog) {
 // is not kept waiting while the error shows (2026-10-25).
 test('a dialog that could not open reports the error dialog\'s reason', async () => withCatalog(async () => {
     const reason = 'A password is already set. Use Change Password or Remove Password.';
-    const result = await openAgentMenu({ menuId: 'form.add_password',
+    const result = await openAgentMenu({ isOffered: () => true, menuId: 'form.add_password',
         endpoints: [{ id: 'form.add_password', execute: async () => {} }],
         isCurrent: () => true, hasOpenModal: () => false,
         queryElement: selector => (selector === ERROR_DIALOG_TEXT
@@ -54,7 +54,7 @@ test('a dialog that could not open reports the error dialog\'s reason', async ()
 // destination: view.sort_mode.file_size").
 test('a palette row not offered in this view is reported unavailable', async () => withCatalog(async () => {
     const target = catalog.find(entry => entry.id === 'view.sort_mode.file_size');
-    const result = await openAgentMenu({ menuId: target.id,
+    const result = await openAgentMenu({ isOffered: () => true, menuId: target.id,
         endpoints: [], isCurrent: () => true, hasOpenModal: () => false,
         queryElement: () => null, showMenuEntry: async () => false, signal: new AbortController().signal });
     assert.deepEqual(result, { status: 'unavailable', detail: `${target.label} is not offered in this view right now.` });
@@ -65,7 +65,7 @@ for (const blocked of ['stale', 'modal', 'cancelled', 'hidden']) {
         let calls = 0;
         const controller = new AbortController();
         if (blocked === 'cancelled') controller.abort();
-        const result = await openAgentMenu({ menuId: 'form.ai_agent_settings',
+        const result = await openAgentMenu({ isOffered: () => true, menuId: 'form.ai_agent_settings',
             endpoints: [{ id: 'form.ai_agent_settings', execute: async () => { calls++; } }],
             isCurrent: () => blocked !== 'stale', hasOpenModal: () => blocked === 'modal',
             queryElement: () => null, showMenuEntry: async () => assert.fail(), signal: controller.signal });
@@ -75,7 +75,7 @@ for (const blocked of ['stale', 'modal', 'cancelled', 'hidden']) {
 }
 
 test('unknown commands cannot call an endpoint even when the registry contains it', async () => withCatalog(async () => {
-    await assert.rejects(openAgentMenu({ menuId: 'run_arbitrary_code',
+    await assert.rejects(openAgentMenu({ isOffered: () => true, menuId: 'run_arbitrary_code',
         endpoints: [{ id: 'run_arbitrary_code', execute: async () => assert.fail() }],
         signal: new AbortController().signal }), /Unsupported agent menu/);
 }));
@@ -106,7 +106,7 @@ test('cancellation during opening sends no stale acknowledgement', async () => {
 test('opening a namespace with no other one reports the Create namespace dialog it opened', async () => withCatalog(async () => {
     // With no other namespace, Open/Switch namespace opens Create namespace instead.
     const shown = new Set(['#new-vault-wizard']);
-    const result = await openAgentMenu({
+    const result = await openAgentMenu({ isOffered: () => true,
         menuId: 'form.open_namespace',
         endpoints: catalog.map(entry => ({ id: entry.id, execute: async () => {} })),
         isCurrent: () => true, hasOpenModal: () => false,
@@ -117,7 +117,7 @@ test('opening a namespace with no other one reports the Create namespace dialog 
 }));
 
 test('a dialog that opened neither of its forms is reported as not opened', async () => withCatalog(async () => {
-    const result = await openAgentMenu({
+    const result = await openAgentMenu({ isOffered: () => true,
         menuId: 'form.open_namespace',
         endpoints: catalog.map(entry => ({ id: entry.id, execute: async () => {} })),
         isCurrent: () => true, hasOpenModal: () => false,
@@ -126,3 +126,14 @@ test('a dialog that opened neither of its forms is reported as not opened', asyn
     });
     assert.equal(result.status, 'unavailable');
 }));
+
+test('a dialog the palette does not offer in this view is not opened for the AI', async () => {
+    const storage = catalog.find((entry) => entry.id === 'form.storage');
+    let opened = false;
+    const result = await withCatalog(() => openAgentMenu({ isOffered: () => false, menuId: storage.id,
+        endpoints: [{ id: storage.id, execute: async () => { opened = true; } }],
+        isCurrent: () => true, hasOpenModal: () => false, queryElement: () => null,
+        showMenuEntry: async () => true, signal: new AbortController().signal }));
+    assert.deepEqual(result, { status: 'unavailable', detail: `${storage.label} is not offered in this view right now.` });
+    assert.equal(opened, false, 'Storage… is not opened where the vault has no limits');
+});

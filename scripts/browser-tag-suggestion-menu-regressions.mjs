@@ -36,7 +36,7 @@ async function createFixture(page) {
     // createNote(null, '') inserts at the top, so create bottom-up.
     for (const spec of [...specs].reverse()) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, spec.html, spec.tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, spec.html, spec.tags);
       ids.unshift(note.id);
     }
     return ids;

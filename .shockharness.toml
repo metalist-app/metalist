@@ -313,6 +313,24 @@ exception = "ValueError"
 reason = "Parse external host, URL, IP or date input at the named boundary."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/security/tls_key_exchange.py"
+language = "python"
+exception = "ssl.SSLWantReadError"
+reason = "Python's in-memory TLS (ssl.MemoryBIO) reports 'first message sent, waiting for the answer' only by raising; the key exchange check reads that first message and asserts the raise happened"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/snapshot_area.py"
+language = "python"
+exception = "FileNotFoundError"
+reason = "The hosted service's uploader removes a snapshot folder from the snapshot area while MetaList lists it or removes an unfinished one, and a stop leaves a folder with no manifest: a folder without a manifest is not a finished snapshot, and one already gone needs no removing"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/snapshot_area.py"
+language = "python"
+exception = "NotADirectoryError"
+reason = "The snapshot area can hold a plain file where MetaList looks for a snapshot folder (left by the hosted service): it is not a finished snapshot"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/server_runtime.py"
 language = "python"
 exception = "OSError"
@@ -631,6 +649,18 @@ exceptions = ["httpx.HTTPError", "app.usecases.password_audit.LeakCheckUnavailab
 reason = "Have I Been Pwned is an outside service (the Password Audit's opt-in leak check): when it can't be reached or answers in a form MetaList does not read, the audit says the leak check is unavailable and checks everything else (app/exception_boundaries.py)."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/auth_service.py"
+language = "python"
+exceptions = ["cryptography.exceptions.InvalidTag"]
+reason = "A key a browser derived from a wrong password cannot unwrap the vault's data key: the tag failing is the password check, answered as a wrong password."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/structured_note_renderers.py"
+language = "python"
+exceptions = ["json.JSONDecodeError", "RecursionError"]
+reason = "A JSON note's text is the user's: text that is not JSON, or JSON nested past the parser, draws as Invalid JSON with why."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/obsidian_import/vault.py"
 language = "python"
 exception = "json.JSONDecodeError"
@@ -651,7 +681,7 @@ reason = "A child can exit between poll and terminate; hung children must be kil
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/namespace_switcher.py"
 language = "python"
-exceptions = ["OSError", "PermissionError", "ProcessLookupError", "UnicodeDecodeError", "json.JSONDecodeError"]
+exceptions = ["OSError", "PermissionError", "ProcessLookupError", "UnicodeDecodeError", "json.JSONDecodeError", "http.client.HTTPException"]
 reason = "Handle expected external I/O, provider, image or LaTeX parsing failure."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
@@ -695,6 +725,12 @@ path = "main.py"
 language = "python"
 exception = "app.db.version.VaultNeedsNewerMetaList"
 reason = "A vault saved by a newer MetaList is an expected refusal: the command prints its message and stops with its own status, without a traceback."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "main.py"
+language = "python"
+exception = "app.db.upgrade_snapshot.UpgradeNeedsSnapshot"
+reason = "On the hosted service a vault that would upgrade with no confirmed snapshot is an expected refusal: the command prints its message and stops with a status the hosted service reads, without a traceback."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "main.py"

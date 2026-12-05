@@ -64,6 +64,9 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # ubuntu-24.04-arm is Linux on arm64, which the hosted service's servers run (decided
+  # 2026-12-02): it runs every job below that has an os list, so a release can fail on it. The
+  # browser legs have none there: Google Chrome has no arm64 Linux build.
   python-tests:
     if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
     name: Python (${{ matrix.os }}, ${{ matrix.python-version }})
@@ -72,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
         python-version: ["3.11", "3.14"]
     steps:
       - name: Check out repository
@@ -113,7 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -156,7 +159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
         python-version: ["3.11", "3.14"]
     steps:
       - name: Check out repository for smoke scripts

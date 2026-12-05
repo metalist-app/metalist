@@ -11,7 +11,7 @@ import pytest
 
 from app.services.agent.cloud_privacy import CloudPrivacyBoundary, EMPTY_CLOUD_PRIVACY_POLICY
 from app.services.agent.tagging import (
-    TAGGING_FOCUS_KEY, TAGGING_POLICY_KEY, TagBatchResult,
+    TAGGING_FOCUS_KEY, TagBatchResult,
     make_batch, partition_trees, shuffle_trees_for_batches,
     validate_proposals,
 )
@@ -28,7 +28,7 @@ from app.services.agent.skill_settings import DEFAULT_AGENT_SKILLS
 from app.services.agent.text_meter import NOT_COUNTED
 
 
-_BOUNDARY = CloudPrivacyBoundary(provider="openai", apply_cloud_policy=True, policy=EMPTY_CLOUD_PRIVACY_POLICY)
+_BOUNDARY = CloudPrivacyBoundary(provider="openai", apply_cloud_policy=True, policy=EMPTY_CLOUD_PRIVACY_POLICY, sends_file_text=False, warns_above_bytes=0)
 
 
 @pytest.fixture(autouse=True)
@@ -318,13 +318,12 @@ def test_whole_pass_publication_and_failure_atomicity(monkeypatch, outcome):
 
     async def consume():
         operation = runs.TaggingRun(token="token", privacy_boundary=_BOUNDARY, snapshot=snapshot,
-            preferences={TAGGING_POLICY_KEY: "new"}, sync_uuid="sync", batch_tokens=run.retrieval_settings.max_page_approximate_tokens)
-        async for event in operation.stream_generation(inference=SimpleNamespace(inspect_context_window=inspect_context_window), run=run):
+            preferences={}, sync_uuid="sync", batch_tokens=run.retrieval_settings.max_page_approximate_tokens)
+        async for event in operation.stream_generation(inference=SimpleNamespace(inspect_context_window=inspect_context_window), run=run, focus="unspecified"):
             if event["type"] == "bulk_question":
                 assert not applied
                 # Focus and scope are one card, answered once.
                 assert event["kind"] == "tag_scope_confirmation"
-                assert event["chooses_focus"] is True
                 runs.bulk_operation_guard.answer(
                     "session",
                     event["question_id"],
@@ -506,9 +505,10 @@ def test_programmatic_exact_tag_filter_preserves_other_proposals(monkeypatch, ac
     assert records["a"].proposed_tags == "Foo other"
 
 
-@pytest.mark.parametrize("choice,policy", [("focus_existing", "existing"), ("focus_new", "new"), ("focus_both", "new")])
+@pytest.mark.parametrize("choice", ["focus_existing", "focus_new", "focus_both"])
 @pytest.mark.parametrize("over_budget", [False, True])
-def test_first_use_category_permission_reports_batch_size(monkeypatch, choice, policy, over_budget):
+def test_the_focus_question_says_every_note_is_tagged_and_remembers_the_choice(monkeypatch, choice, over_budget):
+    # Every note, in as many batches as it takes: no "first K only" (ai-reads-whole-view.md, 2026-11-08).
     roots = (tree("a", "accepted", ()),)
     if over_budget:
         roots = (*roots, tree("b", "accepted", ()))
@@ -545,25 +545,12 @@ def test_first_use_category_permission_reports_batch_size(monkeypatch, choice, p
     assert len(questions) == 1
     question = questions[0]
     assert question["kind"] == "tag_scope_confirmation"
-    assert question["chooses_focus"] is True
     assert question["focus"] == "existing"
     assert question["root_count"] == len(roots)
-    assert question["label"].endswith("Choose which tags to suggest.")
-    if over_budget:
-        assert question["label"].startswith("This scope uses approximately ")
-        assert "× the evidence budget: its 2 root notes need " in question["label"]
-        assert "nothing is applied until every batch succeeds" in question["label"]
-        assert question["prefix_root_count"] == 1
-    else:
-        assert question["label"].startswith(
-            "This scope contains 1 root notes and fits the evidence budget (approximately "
-        )
-        assert question["prefix_root_count"] == 0
-    assert saved == [{
-        "pref.theme": "dark",
-        TAGGING_POLICY_KEY: policy,
-        TAGGING_FOCUS_KEY: choice.removeprefix("focus_"),
-    }]
+    assert "prefix_root_count" not in question
+    assert question["label"].startswith(f"Tagging reviews all {len(roots)} root notes in ")
+    assert question["label"].endswith("nothing is applied until every batch succeeds. Choose which tags to suggest.")
+    assert saved == [{"pref.theme": "dark", TAGGING_FOCUS_KEY: choice.removeprefix("focus_")}]
 
 
 @pytest.mark.parametrize("limits_known, most_at_once", [(False, 4), (True, 6)],
@@ -620,7 +607,7 @@ def test_tagging_seeds_first_batch_then_runs_as_many_as_the_limits_allow(monkeyp
             token="token",
             privacy_boundary=_BOUNDARY,
             snapshot=snapshot,
-            preferences={TAGGING_POLICY_KEY: "existing"},
+            preferences={},
             sync_uuid="sync",
             batch_tokens=batch_tokens,
         )
@@ -658,8 +645,9 @@ def test_tagging_prompts_make_the_requested_topic_a_specific_binding_filter():
     assert "omit notes outside that topic" in DEFAULT_TAGGING_PROMPT
 
 
-def test_agent_generation_always_lets_the_user_choose_the_focus(monkeypatch):
-    # The agent never decides the focus from the request text; the scope card asks.
+@pytest.mark.parametrize("focus", ["unspecified", "existing", "new", "both"])
+def test_generation_takes_the_focus_the_message_said(monkeypatch, focus):
+    # The card asks unless the message said which tags (ai-reads-whole-view.md, 2026-11-08).
     selected_focuses = []
     monkeypatch.setattr(runs.TaggingRun, "validate_current", lambda self: None)
 
@@ -678,20 +666,15 @@ def test_agent_generation_always_lets_the_user_choose_the_focus(monkeypatch):
     )
 
     async def consume():
-        return [event async for event in operation.stream_generation(inference=None, run=None)]
+        return [event async for event in operation.stream_generation(inference=None, run=None, focus=focus)]
 
     assert asyncio.run(consume()) == [{"type": "done"}]
-    assert selected_focuses == ["unspecified"]
+    assert selected_focuses == [focus]
 
 
-@pytest.mark.parametrize("policy,focus,answer,expected_calls", [
-    ("new", "existing", "", 1),
-    ("new", "new", "", 1),
-    ("new", "both", "", 1),
-    ("existing", "new", "", 0),
-    ("existing", "both", "", 0),
-])
-def test_generation_focus_is_per_pass_and_respects_saved_policy(monkeypatch, policy, focus, answer, expected_calls):
+@pytest.mark.parametrize("focus", ["existing", "new", "both"])
+def test_a_focus_the_message_said_asks_nothing_and_saves_nothing(monkeypatch, focus):
+    answer, expected_calls = "", 1
     roots = (tree("a", "accepted", ()),)
     calls, questions, applied = [], [], []
     monkeypatch.setattr(runs, "tagging_trees", lambda _: roots)
@@ -712,13 +695,13 @@ def test_generation_focus_is_per_pass_and_respects_saved_policy(monkeypatch, pol
         retrieval_settings=SimpleNamespace(max_page_approximate_tokens=make_batch(roots).tokens))
     async def consume():
         operation = runs.TaggingRun(token="token", privacy_boundary=_BOUNDARY, snapshot=snapshot,
-            preferences={TAGGING_POLICY_KEY: policy}, sync_uuid="sync", batch_tokens=run.retrieval_settings.max_page_approximate_tokens)
+            preferences={}, sync_uuid="sync", batch_tokens=run.retrieval_settings.max_page_approximate_tokens)
         with runs.bulk_operation_guard.acquire("session"):
             async for event in operation.generate(inference=SimpleNamespace(inspect_context_window=inspect), run=run, focus=focus):
                 if event["type"] == "bulk_question":
                     questions.append(event["kind"])
                     runs.bulk_operation_guard.answer("session", event["question_id"], answer)
-        assert operation.preferences == {TAGGING_POLICY_KEY: policy}
+        assert operation.preferences == {}
     asyncio.run(consume())
     assert questions == (["focus"] if answer else [])
     assert len(calls) == expected_calls
@@ -736,18 +719,16 @@ def test_generation_focus_is_per_pass_and_respects_saved_policy(monkeypatch, pol
         assert "request is a binding topical constraint" in calls[0][1]["content"]
         assert payload["request"] == run.current_user_request
         assert payload["tagging_mode"] == {
-            "existing": "existing", "new": "new_only", "both": policy,
+            "existing": "existing", "new": "new_only", "both": "new",
         }[resolved_focus]
 
 
-def test_broad_focus_choice_can_enable_new_tags_without_a_second_question(monkeypatch):
+def test_the_chosen_focus_is_remembered_for_the_next_card(monkeypatch):
     roots = (tree("a", "accepted", ()),)
     saved = []
     monkeypatch.setattr(runs, "tagging_trees", lambda _: roots)
     monkeypatch.setattr(runs.TaggingRun, "validate_current", lambda self: None)
-    monkeypatch.setattr(runs, "load_client_preferences", lambda **kwargs: {
-        TAGGING_POLICY_KEY: "existing",
-    })
+    monkeypatch.setattr(runs, "load_client_preferences", lambda **kwargs: {})
     monkeypatch.setattr(runs, "save_client_preferences", lambda **kwargs: saved.append(kwargs["preferences"]))
     monkeypatch.setattr(runs, "prepare_proposal_changes", lambda *args: ({}, 0, {}))
     monkeypatch.setattr(runs, "apply_bulk_proposals", lambda **kwargs: None)
@@ -763,7 +744,7 @@ def test_broad_focus_choice_can_enable_new_tags_without_a_second_question(monkey
 
     async def consume():
         operation = runs.TaggingRun(token="token", privacy_boundary=_BOUNDARY, snapshot=snapshot,
-            preferences={TAGGING_POLICY_KEY: "existing"}, sync_uuid="sync",
+            preferences={}, sync_uuid="sync",
             batch_tokens=run.retrieval_settings.max_page_approximate_tokens)
         with runs.bulk_operation_guard.acquire("session"):
             async for event in operation.generate(
@@ -777,20 +758,17 @@ def test_broad_focus_choice_can_enable_new_tags_without_a_second_question(monkey
                     runs.bulk_operation_guard.answer(
                         "session", event["question_id"], "focus_new",
                     )
-        assert operation.preferences[TAGGING_POLICY_KEY] == "new"
         assert operation.preferences[TAGGING_FOCUS_KEY] == "new"
 
     asyncio.run(consume())
-    assert saved == [{TAGGING_POLICY_KEY: "new", TAGGING_FOCUS_KEY: "new"}]
+    assert saved == [{TAGGING_FOCUS_KEY: "new"}]
 
 
 def test_broad_focus_question_defaults_to_the_previous_exact_choice(monkeypatch):
     roots = (tree("a", "accepted", ()),)
     monkeypatch.setattr(runs, "tagging_trees", lambda _: roots)
     monkeypatch.setattr(runs.TaggingRun, "validate_current", lambda self: None)
-    monkeypatch.setattr(runs, "load_client_preferences", lambda **kwargs: {
-        TAGGING_POLICY_KEY: "new", TAGGING_FOCUS_KEY: "both",
-    })
+    monkeypatch.setattr(runs, "load_client_preferences", lambda **kwargs: {TAGGING_FOCUS_KEY: "both"})
     monkeypatch.setattr(runs, "save_client_preferences", lambda **kwargs: None)
     monkeypatch.setattr(runs, "prepare_proposal_changes", lambda *args: ({}, 0, {}))
     monkeypatch.setattr(runs, "apply_bulk_proposals", lambda **kwargs: None)
@@ -804,7 +782,7 @@ def test_broad_focus_question_defaults_to_the_previous_exact_choice(monkeypatch)
 
     async def consume():
         operation = runs.TaggingRun(token="token", privacy_boundary=_BOUNDARY, snapshot=snapshot,
-            preferences={TAGGING_POLICY_KEY: "new", TAGGING_FOCUS_KEY: "both"},
+            preferences={TAGGING_FOCUS_KEY: "both"},
             sync_uuid="sync", batch_tokens=run.retrieval_settings.max_page_approximate_tokens)
         with runs.bulk_operation_guard.acquire("session"):
             generator = operation.generate(
@@ -822,96 +800,6 @@ def test_broad_focus_question_defaults_to_the_previous_exact_choice(monkeypatch)
                 pass
 
     asyncio.run(consume())
-
-
-@pytest.mark.parametrize("answer", ["proceed", "use_prefix"])
-def test_over_budget_tagging_offers_all_roots_or_the_leading_prefix(monkeypatch, answer):
-    roots = tuple(tree(f"root-{index}", "accepted", ()) for index in range(3))
-    budget = make_batch(roots[:1]).tokens
-    assert make_batch(roots[:2]).tokens > budget
-    snapshot = SimpleNamespace(
-        session_key="session",
-        tree_nodes_by_id={root["note_id"]: None for root in roots},
-    )
-    monkeypatch.setattr(runs, "tagging_trees", lambda _: roots)
-    monkeypatch.setattr(runs.store, "list_note_ids", lambda: tuple(
-        root["note_id"] for root in roots
-    ))
-    monkeypatch.setattr(runs.TaggingRun, "validate_current", lambda self: None)
-    monkeypatch.setattr(runs, "load_client_preferences", lambda **kwargs: {})
-    monkeypatch.setattr(runs, "save_client_preferences", lambda **kwargs: None)
-    monkeypatch.setattr(
-        runs,
-        "prepare_proposal_changes",
-        lambda ids, action, tag, proposals: (
-            dict(proposals),
-            sum(len(tags) for tags in proposals.values()),
-            dict(proposals),
-        ),
-    )
-    applied = []
-    monkeypatch.setattr(runs, "apply_bulk_proposals", lambda **kwargs: applied.append(kwargs))
-    reviewed_note_ids = []
-
-    async def infer(inference, run, messages, model, on_progress):
-        batch = json.loads(messages[2]["content"])
-        note_ids = [root["note_id"] for root in batch["result_trees"]]
-        reviewed_note_ids.extend(note_ids)
-        return SimpleNamespace(content=TagBatchResult(proposals=[
-            {"note_id": note_id, "tags": ["fresh"]} for note_id in note_ids
-        ]).model_dump_json())
-
-    monkeypatch.setattr(runs, "infer_with_progress", infer)
-
-    async def inspect(**kwargs):
-        return SimpleNamespace(loaded_tokens=1_000_000)
-
-    run = SimpleNamespace(base_url="http://local", selected_model="test", skills=DEFAULT_AGENT_SKILLS,
-        current_user_request="Suggest tags",
-        retrieval_settings=SimpleNamespace(max_page_approximate_tokens=budget))
-    questions = []
-    texts = []
-
-    async def consume():
-        operation = runs.TaggingRun(token="token", privacy_boundary=_BOUNDARY, snapshot=snapshot,
-            preferences={TAGGING_POLICY_KEY: "new"}, sync_uuid="sync", batch_tokens=budget)
-        with runs.bulk_operation_guard.acquire("session"):
-            async for event in operation.generate(
-                inference=SimpleNamespace(inspect_context_window=inspect),
-                run=run,
-                focus="new",
-            ):
-                if event["type"] == "bulk_question":
-                    questions.append(event)
-                    runs.bulk_operation_guard.answer("session", event["question_id"], answer)
-                if event["type"] == "content_delta":
-                    texts.append(event["text"])
-
-    asyncio.run(consume())
-
-    assert len(questions) == 1
-    question = questions[0]
-    assert question["kind"] == "tag_scope_confirmation"
-    assert question["root_count"] == 3
-    assert question["batch_count"] == 3
-    assert question["prefix_root_count"] == 1
-    assert "the evidence budget" in question["label"]
-    assert len(applied) == 1
-    if answer == "proceed":
-        assert sorted(reviewed_note_ids) == ["root-0", "root-1", "root-2"]
-        assert set(applied[0]["changes"]) == {"root-0", "root-1", "root-2"}
-        assert "Reviewed only" not in texts[0]
-    else:
-        assert reviewed_note_ids == ["root-0"]
-        assert set(applied[0]["changes"]) == {"root-0"}
-        assert texts[0].startswith("Reviewed only the first 1 of 3 root notes")
-
-
-def test_leading_tree_prefix_is_the_longest_canonical_prefix_within_budget():
-    roots = tuple(tree(f"root-{index}", "accepted", ()) for index in range(5))
-    assert tagging.leading_tree_count_within_budget(roots, make_batch(roots).tokens) == 5
-    assert tagging.leading_tree_count_within_budget(roots, make_batch(roots[:3]).tokens) == 3
-    assert tagging.leading_tree_count_within_budget(roots, make_batch(roots[:1]).tokens - 1) == 0
 
 
 def test_tag_suggestions_are_a_packaged_skill():
@@ -947,7 +835,7 @@ def test_tag_batches_send_the_packaged_tag_skill(monkeypatch):
     async def consume():
         # A tagging prompt saved when prompts were editable must never reach the model.
         operation = runs.TaggingRun(token="token", privacy_boundary=_BOUNDARY, snapshot=snapshot,
-            preferences={TAGGING_POLICY_KEY: "new", "pref.ai.prompt.tagging": "Stale prompt"},
+            preferences={"pref.ai.prompt.tagging": "Stale prompt"},
             sync_uuid="sync", batch_tokens=1_000_000)
         with runs.bulk_operation_guard.acquire("session"):
             async for _event in operation.generate(
@@ -962,65 +850,6 @@ def test_tag_batches_send_the_packaged_tag_skill(monkeypatch):
         "content": "ACTIVE_SKILL tag_proposals_v1\nTrigger action: tag_proposals\n\n"
         + DEFAULT_AGENT_SKILLS.for_action("tag_proposals").content,
     }
-
-
-def test_combined_tag_card_can_choose_focus_and_the_leading_prefix(monkeypatch):
-    roots = tuple(tree(f"root-{index}", "accepted", ()) for index in range(3))
-    budget = make_batch(roots[:1]).tokens
-    snapshot = SimpleNamespace(
-        session_key="session",
-        tree_nodes_by_id={root["note_id"]: None for root in roots},
-    )
-    monkeypatch.setattr(runs, "tagging_trees", lambda _: roots)
-    monkeypatch.setattr(runs.store, "list_note_ids", lambda: tuple(
-        root["note_id"] for root in roots
-    ))
-    monkeypatch.setattr(runs.TaggingRun, "validate_current", lambda self: None)
-    monkeypatch.setattr(runs, "load_client_preferences", lambda **kwargs: {})
-    saved = []
-    monkeypatch.setattr(runs, "save_client_preferences",
-        lambda **kwargs: saved.append(dict(kwargs["preferences"])))
-    monkeypatch.setattr(runs, "prepare_proposal_changes", lambda *args: ({}, 0, {}))
-    monkeypatch.setattr(runs, "apply_bulk_proposals", lambda **kwargs: None)
-    reviewed = []
-
-    async def infer(inference, run, messages, model, on_progress):
-        reviewed.extend(
-            root["note_id"] for root in json.loads(messages[2]["content"])["result_trees"]
-        )
-        return SimpleNamespace(content='{"proposals":[]}')
-
-    monkeypatch.setattr(runs, "infer_with_progress", infer)
-
-    async def inspect(**kwargs):
-        return SimpleNamespace(loaded_tokens=1_000_000)
-
-    run = SimpleNamespace(base_url="http://local", selected_model="test",
-        skills=DEFAULT_AGENT_SKILLS, current_user_request="Suggest tags",
-        retrieval_settings=SimpleNamespace(max_page_approximate_tokens=budget))
-    questions = []
-
-    async def consume():
-        operation = runs.TaggingRun(token="token", privacy_boundary=_BOUNDARY, snapshot=snapshot, preferences={},
-            sync_uuid="sync", batch_tokens=budget)
-        with runs.bulk_operation_guard.acquire("session"):
-            async for event in operation.generate(
-                inference=SimpleNamespace(inspect_context_window=inspect),
-                run=run,
-                focus="unspecified",
-            ):
-                if event["type"] == "bulk_question":
-                    questions.append(event)
-                    runs.bulk_operation_guard.answer(
-                        "session", event["question_id"], "prefix_focus_new",
-                    )
-
-    asyncio.run(consume())
-
-    assert [question["kind"] for question in questions] == ["tag_scope_confirmation"]
-    assert questions[0]["prefix_root_count"] == 1
-    assert reviewed == ["root-0"]
-    assert saved == [{TAGGING_POLICY_KEY: "new", TAGGING_FOCUS_KEY: "new"}]
 
 
 def test_a_failed_tagging_call_explains_itself_like_the_chat_steps() -> None:

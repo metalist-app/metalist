@@ -47,7 +47,7 @@ export async function checkPastedHeadingFormatting(page) {
   const noteId = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const created = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(created.id, '<p>Formatting fixture</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(created.id, '<p>Formatting fixture</p>', '');
     return created.id;
   });
   await page.reload();
@@ -183,7 +183,7 @@ export async function checkPastedHeadingFormatting(page) {
 
   await page.evaluate(async noteId => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(noteId, '<br><p>&nbsp;</p><h1>Spacing title</h1><br><br><br><p><a href="https://example.com/author">Author</a></p><br><br><p>Abstract</p><br><br>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(noteId, '<br><p>&nbsp;</p><h1>Spacing title</h1><br><br><br><p><a href="https://example.com/author">Author</a></p><br><br><p>Abstract</p><br><br>', '');
   }, noteId);
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');

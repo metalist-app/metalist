@@ -1,34 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-    searchTermsOf,
-    withSearchTerm,
-    withoutSearchTerm,
-} from '../../app/static/js/modules/phone/phone-search-terms.js';
+import { NO_TERM, termBoundsAt } from '../../app/static/js/modules/phone/phone-search-terms.js';
 
-// The phone shows a search's terms as pills, each removable with one tap
-// (docs/ui/phone.md, "Layout").
+// On the phone a tap on a tag selects the whole tag (phone-same-app.md §4).
 
-test('a search splits into its terms, exclusions and quoted phrases kept whole', () => {
-    assert.deepEqual(searchTermsOf('upcoming -journal "spaced repetition" -"old idea"  recipes'), [
-        { text: 'upcoming', isExclusion: false },
-        { text: '-journal', isExclusion: true },
-        { text: '"spaced repetition"', isExclusion: false },
-        { text: '-"old idea"', isExclusion: true },
-        { text: 'recipes', isExclusion: false },
-    ]);
-    assert.deepEqual(searchTermsOf('   '), []);
+test('a tap inside a tag selects the tag', () => {
+    assert.deepEqual(termBoundsAt('upcoming recipes', 11), { start: 9, end: 16 });
+    assert.deepEqual(termBoundsAt('upcoming recipes', 0), { start: 0, end: 8 });
 });
 
-test('removing a term leaves the others as they were', () => {
-    assert.equal(withoutSearchTerm('upcoming -journal "spaced repetition"', 1), 'upcoming "spaced repetition"');
-    assert.equal(withoutSearchTerm('ramen', 0), '');
-    assert.throws(() => withoutSearchTerm('ramen', 1), /no term 1/);
+test('a tap at a tag\'s end selects it', () => {
+    assert.deepEqual(termBoundsAt('upcoming recipes', 16), { start: 9, end: 16 });
 });
 
-test('narrowing by a tag adds it once', () => {
-    assert.equal(withSearchTerm('upcoming', 'recipes'), 'upcoming recipes');
-    assert.equal(withSearchTerm('upcoming recipes', 'recipes'), 'upcoming recipes');
-    assert.equal(withSearchTerm('', 'recipes'), 'recipes');
+test('an exclusion, a quoted phrase and a quoted value stay whole', () => {
+    assert.deepEqual(termBoundsAt('-journal ramen', 3), { start: 0, end: 8 });
+    assert.deepEqual(termBoundsAt('"spaced repetition" ramen', 8), { start: 0, end: 19 });
+    assert.deepEqual(termBoundsAt('author="Ursula Le Guin" books', 15), { start: 0, end: 23 });
+});
+
+test('a tap between tags or on an empty field selects nothing', () => {
+    assert.equal(termBoundsAt('ramen   books', 7), NO_TERM);
+    assert.equal(termBoundsAt('', 0), NO_TERM);
+});
+
+test('a caret outside the text fails loudly', () => {
+    assert.throws(() => termBoundsAt('ramen', 6), /not in the text/);
 });

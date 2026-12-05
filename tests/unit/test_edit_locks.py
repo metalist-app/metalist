@@ -100,7 +100,7 @@ def _mac_edits_the_child() -> None:
 def _notes_table() -> sqlite3.Connection:
     """Where an allowed write lands: the columns a save writes."""
     connection = sqlite3.connect(":memory:")
-    connection.execute(f"CREATE TABLE {notes_sql.NOTES_TABLE} (id TEXT, content TEXT, updated_at TEXT)")
+    connection.execute(f"CREATE TABLE {notes_sql.NOTES_TABLE} (id TEXT, content TEXT, updated_at TEXT, revision INTEGER NOT NULL DEFAULT 1)")
     return connection
 
 

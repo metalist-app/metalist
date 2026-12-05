@@ -102,16 +102,18 @@ export async function checkOpenAiSettings(page) {
   await page.waitForSelector('#ai-agent-settings-modal', {hidden: true});
   assert.equal(await page.$('#fatal-error-overlay'), null, 'Saving unchanged AI settings must not raise a fatal error');
   await checkSettingsTabs(page);
-  console.log('PASS AI settings: provider tabs, the shipped models in the chat picker, web access and the token window save; an unchanged Save closes quietly; four tabs, each palette entry on its own');
+  console.log('PASS AI settings: provider tabs, the shipped models in the chat picker, web access and the token window save; an unchanged Save closes quietly; four tabs, each palette entry on its own; Send file text and the send warning save');
 }
 
-// AI Agent Settings' four tabs (agreed 2026-11-07): Keys, Privacy, Reading and Tagging, one Save.
-const SECTIONS = ['keys', 'privacy', 'reading', 'tagging'];
+// AI Agent Settings' tabs (agreed 2026-11-07; the Tagging tab went 2026-11-29 with its one
+// setting): Keys, Privacy and Reading, one Save.
+const SECTIONS = ['keys', 'privacy', 'reading'];
+// Megabytes typed into "Warn before sending more than [ ] MB of text".
+const WARNING_MB = '5';
 // The palette entries and the tab each opens on.
 const ENTRIES = [
   ['form.ai_agent_settings', 'Keys'],
   ['form.cloud_ai_privacy', 'Privacy'],
-  ['form.tagging_vocabulary', 'Tagging'],
 ];
 const SETTINGS = '#ai-agent-settings-modal';
 
@@ -177,19 +179,45 @@ async function checkSettingsTabs(page) {
   await page.$eval('#ai-agent-blacklist-input', (input) => { input.value = ''; });
   await closeSettings(page);
 
-  // The tagging vocabulary is saved with the rest, and an unchanged Save does nothing.
-  await openFromPalette(page, 'form.tagging_vocabulary');
-  await page.click('#ai-agent-tagging-vocabulary [data-vocabulary="existing"]');
+  // No Tagging tab and no vocabulary command: each tagging run asks which tags (2026-11-29).
+  assert.equal(await page.evaluate(async () => {
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    return CommandPalette._endpoints.some((endpoint) => endpoint.id === 'form.tagging_vocabulary');
+  }), false, 'AI Tagging Vocabulary is no command');
+
+  // Send file text (Privacy, off until turned on) and the send warning (Reading, 1 MB until
+  // changed) are saved with the rest, and an unchanged Save does nothing.
+  await openFromPalette(page, 'form.cloud_ai_privacy');
+  assert.equal(await page.$eval('#ai-agent-file-text-toggle', (box) => box.checked), false, 'Send file text starts off');
+  await page.click('#ai-agent-file-text-toggle');
+  await page.click('#ai-agent-section-reading');
+  assert.deepEqual(await page.evaluate(() => [
+    document.getElementById('ai-agent-send-warning-toggle').checked, document.getElementById('ai-agent-send-warning-mb').value,
+  ]), [true, '1'], 'the send warning starts at 1 MB');
+  await page.$eval('#ai-agent-send-warning-mb', (field, megabytes) => {
+    field.value = megabytes;
+    field.dispatchEvent(new Event('input', {bubbles: true}));
+  }, WARNING_MB);
   await page.click('#ai-agent-save');
   await page.waitForSelector(SETTINGS, {hidden: true});
   const saved = await page.evaluate(async () => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
-    return CommandPalette._preferences.getRaw('pref.ai.tagging.vocabulary');
+    return [CommandPalette._preferences.getRaw('pref.ai.send_file_text'), CommandPalette._preferences.getRaw('pref.ai.warn_above_mb')];
   });
-  assert.equal(saved, 'existing', 'the Tagging tab saves the vocabulary');
-  await openFromPalette(page, 'form.tagging_vocabulary');
-  assert.equal(await page.$eval('#ai-agent-tagging-vocabulary [data-vocabulary="existing"]',
-    (choice) => choice.getAttribute('aria-checked')), 'true', 'reopened, the saved choice is shown');
+  assert.deepEqual(saved, ['true', WARNING_MB], 'Send file text and the warning are saved');
+  await openFromPalette(page, 'form.cloud_ai_privacy');
+  assert.equal(await page.$eval('#ai-agent-file-text-toggle', (box) => box.checked), true, 'reopened, Send file text is on');
+  // Turned back off, and the warning unticked (never): both saved.
+  await page.click('#ai-agent-file-text-toggle');
+  await page.click('#ai-agent-section-reading');
+  await page.click('#ai-agent-send-warning-toggle');
+  await page.click('#ai-agent-save');
+  await page.waitForSelector(SETTINGS, {hidden: true});
+  assert.deepEqual(await page.evaluate(async () => {
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    return [CommandPalette._preferences.getRaw('pref.ai.send_file_text'), CommandPalette._preferences.getRaw('pref.ai.warn_above_mb')];
+  }), ['false', '0'], 'off and never are saved');
+  await openFromPalette(page, 'form.ai_agent_settings');
   await page.click('#ai-agent-save');
   await page.waitForSelector(SETTINGS, {hidden: true});
   assert.equal(await page.$('#fatal-error-overlay'), null, 'an unchanged Save raises no fatal error');

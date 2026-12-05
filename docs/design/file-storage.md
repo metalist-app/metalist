@@ -63,7 +63,7 @@ One row per item.
 
 - **A crash before step 3** leaves a blob with no catalog row; the sweep (§7) removes it.
 - **A crash between steps 3 and 4** leaves a catalog row nothing references, which is harmless.
-- **The catalog never points to a missing blob.**
+- **The catalog never points to a missing blob.** A restore keeps this too: it refuses an archive whose catalog names a blob it neither holds nor says it lacks, and drops the rows of those it says it lacks before the catalog is installed (§8).
 - **Editing** (Excalidraw, regenerated previews) writes a **new blob**, repoints `blob_id` and increases `content_revision`. The old blob is deleted from the live folder after the commit. Nothing is ever rewritten in place.
 
 ## 6. Backups
@@ -78,6 +78,7 @@ One row per item.
 - **Crash leftovers, automatic and keyless:** blobs with no catalog row, older than a grace period (1 hour proposed), are deleted.
 - **Files nothing references:** removed only by `Trim Unused Files…`, which a person runs, prompted by the trim reminder (built 2026-10-29: `Trim Reminder` in `docs/ui/command-palette.md`). **Agreed:** no automatic removal of catalog rows nothing references. The trim reminder keeps Trim from being forgotten. Finding those rows also needs the notes' contents, which are encrypted, so a keyless job couldn't do it anyway. **Changed 2026-11-18 (the maintainer):** the two bulk deletions, Delete Folder with its notes and Delete Notes (Current View), delete the files only their notes use in the same step (`app/services/files_of_deleted_notes.py`), and Back Up Now offers to trim first; a single deleted note's files still wait for a trim, for ⌘Z.
 - **Hosted backup store:** a blob is deleted once no retained catalog snapshot references it and its retention lock has expired. This works from the plaintext columns, keylessly.
+- **Hosted, in the vault itself (built 2026-12-02):** a blob that a finished snapshot in the vault's snapshot area names is kept when it is retired, because the uploader has not taken it yet. Once the uploader has removed that snapshot, the blob is a leftover with no catalog row, and the sweep at the next start deletes it (`blob_store.py`; `docs/ready-to-build/commit-and-shutdown-protocol.md` §4.1).
 - **Verification:** every catalog `blob_id` exists live (and, once backed up, in the backup store). Spot-check by decrypting samples and comparing `content_hash`.
 
 ## 8. Restore and export
@@ -86,6 +87,7 @@ One row per item.
 - **One file:** one blob, so "restore this attachment from yesterday" becomes possible later.
 - **Markdown exports** read items through the catalog and write the plaintext originals into `attachments/`.
 - The hosted own-copy download uses the same layout as the archive. `docs/future-plans/hosted-own-copy.md` already notes that its layout depends on this decision.
+- **An archive that lacks blobs (built 2026-12-03; `hosted-own-copy.md`, "A copy that lacks a lost file"):** a hosted vault's own copy and a packed snapshot can, when the service lost a stored file, and since later that day every backup of a vault that lost one. Its manifest is format 3 and lists them under `missing_files`. The restore tells the person how many files that is and waits for a yes, then installs the catalog without those rows, so a note that embedded a lost file shows a missing reference. An archive with a gap it does not declare is refused. A backup to a folder, the backup before an update and the safety backups go on without a blob that is gone and declare it (the maintainer's company, 2026-12-03: one lost file must not stop every backup or block updates); Back Up Now's result and the updater say so.
 
 ## 9. Migration from today's files database
 
@@ -133,7 +135,7 @@ Where this differs from the sections above, the code is right:
 - **§3 and §4, one seal per blob.** `file_key_wrapped`, real size and `content_hash` are one payload, `blob_seal`, encrypted with the vault key like the row's other fields. Each blob, including a revision of an item, has its own key.
 - **§4, header.** Each blob has its own random nonce prefix, and the whole header is each segment's associated data.
 - **§5, deletion.** A blob in use is pinned and goes when its last reader finishes: Windows refuses to delete an open file, and a backup must find every blob its catalog snapshot names. During a password change or a restore nothing is deleted until the change commits, so a rollback finds every blob. Catalog connections use `synchronous=FULL`, so a blob already deleted cannot come back into the catalog after a power cut.
-- **§6, archive format 2.** A backup holds `files/catalog.db` and one member per blob. A vault not yet moved is backed up in the old format, and older archives still restore: the old files database goes back, the catalog is emptied, and the next migration moves it.
+- **§6, archive formats 2 and 3.** A backup holds `files/catalog.db` and one member per blob (format 2). Format 3 (2026-12-03) is the same with `missing_files` in the manifest, for an archive that lacks lost blobs (§8); an older MetaList refuses it by its number. A vault not yet moved is backed up in the old format, and older archives still restore: the old files database goes back, the catalog is emptied, and the next migration moves it.
 - **§9.** A vault with no password has no unlock to take its safety backup, so startup takes one first (`back_up_before_passwordless_upgrade`).
 - **Segment size (§10.3):** free to change only by a new format version now that real files use it.
 - **Padding:** sits above the encryption. The real size in the seal cuts every read.
@@ -144,7 +146,7 @@ Where this differs from the sections above, the code is right:
 
 Agreed with the maintainer 2026-11-03 and 2026-11-06, because streaming a segment at a time keeps memory small whatever a file's size. Before this each file was limited to 100 MiB, and folder imports skipped larger ones.
 
-- **Uploads stream into their blob** as they arrive (`app/api/streaming_upload.py`, `FileUpload` in `file_storage.py`): a parsed form would hold them in a plaintext temporary file. The body is read in a context of its own: reading can resume the connection's reader, the event loop keeps the context it was resumed in for that connection, and the open transaction then broke the next request.
+- **Uploads stream into their blob** as they arrive (`app/api/streaming_upload.py`, `FileUpload` in `file_storage.py`): a parsed form would hold them in a plaintext temporary file. An edited diagram's content and previews, which are held whole, are read by the same reader into memory (`app/api/held_upload.py`, 2026-12-02), and no route uses the web framework's form parser (`tests/unit/test_held_upload.py`). The body is read in a context of its own: reading can resume the connection's reader, the event loop keeps the context it was resumed in for that connection, and the open transaction then broke the next request.
 - **No per-file limit** in any deployment: not in the HTTP limits, the HTTPS proxy, imports or the checklist. `METALIST_MAX_ATTACHMENT_BYTES` and the server's four-transfer limit are gone; the browser still sends a few at a time so progress stays steady (`file-transfer-slots.js`).
 - **One limit stays, and why:** 100 MiB, `MAX_IN_MEMORY_FILE_BYTES`, for what must hold a whole file in memory: an edited diagram, an email, the viewer's previews, a file's text for search, an image inlined in an export or compressed on import. Over it the file is stored, downloaded and found by name; a text file that size imports as a file.
 - **Free space is checked first** against the free disk space less a reserve of 1 GiB or 5% of the disk, whichever is smaller. A disk that fills mid-write removes the partial file and says so (`app/services/disk_space.py`). Hosted will check the plan's remaining storage instead.

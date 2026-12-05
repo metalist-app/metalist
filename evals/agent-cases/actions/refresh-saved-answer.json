@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "synthetic-refresh-saved-answer",
   "description": "An explicit fresh check must investigate rather than reuse an old answer.",
   "reviewed": true,
@@ -110,7 +110,8 @@
         "tags": "garden",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

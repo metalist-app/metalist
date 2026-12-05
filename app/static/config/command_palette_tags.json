@@ -197,6 +197,10 @@
       "tags": ["memory", "ram", "megabytes", "mb", "usage", "server", "process", "resident", "notes", "decrypted", "performance", "stats", "statistics", "debug", "about", "info"]
     },
     {
+      "id": "form.storage",
+      "tags": ["storage", "space", "limit", "limits", "quota", "notes", "files", "gb", "plan", "usage", "room", "full"]
+    },
+    {
       "id": "form.recent_messages",
       "tags": ["messages", "message", "notifications", "notification", "history", "log", "status", "errors", "error", "banner", "missed", "toast"]
     },
@@ -247,6 +251,14 @@
     {
       "id": "pref.backup_reminder",
       "tags": ["backup", "backups", "reminder", "remind", "nag", "schedule", "daily", "weekly", "monthly", "frequency", "safety"]
+    },
+    {
+      "id": "action.download_own_copy",
+      "tags": ["download", "copy", "own", "backup", "backups", "export", "archive", "save", "snapshot", "safety", "leave"]
+    },
+    {
+      "id": "pref.own_copy_reminder",
+      "tags": ["copy", "own", "download", "backup", "backups", "reminder", "remind", "nag", "schedule", "daily", "weekly", "monthly", "frequency", "safety"]
     },
     {
       "id": "pref.trim_reminder",
@@ -379,10 +391,6 @@
     {
       "id": "action.remove_all_tag_suggestions_current_context",
       "tags": ["ai", "tags", "proposals", "suggestions", "reject", "remove", "clear", "all", "current", "context", "search", "view", "bulk"]
-    },
-    {
-      "id": "form.tagging_vocabulary",
-      "tags": ["ai", "tags", "tagging", "vocabulary", "existing", "new", "settings"]
     }
   ]
 }

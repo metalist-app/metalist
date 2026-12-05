@@ -31,7 +31,7 @@ async function createNotes(page, spec) {
       if (parent === null) note = await NotesAPI.createNote(null, '');
       else note = await NotesAPI.createChild(ids[parent], '');
       ids[name] = note.id;
-      await NotesAPI.saveNote(note.id, html, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, '');
     }
     return ids;
   }, spec);

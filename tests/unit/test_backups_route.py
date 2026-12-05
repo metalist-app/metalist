@@ -35,6 +35,15 @@ def network_sharing(monkeypatch: pytest.MonkeyPatch) -> dict[str, bool]:
     return saved
 
 
+@pytest.fixture(autouse=True)
+def backups_that_lack_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The backups these tests name are a few placeholder bytes, not archives: nothing reads
+    one, so each counts as holding every file. tests/unit/test_backup_missing_files.py covers
+    a copy that lacks files; the tests below that are about one set the count themselves."""
+    monkeypatch.setattr(backups_route, "lost_file_count_of_backup", lambda backup_path: 0)
+    monkeypatch.setattr(backups_route, "require_missing_files_accepted", lambda backup_path, *, accepts_missing_files: None)
+
+
 def _write_password_protected_target_database(*, database_path: Path, password: str) -> None:
     database_path.parent.mkdir(parents=True, exist_ok=True)
     auth_salt = b"auth-salt-123456"
@@ -418,6 +427,7 @@ def test_restore_preflight_reports_existing_different_target(
         backup_filename=backup_filename,
         backup_namespace="source",
         target_namespace="target",
+        accepts_missing_files=False,
     )
 
     monkeypatch.setattr(
@@ -505,7 +515,7 @@ def test_same_name_restore_into_new_namespace_assigns_conflict_free_ports(
             )
         ],
     )
-    monkeypatch.setattr(backups_route, "restore_backup_to_paths", lambda path, database_path: None)
+    monkeypatch.setattr(backups_route, "restore_backup_to_paths", lambda path, database_path, accepts_missing_files: None)
     monkeypatch.setattr(
         backups_route,
         "save_namespace_launch_profile",
@@ -519,6 +529,7 @@ def test_same_name_restore_into_new_namespace_assigns_conflict_free_ports(
             backup_filename=backup_filename,
             backup_namespace="henry",
             target_namespace="henry",
+            accepts_missing_files=False,
         ),
         request=THIS_COMPUTER, token="token",
     )
@@ -571,7 +582,7 @@ def test_same_name_restore_into_existing_namespace_retains_target_ports(
             mcp_port=8767,
         ),
     )
-    monkeypatch.setattr(backups_route, "restore_backup_to_paths", lambda path, database_path: None)
+    monkeypatch.setattr(backups_route, "restore_backup_to_paths", lambda path, database_path, accepts_missing_files: None)
     monkeypatch.setattr(
         backups_route,
         "save_namespace_launch_profile",
@@ -585,6 +596,7 @@ def test_same_name_restore_into_existing_namespace_retains_target_ports(
             backup_filename=backup_filename,
             backup_namespace="henry",
             target_namespace="henry",
+            accepts_missing_files=False,
         ),
         request=THIS_COMPUTER, token="token",
     )
@@ -635,6 +647,7 @@ def test_restore_import_rejects_existing_target_without_overwrite_confirmation(
             https_port=None,
             mcp_port=8766,
         ),
+        accepts_missing_files=False,
     )
 
     with pytest.raises(backups_route.HTTPException) as excinfo:
@@ -698,6 +711,7 @@ def test_restore_import_rejects_restored_profile_port_conflict(
             https_port=None,
             mcp_port=8766,
         ),
+        accepts_missing_files=False,
     )
 
     with pytest.raises(backups_route.HTTPException) as excinfo:
@@ -745,7 +759,9 @@ def test_restore_import_passes_source_namespace_for_new_target(
     )
     monkeypatch.setattr(backups_route, "load_all_namespace_launch_profiles", lambda: [])
 
-    def _capture_restore(backup_path: Path, database_path: Path, *, source_namespace: str | None) -> None:
+    def _capture_restore(
+        backup_path: Path, database_path: Path, *, source_namespace: str | None, accepts_missing_files: bool,
+    ) -> None:
         restored["backup_path"] = backup_path
         restored["database_path"] = database_path
         restored["source_namespace"] = source_namespace
@@ -769,6 +785,7 @@ def test_restore_import_passes_source_namespace_for_new_target(
             port=8010,
             https_port=None,
         ),
+        accepts_missing_files=False,
     )
 
     response = backups_route.import_backup(payload=payload, request=THIS_COMPUTER, token="token")
@@ -870,6 +887,7 @@ def test_restore_import_restarts_when_overwriting_active_namespace(
             https_port=None,
             mcp_port=8770,
         ),
+        accepts_missing_files=False,
     )
 
     response = backups_route.import_backup(payload=payload, request=THIS_COMPUTER, token="token")
@@ -924,6 +942,7 @@ def test_restore_import_rejects_missing_password_for_existing_protected_target(
             https_port=None,
             mcp_port=8770,
         ),
+        accepts_missing_files=False,
     )
 
     with pytest.raises(backups_route.HTTPException) as excinfo:
@@ -971,6 +990,7 @@ def test_restore_import_rejects_wrong_password_for_existing_protected_target(
             https_port=None,
             mcp_port=8770,
         ),
+        accepts_missing_files=False,
     )
 
     with pytest.raises(backups_route.HTTPException) as excinfo:
@@ -1027,7 +1047,9 @@ def test_restore_import_accepts_correct_password_for_existing_protected_target(
     )
     monkeypatch.setattr(backups_route, "load_all_namespace_launch_profiles", lambda: [])
 
-    def _capture_restore(backup_path: Path, database_path: Path, *, source_namespace: str | None) -> None:
+    def _capture_restore(
+        backup_path: Path, database_path: Path, *, source_namespace: str | None, accepts_missing_files: bool,
+    ) -> None:
         restored["backup_path"] = backup_path
         restored["database_path"] = database_path
         restored["source_namespace"] = source_namespace
@@ -1052,6 +1074,7 @@ def test_restore_import_accepts_correct_password_for_existing_protected_target(
             https_port=None,
             mcp_port=8770,
         ),
+        accepts_missing_files=False,
     )
 
     response = backups_route.import_backup(payload=payload, request=THIS_COMPUTER, token="token")

@@ -11,6 +11,7 @@ from app.services.note_store import store
 from app.services.search_history import current_local_date, record_explicit_tag_addition_batch
 from app.services.sync import generate_new_uuid, get_current_sync_uuid
 from app.services.undo_state import reset_all_undo_state
+from app.services.vault_access import refuse_change_when_read_only
 from app.usecases.tag_proposals import (
     _effective_accepted_tag_keys,
     _proposal_tokens,
@@ -62,6 +63,9 @@ def prepare_proposal_changes(note_ids, action, tag_filter, proposals):
 
 
 def apply_bulk_proposals(*, changes: dict[str, tuple[str, str]], token: str) -> str:
+    # The one change to notes made outside a route's own transaction (an AI tagging run applies
+    # after its chat request answered), so the route's refusal does not cover it.
+    refuse_change_when_read_only()
     # The requests let through during a bulk operation hold this lock from capturing
     # undo and sync state to any rollback: applying under it, the bulk change never
     # clears undo history while one reads it, nor is undone by one that fails.
@@ -83,7 +87,7 @@ def apply_bulk_proposals(*, changes: dict[str, tuple[str, str]], token: str) -> 
         with begin_request_transaction():
             with begin_writer() as connection:
                 for note_id, fields in encrypted.items():
-                    update_note_fields_preserving_updated_at(connection, note_id, **fields)
+                    update_note_fields_preserving_updated_at(connection, note_id, raises_revision=False, **fields)
             record_explicit_tag_addition_batch(
                 tag_changes=tuple((previous_tags[note_id], tags) for note_id, (tags, _) in changes.items()),
                 token=token, interacted_on=current_local_date(),

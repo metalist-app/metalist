@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "web-recommend-recent-papers-contextual",
   "description": "With only note and chat links openable, finding newer papers says it cannot search the web and labels suggestions from memory as unchecked.",
   "reviewed": true,
@@ -88,7 +88,8 @@
         "tags": "papers formal-languages transformers",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

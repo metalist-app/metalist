@@ -15,12 +15,15 @@ from them, not decided case by case. When a new case comes up, reason from these
 2. **Only the user's action changes the screen.** Anything the user did not directly
    cause (scrolling, flashing, expanding, collapsing, extra spacing) is noise that
    costs attention. MetaList adds no motion, emphasis or state change of its own.
-   One exception is agreed, not built, and is not a precedent: on the phone a full-screen
+   One exception is agreed (built 2026-11-28: `docs/ui/phone.md`, "Screens"), and is not a precedent: on the phone a full-screen
    panel slides in over the notes and back, always on the user's tap or swipe, short, and
    instant with Reduce Motion. There are two such panels, mirrored as their columns are on
    the desktop: the AI chat from the right (2026-10-27) and the folders from the left
    (2026-11-21: the rule was written before folders existed, and one sliding while the other
-   snapped would be inconsistent). `docs/ready-to-build/phone-same-app.md`, §5.
+   snapped would be inconsistent). `docs/design/phone-same-app.md`, §5. Both follow
+   one spatial model on every device (2026-11-28, §5b there): folders left, notes in the
+   middle, the AI and reference pages right; every slide, arrow, chevron and button position
+   agrees with it.
 
 3. **Never lose sight of what was just acted on.** This is the only reason MetaList
    may move things itself. If keeping the point still would leave it out of sight,
@@ -56,6 +59,8 @@ from them, not decided case by case. When a new case comes up, reason from these
 | Drag a note and drop it | the drop line | the note's edge next to the line stays on it: its top when moved up, its bottom when moved down; nothing scrolls (1, 2) |
 | …that edge would sit behind the search controls | the drop line | scroll just enough to show it right below them (3) |
 | Drop a file into the note being edited | where it was dropped | its reference goes on a line of its own there (dropped at a line's start, it takes that line's place, with no empty line above). In view, nothing scrolls (2); below the window, the page scrolls just enough to put the file's line at the window's bottom, not further for its preview child (3); under the search controls, just enough to put it the usual gap below them (3). The same in every browser: the browser's own scroll while inserting is undone first (agreed 2026-10-27; `keepInsertedTokenInSight`, `file-reference-service.js`) |
+| Phone: typing with the keyboard up (a note, its tags, the search) | the line typed on | the bottom bar sits on the keyboard; the line stays where it is when above the bar, else the page scrolls just enough to put it right above the bar, on the tap and as lines are typed; the keyboard gone, the bar goes back down and nothing else moves (1, 3; agreed 2026-12-04, `docs/ui/phone.md`) |
+| Phone: ☰ with the keyboard up, then a move | the line typed on | the keyboard stays and ☰ opens on top of it; opening or closing it moves nothing; Move Up or Down swaps the note with its neighbour and every other note stays exactly where it was (1; agreed 2026-12-05) |
 | Keyboard move up or down | the moved note | follow only if it would leave sight, by the minimum (3) |
 | Up or down arrow (Go to Top / Bottom) | the end they asked for | that end of the list comes into view: the top at the top, the last note's bottom at the bottom of the window; editing ends first, saved (2, 3) |
 | Move to Top | the moved note | the view follows it to its new place at the top (3) |

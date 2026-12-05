@@ -6,10 +6,11 @@ import {
     rootSortModeWithDirection,
 } from '../mode-manager/services/root-sort-service.js';
 import {
-    BACKUP_REMINDER_DEFAULT,
     BACKUP_REMINDER_OPTIONS,
     BACKUP_REMINDER_PREFERENCE,
 } from '../backup-reminder-schedule.js';
+import { serverBackupReminderDefault } from '../deployment-profile.js';
+import { OWN_COPY_COMMAND_LABEL, OWN_COPY_REMINDER_LABEL, OWN_COPY_REMINDER_TOOLTIP } from '../own-copy.js';
 import {
     TRIM_REMINDER_DEFAULT,
     TRIM_REMINDER_OPTIONS,
@@ -77,7 +78,41 @@ export const COMMAND_ICONS = Object.freeze({
 });
 
 const PASSWORD_COMMANDS_WITHOUT_ONE = new Set(['form.add_password']);
-const PASSWORD_COMMANDS_WITH_ONE = new Set(['form.change_password', 'form.remove_password']);
+// Backing up to a folder and restoring from one: not on the hosted service (deployment-profile.js).
+const FOLDER_BACKUP_COMMANDS = new Set(['action.create_backup', 'pref.backup_reminder', 'form.restore_backup']);
+// Its place there: the vault's own copy, downloaded through the browser, and the reminder to keep one (own-copy.js).
+const OWN_COPY_COMMANDS = new Set(['action.download_own_copy', 'pref.own_copy_reminder']);
+// The server's own controls: the operator's on the hosted service (deployment-profile.js). A
+// container there runs one vault, so opening, creating, renaming and deleting vaults are too.
+const SERVERS_OWN_COMMANDS = new Set([
+    'form.manage_namespace_ports', 'form.memory_usage',
+    'form.open_namespace', 'form.create_namespace', 'form.rename_current_namespace', 'form.delete_current_namespace',
+]);
+// What the vault holds against its plan's limits: only where it has limits, on the hosted service.
+const STORAGE_ID = 'form.storage';
+const REMOVE_PASSWORD_ID = 'form.remove_password';
+const PASSWORD_COMMANDS_WITH_ONE = new Set(['form.change_password', REMOVE_PASSWORD_ID]);
+
+// The commands that say themselves why they cannot open now (an error dialog: "A password is
+// already set…"), so the AI hears that reason. Any other command the palette does not offer in
+// this view is not opened for the AI either (2026-12-05: Storage… on a vault with no limits asked
+// the server for them and failed).
+export function explainsWhyNotOffered(commandId) {
+    return [PASSWORD_COMMANDS_WITHOUT_ONE.has(commandId), PASSWORD_COMMANDS_WITH_ONE.has(commandId)].includes(true);
+}
+// What changes the notes or their files: left out of a read-only vault's menu (a lapsed hosted
+// account's; the server refuses each one itself, vault_access.py). Open Reminders and Edit Tag
+// Relationships… stay: they open for reading there (the maintainer, 2026-12-03), without the
+// controls that change anything (reminder-modal.js, ontology-modal.js).
+const CHANGING_COMMANDS = new Set([
+    'form.import_wizard', 'action.attach_file_to_current_note', 'action.link_to', 'action.embed',
+    'action.insert_latex', 'action.insert_csv', 'action.insert_mermaid', 'action.insert_password',
+    'action.add_excalidraw_diagram', 'action.trim_unused_files', 'pref.trim_reminder',
+    'action.prioritize_tag_front', 'action.prioritize_tag_back',
+    'action.alphabetize_root_notes_asc', 'action.alphabetize_root_notes_desc',
+    'action.reset_updated_at_to_created_at', 'action.tag_notes_in_view', 'action.delete_notes_in_view',
+    'action.remove_all_tag_suggestions_current_context', 'form.proposals',
+]);
 const ROOT_REORDER_COMMANDS = new Set([
     'action.prioritize_tag_front',
     'action.prioritize_tag_back',
@@ -87,23 +122,45 @@ const ROOT_REORDER_COMMANDS = new Set([
 
 /**
  * Whether a command can apply now; one that cannot is left out of the palette (rule 5).
- * `state` is { hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports } (a sorted
- * tab orders its root notes itself; the File size order needs a Files filter on; Export Problem
- * Reports… needs a kept report).
+ * `state` is { hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups, hasServersOwnControls, canRemovePassword,
+ * hasStorageLimits, takesChanges } (a sorted tab orders its root notes itself; the File size order needs a Files filter on; Export
+ * Problem Reports… needs a kept report; the hosted service has no folder backups, and a vault there
+ * keeps its password).
  */
 export function isCommandAvailable(commandId, state) {
     if (typeof commandId !== 'string' || commandId === '') {
         throw new Error('isCommandAvailable requires a command id');
     }
     if (typeof state.hasPassword !== 'boolean' || typeof state.isRootReorderLocked !== 'boolean'
-        || typeof state.hasFileFilter !== 'boolean' || typeof state.hasProblemReports !== 'boolean') {
-        throw new Error('isCommandAvailable requires boolean hasPassword, isRootReorderLocked, hasFileFilter and hasProblemReports');
+        || typeof state.hasFileFilter !== 'boolean' || typeof state.hasProblemReports !== 'boolean'
+        || typeof state.hasFolderBackups !== 'boolean' || typeof state.hasServersOwnControls !== 'boolean'
+        || typeof state.canRemovePassword !== 'boolean' || typeof state.hasStorageLimits !== 'boolean'
+        || typeof state.takesChanges !== 'boolean') {
+        throw new Error('isCommandAvailable requires boolean hasPassword, isRootReorderLocked, hasFileFilter, hasProblemReports, hasFolderBackups, hasServersOwnControls, canRemovePassword, hasStorageLimits and takesChanges');
+    }
+    if (CHANGING_COMMANDS.has(commandId) && !state.takesChanges) {
+        return false;
+    }
+    if (FOLDER_BACKUP_COMMANDS.has(commandId)) {
+        return state.hasFolderBackups;
+    }
+    if (OWN_COPY_COMMANDS.has(commandId)) {
+        return !state.hasFolderBackups;
+    }
+    if (SERVERS_OWN_COMMANDS.has(commandId)) {
+        return state.hasServersOwnControls;
     }
     if (commandId === EXPORT_PROBLEM_REPORTS_ID) {
         return state.hasProblemReports;
     }
     if (PASSWORD_COMMANDS_WITHOUT_ONE.has(commandId)) {
         return !state.hasPassword;
+    }
+    if (commandId === STORAGE_ID) {
+        return state.hasStorageLimits;
+    }
+    if (commandId === REMOVE_PASSWORD_ID && !state.canRemovePassword) {
+        return false;
     }
     if (PASSWORD_COMMANDS_WITH_ONE.has(commandId)) {
         return state.hasPassword;
@@ -134,6 +191,7 @@ export function buildCommandPaletteEndpoints(deps) {
     const openRemovePassword = requireAction(actions, 'openRemovePassword');
     const openSessionTimeoutSettings = requireAction(actions, 'openSessionTimeoutSettings');
     const createBackup = requireAction(actions, 'createBackup');
+    const downloadOwnCopy = requireAction(actions, 'downloadOwnCopy');
     const openBackupRestore = requireAction(actions, 'openBackupRestore');
     const logout = requireAction(actions, 'logout');
     const openRandomPasswordGenerator = requireAction(actions, 'openRandomPasswordGenerator');
@@ -179,6 +237,7 @@ export function buildCommandPaletteEndpoints(deps) {
     const openImportWizard = requireAction(actions, 'openImportWizard');
     const toggleVirtualFolders = requireAction(actions, 'toggleVirtualFolders');
     const openMemoryUsage = requireAction(actions, 'openMemoryUsage');
+    const openStorage = requireAction(actions, 'openStorage');
     const openRecentMessages = requireAction(actions, 'openRecentMessages');
     const openNoteLayoutAppearance = requireAction(actions, 'openNoteLayoutAppearance');
     const openVisualCues = requireAction(actions, 'openVisualCues');
@@ -201,7 +260,6 @@ export function buildCommandPaletteEndpoints(deps) {
         actions,
         'removeAllTagSuggestionsFromCurrentContext',
     );
-    const openTaggingVocabulary = requireAction(actions, 'openTaggingVocabulary');
 
     const defaults = {
         showNoteTags: false,
@@ -472,10 +530,6 @@ export function buildCommandPaletteEndpoints(deps) {
             execute: async () => removeAllTagSuggestionsFromCurrentContext(),
         },
         {
-            id: 'form.tagging_vocabulary', kind: 'form', label: 'AI Tagging Vocabulary…',
-            execute: async () => openTaggingVocabulary(),
-        },
-        {
             id: 'action.fully_expand_all',
             kind: 'action',
             label: 'Fully Expand All Notes (Current View)',
@@ -560,6 +614,12 @@ export function buildCommandPaletteEndpoints(deps) {
             execute: async () => openMemoryUsage(),
         },
         {
+            id: STORAGE_ID,
+            kind: 'form',
+            label: 'Storage…',
+            execute: async () => openStorage(),
+        },
+        {
             id: 'form.recent_messages',
             kind: 'form',
             label: 'Recent Messages',
@@ -640,7 +700,30 @@ export function buildCommandPaletteEndpoints(deps) {
             kind: 'select',
             label: 'Backup Reminder',
             persistenceKey: BACKUP_REMINDER_PREFERENCE,
-            defaultValue: BACKUP_REMINDER_DEFAULT,
+            // The server supplies it: Weekly, or Off on the hosted service (deployment-profile.js).
+            get defaultValue() {
+                return serverBackupReminderDefault();
+            },
+            options: BACKUP_REMINDER_OPTIONS,
+            apply: (next) => applyPreference(BACKUP_REMINDER_PREFERENCE, next),
+        },
+        {
+            id: 'action.download_own_copy',
+            kind: 'action',
+            label: OWN_COPY_COMMAND_LABEL,
+            execute: async () => downloadOwnCopy(),
+        },
+        {
+            // The hosted service's Backup Reminder: the same choices and the same saved setting,
+            // in the hosted words (own-copy.js).
+            id: 'pref.own_copy_reminder',
+            kind: 'select',
+            label: OWN_COPY_REMINDER_LABEL,
+            tooltip: OWN_COPY_REMINDER_TOOLTIP,
+            persistenceKey: BACKUP_REMINDER_PREFERENCE,
+            get defaultValue() {
+                return serverBackupReminderDefault();
+            },
             options: BACKUP_REMINDER_OPTIONS,
             apply: (next) => applyPreference(BACKUP_REMINDER_PREFERENCE, next),
         },

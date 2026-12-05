@@ -1,6 +1,7 @@
 import { parseDecimalInteger } from '../decimal-integer.js';
 import { localDateText, twoDigits, utcOffsetText } from '../local-date-text.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
+import { isVaultReadOnly } from '../deployment-profile.js';
 import { ReminderStore } from '../reminder-store.js';
 import { ReminderSurface } from '../reminder-surface-service.js';
 
@@ -859,7 +860,8 @@ export class ReminderModal extends BaseModal {
         const next = { ...this._state, loading: false, reminders: payload.reminders, missed: payload.missed };
         if (!stateValuesEqual(this._state, next)) this._state = next;
         this._render();
-        void ReminderSurface.evaluateFreshSnapshot('non_idle_use');
+        // A read-only vault's reminders rest (read-only-vault.js): the list is only read.
+        if (!isVaultReadOnly()) void ReminderSurface.evaluateFreshSnapshot('non_idle_use');
     }
 
     _filteredReminders() {
@@ -876,13 +878,15 @@ export class ReminderModal extends BaseModal {
         });
     }
 
+    // In a read-only vault (a lapsed hosted account's) the reminders are read: the list, its
+    // search and its filter, without the form and without the rows' buttons (the maintainer,
+    // 2026-12-03; hosted-account-states.md §3.1).
     _render() {
         const modalElement = this._modalElement();
-        const form = this._state.form;
-        const formWarning = reminderFormWarning(form);
+        const isReading = isVaultReadOnly();
         const filtered = this._filteredReminders();
         modalElement.innerHTML = `
-            <div class="modal-content reminder-modal-content">
+            <div class="modal-content reminder-modal-content ${isReading ? 'reminder-modal-reading' : ''}">
                 <div class="reminder-modal-header">
                     <h3>Reminders</h3>
                 </div>
@@ -906,6 +910,18 @@ export class ReminderModal extends BaseModal {
                             ${filtered.map((reminder) => this._renderReminderRow(reminder)).join('')}
                         </div>
                     </section>
+                    ${isReading ? '' : this._renderFormPane()}
+                </div>
+
+            </div>
+        `;
+        this._installModalCloseButton();
+        if (!isReading) this._showFormWarning(reminderFormWarning(this._state.form));
+    }
+
+    _renderFormPane() {
+        const form = this._state.form;
+        return `
                     <section class="reminder-form-pane">
                         <h4>${this._state.editingId ? 'Edit reminder' : 'New reminder'}</h4>
                         <div class="reminder-form-grid">
@@ -968,12 +984,7 @@ export class ReminderModal extends BaseModal {
                             rowClass: 'reminder-form-actions',
                         })}
                     </section>
-                </div>
-
-            </div>
         `;
-        this._installModalCloseButton();
-        this._showFormWarning(formWarning);
     }
 
     // A past date or time floats in amber under the date (or the time, when the date is
@@ -1110,13 +1121,19 @@ export class ReminderModal extends BaseModal {
                     ${pastDueLabel ? `<small class="reminder-row-past-due">${escapeHtml(pastDueLabel)}</small>` : ''}
                     ${nextLabel ? `<small class="${nextLabelClass}">${escapeHtml(nextLabel)}</small>` : ''}
                 </div>
+                ${isVaultReadOnly() ? '' : this._renderRowActions(reminder, isMissed, isRecurring)}
+            </article>
+        `;
+    }
+
+    _renderRowActions(reminder, isMissed, isRecurring) {
+        return `
                 <div class="reminder-row-actions">
                     ${isMissed ? '<button type="button" data-reminder-action="acknowledge" title="Clear this due or missed notice">Dismiss</button>' : ''}
                     <button type="button" data-reminder-edit>Edit</button>
                     ${isRecurring ? `<button type="button" data-reminder-action="${reminder.status === 'paused' ? 'resume' : 'pause'}">${reminder.status === 'paused' ? 'Resume' : 'Pause'}</button>` : ''}
                     <button type="button" data-reminder-delete>Delete</button>
                 </div>
-            </article>
         `;
     }
 

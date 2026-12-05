@@ -84,3 +84,15 @@ export function backupRow(backup, reader) {
         fileName: backup.filename,
     };
 }
+
+// What the restore says before it starts about a copy that lacks files (a hosted vault's own copy
+// can, when the service lost one: docs/future-plans/hosted-own-copy.md). The count is the
+// restore preflight's missing_file_count.
+export const MISSING_FILES_DETAIL = 'These files were lost before the copy was made. A note that showed one shows a missing reference instead.';
+
+export function missingFilesNotice(missingFileCount) {
+    if (!Number.isInteger(missingFileCount) || missingFileCount < 1) {
+        throw new Error('missingFilesNotice requires a count of at least one');
+    }
+    return missingFileCount === 1 ? 'This copy is missing 1 file.' : `This copy is missing ${missingFileCount} files.`;
+}

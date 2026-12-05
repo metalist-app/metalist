@@ -346,10 +346,14 @@ class AgentContextBuilder:
         base = self.append_selected_note_context(messages=base, snapshot=snapshot, note_aliases=note_aliases)
         payload = {
             "instruction": (
-                "Review every supplied root tree for the current user's requested "
-                "summary, including roots that yield no relevant finding. The "
-                "application tracks authoritative root coverage; return only concise "
-                "findings that answer the request. Every finding must cite one or "
+                "Review every supplied root tree for the current user's request (a "
+                "summary, or any question about the notes: which ones, a list, a "
+                "comparison, a fact), including roots that yield no relevant finding. "
+                "The application tracks authoritative root coverage; return only concise "
+                "findings that answer the request. When the request is about every note "
+                "or item that fits, each one that fits is a finding of its own. The final "
+                "answer sees only the findings, so keep the specifics a note gives (names, "
+                "numbers, dates, places) as the note states them. Every finding must cite one or "
                 "more supporting_note_ids copied from evidence notes: objects in this "
                 "batch that include content_text, or notes in the permitted "
                 "SELECTED_NOTE_CONTEXT tree. Tree nodes marked is_evidence:false are "
@@ -409,7 +413,9 @@ class AgentContextBuilder:
             "instruction": (
                 "Synthesize one answer to the current user's request from the "
                 "verified batch findings. The batches collectively cover every "
-                "permitted root tree in the frozen scope. Cite original supporting "
+                "permitted root tree in the frozen scope. When the request is about every "
+                "note or item that fits, name every one the findings hold, each as its own "
+                "item with what it says and its own citation. Never write a note ID as text. Cite original supporting "
                 "notes by copying only citation_token values from reference_catalog. "
                 "Do not cite an intermediate summary or invent note details. Do not "
                 "write a References section; MetaList renders it."
@@ -514,7 +520,9 @@ class AgentContextBuilder:
         payload = {
             "instruction": (
                 "Consolidate these verified findings into a smaller structured "
-                "summary. Preserve material distinctions and conflicts. Every output "
+                "summary. Preserve material distinctions and conflicts. When the request "
+                "is about every note or item that fits, keep every one: merge only "
+                "findings about the same item, never drop one to make the result smaller. Every output "
                 "finding must keep one or more original supporting_note_ids copied "
                 "from the inputs or from the permitted SELECTED_NOTE_CONTEXT tree. "
                 "Put note IDs only in supporting_note_ids; the finding text itself must not contain [[note_id]] citations, which belong to the final answer. "

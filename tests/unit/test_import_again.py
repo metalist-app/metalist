@@ -22,7 +22,7 @@ from app.services.input_errors import InputRejected
 from app.services.note_store import NoteStore
 from app.services.obsidian_import.tree import CONTENT_MARKDOWN, SPLIT_NONE
 from app.usecases.delete_subtree import apply_delete_subtree
-from app.usecases.import_again import changed_since_day
+from app.usecases.import_again import NEVER_IMPORTED, changed_since_day, last_imported_at
 from app.usecases.import_obsidian_vault import (
     NOTHING_TO_BRING_IN,
     CmdImportFolderOfFiles,
@@ -56,7 +56,7 @@ def _recipes(tmp_path: Path) -> Path:
 def _import(folder: Path, *, earlier_notes: str, changed_since: str, imported_at: datetime, prefix: str) -> dict[str, object]:
     return CmdImportObsidianVault(
         source="markdown", folder_path=str(folder), split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN,
-        folder_prefix=prefix, add_to_existing=True, images=KEEP_ORIGINALS, token=TOKEN, imported_at=imported_at,
+        folder_prefix=prefix, images=KEEP_ORIGINALS, token=TOKEN, imported_at=imported_at,
         folder_name=folder.name, changed_since=changed_since, earlier_notes=earlier_notes,
     ).execute()
 
@@ -237,6 +237,22 @@ def test_another_folder_or_another_place_is_not_the_same_import(
     assert _titles(note_store) == ["Bread", "Soup", "Tea", "Bread", "Soup", "Tea"]
 
 
+# The Folder screen says the folder came into this place before, and when: the Summary then asks.
+def test_the_folder_check_says_when_this_folder_last_came_into_the_place(tmp_path: Path, note_store: NoteStore) -> None:
+    folder = _recipes(tmp_path)
+    assert last_imported_at(folder_name="Recipes", prefix_folder="Recipes/") == NEVER_IMPORTED
+
+    _import(folder, earlier_notes="keep", changed_since="", imported_at=FIRST_IMPORT, prefix="Recipes")
+    _import(folder, earlier_notes="keep", changed_since="", imported_at=SECOND_IMPORT, prefix="Recipes")
+
+    assert last_imported_at(folder_name="Recipes", prefix_folder="Recipes/") == SECOND_IMPORT.isoformat()
+    assert last_imported_at(folder_name="recipes", prefix_folder="recipes/") == SECOND_IMPORT.isoformat()
+    assert last_imported_at(folder_name="Soups", prefix_folder="Recipes/") == NEVER_IMPORTED
+    assert last_imported_at(folder_name="Recipes", prefix_folder="Other/") == NEVER_IMPORTED
+    # Bookmarks record no folder.
+    assert last_imported_at(folder_name="", prefix_folder="Recipes/") == NEVER_IMPORTED
+
+
 # --- Changed since ---------------------------------------------------------------------------
 
 def _changed_on(path: Path, day: datetime) -> None:
@@ -279,7 +295,7 @@ def test_changed_since_empty_is_no_day() -> None:
 def _import_files(folder: Path, *, earlier_notes: str, changed_since: str, imported_at: datetime) -> dict[str, object]:
     return CmdImportFolderOfFiles(
         folder_path=str(folder), selection=EVERY_FILE, split_mode=SPLIT_NONE, content_format=CONTENT_MARKDOWN,
-        folder_prefix="", add_to_existing=True, images=KEEP_ORIGINALS, token=TOKEN, imported_at=imported_at,
+        folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=imported_at,
         folder_name=folder.name, changed_since=changed_since, earlier_notes=earlier_notes,
     ).execute()
 
@@ -393,7 +409,7 @@ def test_replace_links_to_a_heading_of_an_unchanged_file_lead_to_its_note(tmp_pa
     _write(folder, {"Bread.md": "Intro\n\n## Dough\n\nFlour and water", "Soup.md": "See [[Bread#Dough]]"})
     CmdImportObsidianVault(
         source="markdown", folder_path=str(folder), split_mode="paragraphs", content_format=CONTENT_MARKDOWN,
-        folder_prefix="", add_to_existing=True, images=KEEP_ORIGINALS, token=TOKEN, imported_at=FIRST_IMPORT,
+        folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=FIRST_IMPORT,
         folder_name="Recipes", changed_since="", earlier_notes="keep",
     ).execute()
     assert _every_reference_leads_somewhere(note_store)
@@ -402,7 +418,7 @@ def test_replace_links_to_a_heading_of_an_unchanged_file_lead_to_its_note(tmp_pa
 
     CmdImportObsidianVault(
         source="markdown", folder_path=str(folder), split_mode="paragraphs", content_format=CONTENT_MARKDOWN,
-        folder_prefix="", add_to_existing=True, images=KEEP_ORIGINALS, token=TOKEN, imported_at=SECOND_IMPORT,
+        folder_prefix="", images=KEEP_ORIGINALS, token=TOKEN, imported_at=SECOND_IMPORT,
         folder_name="Recipes", changed_since="", earlier_notes="replace",
     ).execute()
 

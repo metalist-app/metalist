@@ -50,7 +50,7 @@ async function seedNotes(page) {
     const ids = [];
     for (let index = 0; index < count; index += 1) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Right edge note ${index} with a line long enough to reach the right side of the list</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Right edge note ${index} with a line long enough to reach the right side of the list</p>`, '');
       ids.push(note.id);
     }
     // Mid-list, so the page can scroll it level with the buttons.

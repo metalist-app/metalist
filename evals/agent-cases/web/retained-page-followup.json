@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "web-retained-page-followup",
   "description": "A follow-up uses retained page evidence without opening it again.",
   "reviewed": true,
@@ -25,7 +25,8 @@
     "label": "All notes",
     "search_query": "",
     "sort_mode": "normal",
-    "notes": []
+    "notes": [],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

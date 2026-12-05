@@ -7,16 +7,33 @@
 import { ModeManager } from './mode-manager/mode-manager-controller.js';
 import { CommandPalette } from './command-palette/command-palette-controller.js';
 import { ReminderSurface } from './reminder-surface-service.js';
+import { ReadOnlyVault } from './read-only-vault.js';
 import { initializeNoteHtmlSanitizer } from './note-html-sanitizer.js';
 import { AiChatPanel } from './ai-chat/ai-chat-panel-controller.js';
 import { PhoneMode } from './phone/phone-mode.js';
+import { loadNewCodeIfChanged, seeWorkspaceBusyWith } from './code-freshness.js';
+import { CommandGate } from './mode-manager/services/command-gate-service.js';
+import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
+import { editedNoteHoldsUnsavedWork } from './mode-manager/actions/content-actions.js';
 import { watchFoldArrows } from './mode-manager/services/fold-arrow-alignment-service.js';
 import { watchFoldability } from './mode-manager/services/collapse-affordance-service.js';
 import { queueMermaidDiagramRendering } from './mode-manager/services/mermaid-render-service.js';
 // Loaded with the workspace: it sets window.ErrorHandler for the code that reads it there.
-import './error-handler.js';
+import { ErrorHandler } from './error-handler.js';
+import { leaveEditingInReadOnlyVault, sendUnsentTextAfterReconnecting } from './mode-manager/services/reconnect-save-service.js';
 
 export { closeAllFloatingNotes } from './mode-manager/services/floating-note-service.js';
+
+// Signed back in after a server restart (auth.js): the connection card says so, and the note
+// being edited sends the text the server lacks.
+export function resumeAfterSigningBackIn() {
+    ErrorHandler.handleConnectionRestored();
+    sendUnsentTextAfterReconnecting();
+    // The restarted vault may take changes again, or no longer (read-only-vault.js).
+    void ReadOnlyVault.followVaultAccess();
+    // A restart may bring new code (an update): loaded once the text above is saved.
+    void loadNewCodeIfChanged();
+}
 
 // Up to the workspace being shown and ready. onStage(stage) hears each step as it starts.
 export async function startWorkspace({ auth, onStage }) {
@@ -39,6 +56,9 @@ export async function startWorkspace({ auth, onStage }) {
     await CommandPalette.init();
     // Under 640 px: the phone's read-only view and capture (docs/ui/phone.md).
     PhoneMode.init();
+    // New code loads when the page is shown again, but never over unsaved typing, a dialog or a command.
+    seeWorkspaceBusyWith(() => ModeContext.modalStack.length > 0 || CommandGate.isBusy()
+        || (ModeContext.isEditing && editedNoteHoldsUnsavedWork(ModeContext.currentNoteId)));
     onStage('initializing AI chat');
     await AiChatPanel.init({
         getSettings: () => CommandPalette.getAiSettings(),
@@ -57,8 +77,15 @@ export async function startWorkspace({ auth, onStage }) {
     });
     onStage('revealing the workspace');
     auth.revealMainApp();
+    // A read-only vault shows its card, and its reminders rest: one that came due would change
+    // the vault (vault_access.py). The same when its access changes later (read-only-vault.js).
     onStage('starting reminders');
-    await ReminderSurface.start();
+    await ReadOnlyVault.start({
+        downloadOwnCopy: () => CommandPalette.downloadOwnCopy(),
+        startReminders: () => ReminderSurface.start(),
+        stopReminders: () => ReminderSurface.stop(),
+        leaveEditing: () => leaveEditingInReadOnlyVault(),
+    });
     onStage('starting the backup reminder');
     await CommandPalette.startBackupReminder();
     document.body.dataset.appReady = 'true';

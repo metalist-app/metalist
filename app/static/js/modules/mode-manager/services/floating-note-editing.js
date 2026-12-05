@@ -1,4 +1,5 @@
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
+import { recordNoteRevision } from '../../note-revision.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { NotesAPI } from '../../api-client.js';
 import { attachEditorSurface } from '../../editor-toolbar.js';
@@ -18,6 +19,8 @@ import { hydrateRemoteImageProxies } from './remote-image-proxy-service.js';
 import { queueMermaidDiagramRendering } from './mermaid-render-service.js';
 import { updateCollapseAffordancesForNotes, watchFoldability } from './collapse-affordance-service.js';
 import { markGalleryNotesIn } from './gallery-view-service.js';
+import { isVaultReadOnly } from '../../deployment-profile.js';
+import { ReadOnlyVault } from '../../read-only-vault.js';
 
 // Editing a note in a floating window (agreed 2026-11-21, cases 1 to 8; docs/ui/state-handling.md,
 // "Floating note windows"). A click on a note in a window edits it there, with the same editor
@@ -76,6 +79,8 @@ async function drawEditableNotes(floatingWindow, noteId) {
         surface.replaceChildren();
     }
     const noteElement = drawWindowNotes(surface, answer.structure, answer.notes, noteId);
+    // The edited note's revision, which its saves start from.
+    recordNoteRevision(noteElement, answer.editingNoteRevision);
     if (!floatingWindow.tree.hidden) floatingWindow.tree.hidden = true;
     return { surface, noteElement };
 }
@@ -182,6 +187,11 @@ function stopEditingIn(floatingWindow) {
 export async function editNoteInWindow(floatingWindow, noteId, clickAnchor) {
     requireWindow(floatingWindow);
     if (typeof noteId !== 'string' || noteId === '') throw new Error('editNoteInWindow requires a note id');
+    // As in the list: a read-only vault's notes are not edited (read-only-vault.js).
+    if (isVaultReadOnly()) {
+        ReadOnlyVault.show();
+        return;
+    }
     if (ModeContext.isEditing) {
         await actionDeselectNote();
     }

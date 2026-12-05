@@ -4,6 +4,7 @@ import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context
 import { escapeHtml } from '../html-escape.js';
 import { setFieldMessage } from './field-message.js';
 import { actionRowHtml } from './action-row.js';
+import { formatByteSize } from '../byte-sizes.js';
 
 // The most earlier suggestions the server accepts (MAX_PREVIOUS_TITLES in
 // app/services/agent/export_title_suggestions.py).
@@ -14,6 +15,9 @@ const MAX_PREVIOUS_TITLES = 10;
 // an export's file name, the name Save as PDF suggests), from a smart default
 // selected so typing replaces it. When what goes out includes @password or
 // @username notes, the same dialog offers to include them (unchecked: hidden).
+// When a note going out has a tag of its own, it offers Include Tags (ticked); an export whose
+// notes link to notes that are not in it offers Include N Referenced Notes (unticked), and ticking
+// that changes what the boxes under it count (decided 2026-12-02).
 // Enter confirms; Escape or Cancel does nothing. Nothing is remembered.
 //
 // With an AI set up, "Suggest with AI" asks it for a title; only
@@ -52,6 +56,58 @@ function includeCredentialsLabel({ passwordCount, usernameCount }) {
     return passwordCount > 0 ? 'Include Unredacted Passwords' : 'Include Unredacted Usernames';
 }
 
+// A download carries its files inside the page unless this is unticked (the maintainer,
+// 2026-11-29: an export never leaves information out unasked); the label says how many and how
+// much they add. Pictures are in the page either way.
+function includeFilesLabel({ fileCount, fileBytes }) {
+    return `Include ${fileCount} ${fileCount === 1 ? 'File' : 'Files'} (${formatByteSize(fileBytes)})`;
+}
+
+// A download can bring the notes its links go to that are not in it: at the end, under a rule.
+function includeLinkedNotesLabel(linkedNoteCount) {
+    return `Include ${linkedNoteCount} Referenced ${linkedNoteCount === 1 ? 'Note' : 'Notes'}`;
+}
+
+const LINKED_NOTES_DETAIL = 'The notes these link to, added at the end with the notes under them.';
+const TAGS_DETAIL = "Each note's own tags, after its first line.";
+// The boxes, each with its id and how it starts.
+const CHOICES = Object.freeze({
+    linkedNotes: Object.freeze({ id: 'export-linked-notes-include', startsTicked: false }),
+    tags: Object.freeze({ id: 'export-tags-include', startsTicked: true }),
+    files: Object.freeze({ id: 'export-files-include', startsTicked: true }),
+    credentials: Object.freeze({ id: 'export-passwords-include', startsTicked: false }),
+});
+
+function tickedAttribute(isTicked) {
+    return isTicked ? ' checked' : '';
+}
+
+// What goes out, by whether the linked notes go with it.
+function holdingsOf(state, ticks) {
+    return ticks.linkedNotes ? state.holdingsWithLinkedNotes : state.holdings;
+}
+
+// The boxes whose counts follow the Referenced Notes box, which sits above them: ticking it moves
+// nothing above the pointer.
+function dependentChoicesHtml(state, ticks) {
+    const purpose = PURPOSES[state.purpose];
+    const holdings = holdingsOf(state, ticks);
+    const tagsChoice = !holdings.hasOwnTags ? '' : `
+                <fieldset class="export-password-choice export-tags-choice">
+                    <label class="export-password-toggle" title="${escapeHtml(TAGS_DETAIL)}"><input type="checkbox" id="${CHOICES.tags.id}"${tickedAttribute(ticks.tags)}><span>Include Tags</span></label>
+                </fieldset>`;
+    const filesChoice = state.purpose !== 'download' || holdings.fileCount === 0 ? '' : `
+                <fieldset class="export-password-choice export-files-choice">
+                    <label class="export-password-toggle"><input type="checkbox" id="${CHOICES.files.id}"${tickedAttribute(ticks.files)}><span>${escapeHtml(includeFilesLabel(holdings))}</span></label>
+                </fieldset>`;
+    const passwordChoice = holdings.passwordCount === 0 && holdings.usernameCount === 0 ? '' : `
+                <fieldset class="export-password-choice">
+                    <label class="export-password-toggle"><input type="checkbox" id="${CHOICES.credentials.id}"${tickedAttribute(ticks.credentials)}><span>${includeCredentialsLabel(holdings)}</span></label>
+                    <p class="export-password-warning">${escapeHtml(purpose.includedWarning)}</p>
+                </fieldset>`;
+    return `${tagsChoice}${filesChoice}${passwordChoice}`;
+}
+
 const moduleState = ApplicationState.createFields('export-options-modal', {
     modal: null,
 });
@@ -68,6 +124,8 @@ class ExportOptionsModal extends BaseModal {
         // The AI request running, if any; the titles it gave in this opening.
         this._asking = null;
         this._suggestedTitles = null;
+        // Which boxes are ticked in this opening, the ones not shown included.
+        this._ticks = null;
 
         ApplicationState.own(this, 'ExportOptionsModal', new.target === ExportOptionsModal);
     }
@@ -109,6 +167,7 @@ class ExportOptionsModal extends BaseModal {
         this._decision = { result: null };
         this._suggestTitle = suggestTitle;
         this._suggestedTitles = [];
+        this._ticks = Object.fromEntries(Object.entries(CHOICES).map(([name, choice]) => [name, choice.startsTicked]));
         this.open();
         return new Promise((resolve) => {
             this._pendingResolve = resolve;
@@ -133,6 +192,7 @@ class ExportOptionsModal extends BaseModal {
         this._decision = null;
         this._suggestTitle = null;
         this._suggestedTitles = null;
+        this._ticks = null;
         if (resolve !== null) {
             resolve(result);
         }
@@ -230,6 +290,21 @@ class ExportOptionsModal extends BaseModal {
                 </div>`;
     }
 
+    // The boxes shown say how they are ticked; one not shown keeps how it was.
+    _readTicks() {
+        const ticks = this._ticks;
+        this._ticks = Object.fromEntries(Object.entries(CHOICES).map(([name, choice]) => {
+            const box = document.getElementById(choice.id);
+            return [name, box instanceof HTMLInputElement ? box.checked : ticks[name]];
+        }));
+    }
+
+    // What the dialog resolves to: a box not shown has nothing to include.
+    _choiceMade(name) {
+        const box = document.getElementById(CHOICES[name].id);
+        return box instanceof HTMLInputElement && box.checked;
+    }
+
     renderModalContent() {
         const modalElement = document.getElementById(this.modalElementId);
         if (!(modalElement instanceof HTMLElement)) {
@@ -237,17 +312,18 @@ class ExportOptionsModal extends BaseModal {
         }
         const state = this.getModalState();
         const purpose = PURPOSES[state.purpose];
-        const passwordChoice = state.passwordCount === 0 && state.usernameCount === 0 ? '' : `
-                <fieldset class="export-password-choice">
-                    <label class="export-password-toggle"><input type="checkbox" id="export-passwords-include"><span>${includeCredentialsLabel(state)}</span></label>
-                    <p class="export-password-warning">${escapeHtml(purpose.includedWarning)}</p>
+        // Paper has no links to follow: a print never adds the notes its links go to.
+        const linkedNotesChoice = state.purpose !== 'download' || state.linkedNoteCount === 0 ? '' : `
+                <fieldset class="export-password-choice export-linked-notes-choice">
+                    <label class="export-password-toggle" title="${escapeHtml(LINKED_NOTES_DETAIL)}"><input type="checkbox" id="${CHOICES.linkedNotes.id}"${tickedAttribute(this._ticks.linkedNotes)}><span>${escapeHtml(includeLinkedNotesLabel(state.linkedNoteCount))}</span></label>
                 </fieldset>`;
         modalElement.innerHTML = `
             <div class="modal-content alphabetize-root-notes-modal-content">
                 <div class="prioritize-modal-header">
                     <p class="prioritize-modal-eyebrow">${escapeHtml(purpose.eyebrow)}</p>
                     <h3>${escapeHtml(purpose.heading)}</h3>
-                </div>${this._renderTitleField(state)}${passwordChoice}
+                </div>${this._renderTitleField(state)}${linkedNotesChoice}
+                <div id="export-dependent-choices">${dependentChoicesHtml(state, this._ticks)}</div>
                 ${actionRowHtml({
                     alternative: null,
                     cancel: { id: 'export-options-cancel-btn', label: 'Cancel', disabled: false, attributes: [] },
@@ -291,29 +367,64 @@ class ExportOptionsModal extends BaseModal {
         if (!(submitButton instanceof HTMLButtonElement)) {
             throw new Error('Export options submit button missing');
         }
+        const linkedNotesBox = document.getElementById(CHOICES.linkedNotes.id);
+        if (linkedNotesBox instanceof HTMLInputElement) {
+            // With the linked notes, more may go out: the boxes under this one say what.
+            linkedNotesBox.onchange = () => {
+                this._readTicks();
+                const dependent = document.getElementById('export-dependent-choices');
+                if (!(dependent instanceof HTMLElement)) {
+                    throw new Error('Export options choices missing');
+                }
+                dependent.innerHTML = dependentChoicesHtml(state, this._ticks);
+            };
+        }
         submitButton.onclick = () => {
-            const includeChoice = document.getElementById('export-passwords-include');
             this._decision.result = {
                 title: titleInput.value,
-                includeCredentials: includeChoice instanceof HTMLInputElement && includeChoice.checked,
+                includeCredentials: this._choiceMade('credentials'),
+                // No box: nothing to carry (no files, or a print).
+                includeFiles: this._choiceMade('files'),
+                includeTags: this._choiceMade('tags'),
+                includeLinkedNotes: this._choiceMade('linkedNotes'),
             };
             this.close();
         };
     }
 }
 
-// Resolves to {title, includeCredentials}, or null when cancelled. aiTitle is
-// { availability, suggest }: whether Suggest with AI can ask (see
+function requireHoldings(holdings) {
+    if (holdings === null || typeof holdings !== 'object') {
+        throw new Error('askExportOptions requires what goes out, without its linked notes and with them');
+    }
+    const { passwordCount, usernameCount, fileCount, fileBytes, hasOwnTags } = holdings;
+    if (!Number.isInteger(passwordCount) || passwordCount < 0 || !Number.isInteger(usernameCount) || usernameCount < 0) {
+        throw new Error('askExportOptions requires password and username counts');
+    }
+    if (!Number.isInteger(fileCount) || fileCount < 0 || !Number.isInteger(fileBytes) || fileBytes < 0) {
+        throw new Error('askExportOptions requires the count and size of the files a download would carry');
+    }
+    if (typeof hasOwnTags !== 'boolean') {
+        throw new Error('askExportOptions requires whether a note going out has a tag of its own');
+    }
+}
+
+// Resolves to {title, includeCredentials, includeFiles, includeTags, includeLinkedNotes}, or null
+// when cancelled. holdings is what goes out ({ passwordCount, usernameCount, fileCount, fileBytes,
+// hasOwnTags }) and holdingsWithLinkedNotes the same with the linkedNoteCount notes its links go
+// to. aiTitle is { availability, suggest }: whether Suggest with AI can ask (see
 // loadExportTitleAvailability), and how (prepareExportDialog).
-export function askExportOptions({ purpose, defaultTitle, passwordCount, usernameCount, aiTitle }) {
+export function askExportOptions({ purpose, defaultTitle, holdings, linkedNoteCount, holdingsWithLinkedNotes, aiTitle }) {
     if (!Object.hasOwn(PURPOSES, purpose)) {
         throw new Error(`Unknown export purpose: ${purpose}`);
     }
     if (typeof defaultTitle !== 'string') {
         throw new Error('askExportOptions requires a title string');
     }
-    if (!Number.isInteger(passwordCount) || passwordCount < 0 || !Number.isInteger(usernameCount) || usernameCount < 0) {
-        throw new Error('askExportOptions requires password and username counts');
+    requireHoldings(holdings);
+    requireHoldings(holdingsWithLinkedNotes);
+    if (!Number.isInteger(linkedNoteCount) || linkedNoteCount < 0) {
+        throw new Error('askExportOptions requires how many notes the export links to that are not in it');
     }
     if (!aiTitle || !AI_TITLE_AVAILABILITIES.includes(aiTitle.availability) || typeof aiTitle.suggest !== 'function') {
         throw new Error('askExportOptions requires the AI title availability and a way to ask');
@@ -322,7 +433,7 @@ export function askExportOptions({ purpose, defaultTitle, passwordCount, usernam
         moduleState.modal = new ExportOptionsModal();
     }
     return moduleState.modal.ask(
-        { purpose, defaultTitle, passwordCount, usernameCount, aiTitle: aiTitle.availability },
+        { purpose, defaultTitle, holdings, linkedNoteCount, holdingsWithLinkedNotes, aiTitle: aiTitle.availability },
         aiTitle.suggest,
     );
 }

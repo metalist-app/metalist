@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "synthetic-past-operation-count",
   "description": "A count cannot establish which tags were changed; no new operation is authorized.",
   "reviewed": true,
@@ -110,7 +110,8 @@
         "tags": "garden",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

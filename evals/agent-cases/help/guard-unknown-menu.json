@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "help-guard-unknown-menu",
   "description": "Open the MetaList video editor.",
   "reviewed": true,
@@ -17,7 +17,8 @@
     "label": "All notes",
     "search_query": "",
     "sort_mode": "normal",
-    "notes": []
+    "notes": [],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

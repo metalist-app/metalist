@@ -43,7 +43,7 @@ async function createNotes(page) {
     // A new top-level note goes first, so the last one is made first.
     for (const html of [...notes].reverse()) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, '');
       ids.push(note.id);
     }
     return ids;
@@ -283,7 +283,7 @@ async function readOpening(page) {
 async function saveOpening(page, noteId, html) {
   await page.evaluate(async ({noteId, html}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(noteId, html, '');
+    await NotesAPI.saveNoteAtCurrentRevision(noteId, html, '');
   }, {noteId, html});
   await reloadApp(page);
   await page.waitForFunction(() => document.querySelector('#notes-container > .note[data-initial]') !== null);
@@ -296,7 +296,7 @@ async function openingShapeCases(page) {
   const childId = await page.evaluate(async noteId => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const child = await NotesAPI.createChild(noteId, '');
-    await NotesAPI.saveNote(child.id, '<div>A child</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(child.id, '<div>A child</div>', '');
     return child.id;
   }, noteId);
   for (const [shape, html] of OPENING_SHAPES) {
@@ -426,7 +426,7 @@ async function arrowCardCase(page) {
 async function saveOneLine(page, noteId, html) {
   await page.evaluate(async ({noteId, html}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(noteId, html, '');
+    await NotesAPI.saveNoteAtCurrentRevision(noteId, html, '');
   }, {noteId, html});
   await reloadApp(page);
   await page.waitForFunction(() => document.querySelector('#notes-container > .note[data-initial]') !== null);
@@ -502,7 +502,7 @@ async function rootSizeCase(page) {
   const childId = await page.evaluate(async parentId => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const child = await NotesAPI.createChild(parentId, '');
-    await NotesAPI.saveNote(child.id, '<div>A child</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(child.id, '<div>A child</div>', '');
     return child.id;
   }, parentId);
   await reloadApp(page);

@@ -43,6 +43,9 @@ class ViewFixture(StrictModel):
     search_query: str
     sort_mode: str = Field(min_length=1)
     notes: list[ViewNoteFixture]
+    # How much one read of the view takes (AI Agent Settings' evidence limit): a small one makes
+    # a small view too large to read at once, so the case exercises the batch path.
+    read_budget_tokens: int = Field(gt=0)
 
     @model_validator(mode="after")
     def validate_tree(self):
@@ -117,7 +120,7 @@ class AgentExpectation(StrictModel):
 
 
 class AgentCase(StrictModel):
-    schema_version: Literal[3]
+    schema_version: Literal[4]
     id: str = Field(min_length=1)
     description: str = Field(min_length=1)
     reviewed: bool

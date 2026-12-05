@@ -1,16 +1,19 @@
 import { ApplicationState } from '../application-state.js';
 import { CommandPalette } from '../command-palette/command-palette-controller.js';
-import { NotesAPI } from '../api-client.js';
 import { escapeHtml } from '../html-escape.js';
 import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
-import { expandNote } from '../mode-manager/actions/note-actions.js';
+import { createNoteAtTop } from '../mode-manager/actions/note-actions.js';
+import { NotesAPI } from '../api-client.js';
+import { AiChatPanel } from '../ai-chat/ai-chat-panel-controller.js';
+import { contextMenuIconMarkup, showContextMenu } from '../context-menu/context-menu-service.js';
 import { actionRefreshAndMaybeSelect } from '../mode-manager/actions/ui-actions.js';
-import { syncSearchInputValue } from '../mode-manager/services/search-input-service.js';
-import { getSearchSuggestionWindowDays } from '../mode-manager/services/search-suggestion-windows-service.js';
-import { splitTagsForDisplay } from '../mode-manager/services/tag-syntax-service.js';
-import { sanitizeTags } from '../mode-manager/services/tag-bar-service.js';
-import { tokenEnd } from '../quoted-values.js';
+import { searchQueryForNewNotes } from '../mode-manager/services/reference-page-edit-guard.js';
+import { actionDeselectNote } from '../mode-manager/actions/selection-actions.js';
+import { actionRedo, actionUndo } from '../mode-manager/actions/history-actions.js';
+import { setFoldersTreeShown } from '../mode-manager/events/keyboard-events.js';
+import { isVirtualFoldersShown } from '../mode-manager/services/virtual-folders-service.js';
+import { actionExitSearchMode } from '../mode-manager/actions/search-actions.js';
 import {
     ROOT_SORT_MODES,
     baseRootSortMode,
@@ -21,40 +24,37 @@ import { DATE_RANGE_KINDS, DATE_RANGE_PRESETS } from '../mode-manager/services/d
 import {
     FILE_FILTER_CHOICES, FILE_FILTER_KINDS, LINK_FILTER_CHOICES, fileFilterMenuLabel, isLinkFilterKind,
 } from '../mode-manager/services/file-filter-kinds.js';
-import { searchTermsOf, withSearchTerm, withoutSearchTerm } from './phone-search-terms.js';
-import { actionRowHtml } from '../modals/action-row.js';
+import { NO_TERM, termBoundsAt } from './phone-search-terms.js';
+import { hideSearchContextsOverlay } from '../mode-manager/services/search-contexts-overlay-service.js';
+import { PHONE_MEDIA_QUERY } from '../phone-screen.js';
+import { declarePhoneLayout } from '../session-auth.js';
+import { VAULT_ACCESS_CHANGED_EVENT, isVaultReadOnly } from '../deployment-profile.js';
+import { NO_GROUP, phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/context-menu-events.js';
 
-// The phone prototype (docs/ui/phone.md, docs/ui/phone-mocks.html):
-// on a phone the body gets .phone-layout and the page becomes a read-only view of the notes
-// plus capture. A tap never edits; it shows a note's own tags as pills. Desktop is unchanged.
+// The phone (docs/ui/phone.md; docs/design/phone-same-app.md): on a phone the body gets
+// .phone-layout and the page is the desktop app on a smaller screen. A tap edits a note as a click
+// does on the desktop; ☰ acts on the note being edited, with the desktop menu's own actions.
 
-// A phone: a screen under 640 px wide whose main pointer is a finger. Width alone made any
-// narrow desktop window the read-only phone view (the maintainer, 2026-11-18: "we don't ever
-// want a browser on a desktop to do that"); a desktop's main pointer is a mouse or trackpad,
-// also on a laptop with a touch screen. The same query as main.css's phone layout.
-const PHONE_MEDIA_QUERY = '(max-width: 640px) and (pointer: coarse)';
 const PHONE_CLASS = 'phone-layout';
-const PHONE_FILE_CONTROLS = '.note-file-action, button.note-file-reference-link, .note-file-media-play, .note-file-media-player';
-// Temporary developer switch (not a user setting): what tapping a tag pill does.
-const TAG_PILL_SWITCH = 'metalist.dev.phoneTagPills';
-const NARROW_TAG_PILLS = 'narrow';
-// A capture with no tags is tagged @inbox: a reserved meta tag (the maintainer, 2026-10-24),
-// not inherited by children (docs/ui/search-semantics.md), so search @inbox for what to sort.
-const EMPTY_CAPTURE_REASON = 'Write the note first.';
-const INBOX_TAG = '@inbox';
 const SHEET_MODAL = 'phoneSheet';
-const CAPTURE_MODAL = 'phoneCapture';
-const MAX_CAPTURE_SUGGESTIONS = 6;
-// A typed search counts as one step back once it has stopped changing for this long.
-const SEARCH_SETTLE_MS = 1000;
 
-const SORT_ROWS = [[ROOT_SORT_MODES.NORMAL, 'Normal'], [ROOT_SORT_MODES.CREATED, 'Created']];
+// Each with the icon the desktop's Sort by menu gives it (context-menu-registry.js).
+const SORT_ROWS = [[ROOT_SORT_MODES.NORMAL, 'Normal', 'manual_order'], [ROOT_SORT_MODES.CREATED, 'Created', 'calendar']];
 const MORE_SORT_ROWS = [
-    [ROOT_SORT_MODES.UPDATED, 'Updated'],
-    [ROOT_SORT_MODES.ALPHABETICAL, 'A–Z'],
-    [ROOT_SORT_MODES.CONTENT_VOLUME, 'Length'],
+    [ROOT_SORT_MODES.UPDATED, 'Updated', 'clock'],
+    [ROOT_SORT_MODES.ALPHABETICAL, 'A–Z', 'alphabetical'],
+    [ROOT_SORT_MODES.CONTENT_VOLUME, 'Length', 'volume'],
 ];
-const FILE_SIZE_SORT_ROW = [ROOT_SORT_MODES.FILE_SIZE, 'File size'];
+const FILE_SIZE_SORT_ROW = [ROOT_SORT_MODES.FILE_SIZE, 'File size', 'attachment'];
+// A row with no icon of its own (a date range, a kind of file) keeps the icon's room, so the
+// words line up.
+const NO_ICON = '';
+
+// The icon before a row's words (the desktop menu's drawing), or its empty room.
+function iconHtml(icon) {
+    if (icon === NO_ICON) return '<span class="phone-sheet-icon" aria-hidden="true"></span>';
+    return contextMenuIconMarkup(icon, 'phone-sheet-icon');
+}
 
 // Under the date and file menus: what each current choice is called.
 const DATE_VALUE_LABELS = new Map([
@@ -72,17 +72,65 @@ function valueLabel(labels, value) {
 
 const phoneState = ApplicationState.createFields('phone-mode', {
     isInstalled: false,
-    // Notes whose own tags show as pills under them.
-    tagNoteIds: [],
-    // The search the history entry on top records.
-    historyQuery: null,
-    settleTimer: null,
-    captureTags: [],
-    captureSuggestionSerial: 0,
+    // The screen shown; the phone always opens on the notes (§5a).
+    screen: 'notes',
+    // Where a swipe began, or none.
+    swipeStart: null,
+    // Where and when one finger touched the notes, while it may still be a tap; or none.
+    tapStart: null,
 });
 
 function isPhone() {
     return document.body.classList.contains(PHONE_CLASS);
+}
+
+// --- A tap on a note opens it --------------------------------------------------------------
+
+// iOS Safari sometimes takes a tap as a hover: it sends the touch, then no mouse press and no
+// click, and only a second tap clicks (2026-12-04, the iPhone: about half the taps on a note did
+// nothing, a double tap always worked). So a tap on a note is MetaList's from the touch itself:
+// one finger, lifted where it touched, soon, the page not scrolled meanwhile. Its touchend keeps
+// the browser's own mouse events and sends the same press, release and click to the same spot,
+// inside the tap, so the keyboard may come (holdKeyboardForTappedNote). Not for the note being
+// edited (the browser places the caret), nor for what opens nothing (a link, a button, a fold
+// arrow), nor with a dialog open.
+const TAP_SLOP_PX = 10;
+const TAP_LONGEST_MS = 500;
+const NOTE_TAPPED = '#notes-container .note';
+
+function onTapStart(event) {
+    if (!isPhone() || event.touches.length !== 1) {
+        if (phoneState.tapStart !== null) phoneState.tapStart = null;
+        return;
+    }
+    const touch = event.touches[0];
+    phoneState.tapStart = Object.freeze({ x: touch.clientX, y: touch.clientY, at: performance.now(), scrollY: window.scrollY });
+}
+
+function isNoteTap(event, start) {
+    if (phoneState.screen !== SCREEN.NOTES || event.touches.length !== 0 || event.changedTouches.length !== 1) return false;
+    if (!(event.target instanceof Element) || ModeContext.modalStack.length > 0) return false;
+    const touch = event.changedTouches[0];
+    const isStill = Math.abs(touch.clientX - start.x) <= TAP_SLOP_PX && Math.abs(touch.clientY - start.y) <= TAP_SLOP_PX;
+    if (!isStill || performance.now() - start.at > TAP_LONGEST_MS || window.scrollY !== start.scrollY) return false;
+    const note = event.target.closest(NOTE_TAPPED);
+    return note !== null && event.target.closest('.note.editing') === null && event.target.closest(TAP_OPENS_NOTHING) === null;
+}
+
+function onTapEnd(event) {
+    const start = phoneState.tapStart;
+    if (start === null) return;
+    phoneState.tapStart = null;
+    if (!isNoteTap(event, start)) return;
+    event.preventDefault();
+    const touch = event.changedTouches[0];
+    const spot = {
+        bubbles: true, cancelable: true, composed: true, view: window, detail: 1, button: 0,
+        clientX: touch.clientX, clientY: touch.clientY, screenX: touch.screenX, screenY: touch.screenY,
+    };
+    event.target.dispatchEvent(new MouseEvent('mousedown', { ...spot, buttons: 1 }));
+    event.target.dispatchEvent(new MouseEvent('mouseup', { ...spot, buttons: 0 }));
+    event.target.dispatchEvent(new MouseEvent('click', { ...spot, buttons: 0 }));
 }
 
 function requireElement(id) {
@@ -95,187 +143,79 @@ function requireElement(id) {
 
 // --- Searching -------------------------------------------------------------------------
 
-function runSearch(query) {
-    const input = requireElement('search-input');
-    syncSearchInputValue(input, query);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
-// The search now shown becomes a step back, unless it already is one.
-function recordSettledSearch() {
-    if (phoneState.settleTimer !== null) {
-        window.clearTimeout(phoneState.settleTimer);
-        phoneState.settleTimer = null;
-    }
-    const query = requireElement('search-input').value;
-    if (isPhone() && query !== phoneState.historyQuery) {
-        window.history.pushState({ phoneSearch: query }, '');
-        phoneState.historyQuery = query;
-    }
-}
-
-function onSearchQueryChanged() {
-    renderSearchPills();
-    if (phoneState.settleTimer !== null) {
-        window.clearTimeout(phoneState.settleTimer);
-    }
-    phoneState.settleTimer = window.setTimeout(recordSettledSearch, SEARCH_SETTLE_MS);
-}
-
-// A search the phone made (a pill): its own history entry, after the one it leaves.
-function searchFromPhone(query) {
-    recordSettledSearch();
-    if (query !== phoneState.historyQuery) {
-        window.history.pushState({ phoneSearch: query }, '');
-        phoneState.historyQuery = query;
-    }
-    runSearch(query);
-    renderSearchPills();
-}
-
-function onHistoryBack(event) {
-    if (!isPhone() || event.state === null || typeof event.state.phoneSearch !== 'string') {
+// A tap on a tag, in the search bar or a note's tag bar, selects the whole tag: delete removes it,
+// typing replaces it (phone-same-app.md §4). After the click, so the tap has placed the caret.
+function selectTappedTerm(event) {
+    if (!isPhone() || !(event.target instanceof HTMLInputElement)) {
         return;
     }
-    if (phoneState.historyQuery !== event.state.phoneSearch) {
-        phoneState.historyQuery = event.state.phoneSearch;
-    }
-    runSearch(event.state.phoneSearch);
-    renderSearchPills();
-}
-
-function renderSearchPills() {
-    const row = document.querySelector('.search-input-row');
-    const pills = requireElement('phone-search-pills');
-    const input = requireElement('search-input');
-    const terms = searchTermsOf(input.value);
-    const showsPills = isPhone() && terms.length > 0 && document.activeElement !== input;
-    row.classList.toggle('phone-search-has-pills', showsPills);
-    pills.innerHTML = terms.map((term, index) => `
-        <span class="phone-search-pill${term.isExclusion ? ' is-exclusion' : ''}" data-term="${escapeHtml(term.text)}" data-term-index="${index}">
-            <span class="phone-search-pill-text">${escapeHtml(term.text)}</span>
-            <button type="button" class="phone-search-pill-remove" aria-label="Remove ${escapeHtml(term.text)}">×</button>
-        </span>`).join('');
-}
-
-function onSearchPillsTap(event) {
-    const remove = event.target.closest('.phone-search-pill-remove');
-    event.preventDefault();
-    event.stopPropagation();
-    if (remove === null) {
-        // A tap on the pills, not on an ×: type in the search again.
-        const input = requireElement('search-input');
-        document.querySelector('.search-input-row').classList.remove('phone-search-has-pills');
-        input.focus();
+    const field = event.target;
+    if (!field.matches('#search-input, .note-tag-bar-input') || field.selectionStart !== field.selectionEnd) {
         return;
     }
-    const index = Number(remove.closest('.phone-search-pill').dataset.termIndex);
-    searchFromPhone(withoutSearchTerm(requireElement('search-input').value, index));
+    const bounds = termBoundsAt(field.value, field.selectionStart);
+    if (bounds === NO_TERM) {
+        return;
+    }
+    field.setSelectionRange(bounds.start, bounds.end);
+}
+
+// The search-contexts list opens with a tap on its icon, as the desktop's hover does (a tap sends
+// the same pointer events); a tap anywhere else closes it.
+function closeSearchContextsOnTapElsewhere(event) {
+    if (!isPhone() || !(event.target instanceof Element)) {
+        return;
+    }
+    if (event.target.closest('#tab-hover-zone, #search-contexts-list') !== null) {
+        return;
+    }
+    hideSearchContextsOverlay();
 }
 
 // --- Tapping notes ---------------------------------------------------------------------
 
-function updateReadOnlyLabel() {
-    const isHidden = phoneState.tagNoteIds.length === 0;
-    const label = requireElement('phone-readonly');
-    if (label.hidden !== isHidden) {
-        label.hidden = isHidden;
-    }
+// iPhone Safari shows the keyboard only when focus moves to something typed in during the tap
+// itself. A tapped note opens for editing after the server answers (selection-actions.js), so it
+// took focus too late and no keyboard came (the maintainer's iPhone, 2026-12-04). A tap that opens
+// a note focuses this hidden field at once, under the finger, so the keyboard comes up; the note
+// takes the focus from it once it is editable, and the keyboard stays. Keys typed meanwhile are kept
+// for the note (type-ahead-service.js). If no note took it by the end of the tap's command (a tap
+// that opened nothing), the field lets go and the keyboard goes.
+const KEYBOARD_HOLDER_ID = 'phone-keyboard-holder';
+// Taps on these do something of their own and open no note.
+const TAP_OPENS_NOTHING = 'a[href], button, input, textarea, select, label, .note-collapse-toggle';
+
+function holdKeyboardForTappedNote(event) {
+    if (!isPhone() || phoneState.screen !== SCREEN.NOTES || !(event.target instanceof Element)) return;
+    if (ModeContext.modalStack.length > 0 || !ModeContext.isConnected || isVaultReadOnly()) return;
+    const content = event.target.closest('#notes-container .note > .note-content');
+    if (content === null || content.closest('.note').classList.contains('editing')) return;
+    if (event.target.closest(TAP_OPENS_NOTHING) !== null) return;
+    const holder = requireElement(KEYBOARD_HOLDER_ID);
+    holder.style.left = `${event.clientX}px`;
+    holder.style.top = `${event.clientY}px`;
+    holder.focus({ preventScroll: true });
+    // After this tap's own handlers: the command its press started is still running then.
+    window.setTimeout(() => { void letKeyboardGoIfUnused(holder); }, 0);
 }
 
-function noteTagsHtml(tags) {
-    const pieces = splitTagsForDisplay(tags).filter((piece) => piece.kind !== 'comment');
-    if (pieces.length === 0) {
-        return '<span class="phone-no-tags">No tags</span>';
-    }
-    return pieces.map((piece) => `<button type="button" class="phone-tag-pill" data-tag="${escapeHtml(piece.text)}">${escapeHtml(piece.text)}</button>`).join('');
+// A note action picked in ☰ while editing (Indent, Add Child Note): the keyboard is held from this
+// tap, where the finger is on the sheet above it (so iOS scrolls nothing to show it), until the
+// action puts the caret back in a note; an action that leaves edit mode (Delete Note) lets it go.
+function holdKeyboardForNoteAction(event) {
+    const holder = requireElement(KEYBOARD_HOLDER_ID);
+    holder.style.left = `${event.clientX}px`;
+    holder.style.top = `${event.clientY}px`;
+    holder.focus({ preventScroll: true });
+    window.setTimeout(() => { void letKeyboardGoIfUnused(holder); }, 0);
 }
 
-function showNoteTags(note) {
-    const content = note.querySelector(':scope > .note-content');
-    if (content === null || note.querySelector(':scope > .phone-note-tags') !== null) {
-        return;
-    }
-    const pills = document.createElement('div');
-    pills.className = 'phone-note-tags';
-    pills.innerHTML = noteTagsHtml(note.dataset.noteTags);
-    content.after(pills);
+async function letKeyboardGoIfUnused(holder) {
+    await CommandGate.whenFree();
+    if (document.activeElement === holder) holder.blur();
 }
 
-function toggleNoteTags(note) {
-    const noteId = note.dataset.noteId;
-    if (phoneState.tagNoteIds.includes(noteId)) {
-        phoneState.tagNoteIds = phoneState.tagNoteIds.filter((id) => id !== noteId);
-        note.querySelector(':scope > .phone-note-tags')?.remove();
-        updateReadOnlyLabel();
-        return;
-    }
-    phoneState.tagNoteIds = [...phoneState.tagNoteIds, noteId];
-    showNoteTags(note);
-    updateReadOnlyLabel();
-    if (note.dataset.hasChildren === 'true' && note.dataset.isCollapsed === 'true') {
-        void CommandGate.run('phone.expand_note', async () => {
-            await expandNote(noteId);
-        });
-    }
-}
-
-// Redrawing the list replaces notes; the tags shown stay shown.
-function keepNoteTagsShown() {
-    const notes = phoneState.tagNoteIds
-        .map((noteId) => document.querySelector(`#notes-container .note[data-note-id="${CSS.escape(noteId)}"]`))
-        .filter((note) => note !== null);
-    if (notes.length !== phoneState.tagNoteIds.length) {
-        phoneState.tagNoteIds = notes.map((note) => note.dataset.noteId);
-    }
-    for (const note of notes) {
-        showNoteTags(note);
-    }
-    updateReadOnlyLabel();
-}
-
-function searchFromTagPill(tag) {
-    const isNarrowing = window.localStorage.getItem(TAG_PILL_SWITCH) === NARROW_TAG_PILLS;
-    const current = requireElement('search-input').value;
-    if (phoneState.tagNoteIds.length > 0) {
-        phoneState.tagNoteIds = [];
-    }
-    updateReadOnlyLabel();
-    searchFromPhone(isNarrowing ? withSearchTerm(current, tag) : tag);
-}
-
-// Runs before the app's own handlers (window, capture phase): on the phone a tap on a note
-// shows its tags and never selects or edits it.
-function onNoteInteraction(event) {
-    if (!isPhone() || !(event.target instanceof Element)) {
-        return;
-    }
-    const note = event.target.closest('#notes-container .note');
-    if (note === null || event.target.closest('.note-collapse-toggle') !== null) {
-        return;
-    }
-    // A file's Open, Download and Play, a file linked in text and a player's own controls do
-    // what they say: none edits (files-shown-not-copied.md §3).
-    if (event.target.closest(PHONE_FILE_CONTROLS) !== null) {
-        return;
-    }
-    event.stopImmediatePropagation();
-    if (event.target.closest('a[href]') !== null) {
-        return;
-    }
-    event.preventDefault();
-    if (event.type !== 'click') {
-        return;
-    }
-    const tagPill = event.target.closest('.phone-tag-pill');
-    if (tagPill !== null) {
-        searchFromTagPill(tagPill.dataset.tag);
-        return;
-    }
-    toggleNoteTags(note);
-}
-
-// No menus on the phone: they offer editing, which the phone never does.
+// No long-press menu on the phone: ☰ is the menu (phone-same-app.md §2).
 function onContextMenu(event) {
     if (!isPhone()) {
         return;
@@ -286,17 +226,56 @@ function onContextMenu(event) {
 
 // --- The menu sheet --------------------------------------------------------------------
 
-function choiceHtml(choice, label, isCurrent) {
+function choiceHtml(choice, label, isCurrent, icon) {
     return `<button type="button" class="phone-sheet-row" data-phone-choice="${escapeHtml(choice)}">`
-        + `<span>${escapeHtml(label)}</span>${isCurrent ? '<span class="phone-sheet-check" aria-label="current">✓</span>' : ''}</button>`;
+        + `<span class="phone-sheet-label">${iconHtml(icon)}${escapeHtml(label)}</span>${isCurrent ? '<span class="phone-sheet-check" aria-label="current">✓</span>' : ''}</button>`;
 }
 
-function disclosureHtml(group, label, value) {
+function disclosureHtml(group, label, value, icon) {
     return `<button type="button" class="phone-sheet-row phone-sheet-disclosure" data-phone-group="${escapeHtml(group)}">`
-        + `<span>${escapeHtml(label)}</span><span class="phone-sheet-value">${escapeHtml(value)} ›</span></button>`;
+        + `<span class="phone-sheet-label">${iconHtml(icon)}${escapeHtml(label)}</span><span class="phone-sheet-value">${escapeHtml(value)} ›</span></button>`;
 }
 
-function sheetHtml() {
+// The note being edited: the desktop note menu's actions that the phone keeps (context-menu-events.js),
+// in its groups: a group opens in place with ›, as Date Range does; a group of one is a row of its own.
+const NOTE_ACTION_GROUPS = Object.freeze({ add: ['Add', 'add_sibling'], move: ['Move', 'arrow_up'], outline: ['Outline', 'outline'] });
+
+function noteActionRowHtml({ action, label, icon }) {
+    return `<button type="button" class="phone-sheet-row" data-phone-note-action="${escapeHtml(action)}"><span class="phone-sheet-label">${iconHtml(icon)}${escapeHtml(label)}</span></button>`;
+}
+
+function noteActionGroupHtml(group, rows) {
+    if (rows.length === 1) return noteActionRowHtml(rows[0]);
+    if (!Object.hasOwn(NOTE_ACTION_GROUPS, group)) throw new Error(`Unknown note action group: ${group}`);
+    const [label, icon] = NOTE_ACTION_GROUPS[group];
+    return `${disclosureHtml(`note-${group}`, label, '', icon)}`
+        + `<div class="phone-sheet-group" data-phone-group-items="note-${group}" hidden>${rows.map(noteActionRowHtml).join('')}</div>`;
+}
+
+function noteActionsHtml() {
+    if (!ModeContext.isEditing) return '';
+    const parts = [];
+    for (const row of phoneNoteMenuRows(ModeContext.currentNoteId)) {
+        const last = parts[parts.length - 1];
+        if (row.group !== NO_GROUP && last !== undefined && last.group === row.group) {
+            last.rows.push(row);
+        } else {
+            parts.push({ group: row.group, rows: [row] });
+        }
+    }
+    const html = parts.map(({ group, rows }) => (group === NO_GROUP ? noteActionRowHtml(rows[0]) : noteActionGroupHtml(group, rows)));
+    // A photo attaches as a file does on the desktop: the phone's picker offers the camera or the
+    // photo library (§3, step 7). Before Delete Note, which stays last.
+    const attach = `<button type="button" class="phone-sheet-row" data-phone-attach><span class="phone-sheet-label">${iconHtml('attachment')}Attach File…</span></button>`;
+    const deleteAt = parts.findIndex(({ rows }) => rows[0].action === 'delete');
+    html.splice(deleteAt === -1 ? html.length : deleteAt, 0, attach);
+    return `<div class="phone-sheet-note-actions">${html.join('')}</div>`;
+}
+
+// The view's options: sort order, Reverse, Date Range, Notes with Files, Untagged Notes. Only
+// while no note is edited: editing, the sheet is about the note (decided 2026-12-04).
+function viewOptionsHtml() {
+    if (ModeContext.isEditing) return '';
     const sortMode = CommandPalette.getSortMode();
     const currentSort = baseRootSortMode(sortMode);
     const isReversed = isRootSortModeReversed(sortMode);
@@ -304,40 +283,84 @@ function sheetHtml() {
     const fileKind = CommandPalette.getFileFilterKind();
     const hasFiles = fileKind !== FILE_FILTER_KINDS.NONE && !isLinkFilterKind(fileKind);
     const moreRows = hasFiles ? [...MORE_SORT_ROWS, FILE_SIZE_SORT_ROW] : MORE_SORT_ROWS;
-    const moreLabels = moreRows.map(([, label]) => label).join(' · ');
+    const sortRows = [...SORT_ROWS, ...moreRows];
+    // Named even when File size is not offered (its filter turned off after it was chosen).
+    const named = [...SORT_ROWS, ...MORE_SORT_ROWS, FILE_SIZE_SORT_ROW].find(([mode]) => mode === currentSort);
+    if (named === undefined) throw new Error(`No name for the sort order ${currentSort}`);
+    const currentSortLabel = named[1];
+    return `
+        ${disclosureHtml('sort', 'Sort by', `${currentSortLabel}${isReversed ? ', reversed' : ''}`, 'sort')}
+        <div class="phone-sheet-group" data-phone-group-items="sort" hidden>
+            ${sortRows.map(([mode, label, icon]) => choiceHtml(`sort:${mode}`, label, mode === currentSort, icon)).join('')}
+            ${choiceHtml('sort:reverse', 'Reverse', isReversed, 'reverse_order')}
+        </div>
+        ${disclosureHtml('date', 'Date Range', valueLabel(DATE_VALUE_LABELS, dateKind), 'date_range')}
+        <div class="phone-sheet-group" data-phone-group-items="date" hidden>
+            ${choiceHtml(`date:${DATE_RANGE_KINDS.NONE}`, 'Any Date', dateKind === DATE_RANGE_KINDS.NONE, NO_ICON)}
+            ${DATE_RANGE_PRESETS.map(([kind, label]) => choiceHtml(`date:${kind}`, label, kind === dateKind, NO_ICON)).join('')}
+        </div>
+        ${disclosureHtml('files', 'Notes with Files', (fileKind === FILE_FILTER_KINDS.NONE ? 'All Notes' : fileFilterMenuLabel(fileKind)), 'attachment')}
+        <div class="phone-sheet-group" data-phone-group-items="files" hidden>
+            ${choiceHtml(`files:${FILE_FILTER_KINDS.NONE}`, 'All Notes', fileKind === FILE_FILTER_KINDS.NONE, NO_ICON)}
+            ${FILE_FILTER_CHOICES.map(([kind, label]) => choiceHtml(`files:${kind}`, label, kind === fileKind, NO_ICON)).join('')}
+            ${LINK_FILTER_CHOICES.map(([kind, label]) => choiceHtml(`files:${kind}`, label, kind === fileKind, NO_ICON)).join('')}
+        </div>
+        ${choiceHtml('untagged', 'Untagged Notes', CommandPalette.getIsUntaggedView(), 'tag')}`;
+}
+
+// Undo and Redo, as the desktop's right-click menu offers them (Cmd+Z, Shift+Cmd+Z): the saved
+// changes of this search context, a deleted note too (decided 2026-12-04). On the notes, where
+// what they change is in sight; never in a read-only vault, which refuses changes.
+function historyHtml() {
+    if (phoneState.screen !== SCREEN.NOTES || isVaultReadOnly()) return '';
+    return `<div class="phone-sheet-buttons phone-sheet-history">
+            <button type="button" class="secondary-btn" data-phone-choice="undo">${iconHtml('undo')}Undo</button>
+            <button type="button" class="secondary-btn" data-phone-choice="redo">${iconHtml('redo')}Redo</button>
+        </div>`;
+}
+
+// The note's commands and the view's options first; Undo and Redo, used less, go near the bottom
+// (2026-12-05, the maintainer: they took "the valuable top"). The ⌄ at the bottom shows while
+// more of the sheet is below its edge (drawSheetMore).
+function sheetHtml() {
     return `
         <div class="phone-sheet-handle" aria-hidden="true"></div>
-        <p class="phone-sheet-heading">Sort order</p>
-        ${SORT_ROWS.map(([mode, label]) => choiceHtml(`sort:${mode}`, label, mode === currentSort)).join('')}
-        ${disclosureHtml('sort-more', moreLabels, '')}
-        <div class="phone-sheet-group" data-phone-group-items="sort-more" hidden>
-            ${moreRows.map(([mode, label]) => choiceHtml(`sort:${mode}`, label, mode === currentSort)).join('')}
-        </div>
-        ${choiceHtml('sort:reverse', 'Reverse', isReversed)}
-        ${disclosureHtml('date', 'Date Range', valueLabel(DATE_VALUE_LABELS, dateKind))}
-        <div class="phone-sheet-group" data-phone-group-items="date" hidden>
-            ${choiceHtml(`date:${DATE_RANGE_KINDS.NONE}`, 'Any Date', dateKind === DATE_RANGE_KINDS.NONE)}
-            ${DATE_RANGE_PRESETS.map(([kind, label]) => choiceHtml(`date:${kind}`, label, kind === dateKind)).join('')}
-        </div>
-        ${disclosureHtml('files', 'Notes with Files', (fileKind === FILE_FILTER_KINDS.NONE ? 'All Notes' : fileFilterMenuLabel(fileKind)))}
-        <div class="phone-sheet-group" data-phone-group-items="files" hidden>
-            ${choiceHtml(`files:${FILE_FILTER_KINDS.NONE}`, 'All Notes', fileKind === FILE_FILTER_KINDS.NONE)}
-            ${FILE_FILTER_CHOICES.map(([kind, label]) => choiceHtml(`files:${kind}`, label, kind === fileKind)).join('')}
-            ${LINK_FILTER_CHOICES.map(([kind, label]) => choiceHtml(`files:${kind}`, label, kind === fileKind)).join('')}
-        </div>
-        ${choiceHtml('untagged', 'Untagged Notes', CommandPalette.getIsUntaggedView())}
+        ${noteActionsHtml()}
+        ${viewOptionsHtml()}
+        ${historyHtml()}
         <div class="phone-sheet-buttons">
-            <button type="button" class="secondary-btn" data-phone-choice="lock">Lock</button>
-            <button type="button" class="secondary-btn" data-phone-choice="sign-out">Sign Out</button>
+            <button type="button" class="secondary-btn" data-phone-choice="lock">${iconHtml('lock')}Lock</button>
+            <button type="button" class="secondary-btn" data-phone-choice="sign-out">${iconHtml('log_out')}Sign Out</button>
         </div>`;
 }
 
 function openSheet() {
+    // The keyboard stays: the sheet opens on top of it, as the bar rides it (main.css,
+    // html.phone-keyboard-up). Putting it down and bringing it back shifted the whole page twice
+    // around a move (2026-12-05); nothing on the page moves now.
     const sheet = requireElement('phone-sheet');
-    sheet.innerHTML = sheetHtml();
+    sheet.innerHTML = `${sheetHtml()}<div class="phone-sheet-more" aria-hidden="true">⌄</div>`;
+    sheet.scrollTop = 0;
     sheet.hidden = false;
     requireElement('phone-sheet-backdrop').hidden = false;
     ModeContext.pushModal(SHEET_MODAL);
+    drawSheetMore();
+}
+
+// Whether more of the sheet is below its edge: then its bottom fades and shows ⌄.
+const SHEET_MORE_CLASS = 'has-more-below';
+// A part of a pixel left over is the end.
+const SHEET_END_SLACK_PX = 1;
+
+function drawSheetMore() {
+    const sheet = requireElement('phone-sheet');
+    if (sheet.hidden) return;
+    const hasMore = sheet.scrollTop + sheet.clientHeight < sheet.scrollHeight - SHEET_END_SLACK_PX;
+    if (sheet.classList.contains(SHEET_MORE_CLASS) !== hasMore) sheet.classList.toggle(SHEET_MORE_CLASS, hasMore);
+}
+
+function keepFocusWhereItIs(event) {
+    if (isTypingWhereTheBarRides()) event.preventDefault();
 }
 
 function closeSheet() {
@@ -361,6 +384,12 @@ function applyChoice(choice) {
     if (kind === 'files') {
         return () => CommandPalette.setFileFilter(value);
     }
+    if (kind === 'undo') {
+        return () => actionUndo();
+    }
+    if (kind === 'redo') {
+        return () => actionRedo();
+    }
     if (kind === 'untagged') {
         return () => CommandPalette.setIsUntaggedView(!CommandPalette.getIsUntaggedView());
     }
@@ -376,10 +405,24 @@ function applyChoice(choice) {
 }
 
 function onSheetTap(event) {
+    if (event.target.closest('[data-phone-attach]') !== null) {
+        closeSheet();
+        void CommandPalette.attachFileToCurrentNote();
+        return;
+    }
+    const noteAction = event.target.closest('[data-phone-note-action]');
+    if (noteAction !== null) {
+        const noteId = ModeContext.currentNoteId;
+        closeSheet();
+        holdKeyboardForNoteAction(event);
+        runNoteMenuAction(noteAction.dataset.phoneNoteAction, noteId);
+        return;
+    }
     const group = event.target.closest('[data-phone-group]');
     if (group !== null) {
         const items = requireElement('phone-sheet').querySelector(`[data-phone-group-items="${group.dataset.phoneGroup}"]`);
         items.hidden = !items.hidden;
+        drawSheetMore();
         return;
     }
     const choiceButton = event.target.closest('[data-phone-choice]');
@@ -399,206 +442,320 @@ function onSheetTap(event) {
     });
 }
 
-// --- Capture ---------------------------------------------------------------------------
+// --- One screen at a time: folders · notes · AI (phone-same-app.md §5, §5a, §5b) ------------
 
-function captureHtml() {
-    return `
-        <div class="modal-content phone-capture-content">
-            <h3>Capture</h3>
-            <textarea id="phone-capture-text" rows="5" aria-label="Note"></textarea>
-            <label for="phone-capture-tags" class="phone-capture-label">Tags (optional)</label>
-            <div class="phone-capture-tag-line">
-                <span class="phone-capture-tag-pills"></span>
-                <input id="phone-capture-tags" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
-            </div>
-            <div class="phone-capture-suggestions"></div>
-            ${actionRowHtml({
-                alternative: null,
-                cancel: { id: 'phone-capture-cancel', label: 'Cancel', disabled: false, attributes: [] },
-                main: {
-                    id: 'phone-capture-save', label: 'Save', disabled: true, attributes: [],
-                    isDestructive: false, isEnterAction: false, type: 'button',
-                },
-                rowClass: '',
-            })}
-        </div>`;
+const SCREEN = Object.freeze({ FOLDERS: 'folders', NOTES: 'notes', AI: 'ai' });
+const SCREEN_CLASSES = Object.freeze({ [SCREEN.FOLDERS]: 'phone-screen-folders', [SCREEN.AI]: 'phone-screen-ai' });
+// The desktop's own icons (its folders and chat tabs, index.html) and the reference pages'
+// arrows, outlined: the way back is an arrow in the place of the button that went in, pointing the
+// way the screen slides.
+const FOLDERS_ICON = '<svg viewBox="0 0 40 30" aria-hidden="true"><path d="M9.5 9.5V6h8l3-3H32a2.5 2.5 0 0 1 2.5 2.5V20a2.5 2.5 0 0 1-2.5 2.5H30" /><path d="M4 9.5h9l3-3h11.5a2.5 2.5 0 0 1 2.5 2.5v14.5a2.5 2.5 0 0 1-2.5 2.5h-21A2.5 2.5 0 0 1 4 23.5z" /></svg>';
+const CHAT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>';
+const RIGHT_ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12l9-6z" /></svg>';
+const LEFT_ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6v12L7 12z" /></svg>';
+const BACK_TO_NOTES = 'Back to Notes';
+// A swipe: this far sideways, and mostly sideways.
+const SWIPE_MIN_PX = 60;
+const SWIPE_SIDEWAYS_RATIO = 2;
+const NO_SWIPE = null;
+const ZOOMED_CLASS = 'phone-zoomed';
+// Zoomed in from here: a pinch let go at no zoom can rest a hair off 1.
+const ZOOMED_FROM_SCALE = 1.01;
+
+function drawBarButton(id, label, icon) {
+    const button = requireElement(id);
+    if (button.getAttribute('aria-label') === label) return;
+    button.setAttribute('aria-label', label);
+    button.innerHTML = icon;
 }
 
-// Save is dimmed, and says why, until the note has text.
-function syncCaptureSave() {
-    const isEmpty = requireElement('phone-capture-text').value.trim() === '';
-    const save = requireElement('phone-capture-save');
-    save.disabled = isEmpty;
-    save.title = isEmpty ? EMPTY_CAPTURE_REASON : '';
-}
-
-function renderCaptureTags() {
-    const pills = requireElement('phone-capture').querySelector('.phone-capture-tag-pills');
-    pills.innerHTML = phoneState.captureTags.map((tag) => `<span class="phone-capture-tag-pill">${escapeHtml(tag)}</span>`).join('');
-}
-
-function addCaptureTag(tag) {
-    const clean = sanitizeTags(tag).trim();
-    if (clean !== '' && !phoneState.captureTags.includes(clean)) {
-        phoneState.captureTags = [...phoneState.captureTags, clean];
+function drawScreen() {
+    for (const [screen, className] of Object.entries(SCREEN_CLASSES)) {
+        const isShown = phoneState.screen === screen;
+        if (document.body.classList.contains(className) !== isShown) document.body.classList.toggle(className, isShown);
     }
-    renderCaptureTags();
+    const onFolders = phoneState.screen === SCREEN.FOLDERS;
+    const onAi = phoneState.screen === SCREEN.AI;
+    drawBarButton('phone-folders-button', onFolders ? BACK_TO_NOTES : 'Folders', onFolders ? RIGHT_ARROW : FOLDERS_ICON);
+    drawBarButton('phone-ai-button', onAi ? BACK_TO_NOTES : 'AI Chat', onAi ? LEFT_ARROW : CHAT_ICON);
 }
 
-async function suggestCaptureTags(prefix) {
-    const suggestions = requireElement('phone-capture').querySelector('.phone-capture-suggestions');
-    phoneState.captureSuggestionSerial += 1;
-    const serial = phoneState.captureSuggestionSerial;
-    if (prefix === '') {
-        suggestions.innerHTML = '';
+function nextFrame() {
+    return new Promise((resolve) => { window.requestAnimationFrame(() => resolve()); });
+}
+
+// Leaving the notes while a note is edited saves it and leaves edit mode, as Escape does (case 8,
+// agreed 2026-11-28). The folders' tree is this view's to show (it stays shown, off screen).
+async function showScreen(target) {
+    if (!Object.values(SCREEN).includes(target)) {
+        throw new Error(`Unknown phone screen: ${target}`);
+    }
+    if (phoneState.screen === target) return;
+    if (phoneState.screen === SCREEN.NOTES && ModeContext.isEditing) {
+        await CommandGate.runWhenFree('phone.leave_note', () => actionDeselectNote());
+    }
+    if (target === SCREEN.FOLDERS && !isVirtualFoldersShown()) {
+        await CommandGate.runWhenFree('phone.show_folders', () => setFoldersTreeShown(true));
+        // Drawn off screen first, so it slides in.
+        await nextFrame();
+        await nextFrame();
+    }
+    phoneState.screen = target;
+    drawScreen();
+    if (target === SCREEN.AI) {
+        await AiChatPanel.loadModelsForPhone();
+    }
+}
+
+function onFoldersButton() {
+    const target = phoneState.screen === SCREEN.FOLDERS ? SCREEN.NOTES : SCREEN.FOLDERS;
+    void showScreen(target);
+}
+
+function onAiButton() {
+    const target = phoneState.screen === SCREEN.AI ? SCREEN.NOTES : SCREEN.AI;
+    void showScreen(target);
+}
+
+// A folder tapped slides back to the notes, showing it (the tree's own click chooses it).
+function onFolderTap(event) {
+    if (!isPhone() || phoneState.screen !== SCREEN.FOLDERS || !(event.target instanceof Element)) return;
+    if (event.target.closest('#virtual-folders') === null || event.target.closest('[data-virtual-folder-arrow]') !== null) return;
+    if (event.target.closest('[data-virtual-folder], [data-virtual-folder-root]') === null) return;
+    void showScreen(SCREEN.NOTES);
+}
+
+// Whether a swipe starting here belongs to what is under the finger: typing, or something that
+// scrolls sideways (a wide table), which it scrolls instead (case 11).
+function swipeBelongsHere(target) {
+    if (target.closest('input, textarea, [contenteditable="true"], #phone-sheet') !== null) return true;
+    for (let element = target; element instanceof HTMLElement; element = element.parentElement) {
+        const overflow = getComputedStyle(element).overflowX;
+        if (['auto', 'scroll'].includes(overflow) && element.scrollWidth > element.clientWidth) return true;
+    }
+    return false;
+}
+
+// Zoomed in, a sideways drag moves over the enlarged page: it is the browser's, not a swipe
+// (main.css gives the browser sideways drags back while the page carries this class).
+function isZoomedIn() {
+    return window.visualViewport.scale >= ZOOMED_FROM_SCALE;
+}
+
+function drawZoom() {
+    const root = document.documentElement;
+    const isZoomed = isZoomedIn();
+    if (root.classList.contains(ZOOMED_CLASS) !== isZoomed) root.classList.toggle(ZOOMED_CLASS, isZoomed);
+}
+
+// --- The bar on the keyboard ---------------------------------------------------------------
+
+// While a note, its tags or the search are typed in, the bottom bar sits right on top of the
+// keyboard, so ☰ and ＋ stay in reach; the line typed on is kept above it, moved the least
+// distance (interaction principles 1 and 3). In the AI chat box the bar stays behind the
+// keyboard, which the chat box sits on, as in Messages. Zoomed in, as before. Agreed 2026-12-04.
+// iOS leaves the page's height as it is and shrinks the visual viewport over the keyboard: what
+// it covers is the page's bottom below the visual viewport's.
+const KEYBOARD_UP_CLASS = 'phone-keyboard-up';
+const KEYBOARD_LIFT_PROPERTY = '--phone-keyboard-lift';
+// Less than this between the page's bottom and what shows is the browser's own bars, not a keyboard.
+const KEYBOARD_LEAST_PX = 100;
+const TYPED_IN = 'input, textarea, [contenteditable="true"]';
+const BAR_STAYS_BEHIND = '.ai-chat-panel';
+const NO_CARET = null;
+
+function keyboardCover() {
+    const shown = window.visualViewport;
+    return Math.max(0, Math.round(window.innerHeight - (shown.offsetTop + shown.height)));
+}
+
+function isTypingWhereTheBarRides() {
+    const focused = document.activeElement;
+    return focused instanceof Element && focused.matches(TYPED_IN) && focused.closest(BAR_STAYS_BEHIND) === null;
+}
+
+// The bottom of the line typed on: the caret's line, else (an empty line has no box) the field's.
+function caretBottom() {
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement)) return NO_CARET;
+    if (focused.matches('input, textarea')) return focused.getBoundingClientRect().bottom;
+    const selection = window.getSelection();
+    if (selection.rangeCount === 0 || !focused.contains(selection.focusNode)) return focused.getBoundingClientRect().bottom;
+    const range = selection.getRangeAt(0).cloneRange();
+    range.collapse(false);
+    const lines = range.getClientRects();
+    if (lines.length > 0) return lines[lines.length - 1].bottom;
+    return focused.getBoundingClientRect().bottom;
+}
+
+function keepCaretAboveBar() {
+    const bottom = caretBottom();
+    if (bottom === NO_CARET) return;
+    const barTop = requireElement('phone-bar').getBoundingClientRect().top;
+    if (bottom > barTop) window.scrollBy(0, bottom - barTop);
+}
+
+function drawKeyboardBar() {
+    if (!isPhone()) return;
+    const cover = keyboardCover();
+    const isUp = cover >= KEYBOARD_LEAST_PX && isTypingWhereTheBarRides() && !isZoomedIn();
+    const root = document.documentElement;
+    const lift = `${isUp ? cover : 0}px`;
+    if (root.style.getPropertyValue(KEYBOARD_LIFT_PROPERTY) !== lift) root.style.setProperty(KEYBOARD_LIFT_PROPERTY, lift);
+    if (root.classList.contains(KEYBOARD_UP_CLASS) !== isUp) root.classList.toggle(KEYBOARD_UP_CLASS, isUp);
+    if (isUp) keepCaretAboveBar();
+}
+
+function keepTypedLineAboveBar() {
+    if (!isPhone() || !document.documentElement.classList.contains(KEYBOARD_UP_CLASS)) return;
+    keepCaretAboveBar();
+}
+
+function onSwipeStart(event) {
+    if (!isPhone() || event.touches.length !== 1 || !(event.target instanceof Element)) return;
+    if (ModeContext.modalStack.length > 0 || isZoomedIn() || swipeBelongsHere(event.target)) {
+        if (phoneState.swipeStart !== NO_SWIPE) phoneState.swipeStart = NO_SWIPE;
         return;
     }
-    const response = await NotesAPI.fetchSearchSuggestions(prefix, getSearchSuggestionWindowDays());
-    if (serial !== phoneState.captureSuggestionSerial || !Array.isArray(response.suggestions)) {
-        return;
-    }
-    const tags = response.suggestions.filter((tag) => typeof tag === 'string').slice(0, MAX_CAPTURE_SUGGESTIONS);
-    suggestions.innerHTML = tags.map((tag) => `<button type="button" class="phone-tag-pill" data-capture-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join('');
+    const start = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    const previous = phoneState.swipeStart;
+    if (previous === NO_SWIPE || previous.x !== start.x || previous.y !== start.y) phoneState.swipeStart = start;
 }
 
-// The tags typed so far that a space has ended, and the one still being typed; a space
-// inside a quoted value (author="Ursula Le Guin") ends nothing.
-function captureTagParts(text) {
-    const parts = [];
-    let index = 0;
-    while (index < text.length) {
-        if (/\s/u.test(text[index])) {
-            index += 1;
-            continue;
-        }
-        const end = tokenEnd(text, index);
-        if (end === text.length) {
-            return { parts, typing: text.slice(index) };
-        }
-        parts.push(text.slice(index, end));
-        index = end;
-    }
-    return { parts, typing: '' };
+function onSwipeCancel() {
+    if (phoneState.swipeStart !== NO_SWIPE) phoneState.swipeStart = NO_SWIPE;
 }
 
-function onCaptureTagsInput(event) {
-    const input = event.target;
-    const { parts, typing } = captureTagParts(input.value);
-    for (const part of parts) {
-        addCaptureTag(part);
-    }
-    if (input.value !== typing) {
-        input.value = typing;
-    }
-    void suggestCaptureTags(typing);
+// The screens sit folders · notes · AI: a finger moving right brings the one on the left.
+function onSwipeEnd(event) {
+    const start = phoneState.swipeStart;
+    if (start === NO_SWIPE || event.changedTouches.length !== 1) return;
+    phoneState.swipeStart = NO_SWIPE;
+    const dx = event.changedTouches[0].clientX - start.x;
+    const dy = event.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < SWIPE_SIDEWAYS_RATIO * Math.abs(dy)) return;
+    const order = [SCREEN.FOLDERS, SCREEN.NOTES, SCREEN.AI];
+    const next = order.indexOf(phoneState.screen) + (dx > 0 ? -1 : 1);
+    if (next < 0 || next >= order.length) return;
+    void showScreen(order[next]);
 }
 
-function onCaptureTagsKeyDown(event) {
-    if (event.key === 'Backspace' && event.target.value === '' && phoneState.captureTags.length > 0) {
-        phoneState.captureTags = phoneState.captureTags.slice(0, -1);
-        renderCaptureTags();
-    }
+// --- The step between levels ------------------------------------------------------------------
+
+// Fixed: each level sits 12px right of its parent (main.css, --phone-level-step). For a day a pinch
+// on the notes changed the step and the phone kept it; the maintainer then decided it is fixed
+// (2026-12-04: a pinch had flattened every level, leaving no sign which notes are children). A
+// step a phone kept then is cleared, so every phone shows the fixed one.
+const KEPT_STEP_KEY = 'metalist.phone.level_step';
+
+function clearKeptStep() {
+    if (window.localStorage.getItem(KEPT_STEP_KEY) !== null) window.localStorage.removeItem(KEPT_STEP_KEY);
 }
 
-function openCapture() {
-    const capture = requireElement('phone-capture');
-    capture.innerHTML = captureHtml();
-    if (phoneState.captureTags.length > 0) {
-        phoneState.captureTags = [];
-    }
-    capture.hidden = false;
-    ModeContext.pushModal(CAPTURE_MODAL);
-    requireElement('phone-capture-tags').addEventListener('input', onCaptureTagsInput);
-    requireElement('phone-capture-tags').addEventListener('keydown', onCaptureTagsKeyDown);
-    requireElement('phone-capture-text').addEventListener('input', syncCaptureSave);
-    syncCaptureSave();
-    requireElement('phone-capture-text').focus();
+// --- The AI's answers (§5): a tap opens Copy Response and Save as Note at the finger ---------
+
+// A menu, not a dialog: nothing dims, and it closes on a tap elsewhere or on picking. A link in an
+// answer opens instead.
+function onChatTap(event) {
+    if (!isPhone() || phoneState.screen !== SCREEN.AI || !(event.target instanceof Element)) return;
+    if (event.target.closest('a[href]') !== null) return;
+    const items = AiChatPanel.phoneAnswerMenuItems(event.target, (messageId) => { void saveAnswerAsNote(messageId); });
+    if (items.length === 0) return;
+    // On the next frame: the menu closes on a click elsewhere, and this tap's click is still going.
+    const position = { x: event.clientX, y: event.clientY };
+    window.requestAnimationFrame(() => showContextMenu({ items, position, onClose: null }));
 }
 
-function closeCapture() {
-    const capture = requireElement('phone-capture');
-    capture.hidden = true;
-    capture.innerHTML = '';
-    ModeContext.removeModal(CAPTURE_MODAL);
-}
-
-async function saveCapture() {
-    const text = requireElement('phone-capture-text').value.trim();
-    // Save is dimmed then; some browsers still pass a tap on it to the sheet.
-    if (text === '') {
-        requireElement('phone-capture-text').focus();
-        return;
-    }
-    addCaptureTag(requireElement('phone-capture-tags').value);
-    const tags = phoneState.captureTags.length > 0 ? phoneState.captureTags.join(' ') : INBOX_TAG;
-    const html = `<p>${text.split('\n').map((line) => escapeHtml(line)).join('<br>')}</p>`;
-    closeCapture();
-    await CommandGate.run('phone.capture', async () => {
-        const note = await NotesAPI.createNote(null, '');
-        await NotesAPI.saveNote(note.id, html, tags);
-        await actionRefreshAndMaybeSelect({ context: 'phoneCapture' });
+// The answer as a new note at the top, with the current search's tags and the answer's own, as
+// copying and pasting it does on the desktop; then the notes, to see it (case 3, agreed 2026-11-28).
+async function saveAnswerAsNote(messageId) {
+    const answer = await AiChatPanel.responseAsNote(messageId);
+    await showScreen(SCREEN.NOTES);
+    await CommandGate.runWhenFree('phone.save_answer', async () => {
+        const note = await NotesAPI.createNote(null, searchQueryForNewNotes());
+        const created = await NotesAPI.getFloatingNote(note.id, '');
+        const tags = [created.notes[note.id].tags, answer.tags].filter((part) => part.trim() !== '').join(' ');
+        await NotesAPI.saveNote(note.id, answer.html, tags, note.revision, crypto.randomUUID());
+        await actionRefreshAndMaybeSelect({ context: 'phoneSaveAnswer' });
     });
 }
 
-function onCaptureTap(event) {
-    const suggestion = event.target.closest('[data-capture-tag]');
-    if (suggestion !== null) {
-        addCaptureTag(suggestion.dataset.captureTag);
-        requireElement('phone-capture-tags').value = '';
-        requireElement('phone-capture').querySelector('.phone-capture-suggestions').innerHTML = '';
-        requireElement('phone-capture-tags').focus();
+// --- Adding a note ---------------------------------------------------------------------
+
+// ＋ does what Enter does on the desktop with no note edited (phone-same-app.md §3): a blank
+// note at the top, in edit mode, with the current search's tags. From a note being edited too: it
+// is saved first. Refused while disconnected, as the desktop's + is.
+// From the folders or the chat it slides to the notes first.
+async function addNote() {
+    if (!ModeContext.isConnected) {
         return;
     }
-    if (event.target.closest('#phone-capture-cancel') !== null) {
-        closeCapture();
-        return;
+    await showScreen(SCREEN.NOTES);
+    if (ModeContext.isSearching) {
+        actionExitSearchMode();
     }
-    if (event.target.closest('#phone-capture-save') !== null) {
-        void saveCapture();
-    }
+    await CommandGate.runWhenFree('phone.add_note', async () => {
+        await createNoteAtTop();
+    });
 }
 
 // --- Setup -----------------------------------------------------------------------------
 
 function installPhoneElements() {
-    const row = document.querySelector('.search-input-row');
-    const input = requireElement('search-input');
-    const pills = document.createElement('div');
-    pills.id = 'phone-search-pills';
-    pills.className = 'phone-search-pills';
-    row.insertBefore(pills, input);
-    pills.addEventListener('click', onSearchPillsTap);
-    input.addEventListener('focus', () => row.classList.remove('phone-search-has-pills'));
-    input.addEventListener('blur', renderSearchPills);
-
-    document.body.insertAdjacentHTML('beforeend', `
+    // In the workspace, so the login screen (which hides it) shows no bar, menu or keyboard holder.
+    requireElement('main-app').insertAdjacentHTML('beforeend', `
         <nav id="phone-bar" class="phone-bar" aria-label="Phone">
+            <button type="button" id="phone-folders-button" class="phone-bar-button phone-bar-screen" aria-label="Folders">${FOLDERS_ICON}</button>
             <button type="button" id="phone-menu-button" class="phone-bar-button" aria-label="Menu">☰</button>
-            <span id="phone-readonly" class="phone-readonly" hidden>👁 Read-only</span>
-            <button type="button" id="phone-capture-button" class="phone-bar-capture" aria-label="Capture">+</button>
+            <button type="button" id="phone-add-button" class="phone-bar-capture" aria-label="Add Note">+</button>
+            <button type="button" id="phone-ai-button" class="phone-bar-button phone-bar-screen" aria-label="AI Chat">${CHAT_ICON}</button>
         </nav>
         <div id="phone-sheet-backdrop" class="phone-sheet-backdrop" hidden></div>
         <div id="phone-sheet" class="phone-sheet" role="menu" aria-label="View" hidden></div>
-        <div id="phone-capture" class="phone-capture" role="dialog" aria-label="Capture" hidden></div>`);
+        <textarea id="${KEYBOARD_HOLDER_ID}" class="phone-keyboard-holder" tabindex="-1" aria-hidden="true"
+            autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>`);
     requireElement('phone-menu-button').addEventListener('click', openSheet);
-    requireElement('phone-capture-button').addEventListener('click', openCapture);
+    requireElement('phone-add-button').addEventListener('click', () => { void addNote(); });
+    // A read-only vault takes no new note: ＋ stays in its place, dimmed (read-only-vault.js).
+    requireElement('phone-add-button').disabled = isVaultReadOnly();
+    document.addEventListener(VAULT_ACCESS_CHANGED_EVENT, () => {
+        requireElement('phone-add-button').disabled = isVaultReadOnly();
+    });
+    requireElement('phone-folders-button').addEventListener('click', onFoldersButton);
+    requireElement('phone-ai-button').addEventListener('click', onAiButton);
+    // Before the tree's own click, which draws the tree again (the row tapped is gone after it).
+    document.addEventListener('click', onFolderTap, { capture: true });
+    document.addEventListener('touchstart', onSwipeStart, { passive: true });
+    document.addEventListener('touchend', onSwipeEnd, { passive: true });
+    document.addEventListener('touchcancel', onSwipeCancel, { passive: true });
+    // A pinch changes the visual viewport's size.
+    window.visualViewport.addEventListener('resize', drawZoom);
+    window.visualViewport.addEventListener('resize', drawKeyboardBar);
+    window.visualViewport.addEventListener('scroll', drawKeyboardBar);
+    // Focus moves before the keyboard comes or goes; the line typed on moves as it is typed.
+    document.addEventListener('focusin', () => { window.requestAnimationFrame(drawKeyboardBar); });
+    document.addEventListener('focusout', () => { window.requestAnimationFrame(drawKeyboardBar); });
+    document.addEventListener('input', () => { window.requestAnimationFrame(keepTypedLineAboveBar); });
+    drawZoom();
+    clearKeptStep();
+    document.addEventListener('click', onChatTap);
     requireElement('phone-sheet-backdrop').addEventListener('click', closeSheet);
     requireElement('phone-sheet').addEventListener('click', onSheetTap);
-    requireElement('phone-capture').addEventListener('click', onCaptureTap);
+    requireElement('phone-sheet').addEventListener('scroll', drawSheetMore, { passive: true });
+    window.visualViewport.addEventListener('resize', drawSheetMore);
+    // A press on the bar, the sheet or the dimmed list behind it leaves the focus where it is, so
+    // the keyboard stays up.
+    requireElement('phone-sheet').addEventListener('mousedown', keepFocusWhereItIs);
+    requireElement('phone-sheet-backdrop').addEventListener('mousedown', keepFocusWhereItIs);
+    requireElement('phone-bar').addEventListener('mousedown', keepFocusWhereItIs);
 
-    for (const type of ['mousedown', 'click', 'dblclick']) {
-        window.addEventListener(type, onNoteInteraction, { capture: true });
-    }
     window.addEventListener('contextmenu', onContextMenu, { capture: true });
-    window.addEventListener('popstate', onHistoryBack);
-    new MutationObserver(keepNoteTagsShown).observe(requireElement('notes-container'), { childList: true, subtree: true });
-    ModeContext.addListener((property) => {
-        if (property === 'searchQuery') {
-            onSearchQueryChanged();
-        }
-    });
-    phoneState.historyQuery = input.value;
-    window.history.replaceState({ phoneSearch: input.value }, '');
+    // On the tap's click, its last event: the press's own default action moves focus to the page.
+    document.addEventListener('click', holdKeyboardForTappedNote, { capture: true });
+    document.addEventListener('touchstart', onTapStart, { capture: true, passive: true });
+    document.addEventListener('touchend', onTapEnd, { capture: true, passive: false });
+    document.addEventListener('click', selectTappedTerm);
+    document.addEventListener('pointerdown', closeSearchContextsOnTapElsewhere, { capture: true });
     phoneState.isInstalled = true;
 }
 
@@ -606,7 +763,7 @@ function applyPhoneLayout(isPhoneWidth) {
     if (document.body.classList.contains(PHONE_CLASS) !== isPhoneWidth) {
         document.body.classList.toggle(PHONE_CLASS, isPhoneWidth);
     }
-    renderSearchPills();
+    declarePhoneLayout(isPhoneWidth);
 }
 
 // Started by both ways the workspace starts: opening the page logged in (main.js) and

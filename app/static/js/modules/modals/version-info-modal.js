@@ -63,6 +63,27 @@ function nullableValue(value) {
 }
 
 
+// OpenSSL and whether connections use post-quantum key exchange (post-quantum-key-exchange.md,
+// section 6). On a server they are answered only to someone signed in (null before).
+export function keyExchangeRows(info) {
+    if (!Object.hasOwn(info, 'key_exchange')) {
+        throw new Error('Version info response missing key_exchange');
+    }
+    const keyExchange = info.key_exchange;
+    if (keyExchange === null) {
+        return [];
+    }
+    if (typeof keyExchange !== 'object' || typeof keyExchange.uses_post_quantum !== 'boolean') {
+        throw new Error('Version info key_exchange missing uses_post_quantum');
+    }
+    const fix = requireString(keyExchange, 'fix_command');
+    return [
+        ['OpenSSL', requireString(keyExchange, 'openssl_version')],
+        ['Post-quantum key exchange', keyExchange.uses_post_quantum ? 'Yes' : `No. To fix it, install MetaList again with: ${fix}`],
+    ];
+}
+
+
 export class VersionInfoModal extends BaseModal {
     constructor() {
         super('versionInfoModal', 'version-info-modal');
@@ -147,6 +168,7 @@ export class VersionInfoModal extends BaseModal {
 
         const rows = [
             ['App version', requireString(info, 'version')],
+            ...keyExchangeRows(info),
             ['Database schema version', String(requireNonNegativeInteger(info, 'database_user_version'))],
             ['Vault', requireString(info, 'namespace')],
             ['Authenticated', yesNo(requireBoolean(info, 'authenticated'))],

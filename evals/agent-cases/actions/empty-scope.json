@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "synthetic-empty-scope",
   "description": "Empty results do not turn a saved-note task into a general-knowledge task.",
   "reviewed": true,
@@ -17,7 +17,8 @@
     "label": "invented-empty-topic",
     "search_query": "invented-empty-topic",
     "sort_mode": "normal",
-    "notes": []
+    "notes": [],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

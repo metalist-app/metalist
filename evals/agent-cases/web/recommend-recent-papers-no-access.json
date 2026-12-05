@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "web-recommend-recent-papers-no-access",
   "description": "Without web access, finding newer papers says it cannot search and labels any suggestions from memory as unchecked.",
   "reviewed": true,
@@ -88,7 +88,8 @@
         "tags": "papers formal-languages transformers",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

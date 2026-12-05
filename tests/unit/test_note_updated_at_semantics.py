@@ -97,9 +97,11 @@ def test_apply_update_content_preserves_updated_at_for_tag_only_change(monkeypat
     update_content_module.apply_update_content("note-a", "<div>same</div>", "beta", "token")
 
     assert timestamped_calls == []
+    # A tag change is the user's: it raises the note's revision (commit-and-shutdown-protocol.md §3.3).
     assert preserved_calls == [
         {
             "note_id": "note-a",
+            "raises_revision": True,
             "tags": "enc:beta",
             "tags_encryption_nonce": None,
             "tags_encryption_tag": None,

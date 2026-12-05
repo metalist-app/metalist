@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from app.services.client_state_service import save_command_palette_usage
 from app.services.client_state_service import COPIED_NOTE_PREFERENCE_KEY
 from app.services.client_state_service import copied_note_ids
 from app.services.client_state_service import remember_copied_note
+from app.services.client_state_service import own_copy_downloaded_times, remember_own_copy_downloaded
 from app.security.sensitive_cache import clear_sensitive_caches
 from app.services.agent.cloud_privacy import CLOUD_PRIVACY_POLICY_PREFERENCE_KEY, CloudPrivacyPolicy, serialize_cloud_privacy_policy
 from app.services.agent.privacy_guard import cloud_privacy_revision
@@ -563,6 +565,27 @@ def test_the_copied_note_is_remembered_and_only_the_server_sets_it(memory_settin
     clear_sensitive_caches()  # as after a restart: read from storage
     assert copied_note_ids(token="") == frozenset({LATER_COPIED_ID})
     assert load_client_preferences(token="")["pref.theme"] == "light"
+
+
+def test_the_own_copy_download_time_is_remembered_and_only_the_server_sets_it(memory_settings_db) -> None:
+    del memory_settings_db
+    assert own_copy_downloaded_times(token="") == ()
+
+    remember_own_copy_downloaded(moment=datetime(2026, 12, 3, 12, 0, 0, 123_456, tzinfo=timezone.utc), token="")
+    # As the browser writes a moment, so the page reads it like the times of backups.
+    assert own_copy_downloaded_times(token="") == ("2026-12-03T12:00:00.123Z",)
+
+    # A window saving its preferences (without the key, or claiming a later download) keeps it.
+    save_client_preferences(preferences={"pref.backup_reminder": "daily"}, token="")
+    save_client_preferences(
+        preferences={"pref.backup_reminder": "weekly", "pref.own_copy_downloaded_at": "2027-01-01T00:00:00.000Z"}, token="",
+    )
+    clear_sensitive_caches()  # as after a restart: read from storage
+    assert own_copy_downloaded_times(token="") == ("2026-12-03T12:00:00.123Z",)
+    assert load_client_preferences(token="")["pref.backup_reminder"] == "weekly"
+
+    with pytest.raises(ValueError, match="A preference holds a UTC moment"):
+        remember_own_copy_downloaded(moment=datetime(2026, 12, 3, 12, 0, 0), token="")
 
 
 _GALLERY_NOTE_ID = "0b6e8f8e-2c1d-4f6a-9d3e-5a7b8c9d0e1f"

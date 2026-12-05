@@ -5,6 +5,7 @@ import { NotesAPI } from '../../api-client.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { getTagBarValue, markTagBarSaved, setTagBarValue } from '../services/tag-bar-service.js';
 import { sanitizeNoteHtmlForStorage } from '../../note-html-sanitizer.js';
+import { noteRevisionOf, recordNoteRevision } from '../../note-revision.js';
 
 function getNoteElementIfPresent(noteId) {
     if (!noteId) {
@@ -13,22 +14,53 @@ function getNoteElementIfPresent(noteId) {
     return findNoteElement(noteId);
 }
 
+// Text the editor holds that no input recorded becomes the recorded text, and the note counts
+// as changed. Text reaches the editor that way from dictation, autocorrect and writing tools,
+// which change it without a key press: MetaList ignores input while a command runs, and some
+// tools dispatch none. Stored HTML is compared, so transient rendering attributes do not turn
+// an untouched note into an edit.
+function recordEditorTextNoInputRecorded(rawHTML) {
+    if (typeof ModeContext.currentContent !== 'string') {
+        throw new Error('Recording the editor\'s text requires its current content snapshot');
+    }
+    if (rawHTML === ModeContext.currentContent
+        || sanitizeNoteHtmlForStorage(rawHTML) === sanitizeNoteHtmlForStorage(ModeContext.currentContent)) {
+        return;
+    }
+    ModeContext.setCurrentContent(rawHTML);
+    if (!ModeContext.isDirty) ModeContext.setDirty(true);
+    if (!ModeContext.editSessionHasEdits) ModeContext.markEditSessionHasEdits();
+}
+
+// The actual editor is observed at the save boundary.
 function reconcileContentBeforeSave(noteElement) {
     const rawHTML = DOMUtils.getNoteContentHTML(noteElement);
-    const contentHTML = sanitizeNoteHtmlForStorage(rawHTML);
-    if (typeof ModeContext.currentContent !== 'string') {
-        throw new Error('Saving an active editor requires its current content snapshot');
+    recordEditorTextNoInputRecorded(rawHTML);
+    return sanitizeNoteHtmlForStorage(rawHTML);
+}
+
+// The edited note's text as its editor holds it, for a list refresh to read before it draws
+// its answer; null when no note is edited, its editor is not shown, or it is still opening
+// (nothing is recorded for it yet).
+export function editedNoteTextBeforeRefresh(noteId) {
+    if (noteId === null || !ModeContext.isEditingNote(noteId) || typeof ModeContext.currentContent !== 'string') {
+        return null;
     }
-    // External writing tools can change the DOM without dispatching input.
-    // Observe the actual editor at the save boundary; compare stored HTML so
-    // transient rendering attributes do not turn an untouched note into an edit.
-    if (rawHTML !== ModeContext.currentContent
-        && contentHTML !== sanitizeNoteHtmlForStorage(ModeContext.currentContent)) {
-        ModeContext.setCurrentContent(rawHTML);
-        if (!ModeContext.isDirty) ModeContext.setDirty(true);
-        if (!ModeContext.editSessionHasEdits) ModeContext.markEditSessionHasEdits();
-    }
-    return contentHTML;
+    const noteElement = getNoteElementIfPresent(noteId);
+    if (noteElement === null) return null;
+    return DOMUtils.getNoteContentHTML(noteElement);
+}
+
+// A list refresh hands its callers the edited note's text, and they take it as the note's
+// recorded text. When the refresh left the editor as it was (`before`, from
+// editedNoteTextBeforeRefresh; `after`, what it returns), text in it that no input recorded
+// counts as a change first, as at a save. Without this the text was recorded as unchanged, the
+// next save was skipped, and leaving the note reverted it (dictation during Move Note Down,
+// 2026-12-03). A refresh that drew other text for the note (an undo, a split) records nothing.
+export function recordTextEditorKeptThroughRefresh(before, after) {
+    if (before === null || after === null || !ModeContext.isEditing) return;
+    if (before !== after && sanitizeNoteHtmlForStorage(before) !== sanitizeNoteHtmlForStorage(after)) return;
+    recordEditorTextNoInputRecorded(after);
 }
 
 // Text that reached the editor while the save ran with no input recorded (dictation,
@@ -96,7 +128,8 @@ export async function actionSaveNote(noteId) {
         return Promise.resolve(); 
     }
 
-    const response = await NotesAPI.saveNote(noteId, contentHTML, tags);
+    const response = await NotesAPI.saveNote(noteId, contentHTML, tags, noteRevisionOf(noteElement), ModeContext.editPassId);
+    recordNoteRevision(noteElement, response.revision);
 
     const holdsUnsentText = editorHoldsUnsentText(noteElement, contentHTML);
     if (ModeContext.isDirty) {
@@ -153,7 +186,8 @@ export async function actionSaveNoteOnIdle(noteId) {
         tagsLength: tags.length,
     }, Logger.LogCategory.STATE);
 
-    const response = await NotesAPI.saveNote(noteId, contentHTML, tags);
+    const response = await NotesAPI.saveNote(noteId, contentHTML, tags, noteRevisionOf(noteElement), ModeContext.editPassId);
+    recordNoteRevision(noteElement, response.revision);
 
     // Idle autosave can race with a manual save that already stored this content.
     if (ModeContext.lastSavedContent !== contentHTML) {

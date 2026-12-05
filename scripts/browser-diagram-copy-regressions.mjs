@@ -26,9 +26,9 @@ async function makeNotes(page) {
     const drawing = fill => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120" viewBox="0 0 300 120"><rect x="10" y="10" width="280" height="100" fill="${fill}"/></svg>`;
     await FilesAPI.storeFilePreviews(uploaded.file_id, {light: drawing('#ffe9a8'), dark: drawing('#334455')}, firstRevision);
     const combat = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(combat.id, `<div>Combat design</div><div>${uploaded.reference_token}</div>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(combat.id, `<div>Combat design</div><div>${uploaded.reference_token}</div>`, '');
     const logistics = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(logistics.id, '<div>Logistics</div>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(logistics.id, '<div>Logistics</div>', '');
     return {combat: combat.id, logistics: logistics.id, diagram: uploaded.file_id};
   }, FIRST_REVISION);
 }

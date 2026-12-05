@@ -1,6 +1,11 @@
 from http import HTTPStatus
+from datetime import datetime, timezone
+from functools import partial
 from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI, Request, Depends
+from app.db.cache_size import cache_size_pragma
+from app.services.storage_limits import resolve_storage_limits
+from app.services.vault_access import resolve_vault_access, vault_access
 from app.db.files_sql import AttachmentSizeExceeded
 from app.services import import_uploads
 from app.services.file_storage import FileNotEditable, FilePreviewMissing, FileRevisionConflict, InvalidFileContent
@@ -8,7 +13,7 @@ from app.services.file_edit_sessions import FileEditSessionMissing
 from app.services.hierarchy import HierarchyError
 from app.services.sync import ClipboardCapacityError
 from app.services.shell_session_service import shell_session_service, ShellCapacityError, ShellRunNotFound
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.exceptions import RequestValidationError
 from pathlib import Path
 from typing import Annotated
@@ -25,6 +30,12 @@ from .db.session import begin_writer, enable_read_guard
 from .db.schema import initialize_schema
 from .db.migrations import CURRENT_DATABASE_VERSION
 from .db.version import require_database_not_newer
+from .db.upgrade_snapshot import require_snapshot_before_upgrade
+from .db.vault_claim import require_claim_held, resolve_vault_claim
+from .services.hosted_snapshot import delete_unfinished_snapshots_at_start, served_vault_snapshots
+from .services.own_copy import delete_work_a_stop_left
+from .services.hosted_snapshot import snapshot_at_graceful_stop, snapshot_at_start_if_vault_changed
+from .services.hosted_snapshot import this_process_starts
 from .db.migrations import read_database_version
 from .db.migrations import run_database_migrations
 from .db.notes_sql import clear_encryption_metadata_for_empty_notes
@@ -58,8 +69,10 @@ from app.security.request_hosts import binds_to_every_interface
 from app.server_runtime import chosen_bind_host
 from app.security.validation_errors import summarize_validation_errors
 from app.server_runtime import resolve_https_redirect_url
+from app.server_runtime import ROOT_CERTIFICATE_DOWNLOAD_PATH, default_root_certificate_der
 from app.server_runtime import resolve_request_host_for_https_redirect
 from app.server_runtime import validate_namespace
+from app.services.fetch_pace import stop_waiting_fetches
 from app.services.exception_capture import CapturedExceptionContext
 from app.services.namespace_deletion_jobs import load_namespace_deletion_job
 from app.services.namespace_rename_jobs import load_namespace_rename_job
@@ -78,6 +91,9 @@ from app.presentation.login_page import login_is_certainly_needed
 from app.api.routes.notes import router as api2_router
 from app.api.routes.auth import router as api2_auth_router
 from app.api.routes.app_updates import router as api2_app_updates_router
+from app.api.routes.health import router as api2_health_router
+from app.api.routes.storage import router as api2_storage_router
+from app.api.routes.own_copy import router as api2_own_copy_router
 from app.api.routes.files import router as api2_files_router
 from app.api.routes.ontology import router as api2_ontology_router
 from app.api.routes.backups import router as api2_backup_router
@@ -93,6 +109,13 @@ from app.api.transactions import one_step_read_route, transactional_route
 from app.config import API_PREFIX, TEST_MODE, V1_API_PREFIX
 from app.services.agent.scripted_inference import scripted_ai_script_path
 from app.services.native_folder_picker import answered_file_pick, answered_folder_pick
+from app.deployment_profile import (
+    backup_reminder_default, deployment_profile, derives_keys_in_the_browser, refuse_test_mode_when_hosted,
+    sets_first_password_at_sign_in,
+)
+from app.security.setup_code import screen_asks_setup_code, setup_code_announcement, setup_code_at_start
+from app.security.shell_execution import refuse_shell_on_a_server
+from app.services.tokens import token_service
 from .models.database import SafeSession
 from loguru import logger
 import io
@@ -112,6 +135,7 @@ from urllib.parse import urlsplit
 from urllib.parse import urlunsplit
 from app.services.edit_locks import NoteLockedElsewhere
 from app.services.input_errors import InputRejected, NamespaceInputRejected
+from app.usecases.update_content import NoteChangedElsewhere
 
 # Responses smaller than this go out uncompressed.
 _GZIP_MINIMUM_RESPONSE_BYTES = 1000
@@ -172,6 +196,20 @@ def _resolve_diagnostics_namespace(*, namespace: str | None) -> str:
 scripted_ai_script_path(environ=os.environ)
 answered_folder_pick(environ=os.environ)
 answered_file_pick(environ=os.environ)
+# An unknown deployment profile, and @shell on a server, refuse to start
+# (docs/ready-to-build/deployment-profiles.md §1 and §2).
+deployment_profile()
+refuse_shell_on_a_server(environ=os.environ)
+refuse_test_mode_when_hosted(is_test_mode=TEST_MODE, environ=os.environ)
+# A cache size the container wrote wrongly stops the start here, not at the first connection.
+cache_size_pragma(environ=os.environ)
+# A hosted vault never runs without its limits of notes and files (storage_limits.py).
+resolve_storage_limits(environ=os.environ)
+# Nor without knowing whether it takes changes, and where its account pages are (vault_access.py).
+resolve_vault_access(environ=os.environ)
+# Nor without the claim the control plane gave this process; off hosted, none may be given (vault_claim.py).
+resolve_vault_claim(environ=os.environ)
+token_service.continue_run_after_restore(environ=os.environ)
 
 # Link titles and icons no note links to go, each time the notes have been loaded.
 auth_cache_state.after_page_ready(start_link_row_pruning)
@@ -186,6 +224,8 @@ configure_process_diagnostics(
 )
 
 app = FastAPI()
+# A hosted vault's hourly and requested snapshots, from the server's start (below); None elsewhere.
+app.state.hosted_snapshots = None
 app.add_middleware(UploadLimitMiddleware)
 
 
@@ -216,6 +256,13 @@ async def handle_input_rejected(request: Request, exc: InputRejected):
     # Expected, validated user-input failures (e.g. a search that does not
     # parse): a polite 400 the browser shows as a warning, never a 500.
     return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": str(exc), "inputRejected": True})
+
+
+@app.exception_handler(NoteChangedElsewhere)
+async def handle_note_changed_elsewhere(request: Request, exc: NoteChangedElsewhere):
+    # A save made from an older revision of the note (another view changed it since): refused,
+    # and the page offers its text for copying (commit-and-shutdown-protocol.md §3.4).
+    return JSONResponse(status_code=HTTPStatus.CONFLICT, content={"detail": str(exc), "noteChangedElsewhere": True})
 
 
 @app.exception_handler(NoteLockedElsewhere)
@@ -312,8 +359,21 @@ _log_startup_step("runtime hardening checks", time.perf_counter() - hardening_st
 schema_start = time.perf_counter()
 passwordless_upgrade_backed_up = False
 if not SafeSession._use_memory:
+    # On hosted, first of all: a process the control plane has already replaced opens nothing.
+    require_claim_held(SafeSession._db_path.parent)
     # Before anything writes to it: an older MetaList would set up its own tables in a newer vault.
     require_database_not_newer(SafeSession._db_path)
+    # On hosted the deploy's snapshot is the safety copy: without one, no upgrade and no start.
+    require_snapshot_before_upgrade(database_path=SafeSession._db_path, environ=os.environ)
+    # On hosted, before anything is set up: a vault changed since its last snapshot was stopped
+    # without one (a kill, a lost host), so one is taken now (hosted_snapshot.py).
+    snapshot_at_start_if_vault_changed(
+        database_path=SafeSession._db_path, environ=os.environ, now=datetime.now(timezone.utc), starts=this_process_starts,
+    )
+    # And the snapshot folders a stop left unfinished go: nothing of this start is being written.
+    delete_unfinished_snapshots_at_start(environ=os.environ)
+    # So do the database copies of own-copy downloads a stop cut off (own_copy.py).
+    delete_work_a_stop_left(database_path=SafeSession._db_path)
     passwordless_upgrade_backed_up = back_up_before_passwordless_upgrade(SafeSession._db_path)
 with begin_writer() as connection:
     initialize_schema(connection.raw_connection)
@@ -358,6 +418,13 @@ if settings:
     encryption_enabled = bool(settings["encryption_enabled"])
     startup_has_password = encryption_enabled
 set_encryption_required(encryption_enabled)
+# On a person's own server a vault without a password is given one only with this code
+# (app/security/setup_code.py): printed here, and kept in the vault's folder.
+_setup_code = setup_code_at_start(
+    vault_folder=SafeSession._db_path.parent, has_password=encryption_enabled, environ=os.environ,
+)
+if _setup_code is not None:
+    print(setup_code_announcement(vault_folder=SafeSession._db_path.parent, code=_setup_code), flush=True)
 
 file_registry_start = time.perf_counter()
 bootstrap_file_registry()
@@ -447,6 +514,9 @@ allowed_request_hosts = resolve_allowed_request_hosts(environ=os.environ, bind_h
 app.include_router(api2_router, prefix=API_PREFIX, tags=["api2"]) 
 app.include_router(api2_auth_router, prefix=API_PREFIX)
 app.include_router(api2_app_updates_router, prefix=API_PREFIX)
+app.include_router(api2_health_router, prefix=API_PREFIX)
+app.include_router(api2_storage_router, prefix=API_PREFIX)
+app.include_router(api2_own_copy_router, prefix=API_PREFIX)
 app.include_router(api2_backup_router, prefix=API_PREFIX)
 app.include_router(api2_files_router, prefix=API_PREFIX)
 app.include_router(api2_ontology_router, prefix=API_PREFIX)
@@ -501,7 +571,7 @@ async def log_requests(request: Request, call_next):
     request.state.diagnostic_request_id = request_id
 
     path = request.url.path
-    is_noisy_poll = request.method == "GET" and path == f"{API_PREFIX}/auth/status"
+    is_noisy_poll = request.method == "GET" and path in {f"{API_PREFIX}/auth/status", f"{API_PREFIX}/health"}
     is_noisy_lock = request.method == "POST" and path in {
         f"{API_PREFIX}/notes/acquire-lock",
         f"{API_PREFIX}/notes/release-lock",
@@ -597,6 +667,8 @@ async def add_security_headers(request: Request, call_next):
     apply_security_headers(
         response=response, nonce=nonce, is_static_file=request.url.path.startswith(STATIC_URL_PREFIX),
         extra_connect_sources=own_host_on_any_port(scheme=request.url.scheme, hostname=request.url.hostname),
+        # The key timing page derives keys on every server: it measures the device, not the vault.
+        compiles_webassembly=any((derives_keys_in_the_browser(), request.url.path == KEY_TIMING_PATH)),
     )
     return response
 
@@ -616,8 +688,14 @@ async def home(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
             page_title=_resolve_page_title(base_title="MetaList"),
             needs_auth=True,
             shows_login_at_once=login_is_certainly_needed(request),
+            creates_first_password=False,
+            asks_setup_code=False,
             shows_ai_cost_estimate=is_development_environment(),
             vault_name=ACTIVE_NAMESPACE,
+            deployment=deployment_profile(),
+            backup_reminder_default=backup_reminder_default(),
+            vault_access=vault_access().access,
+            account_address=vault_access().account_address,
         )
     return template.render(
         request=request,
@@ -626,9 +704,16 @@ async def home(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
         asset_version=static_files_version.for_page(),
         page_title=_resolve_page_title(base_title="MetaList"),
         needs_auth=False,
-        shows_login_at_once=False,
+        # On a server the page opens on the screen that sets the vault's password.
+        shows_login_at_once=sets_first_password_at_sign_in(),
+        creates_first_password=sets_first_password_at_sign_in(),
+        asks_setup_code=screen_asks_setup_code(vault_folder=SafeSession._db_path.parent, environ=os.environ),
         shows_ai_cost_estimate=is_development_environment(),
         vault_name=ACTIVE_NAMESPACE,
+        deployment=deployment_profile(),
+        backup_reminder_default=backup_reminder_default(),
+        vault_access=vault_access().access,
+        account_address=vault_access().account_address,
     )
 
 
@@ -863,6 +948,36 @@ async def namespace_renamed_open_page(request: Request):
     return response
 
 
+# How long this device takes to derive a vault key (docs/future-plans/browser-derives-vault-key.md
+# §5): opened on a phone to choose the settings phones get. No sign-in, nothing of the vault read.
+KEY_TIMING_PATH = "/key-timing"
+
+
+@app.get(KEY_TIMING_PATH, response_class=HTMLResponse)
+@one_step_read_route
+def key_timing_page(request: Request):
+    template = templates.get_template("key_timing.html")
+    return template.render(
+        request=request,
+        version=VERSION,
+        asset_version=static_files_version.for_page(),
+        page_title=_resolve_page_title(base_title="MetaList – Key Timing"),
+    )
+
+
+# MetaList's root, which a phone installs once to trust every vault certificate MetaList signs
+# (app/security/local_certificate_authority.py). Public: it is the public half, and a phone has
+# no session. Served as a certificate so iOS offers it as a profile; never as an attachment, which
+# Safari only saves as a file.
+@app.get(ROOT_CERTIFICATE_DOWNLOAD_PATH)
+@one_step_read_route
+def root_certificate_download() -> Response:
+    certificate_der = default_root_certificate_der(environ=os.environ)
+    if certificate_der is None:
+        return JSONResponse(status_code=HTTPStatus.NOT_FOUND, content={"detail": "This MetaList uses no certificate of its own."})
+    return Response(content=certificate_der, media_type="application/x-x509-ca-cert")
+
+
 @app.get("/locked", response_class=HTMLResponse)
 @one_step_read_route
 async def locked_page(request: Request, db: Annotated[SafeSession, Depends(get_db)]):
@@ -922,6 +1037,33 @@ async def shell_capacity_error(request: Request, exc: ShellCapacityError):
 @app.on_event('shutdown')
 async def stop_shell_runs():
     await run_in_threadpool(shell_session_service.reset)
+
+
+@app.on_event('shutdown')
+async def drop_fetches_waiting_their_turn():
+    stop_waiting_fetches()
+
+
+@app.on_event("startup")
+async def start_hosted_snapshots():
+    if SafeSession._use_memory:
+        return
+    app.state.hosted_snapshots = served_vault_snapshots(database_path=SafeSession._db_path, environ=os.environ)
+    if app.state.hosted_snapshots is not None:
+        app.state.hosted_snapshots.start()
+
+
+@app.on_event('shutdown')
+async def take_the_last_hosted_snapshot():
+    """The last shutdown step: uvicorn has ended the requests, so the snapshot holds everything
+    the vault acknowledged (commit-and-shutdown-protocol.md §4). Nothing here keeps data safe:
+    a stop that never reaches this loses no saved change, and the next start takes the snapshot."""
+    if app.state.hosted_snapshots is None:
+        return
+    await run_in_threadpool(app.state.hosted_snapshots.stop)
+    await run_in_threadpool(
+        partial(snapshot_at_graceful_stop, database_path=SafeSession._db_path, environ=os.environ, now=datetime.now(timezone.utc)),
+    )
 
 
 @app.exception_handler(ClipboardCapacityError)

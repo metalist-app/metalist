@@ -25,6 +25,8 @@ another vault (`BROWSER_TEST_SUITE=login-logo`), in a wide and a narrow window.
 - With only one vault to show, its name stands where the dropdown would be, centred
   and alone (no box, no arrow, nothing after it), so the device still says which vault
   it is opening (2026-11-13). The `default` vault goes unnamed, as in the page title.
+  On a server (`self-hosted` and `hosted`) the screen always names the one vault whose
+  address was opened, and opens no other (2026-12-02): vault names are for someone signed in.
   Another computer is shown only the vault it is on and the shared ones
   (`docs/security/README.md`, "Sharing on the Network"), so on a phone this is often
   the one name.
@@ -89,6 +91,19 @@ Login, or Take Over Session for a namespace without a password). The button
 fades the heading and button out (200 ms) before opening the login page, where
 the panel then fades in under the same logo.
 
+## After a server restart
+A restart (an update, a crash) ends every sign-in with the old process. A page that
+was signed in finds itself signed out under a new server run (`server_run_id` in
+`/auth/status`) and signs back in where it stands: without a password at once; with
+one, this login screen comes over the page, which stays as it was underneath, the note
+being edited and its unsent text included. While it shows, the page's own keys and
+clicks stand aside (`unlessDiagramEditorOpen`, as for the diagram editor). Once the
+password is accepted and the notes are loaded, the screen goes, the scroll position,
+focus and caret are put back, and the text is sent (`auth.js`, `signBackInAfterRestart`;
+`docs/ui/state-handling.md`, "A lost connection or a server restart"). Signed out under
+the same run (a Lock, a timeout, a restore, which keeps its run), the page goes to
+Session locked as before.
+
 ## Password changes
 Adding, changing or removing the password ends every session on the server.
 Background requests answered "not logged in" while the change runs (the
@@ -108,3 +123,23 @@ with a username, keeps one password per vault (`docs/ui/phone.md`).
 - Behaviour: `app/static/js/modules/auth.js` (form, busy state, slide, progress,
   elapsed time), `app/static/js/locked.js`.
 - Styles: the login section at the top of `app/static/css/main.css`.
+
+## Creating the password on a server
+
+On a server a vault without a password opens on this screen with the form that creates one
+(hosted: decided 2026-11-29, built 2026-11-30; a person's own server, `self-hosted`: decided and
+built 2026-12-02): a line of text ("Create your vault's password. Write it down:
+MetaList can't recover a forgotten password."), `New password`, `Confirm password` and
+`Create Password`. Nothing of the vault shows behind it. Two different passwords or a weak one
+are refused under the button; a good one opens the vault, signed in, and the form is the sign-in
+form from then on. Only that page carries the note and the second field. Details:
+`docs/future-plans/browser-derives-vault-key.md` §7.
+
+On a person's own server the form has a third field, `Setup code`, under `Confirm password`:
+anyone who reaches the server sees this screen, so creating the password also takes the code
+MetaList printed when it started (also `setup-code.txt` in the vault's folder on the server; the
+field's tooltip says so). It is typed with or without its dashes, in any case. A missing code is
+refused under the button with "Enter the setup code", a wrong one with "That setup code doesn't
+match. It is in setup-code.txt in the vault's folder on the server." Once the password exists
+the field is gone and the code with it. The hosted service asks for no code.
+`docs/ready-to-build/deployment-profiles.md` §3 items 1 to 3.

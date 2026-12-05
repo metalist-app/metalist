@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 import shutil
+import socket
 import sqlite3
 import sys
 import subprocess
+import threading
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -1230,6 +1232,27 @@ def test_open_or_launch_namespace_short_circuits_current_namespace_process(
     assert result.url == "http://127.0.0.1:8000"
     assert result.saved_for_next_launch is False
     assert result.message == "Vault default is already running."
+
+
+# A real socket answering something that is no HTTP reply (GitHub, Windows, 2026-11-29: the
+# probe's own request came back, a connection to a port nobody listened on yet looping to
+# itself): the vault is not ready, and the launcher keeps waiting instead of ending in a traceback.
+def test_a_port_answering_no_http_is_a_vault_not_ready_yet() -> None:
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+
+    def echo_once() -> None:
+        connection, _address = listener.accept()
+        with connection:
+            connection.sendall(connection.recv(4096))
+
+    echoing = threading.Thread(target=echo_once, daemon=True)
+    echoing.start()
+    try:
+        assert _probe_namespace_status(host="127.0.0.1", port=port, api_prefix="/api2") is None
+    finally:
+        echoing.join(timeout=5)
+        listener.close()
 
 
 def test_probe_namespace_status_sends_required_tab_header(

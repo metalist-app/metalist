@@ -1,4 +1,6 @@
-// The optional reminder to back up this namespace (docs/ui/controls.md, "Backup reminder").
+// The optional reminder to back up this namespace (docs/ui/controls.md, "Backup reminder"). On the
+// hosted service it is the reminder to keep one's own copy: the same setting and timing, its
+// clock the last download and its words the hosted ones (`wording`, own-copy.js).
 // It floats in the notice stack, taking no space and never taking focus. It is checked when
 // the app opens, when the tab comes back, when a dialog or the menu closes, and on the
 // first click or key after a while; it never polls.
@@ -6,15 +8,14 @@
 import { ApplicationState } from './application-state.js';
 import { appNoticeStack } from './app-notice-stack.js';
 import {
-    BACKUP_REMINDER_DEFAULT,
     BACKUP_REMINDER_HIDDEN_UNTIL_PREFERENCE,
     BACKUP_REMINDER_HIDE_MS,
     BACKUP_REMINDER_OFF,
     BACKUP_REMINDER_PREFERENCE,
-    backupReminderMessage,
     isBackupReminderDue,
 } from './backup-reminder-schedule.js';
 import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
+import { serverBackupReminderDefault } from './deployment-profile.js';
 
 const NOTICE_ID = 'backup-reminder-notice';
 const INTERACTION_CHECK_THROTTLE_MS = 30_000;
@@ -25,6 +26,8 @@ class BackupReminderService {
         this._preferences = null;
         this._fetchBackupTimes = null;
         this._openBackup = null;
+        // What the card says: { message({ newestBackupAt, now }), actionLabel, dismissLabel }.
+        this._wording = null;
         // This namespace's backup times (ISO text), newest first; null until fetched.
         this._backupTimes = null;
         this._lastInteractionCheckAt = 0;
@@ -34,7 +37,7 @@ class BackupReminderService {
         ApplicationState.own(this, 'BackupReminderService', new.target === BackupReminderService);
     }
 
-    async start({ preferences, fetchBackupTimes, openBackup }) {
+    async start({ preferences, fetchBackupTimes, openBackup, wording }) {
         if (this._started) {
             return;
         }
@@ -44,6 +47,13 @@ class BackupReminderService {
         if (typeof fetchBackupTimes !== 'function' || typeof openBackup !== 'function') {
             throw new Error('BackupReminder.start requires fetchBackupTimes and openBackup');
         }
+        if (!wording || typeof wording.message !== 'function' || typeof wording.actionLabel !== 'string'
+            || typeof wording.dismissLabel !== 'string') {
+            throw new Error('BackupReminder.start requires wording with message, actionLabel and dismissLabel');
+        }
+        this._wording = Object.freeze({
+            message: wording.message, actionLabel: wording.actionLabel, dismissLabel: wording.dismissLabel,
+        });
         this._started = true;
         this._preferences = preferences;
         this._fetchBackupTimes = fetchBackupTimes;
@@ -69,6 +79,18 @@ class BackupReminderService {
             return;
         }
         this._forgetBackupTimes();
+        await this.check();
+    }
+
+    // A download of the vault's own copy has started (the hosted service): the card goes, as
+    // the person acted on it. Whether the copy arrived whole is the server's to say, so the
+    // clock is read from it again when the tab comes back; a download that failed shows the
+    // card again then.
+    async ownCopyDownloadStarted() {
+        if (!this._started) {
+            return;
+        }
+        this._backupTimes = [new Date().toISOString()];
         await this.check();
     }
 
@@ -104,12 +126,12 @@ class BackupReminderService {
             this._removeNotice();
             return;
         }
-        this._showNotice(backupReminderMessage({ newestBackupAt, now }));
+        this._showNotice(this._wording.message({ newestBackupAt, now }));
     }
 
     _frequency() {
         const stored = this._preferences.getRaw(BACKUP_REMINDER_PREFERENCE);
-        return stored === null ? BACKUP_REMINDER_DEFAULT : stored;  // shockharness: ignore[DEF004] reason="an unset preference means the reminder's default, Weekly"
+        return stored === null ? serverBackupReminderDefault() : stored;  // shockharness: ignore[DEF004] reason="an unset preference means the reminder's default, which the server supplies (Off on the hosted service)"
     }
 
     _hiddenUntil() {
@@ -173,12 +195,12 @@ class BackupReminderService {
         label.textContent = message;
         const backUp = document.createElement('button');
         backUp.type = 'button';
-        backUp.textContent = 'Back Up Now';
+        backUp.textContent = this._wording.actionLabel;
         backUp.addEventListener('click', async () => { await this._openBackup(); });
         const dismiss = document.createElement('button');
         dismiss.type = 'button';
         dismiss.textContent = '×';
-        dismiss.setAttribute('aria-label', 'Hide the backup reminder for a day');
+        dismiss.setAttribute('aria-label', this._wording.dismissLabel);
         dismiss.title = 'Hide for a day';
         dismiss.addEventListener('click', async () => { await this._hideForADay(); });
         notice.append(label, backUp, dismiss);

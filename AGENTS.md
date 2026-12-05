@@ -81,6 +81,7 @@ Existing backup files are immutable recovery artifacts.
 - Restore must leave every source archive and legacy sidecar byte-for-byte unchanged. Old database versions migrate only after installation as the live database: immediately for plaintext databases or after unlock for encrypted databases.
 - A requested backup conversion must create a distinct new file with exclusive creation and retain the original unchanged.
 - Backup creation must fail if its destination already exists; overwrite-capable archive modes and `os.replace`/rename-style publication are forbidden. The one approved publication (2026-10-29) is a hard link: write `<name>.partial` with exclusive create, fsync, `os.link` it to the final name (fails if it exists), then remove the `.partial` through `delete_partial_archives`, the only function besides the retention workflow that may delete, and only `.partial` files.
+- The hosted service's snapshot area (`METALIST_SNAPSHOT_DIR`) has one deletion of its own (approved 2026-12-02): `snapshot_area.delete_unfinished_snapshot_folders` removes, at a start that serves the vault, a snapshot folder a stop left with no `manifest.json`. A finished snapshot, a request file and anything not named as a snapshot is are never removed, and `BKP001` refuses any other deletion in the files that handle snapshots (`app/db/snapshot_area.py`, `app/services/hosted_snapshot.py`).
 - `BKP001` startup-sanity findings cannot be suppressed. Do not weaken or bypass this gate.
 
 ## CRITICAL: Database Schema Changes Require a Version Bump

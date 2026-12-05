@@ -48,7 +48,7 @@ async function createFixture(page) {
     // createNote(null, '') inserts at the top, so create bottom-up.
     for (const spec of [...specs].reverse()) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, spec.html, spec.tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, spec.html, spec.tags);
       ids.unshift(note.id);
     }
     return ids;
@@ -478,11 +478,11 @@ async function withChildrenCase(page) {
   const family = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const parent = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(parent.id, '<p>Kyoto itinerary</p>', 'travel');
+    await NotesAPI.saveNoteAtCurrentRevision(parent.id, '<p>Kyoto itinerary</p>', 'travel');
     const first = await NotesAPI.createChild(parent.id, '');
-    await NotesAPI.saveNote(first.id, '<p>Temples on day one</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(first.id, '<p>Temples on day one</p>', '');
     const second = await NotesAPI.createSibling(first.id, '');
-    await NotesAPI.saveNote(second.id, '<p>Ramen on day two</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(second.id, '<p>Ramen on day two</p>', '');
     return {parent: parent.id, first: first.id, second: second.id};
   });
   await page.reload();

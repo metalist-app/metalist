@@ -19,6 +19,7 @@ function harness({ isEditing, holdsUnsavedWork }) {
     const window = { addEventListener: listenOn(listeners.window) };
     const ModeContext = {
         isEditing,
+        isConnected: true,
         currentNoteId: 'shopping',
         isEditingNote(noteId) { return this.isEditing && noteId === this.currentNoteId; },
     };
@@ -123,6 +124,19 @@ test('a save that waited for a running command is skipped once the note is no lo
     await h.freeGate();
     assert.deepEqual(h.saves, []);
     assert.deepEqual(h.typeAhead, [['finish', 0]]);
+});
+
+// While MetaList can't reach its server the note stays open (error-handler.js): nothing is sent,
+// and closing still asks; the text is sent once the server answers again.
+test('while disconnected, hiding sends nothing and closing still asks', () => {
+    const h = harness({ isEditing: true, holdsUnsavedWork: true });
+    h.ModeContext.isConnected = false;
+    h.document.visibilityState = 'hidden';
+    h.listeners.document.visibilitychange();
+    const event = h.closeEvent();
+    h.listeners.window.beforeunload(event);
+    assert.equal(event.prevented, true);
+    assert.deepEqual(h.gate.names, []);
 });
 
 // A note save still arrives when its page closes while it is on its way: the browser allows

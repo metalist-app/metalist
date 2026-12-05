@@ -36,12 +36,12 @@ async function createNotes(page) {
     const ids = {};
     for (const [name, [html, tags]] of Object.entries(notes)) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       ids[name] = note.id;
     }
     // A note that links to it gives the note a backlink badge, and its drawing a wrapper.
     const linker = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(linker.id, `<div>[[${ids.linked}]]</div>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(linker.id, `<div>[[${ids.linked}]]</div>`, '');
     ids.linker = linker.id;
     return ids;
   }, NOTES);

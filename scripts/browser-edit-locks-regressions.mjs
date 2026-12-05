@@ -40,11 +40,11 @@ async function createFixture(page) {
     const ids = {};
     for (let index = count; index >= 1; index -= 1) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, bodies[index - 1], '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, bodies[index - 1], '');
       ids[`Root ${index}`] = note.id;
     }
     const child = await NotesAPI.createChild(ids['Root 3'], '');
-    await NotesAPI.saveNote(child.id, '<p>Child of Root 3: a line of text.</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(child.id, '<p>Child of Root 3: a line of text.</p>', '');
     ids['Child of Root 3'] = child.id;
     return ids;
   }, {count: ROOT_COUNT, bodies: Array.from({length: ROOT_COUNT}, (_, index) => paragraphs(`Root ${index + 1}`, 3))});

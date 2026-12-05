@@ -7,6 +7,7 @@ import uuid
 from app.services.diagram_copies import snapshot_with_own_diagrams
 from app.usecases.base import QueryCommand
 from app.services.store import store, NodeRecord
+from app.services.storage_limits import require_room_for_notes
 from app.services.search_index import search_index
 from app.services.sync import get_clipboard, generate_new_uuid
 from app.usecases.create_note import apply_insert_note
@@ -222,6 +223,8 @@ class CmdPasteSibling(QueryCommand):
         snapshot = get_clipboard(self.client_id)
         if not snapshot:
             return {"status": "clipboard_empty"}
+        # Before the copy's diagrams are made: a paste that doesn't fit leaves nothing behind.
+        require_room_to_paste_below(snapshot, self.target_note_id)
         # A copy's diagrams are its own (diagram_copies.py).
         snapshot = snapshot_with_own_diagrams(snapshot, token=self.token)
         return paste_snapshot_as_sibling(
@@ -233,6 +236,15 @@ class CmdPasteSibling(QueryCommand):
             undo_context=self.undo_context,
             viewport=self.viewport,
         )
+
+
+def require_room_to_paste_below(snapshot: List[dict], target_note_id: str) -> None:
+    """Refuse a paste that would take a hosted vault past its limit of notes (storage_limits.py):
+    every pasted note is new, but the first, which fills an empty target in its place."""
+    new_note_count = len(snapshot)
+    if _is_empty_target_note(store.get(target_note_id)):
+        new_note_count -= 1
+    require_room_for_notes(new_note_count)
 
 
 def paste_snapshot_as_sibling(
@@ -247,6 +259,7 @@ def paste_snapshot_as_sibling(
 ) -> Dict[str, str]:
     """Pastes the notes below the target note, or into it when it is empty with no children."""
     assert snapshot, "paste_snapshot_as_sibling requires notes to paste"
+    require_room_to_paste_below(snapshot, target_note_id)
     target = store.get(target_note_id)
     if _is_empty_target_note(target):
         root_snapshot = snapshot[0]

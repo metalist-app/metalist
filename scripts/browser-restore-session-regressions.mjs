@@ -24,8 +24,9 @@ async function installFakeServer(page) {
         window.restoreSessionTest = fake;
         const answers = {
             '/api2/backup/list': {backups: [backup], can_choose_file: false, current_namespace: 'default'},
+            // As the server answers (backups.py): missing_file_count since a backup may lack files.
             '/api2/backup/restore/preflight': {same_namespace: true, target_exists: true,
-                target_requires_password: false, target_is_active: true},
+                target_requires_password: false, target_is_active: true, missing_file_count: 0},
             '/api2/backup/restore': {backup_filename: backup.filename, target_namespace: backup.namespace,
                 active_namespace_restarted: true, open_namespace_suggested: false},
         };

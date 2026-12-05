@@ -1,7 +1,8 @@
 import { findNoteElement, isEditingInWindow } from './editing-surface.js';
 import { localDateText, twoDigits, utcOffsetText } from './local-date-text.js';
 import { HTTP_STATUS } from './http-status.js';
-import { FileEditSessionExpiredError, FileRevisionConflictError, HttpRequestError, NoteLockedElsewhereError, ServerInputRejectedError, rethrowUnexpectedError } from './expected-errors.js';
+import { ChangeAlreadyApplied, NoteChangedElsewhereError, FileEditSessionExpiredError, FileRevisionConflictError, HttpRequestError, NoteLockedElsewhereError, ServerInputRejectedError, rethrowUnexpectedError } from './expected-errors.js';
+import { isNetworkTransportError } from './api-failure-classification-service.js';
 import { CONFIG } from './config.js';
 import { DOMUtils } from './dom-utils.js';
 import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
@@ -13,6 +14,7 @@ import { sanitizeNoteHtmlForStorage } from './note-html-sanitizer.js';
 import { describeApiFailure } from './api-error-diagnostics.js';
 import { inTransferSlot } from './file-transfer-slots.js';
 import { notesMayHaveChanged } from './notes-change-signal.js';
+import { noticingSlowSave } from './slow-save-notice.js';
 import { askOtherTabsToCheckNow } from './views-in-this-browser.js';
 import { WEAK_THRESHOLDS } from './password-audit/weak-thresholds.js';
 
@@ -38,6 +40,58 @@ const MIN_SPLIT_NOTE_SEGMENTS = 2;
 // A browser cancels a request when its page closes unless the request is marked keepalive,
 // and refuses a keepalive request whose body is over 64 KiB (Fetch standard, "keepalive").
 const KEEPALIVE_BODY_LIMIT_BYTES = 65536;
+// Saves that survive a bad connection, step 3 (docs/ready-to-build/commit-and-shutdown-protocol.md
+// §3.2–3.3): each change carries a random ID. One whose request fails on its way, or whose answer
+// is lost, is sent again with the same ID after these pauses; the server applies it once
+// (app/services/applied_changes.py). The pauses end within the command gate's watchdog (15 s).
+const CHANGE_ID_HEADER = 'X-Metalist-Change-Id';
+const FIRST_CHANGE_RETRY_PAUSE_MS = 1000;
+const SECOND_CHANGE_RETRY_PAUSE_MS = 2000;
+const LAST_CHANGE_RETRY_PAUSE_MS = 5000;
+const CHANGE_RETRY_PAUSES_MS = Object.freeze([FIRST_CHANGE_RETRY_PAUSE_MS, SECOND_CHANGE_RETRY_PAUSE_MS, LAST_CHANGE_RETRY_PAUSE_MS]);
+
+// How much of an exported page is read to check it is one: its first two lines.
+const EXPORT_HEAD_BYTES = 512;
+const EXPORT_PAGE_START_RE = /^<!DOCTYPE html>\n<html lang="en" data-theme="(?:dark|light)" data-stats-style="/;
+
+// An exported page opens as no page of the app does (html_export.py): the server's answer is
+// the export and not, say, the app's own page after a redirect.
+function requireStandaloneExport(head) {
+    if (!EXPORT_PAGE_START_RE.test(head)) {
+        throw new Error('HTML export response was not a standalone HTML document');
+    }
+}
+
+// What an export holds that its dialog offers a choice about (the export summary's own fields,
+// and the same of the page with its linked notes included).
+function exportHoldings(payload) {
+    if (!payload || !Number.isInteger(payload.password_count) || !Number.isInteger(payload.username_count)
+        || !Number.isInteger(payload.file_count) || !Number.isInteger(payload.file_bytes)
+        || typeof payload.has_own_tags !== 'boolean') {
+        throw new Error('Export summary response missing password_count, username_count, file_count, file_bytes or has_own_tags');
+    }
+    return {
+        passwordCount: payload.password_count, usernameCount: payload.username_count,
+        fileCount: payload.file_count, fileBytes: payload.file_bytes, hasOwnTags: payload.has_own_tags,
+    };
+}
+
+function pause(ms) {
+    return new Promise((resolve) => { setTimeout(resolve, ms); });
+}
+
+// A change's request, sent again with its change ID while the server can't be reached. A request
+// the caller cancelled (AbortError) is not sent again.
+async function fetchChange(url, init) {
+    for (const pauseMs of [...CHANGE_RETRY_PAUSES_MS, null]) {
+        const [outcome] = await Promise.allSettled([fetch(url, init)]);
+        if (outcome.status === 'fulfilled') return outcome.value;
+        const isLostOnTheWay = isNetworkTransportError(outcome.reason) && outcome.reason.name !== 'AbortError';
+        if (!isLostOnTheWay || pauseMs === null) throw outcome.reason;
+        await pause(pauseMs);
+    }
+    throw new Error('fetchChange returns or throws on its last attempt');
+}
 
 export function fitsKeepalive(requestBody) {
     if (typeof requestBody !== 'string') {
@@ -168,10 +222,13 @@ export const NotesAPI = {
             const isUserChange = Boolean(options.isUserChange);
             const hasTakenOver = options.hasTakenOver === true;
             const outlivesPage = options.outlivesPage === true;
+            // Sent again as it is, without a change ID: repeating it changes nothing more.
+            const repeatsSafely = options.repeatsSafely === true;
             const fetchOptions = { ...options };
             delete fetchOptions.isUserChange;
             delete fetchOptions.hasTakenOver;
             delete fetchOptions.outlivesPage;
+            delete fetchOptions.repeatsSafely;
 
             // Add sync context to request body for non-GET requests
             let requestBody = fetchOptions.body;
@@ -211,17 +268,20 @@ export const NotesAPI = {
                 });
             }
 
+            const isChange = typeof fetchOptions.method === 'string' && fetchOptions.method !== 'GET';
             const headers = {
                 ...buildSessionHeaders(true),
                 ...fetchOptions.headers
             };
+            if (isChange && !repeatsSafely) headers[CHANGE_ID_HEADER] = crypto.randomUUID();
 
-            const response = await fetch(url, {
+            const init = {
                 ...fetchOptions,
                 body: requestBody,
                 headers: headers,
                 keepalive: outlivesPage && fitsKeepalive(requestBody),
-            });
+            };
+            const response = isChange ? await fetchChange(url, init) : await fetch(url, init);
 
             if (response.status === HTTP_STATUS.BAD_REQUEST && response.headers.get('content-type')?.includes('application/json')) {
                 const rejection = await response.clone().json();
@@ -244,6 +304,16 @@ export const NotesAPI = {
                     throw new ServerInputRejectedError(rejection.detail);
                 }
             }
+            // A save from an older revision of the note: another view changed it since (§3.4). Edit
+            // mode ends without saving, and the typing waits on a card for copying.
+            if (response.status === HTTP_STATUS.CONFLICT && response.headers.get('content-type')?.includes('application/json')) {
+                const refusal = await response.clone().json();
+                if (refusal.noteChangedElsewhere === true) {
+                    const { leaveNoteChangedElsewhere } = await import('./mode-manager/services/edit-lock-service.js');
+                    leaveNoteChangedElsewhere();
+                    throw new NoteChangedElsewhereError(refusal.detail);
+                }
+            }
             if (!response.ok) {
                 // Use centralized error handling
                 ErrorHandler.handleApiError(null, response);
@@ -251,6 +321,10 @@ export const NotesAPI = {
             }
 
             const data = await response.json();
+            // Sent again after its answer was lost: the server had applied it (fetchChange).
+            if (isChange && data !== null && data.alreadyApplied === true) {
+                throw new ChangeAlreadyApplied(url);
+            }
 
             if (CONFIG.DEBUG.LOG_API_CALLS) {
                 console.log(' [API] Response:', {
@@ -278,6 +352,9 @@ export const NotesAPI = {
         } catch (error) {
             rethrowUnexpectedError(error);
             if (error && error.name === 'AbortError') {
+                throw error;
+            }
+            if (error instanceof ChangeAlreadyApplied) {
                 throw error;
             }
             console.error(' [API] request failed');
@@ -332,15 +409,35 @@ export const NotesAPI = {
         });
     },
 
-    async saveNote(noteId, content, tags) {
+    // baseRevision: the note's revision this save starts from (note-revision.js); a save from an
+    // older one is refused (NoteChangedElsewhereError). editPass: the editing pass it belongs to
+    // (ModeContext.editPassId): the saves of one pass make one undo step.
+    async saveNote(noteId, content, tags, baseRevision, editPass) {
+        if (!Number.isInteger(baseRevision) || baseRevision < 1) {
+            throw new Error('NotesAPI.saveNote requires the note revision it starts from');
+        }
+        if (typeof editPass !== 'string' || editPass === '') {
+            throw new Error('NotesAPI.saveNote requires the editing pass it belongs to');
+        }
         const sanitizedContent = sanitizeNoteHtmlForStorage(content);
-        return this._apiCall(CONFIG.API.NOTES.SAVE(noteId), {
+        // Slow, it shows "Saving…" (slow-save-notice.js).
+        return noticingSlowSave(this._apiCall(CONFIG.API.NOTES.SAVE(noteId), {
             method: 'PUT',
             isUserChange: true,
             // Still arrives when the page is closed while it is on its way (leaving-events.js).
             outlivesPage: true,
-            body: JSON.stringify({ content: sanitizedContent, tags })
-        }); 
+            // The whole note: sent again, it changes nothing more (the server checks the revision).
+            repeatsSafely: true,
+            body: JSON.stringify({ content: sanitizedContent, tags, baseRevision, editPass })
+        }));
+    },
+
+    // A change made without an editor (the phone's capture, a script, the browser suites' fixtures):
+    // it overwrites the note as it is now, so it must never stand in for an editor's save.
+    async saveNoteAtCurrentRevision(noteId, content, tags) {
+        const answer = await this._apiCall(CONFIG.API.NOTES.REVISION(noteId), { method: 'GET' });
+        // A pass of its own: its own undo step.
+        return this.saveNote(noteId, content, tags, answer.revision, crypto.randomUUID());
     },
 
     async addSelectedTextTag(noteId, selectedText) {
@@ -648,24 +745,24 @@ export const NotesAPI = {
 
     // What importing would do (the import wizard's summary), before anything is written.
     // An import's choices: { source, folderPath, splitMode, contentFormat, prefixFolder (the
-    // folder everything goes under, as typed; '' for none), addToExisting, and a folder of
+    // folder everything goes under, as typed; '' for none; an existing one is added to), and a folder of
     // files' checklist: excludedGroups (the kinds unticked), excludedFiles and includedFiles
     // (files ticked against their kind), keepsMarkdownAsFiles; [] and false for the others }.
     _importBody(choices, caller) {
         const {
-            source, folderPath, splitMode, contentFormat, prefixFolder, addToExisting, excludedGroups, excludedFiles, includedFiles,
+            source, folderPath, splitMode, contentFormat, prefixFolder, excludedGroups, excludedFiles, includedFiles,
             keepsMarkdownAsFiles, compressesImages, imageLongestSide, folderName, changedSince, earlierNotes,
         } = choices;
         if (typeof source !== 'string' || typeof folderPath !== 'string' || folderPath.length === 0
             || typeof splitMode !== 'string' || typeof contentFormat !== 'string'
-            || typeof prefixFolder !== 'string' || typeof addToExisting !== 'boolean'
+            || typeof prefixFolder !== 'string'
             || !Array.isArray(excludedGroups) || !Array.isArray(excludedFiles) || !Array.isArray(includedFiles)
             || typeof keepsMarkdownAsFiles !== 'boolean' || typeof compressesImages !== 'boolean' || !Number.isInteger(imageLongestSide)
             || typeof folderName !== 'string' || typeof changedSince !== 'string' || typeof earlierNotes !== 'string') {
             throw new Error(`NotesAPI.${caller} requires every import choice`);
         }
         return JSON.stringify({
-            source, folderPath, splitMode, contentFormat, prefixFolder, addToExisting, excludedGroups, excludedFiles, includedFiles,
+            source, folderPath, splitMode, contentFormat, prefixFolder, excludedGroups, excludedFiles, includedFiles,
             keepsMarkdownAsFiles, compressesImages, imageLongestSide, folderName, changedSince, earlierNotes,
         });
     },
@@ -723,6 +820,14 @@ export const NotesAPI = {
         return this._apiCall(CONFIG.API.IMPORT.BACKGROUND_WORK, { method: 'GET' });
     },
 
+    // What a folder copied up from the browser holds for the source: { fileCount, imageCount }.
+    async countImportUpload(uploadId, source) {
+        if (typeof uploadId !== 'string' || typeof source !== 'string') {
+            throw new Error('NotesAPI.countImportUpload requires the upload and the source');
+        }
+        return this._apiCall(CONFIG.API.IMPORT.UPLOAD_COUNTS(uploadId), { method: 'POST', body: JSON.stringify({ source }) });
+    },
+
     async discardImportUpload(uploadId) {
         return this._apiCall(CONFIG.API.IMPORT.DISCARD_UPLOAD(uploadId), { method: 'POST', body: JSON.stringify({}) });
     },
@@ -750,21 +855,22 @@ export const NotesAPI = {
         return this._apiCall(CONFIG.API.IMPORT.BOOKMARKS_PREVIEW, { method: 'POST', body: JSON.stringify({ fileText, prefixFolder }) });
     },
 
-    async importBookmarks({ fileText, prefixFolder, addToExisting }) {
-        if (typeof fileText !== 'string' || fileText.length === 0 || typeof prefixFolder !== 'string' || typeof addToExisting !== 'boolean') {
-            throw new Error('NotesAPI.importBookmarks requires the file\'s text, the folder and whether to add to it');
+    async importBookmarks({ fileText, prefixFolder }) {
+        if (typeof fileText !== 'string' || fileText.length === 0 || typeof prefixFolder !== 'string') {
+            throw new Error('NotesAPI.importBookmarks requires the file\'s text and the folder');
         }
         return this._apiCall(CONFIG.API.IMPORT.BOOKMARKS, {
-            method: 'POST', body: JSON.stringify({ fileText, prefixFolder, addToExisting }),
+            method: 'POST', body: JSON.stringify({ fileText, prefixFolder }),
         });
     },
 
-    // The folder a typed name makes ({ folder: cleaned, '' for none; exists }).
-    async checkImportPrefixFolder(name) {
-        if (typeof name !== 'string') {
-            throw new Error('NotesAPI.checkImportPrefixFolder requires the typed name');
+    // The folder a typed name makes ({ folder: cleaned, '' for none; exists; problem;
+    // importedBefore: when the folder named folderName last came into it, '' for never }).
+    async checkImportPrefixFolder(name, folderName) {
+        if (typeof name !== 'string' || typeof folderName !== 'string') {
+            throw new Error('NotesAPI.checkImportPrefixFolder requires the typed name and the folder coming in');
         }
-        return this._apiCall(CONFIG.API.IMPORT.PREFIX_FOLDER, { method: 'POST', body: JSON.stringify({ name }) });
+        return this._apiCall(CONFIG.API.IMPORT.PREFIX_FOLDER, { method: 'POST', body: JSON.stringify({ name, folderName }) });
     },
 
     async unformatNote(noteId) {
@@ -794,6 +900,22 @@ export const NotesAPI = {
             method: 'POST',
             isUserChange: true,
             body: JSON.stringify({ sourceKind, occurrenceIndex, action }),
+        });
+    },
+
+    // Convert to Note: the text or Markdown file's card that is the note's occurrenceIndex-th
+    // reference becomes the file's text (docs/ready-to-build/files-shown-not-copied.md §6).
+    async convertFileToNote(noteId, fileId, occurrenceIndex) {
+        if (typeof noteId !== 'string' || noteId.length === 0 || typeof fileId !== 'string' || fileId.length === 0) {
+            throw new Error('NotesAPI.convertFileToNote requires the note id and the file id');
+        }
+        if (!Number.isInteger(occurrenceIndex) || occurrenceIndex < 0) {
+            throw new Error('NotesAPI.convertFileToNote requires non-negative occurrenceIndex');
+        }
+        return this._apiCall(CONFIG.API.NOTES.CONVERT_FILE_TO_NOTE(noteId), {
+            method: 'POST',
+            isUserChange: true,
+            body: JSON.stringify({ fileId, occurrenceIndex }),
         });
     },
 
@@ -1062,6 +1184,8 @@ export const NotesAPI = {
 
         const response = await this._apiCall(CONFIG.API.NOTES.VIEW, {
             method: 'POST',
+            // A view only reads, so sending it again is harmless.
+            repeatsSafely: true,
             body: JSON.stringify(payload)
         });
 
@@ -1519,38 +1643,50 @@ export const NotesAPI = {
         if (options === null || typeof options !== 'object') {
             throw new Error('NotesAPI.exportCurrentViewAsHtml requires options object');
         }
-        const { noteId, includeCredentials, title } = options;
+        const { noteId, includeCredentials, includeFiles, includeTags, includeLinkedNotes, title } = options;
         if (noteId !== null && (typeof noteId !== 'string' || noteId.length === 0)) {
             throw new Error('NotesAPI.exportCurrentViewAsHtml requires noteId string or null');
         }
-        if (typeof includeCredentials !== 'boolean' || typeof title !== 'string') {
-            throw new Error('NotesAPI.exportCurrentViewAsHtml requires includeCredentials boolean and title string');
+        if (typeof includeCredentials !== 'boolean' || typeof includeFiles !== 'boolean' || typeof title !== 'string') {
+            throw new Error('NotesAPI.exportCurrentViewAsHtml requires includeCredentials and includeFiles booleans and title string');
         }
-        const { htmlText, filename } = await this._fetchExportDocument({
-            theme, noteId, purpose: 'download', title, includeCredentials,
+        if (typeof includeTags !== 'boolean' || typeof includeLinkedNotes !== 'boolean') {
+            throw new Error('NotesAPI.exportCurrentViewAsHtml requires includeTags and includeLinkedNotes booleans');
+        }
+        const { response, filename } = await this._fetchExportDocument({
+            theme, noteId, purpose: 'download', title, includeCredentials, includeFiles, includeTags, includeLinkedNotes,
         });
-        return {
-            blob: new Blob([htmlText], { type: 'text/html' }),
-            filename,
-        };
+        // Kept as it arrives, never as one text: a page that carries its files can be large.
+        const blob = await response.blob();
+        requireStandaloneExport(await blob.slice(0, EXPORT_HEAD_BYTES).text());
+        return { blob: new Blob([blob], { type: 'text/html' }), filename };
     },
 
-    // Print: the same document, light, without collapse arrows, carrying title.
-    async fetchPrintDocument(noteId, title, includeCredentials) {
+    // Print: the same document, light, without collapse arrows, carrying title. Paper has no
+    // links to follow: a print never adds the notes its links go to.
+    async fetchPrintDocument(noteId, { title, includeCredentials, includeTags }) {
         if (noteId !== null && (typeof noteId !== 'string' || noteId.length === 0)) {
             throw new Error('NotesAPI.fetchPrintDocument requires noteId string or null');
         }
-        if (typeof title !== 'string' || typeof includeCredentials !== 'boolean') {
-            throw new Error('NotesAPI.fetchPrintDocument requires title string and includeCredentials boolean');
+        if (typeof title !== 'string' || typeof includeCredentials !== 'boolean' || typeof includeTags !== 'boolean') {
+            throw new Error('NotesAPI.fetchPrintDocument requires title string and includeCredentials and includeTags booleans');
         }
-        const { htmlText } = await this._fetchExportDocument({
-            theme: 'light', noteId, purpose: 'print', title, includeCredentials,
+        const { response } = await this._fetchExportDocument({
+            theme: 'light', noteId, purpose: 'print', title, includeCredentials, includeFiles: false, includeTags,
+            includeLinkedNotes: false,
         });
+        const htmlText = await response.text();
+        requireStandaloneExport(htmlText);
+        if (htmlText.includes('id="login-page"') || htmlText.includes('id="main-app"')) {
+            throw new Error('HTML export response included app shell markup');
+        }
         return htmlText;
     },
 
-    // What an export or print of a note (with its children) or of the view holds,
-    // for its dialog: the title it starts with, and how many passwords and usernames it shows.
+    // What an export or print of a note (with its children) or of the view holds, for its
+    // dialog: the title it starts with, how many passwords and usernames it shows, the files a
+    // download would carry, whether a note has a tag of its own, and how many notes its links go
+    // to that are not in it. withLinkedNotes says the same of the page with those notes included.
     async fetchExportSummary(noteId) {
         if (noteId !== null && (typeof noteId !== 'string' || noteId.length === 0)) {
             throw new Error('NotesAPI.fetchExportSummary requires noteId string or null');
@@ -1564,11 +1700,15 @@ export const NotesAPI = {
             params.set('note_id', noteId);
         }
         const payload = await this._apiCall(`${CONFIG.API.NOTES.EXPORT_SUMMARY}?${params.toString()}`, { method: 'GET' });
-        if (!payload || typeof payload.title !== 'string'
-            || !Number.isInteger(payload.password_count) || !Number.isInteger(payload.username_count)) {
-            throw new Error('Export summary response missing title, password_count or username_count');
+        if (!payload || typeof payload.title !== 'string' || !Number.isInteger(payload.linked_note_count)) {
+            throw new Error('Export summary response missing title or linked_note_count');
         }
-        return { title: payload.title, passwordCount: payload.password_count, usernameCount: payload.username_count };
+        return {
+            title: payload.title,
+            ...exportHoldings(payload),
+            linkedNoteCount: payload.linked_note_count,
+            withLinkedNotes: exportHoldings(payload.with_linked_notes),
+        };
     },
 
     // The view as it is shown: the tab's search as last run (a references view
@@ -1582,7 +1722,7 @@ export const NotesAPI = {
         return { tabId, searchQuery };
     },
 
-    async _fetchExportDocument({ theme, noteId, purpose, title, includeCredentials }) {
+    async _fetchExportDocument({ theme, noteId, purpose, title, includeCredentials, includeFiles, includeTags, includeLinkedNotes }) {
         const { tabId, searchQuery } = this._exportViewScope();
         const params = new URLSearchParams();
         params.set('theme', theme);
@@ -1598,6 +1738,11 @@ export const NotesAPI = {
         params.set('purpose', purpose);
         params.set('title', title);
         params.set('include_credentials', includeCredentials ? 'true' : 'false');
+        // A download carries its files inside the page unless they were left out; a print has none.
+        params.set('include_files', includeFiles ? 'true' : 'false');
+        // Each note's own tags after its first line; the notes its links go to, at the end.
+        params.set('include_tags', includeTags ? 'true' : 'false');
+        params.set('include_linked_notes', includeLinkedNotes ? 'true' : 'false');
         if (noteId !== null) {
             params.set('note_id', noteId);
         }
@@ -1633,14 +1778,7 @@ export const NotesAPI = {
             throw new Error('HTML export response missing filename');
         }
 
-        const htmlText = await response.text();
-        if (!htmlText.startsWith('<!DOCTYPE html>')) {
-            throw new Error('HTML export response was not a standalone HTML document');
-        }
-        if (htmlText.includes('id="login-page"') || htmlText.includes('id="main-app"')) {
-            throw new Error('HTML export response included app shell markup');
-        }
-        return { htmlText, filename };
+        return { response, filename };
     },
 
     // --- The Markdown export (docs/design/markdown-export.md) ---------------------------------
@@ -1746,6 +1884,19 @@ export const NotesAPI = {
     // Note locks removed: single-tab session ownership enforces exclusivity.
 };
 
+// The server's words when it refused what was sent as input (app/main.py, InputRejected), or
+// null for any other answer.
+async function inputRefusalOf(response) {
+    if (response.status !== HTTP_STATUS.BAD_REQUEST || !response.headers.get('content-type')?.includes('application/json')) {
+        return null;
+    }
+    const rejection = await response.clone().json();
+    if (rejection.inputRejected === true && typeof rejection.detail === 'string') {
+        return rejection.detail;
+    }
+    return null;
+}
+
 export const FilesAPI = {
     async uploadFile(file) {
         if (!(file instanceof File)) {
@@ -1753,7 +1904,7 @@ export const FilesAPI = {
         }
 
         // A few at a time (file-transfer-slots.js).
-        const { response, answer } = await inTransferSlot(async () => {
+        const { response, answer, refusal } = await inTransferSlot(async () => {
             const formData = new FormData();
             formData.append('file', file);
             const sent = await fetch(CONFIG.API.FILES.UPLOAD, {
@@ -1761,10 +1912,16 @@ export const FilesAPI = {
                 headers: buildAuthHeaders(false),
                 body: formData,
             });
-            if (!sent.ok) return { response: sent, answer: null };
-            return { response: sent, answer: await sent.json() };
+            if (!sent.ok) return { response: sent, answer: null, refusal: await inputRefusalOf(sent) };
+            return { response: sent, answer: await sent.json(), refusal: null };
         });
         if (!response.ok) {
+            // Refused in the server's own words (no room on the disk, or past the vault's limit of
+            // files): said as they are, where the upload was asked for. Before, every refusal
+            // read "File upload failed: 400 Bad Request".
+            if (refusal !== null) {
+                throw new ServerInputRejectedError(refusal);
+            }
             ErrorHandler.handleApiError(null, response);
             throw new HttpRequestError(`File upload failed: ${response.status} ${response.statusText}`);
         }

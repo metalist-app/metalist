@@ -49,7 +49,7 @@ async function seedNotes(page) {
     const ids = {};
     for (const [name, html, tags] of notes) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       ids[name] = note.id;
     }
     return ids;

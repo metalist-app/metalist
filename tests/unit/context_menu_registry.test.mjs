@@ -67,6 +67,7 @@ function buildNoteContext(overrides = {}) {
         canAddNoteOneLevelOut: true,
         isBlankNote: false,
         fileCardFileId: null,
+        fileCardToConvert: null,
         filePlayerFileId: null,
         ...overrides,
     };
@@ -289,7 +290,9 @@ function noteMenuContext(dates) {
             describeOutlinePosition: () => ({}),
             isEditedWindowsOwnNote: () => false,
             isMacPlatform: () => true,
+            fileCardAt: () => null,
             fileCardFileIdAt: () => null,
+            fileCardToConvertAt: () => null,
             filePlayerFileIdAt: () => null,
             insertKindsAt: () => [],
             findUnfillableSearchTerm: () => null,
@@ -1135,6 +1138,23 @@ test('Rename File… leads a file card menu and follows Save Image or Save Diagr
     );
     assert.equal(isContextMenuIconSupported('rename'), true);
     card[0].onSelect();
+    assert.deepEqual(ids(card).filter((id) => id === 'convert-file-to-note'), [], 'a card of any other file has no Convert to Note');
+
+    // A text or Markdown file's card: Convert to Note follows Rename File…, and acts at once (no …).
+    const converted = [];
+    const toConvert = { fileId: 'file-card', place: { noteId: 'note-123', occurrenceIndex: 1 } };
+    const textCard = buildContextMenuItems(
+        buildNoteContext({ fileCardFileId: 'file-card', fileCardToConvert: toConvert }),
+        { ...handlers, onConvertFileToNote: (which) => converted.push(which) },
+    );
+    assert.deepEqual(ids(textCard).slice(0, 2), ['rename-file', 'convert-file-to-note']);
+    assert.deepEqual(
+        { label: textCard[1].label, icon: textCard[1].icon, enabled: textCard[1].enabled },
+        { label: 'Convert to Note', icon: 'outline', enabled: true },
+    );
+    assert.equal(isContextMenuIconSupported('outline'), true);
+    textCard[1].onSelect();
+    assert.deepEqual(converted, [toConvert]);
 
     const picture = buildContextMenuItems(buildNoteContext({
         imageContext: {

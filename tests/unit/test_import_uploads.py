@@ -12,6 +12,7 @@ import sys
 
 import pytest
 
+import app.api.routes.imports as imports_route
 from app.services import import_uploads
 from app.services.input_errors import InputRejected
 from app.services.obsidian_import.file_groups import file_groups, folder_files
@@ -267,3 +268,35 @@ def test_uploads_left_in_the_one_folder_all_vaults_shared_are_discarded(data_dir
     import_uploads.discard_every_upload()
 
     assert not (data_directory / "import-uploads").exists()
+
+
+# A server's MetaList opens no folder dialog (deployment-profiles.md §2): the walkthrough copies a
+# folder chosen in the browser up, and the server counts it as it counts a folder picked on disk.
+def test_a_folder_copied_up_counts_as_the_same_folder_on_disk(tmp_path: Path) -> None:
+    files = {"Recipes/Bread.md": b"# Bread", "Tea.md": b"# Tea", "photo.jpg": b"jpg", ".obsidian/app.json": b"{}"}
+    on_disk = tmp_path / "vault"
+    for path, content in files.items():
+        (on_disk / path).parent.mkdir(parents=True, exist_ok=True)
+        (on_disk / path).write_bytes(content)
+    upload_id, _folder_path = import_uploads.start_upload()
+    for path, content in files.items():
+        _store(upload_id, path, content)
+    for source in ("obsidian", "markdown", "files"):
+        held = imports_route._folder_counts(source, import_uploads.held_folder(upload_id))
+        assert held == imports_route._folder_counts(source, DiskFolder(on_disk)), source
+    assert imports_route._folder_counts("obsidian", import_uploads.held_folder(upload_id)) == {"fileCount": 2, "imageCount": 1}
+
+
+# A server's paths are not shown (deployment-profiles.md §4): a folder the browser sent is held
+# somewhere the person never chose, so a message names it as theirs, not by where it is held.
+def test_a_message_about_a_folder_the_browser_sent_never_says_where_it_is_held(tmp_path: Path) -> None:
+    upload_id, folder_path = import_uploads.start_upload()
+    held = Path(folder_path)
+
+    assert import_uploads.folder_as_the_person_knows_it(held) == "The folder you chose"
+    assert import_uploads.no_such_folder_message(held) == "The folder you chose is no longer held here."
+    for message in (import_uploads.folder_as_the_person_knows_it(held), import_uploads.no_such_folder_message(held)):
+        assert upload_id not in message and str(held.parent) not in message
+    # One the person chose on this computer's own disk is named by its path, as before.
+    assert import_uploads.folder_as_the_person_knows_it(tmp_path) == str(tmp_path)
+    assert import_uploads.no_such_folder_message(tmp_path) == f"There is no folder at {tmp_path}."

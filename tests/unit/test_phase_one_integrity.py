@@ -131,7 +131,7 @@ def test_restore_failure_preserves_complete_live_database_set(tmp_path, monkeypa
         original_copy(source, target)
     monkeypatch.setattr(backup_service, '_copy_database', fail_second_copy)
     with pytest.raises(OSError, match='injected second'):
-        backup_service.restore_backup_to_paths(archive_path, notes)
+        backup_service.restore_backup_to_paths(archive_path, notes, accepts_missing_files=False)
     for path in (notes, files):
         with sqlite3.connect(path) as connection:
             assert connection.execute('SELECT value FROM review_marker').fetchone()[0] == 'new'

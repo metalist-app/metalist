@@ -1,5 +1,6 @@
 """A multipart upload read as it arrives, so its file goes straight to where it is kept: never
-whole in memory, and never in the plaintext temporary file a parsed form would spool it to."""
+whole in memory, and never in the plaintext temporary file a parsed form would spool it to. A
+form whose files are held whole (held_upload.py) is read here too, for the second reason."""
 
 from __future__ import annotations
 
@@ -36,6 +37,7 @@ class UploadSink(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class FilePart:
+    field_name: str
     filename: str
     content_type: str
 
@@ -129,20 +131,21 @@ def _parse(parser: MultipartParser, chunk: bytes) -> None:
         raise InputRejected("That upload isn't one this server can read.") from exc
 
 
-def _file_part(options: Mapping[bytes, bytes], headers: Mapping[bytes, bytes]) -> FilePart:
+def _file_part(field_name: str, options: Mapping[bytes, bytes], headers: Mapping[bytes, bytes]) -> FilePart:
     filename = options[b"filename"].decode("utf-8", errors="replace")
     if filename == "":
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Uploaded file must include a filename")
     if b"content-type" not in headers or headers[b"content-type"] == b"":
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="Uploaded file must include a non-empty MIME type")
-    return FilePart(filename=filename, content_type=headers[b"content-type"].decode("latin-1"))
+    return FilePart(field_name=field_name, filename=filename, content_type=headers[b"content-type"].decode("latin-1"))
 
 
 class _Receiver:
-    def __init__(self, *, open_sink: Callable[[FilePart, Mapping[str, str]], UploadSink]) -> None:
+    def __init__(self, *, open_sink: Callable[[FilePart, Mapping[str, str]], UploadSink], takes_several_files: bool) -> None:
         self._open_sink = open_sink
+        self._takes_several_files = takes_several_files
         self.fields: dict[str, str] = {}
-        self.file_part: FilePart | None = None
+        self.file_parts: list[FilePart] = []
         self._sink: UploadSink | None = None
         self._part: _CurrentPart | None = None
 
@@ -155,10 +158,11 @@ class _Receiver:
         field_name = options[b"name"].decode("utf-8", errors="replace")
         is_file = b"filename" in options
         if is_file:
-            if self.file_part is not None:
+            if self.file_parts and not self._takes_several_files:
                 raise InputRejected("Send one file at a time.")
-            self.file_part = _file_part(options, headers)
-            self._sink = self._open_sink(self.file_part, self.fields)
+            file_part = _file_part(field_name, options, headers)
+            self.file_parts.append(file_part)
+            self._sink = self._open_sink(file_part, self.fields)
         self._part = _CurrentPart(field_name=field_name, is_file=is_file, text=bytearray())
 
     async def act_on(self, events: list[tuple[str, object]]) -> None:
@@ -186,14 +190,9 @@ class _Receiver:
             raise InputRejected("That upload isn't one this server can read.")
 
 
-async def receive_upload(
-    request: Request, *, open_sink: Callable[[FilePart, Mapping[str, str]], UploadSink],
-) -> tuple[FilePart, dict[str, str]]:
-    """Read the request's form as it arrives. Its one file goes to the sink open_sink returns, given
-    the fields sent before it. Answers the file's name and type, and the form's text fields."""
+async def _receive(request: Request, receiver: _Receiver) -> None:
     events = _PartEvents()
     parser = _new_parser(request, events)
-    receiver = _Receiver(open_sink=open_sink)
     stream = request.stream()
     while True:
         chunk = await _next_chunk(stream)
@@ -205,9 +204,28 @@ async def receive_upload(
         await receiver.act_on(pending)
     if not events.is_complete:
         raise InputRejected("The upload was interrupted before it finished.")
-    if receiver.file_part is None:
+
+
+async def receive_upload(
+    request: Request, *, open_sink: Callable[[FilePart, Mapping[str, str]], UploadSink],
+) -> tuple[FilePart, dict[str, str]]:
+    """Read the request's form as it arrives. Its one file goes to the sink open_sink returns, given
+    the fields sent before it. Answers the file's name and type, and the form's text fields."""
+    receiver = _Receiver(open_sink=open_sink, takes_several_files=False)
+    await _receive(request, receiver)
+    if not receiver.file_parts:
         raise HTTPException(status_code=HTTPStatus.UNPROCESSABLE_ENTITY, detail="The form must include a file")
-    return receiver.file_part, receiver.fields
+    return receiver.file_parts[0], receiver.fields
+
+
+async def receive_uploads(
+    request: Request, *, open_sink: Callable[[FilePart, Mapping[str, str]], UploadSink],
+) -> dict[str, str]:
+    """The same for a form of several files: each goes to the sink open_sink returns for it,
+    which refuses a file it has no use for. Answers the form's text fields."""
+    receiver = _Receiver(open_sink=open_sink, takes_several_files=True)
+    await _receive(request, receiver)
+    return receiver.fields
 
 
 def declared_body_bytes(request: Request) -> int | None:

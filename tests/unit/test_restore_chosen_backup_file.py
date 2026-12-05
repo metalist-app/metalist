@@ -49,6 +49,7 @@ def _restore_request(*, source: str, filename: str) -> backups_route.BackupResto
     return backups_route.BackupRestoreRequest(
         backup_id=f"{source}::source::{filename}", source=source, backup_filename=filename,
         backup_namespace="source", target_namespace="source",
+        accepts_missing_files=False,
     )
 
 

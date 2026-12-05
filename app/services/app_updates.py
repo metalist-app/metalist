@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 import psutil
 
 from app.data_directory import resolve_data_directory
+from app.deployment_profile import is_hosted
 from app.server_runtime import CHOSEN_BIND_HOST_ENV_NAME
 from app.services.exception_capture import CapturedExceptionContext
 from app.services.namespace_switcher import _is_process_running
@@ -53,6 +54,11 @@ def update_executable() -> Path:
 
 
 def check_for_update() -> dict[str, object]:
+    # The hosted service ships its own images (deployment-profiles.md §4): nothing to offer, and
+    # PyPI is never asked, on page load or from Version Info.
+    if is_hosted():
+        return {'supported': False, 'update_available': False, 'current_version': __version__,
+                'target_version': __version__, 'message': 'The hosted service keeps MetaList up to date.'}
     # Always contact PyPI, including in source checkouts; eligibility only controls installation.
     target = _fetch_latest_pypi_version()
     available = _release_version_key(target) > _release_version_key(__version__)

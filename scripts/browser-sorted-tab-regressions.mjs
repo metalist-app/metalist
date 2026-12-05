@@ -24,7 +24,7 @@ async function createFixture(page) {
     for (let index = 0; index < count; index += 1) {
       const note = await NotesAPI.createNote(null, '');
       const label = String(index).padStart(3, '0');
-      await NotesAPI.saveNote(note.id, `<p>Sorted root ${label}: ${'x'.repeat(600 - index)}</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Sorted root ${label}: ${'x'.repeat(600 - index)}</p>`, '');
       ids.push(note.id);
     }
     return ids;

@@ -18,7 +18,7 @@ import urllib.request
 
 WORKFLOW = "publish-pypi.yml"
 WORKFLOW_NAME = "Publish to PyPI"
-SYSTEMS = ("ubuntu-latest", "macos-latest", "windows-latest")
+SYSTEMS = ("ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest")
 PYTHONS = ("3.11", "3.14")
 BROWSER_LABELS = (
     "Linux Chrome and Firefox",
@@ -28,7 +28,7 @@ BROWSER_LABELS = (
 )
 # Counted by hand as a cross-check of expected_main_jobs(): build and publish; per system a
 # JavaScript job plus a Python and a package job per Python; per browser label a smoke and a soak.
-EXPECTED_MAIN_JOB_COUNT = 25
+EXPECTED_MAIN_JOB_COUNT = 30
 GITHUB_API_TIMEOUT_SECONDS = 30
 
 

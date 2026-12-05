@@ -4,9 +4,12 @@
 // opens, when the tab comes back, when a dialog or the menu closes, and on the first click
 // or key after a while, as the backup reminder is, and right after Delete Folder and Delete
 // Notes (Current View) (the deleted notes' files may now be unused); it never polls.
+// A read-only vault (a lapsed hosted account's) is not asked to trim: Trim Unused Files is
+// refused there, so the card rests, and goes if the vault becomes read-only while it shows.
 
 import { ApplicationState } from './application-state.js';
 import { appNoticeStack } from './app-notice-stack.js';
+import { VAULT_ACCESS_CHANGED_EVENT, isVaultReadOnly } from './deployment-profile.js';
 import { parseDecimalInteger } from './decimal-integer.js';
 import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
 import {
@@ -59,6 +62,9 @@ class TrimReminderService {
         document.addEventListener('keydown', this._handleInteraction, { capture: true });
         document.addEventListener('visibilitychange', this._handleVisibilityChange);
         ModeContext.addListener(this._handleModeChange);
+        document.addEventListener(VAULT_ACCESS_CHANGED_EVENT, () => {
+            if (isVaultReadOnly()) this._removeNotice();
+        });
         await this.check();
     }
 
@@ -74,7 +80,7 @@ class TrimReminderService {
         if (!this._started || document.visibilityState !== 'visible') {
             return;
         }
-        if (this._setting() === TRIM_REMINDER_OFF) {
+        if (this._setting() === TRIM_REMINDER_OFF || isVaultReadOnly()) {
             this._removeNotice();
             return;
         }

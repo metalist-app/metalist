@@ -238,6 +238,20 @@ html:has(> body > .login-page[style*="display: flex"]:not(.login-page-covering):
     }
 }
 
+/* Over the fields that create a vault's password on a server. */
+.login-first-password-note {
+    margin: 0 0 12px;
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: center;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.login-form #login-password-confirm,
+.login-form #login-setup-code {
+    margin-top: 10px;
+}
+
 /* Under OK while a slow login runs (a database upgrade is due). */
 .login-note {
     margin-top: 12px;
@@ -251,6 +265,50 @@ html:has(> body > .login-page[style*="display: flex"]:not(.login-page-covering):
 .locked-panel {
     text-align: center;
     transition: opacity 200ms ease-in;
+}
+
+/* The key timing page (key-timing.js): the locked panel's look, the report as selectable text.
+   Unlike the sign-in screen it scrolls: on a phone the report runs past the window's bottom,
+   and the buttons under it were out of reach (2026-12-03). */
+.login-page.key-timing-page {
+    overflow-y: auto;
+}
+
+.key-timing-panel {
+    color: #f4f4f4;
+}
+
+.key-timing-panel h1 {
+    margin: 0 0 14px;
+    font-size: 20px;
+    font-weight: 600;
+    text-align: center;
+}
+
+.key-timing-report {
+    margin: 0 0 12px;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.key-timing-actions button {
+    width: 100%;
+    margin-top: 8px;
+    padding: 12px 14px;
+    border: none;
+    border-radius: 10px;
+    background: #f4f4f4;
+    color: #0b0b0b;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.key-timing-actions button:disabled {
+    opacity: 0.5;
 }
 
 /* Leaving for the login page: the heading and button fade out first (locked.js). */
@@ -693,6 +751,23 @@ html:has(> body > .login-page[style*="display: flex"]:not(.login-page-covering):
 /* Rename File…: the name is edited, its extension stays fixed beside it. */
 .file-rename-modal-content {
     width: min(480px, 92vw);
+}
+
+/* Storage… on the hosted service: two figures, then one sentence on why there is a limit. */
+.storage-modal-content {
+    width: min(420px, 92vw);
+}
+
+.storage-modal-line {
+    margin: 0 0 6px;
+    font-size: 17px;
+    font-variant-numeric: tabular-nums;
+}
+
+.storage-modal-why {
+    margin: 14px 0 0;
+    font-size: 13px;
+    opacity: 0.7;
 }
 
 .file-rename-name-row {
@@ -1627,6 +1702,13 @@ body.ontology-modal-open #ontology-modal {
 .ontology-add:hover:not(:disabled) {
     color: rgba(var(--modal-ink-rgb), 0.82);
     border-color: rgba(var(--modal-ink-rgb), 0.3);
+}
+
+/* A read-only vault's tag relationships are read (ontology-modal.js): nothing that adds, edits
+   or removes is shown. */
+.ontology-reading .ontology-add,
+.ontology-reading .ontology-row-actions {
+    display: none;
 }
 
 /* Without a focus tag the column buttons cannot act (ontology-modal.js renderFocusView). */
@@ -2710,6 +2792,12 @@ html[data-theme="dark"] .prioritize-modal-content input.prioritize-modal-tag-inp
 }
 
 .alphabetize-root-notes-warning p {
+    margin: 0;
+    line-height: 1.45;
+}
+
+/* A confirmation that destroys nothing says its line plainly: the tinted box is for a warning. */
+.confirmation-plain-text p {
     margin: 0;
     line-height: 1.45;
 }
@@ -4120,6 +4208,12 @@ details.ai-chat-thinking > .ai-chat-thinking-heading {
 #ai-agent-settings-modal .ai-settings-percent > input {
     margin: 0;
     width: 80px;
+}
+
+/* Warn before sending more than [n] MB of text (ai-reads-whole-view.md §4). */
+#ai-agent-settings-modal .ai-settings-check > .ai-settings-mb {
+    margin: 0;
+    width: 64px;
 }
 
 .ai-agent-settings-modal-content input[type="text"],
@@ -5812,7 +5906,8 @@ html[data-theme="dark"] .note-reference-block.note-reference-file-excalidraw {
 }
 
 .note-file-action,
-.file-viewer-download {
+.file-viewer-download,
+.file-viewer-convert {
     padding: 0 10px;
     border: 1px solid #cbd5e1;
     border-radius: 6px;
@@ -5827,7 +5922,9 @@ html[data-theme="dark"] .note-reference-block.note-reference-file-excalidraw {
 .note-file-action:hover,
 .note-file-action:focus-visible,
 .file-viewer-download:hover,
-.file-viewer-download:focus-visible {
+.file-viewer-download:focus-visible,
+.file-viewer-convert:hover,
+.file-viewer-convert:focus-visible {
     border-color: #94a3b8;
     background: #f1f5f9;
     outline: none;
@@ -8434,11 +8531,6 @@ body.virtual-folders-resizing * {
     body.pref-show-ai-chat {
         --chat-tab-right: 0px;
     }
-
-    /* No chat's tab to clear: the corner, as before. */
-    .app-notice-stack {
-        right: 18px;
-    }
 }
 
 /* Loading state styling */
@@ -10680,6 +10772,7 @@ html[data-theme="dark"] .note-file-image-preview-placeholder {
 
 html[data-theme="dark"] .note-file-action,
 html[data-theme="dark"] .file-viewer-download,
+html[data-theme="dark"] .file-viewer-convert,
 html[data-theme="dark"] .note-file-media-play {
     border-color: var(--app-border-strong);
     background: var(--app-surface-2);
@@ -10690,6 +10783,8 @@ html[data-theme="dark"] .note-file-action:hover,
 html[data-theme="dark"] .note-file-action:focus-visible,
 html[data-theme="dark"] .file-viewer-download:hover,
 html[data-theme="dark"] .file-viewer-download:focus-visible,
+html[data-theme="dark"] .file-viewer-convert:hover,
+html[data-theme="dark"] .file-viewer-convert:focus-visible,
 html[data-theme="dark"] .note-file-media-play:hover,
 html[data-theme="dark"] .note-file-media-play:focus-visible,
 html[data-theme="dark"] .file-viewer-close:hover,
@@ -12061,6 +12156,15 @@ html[data-theme="dark"] body.loading::after {
     margin: 0 auto;
 }
 
+/* A read-only vault's reminders are read (reminder-modal.js): the list alone, at a list's width. */
+.reminder-modal-content.reminder-modal-reading {
+    width: min(640px, 94vw);
+}
+
+.reminder-modal-reading .reminder-modal-layout {
+    grid-template-columns: 1fr;
+}
+
 .command-palette-panel {
     border-color: var(--modal-border);
     border-radius: 16px;
@@ -12467,6 +12571,13 @@ body.ai-tagging-locked .ai-chat-confirmation button:enabled { cursor: var(--skin
     max-width: min(460px, calc(100vw - 36px));
     pointer-events: none;
 }
+/* Where the chat has no tab at the edge (the same windows as its rule above): the corner, as
+   before. Written after the rule it changes, so it wins. */
+@media (max-width: 760px), (max-height: 300px) {
+    .app-notice-stack {
+        right: 18px;
+    }
+}
 
 /* Release notices use the reminder card styling without sharing reminder state. */
 .app-update-notice {
@@ -12476,6 +12587,14 @@ body.ai-tagging-locked .ai-chat-confirmation button:enabled { cursor: var(--skin
     gap: 12px;
 }
 .app-update-notice button { flex-shrink: 0; }
+/* The read-only card (read-only-vault.js): its words on one line with its buttons where the
+   window has the room, and above them where it has not (a phone). */
+.read-only-vault-notice {
+    width: max-content;
+    max-width: min(560px, calc(100vw - 36px));
+    flex-wrap: wrap;
+}
+.read-only-vault-text { white-space: nowrap; }
 .version-update-section { margin-top: 18px; }
 .version-update-log { overflow-wrap: anywhere; font-size: 0.85em; }
 
@@ -12649,63 +12768,14 @@ iframe.print-frame {
 
 /* ---------------------------------------------------------------------------------------
    Phone prototype (docs/ui/phone.md, docs/ui/phone-mocks.html):
-   under 640 px (the same width phone-mode.js reads), from the first paint. Search alone on top, rows below
-   without tag chips, a bottom bar with the menu sheet and capture. Desktop is unchanged.
+   under 640 px (the same width phone-mode.js reads), from the first paint. The search contexts and search on top, rows below
+   without tag chips, a bottom bar with the menu sheet and ＋. Desktop is unchanged.
    --------------------------------------------------------------------------------------- */
 .phone-bar,
 .phone-sheet,
 .phone-sheet-backdrop,
-.phone-capture,
-.phone-search-pills {
+.phone-keyboard-holder {
     display: none;
-}
-
-.phone-search-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px 4px 2px 9px;
-    border-radius: 999px;
-    background: #dbe8ff;
-    color: #1d3f7a;
-    font-size: 14px;
-}
-
-.phone-search-pill.is-exclusion .phone-search-pill-text {
-    text-decoration: line-through;
-}
-
-.phone-search-pill-remove {
-    border: none;
-    background: transparent;
-    color: inherit;
-    font-size: 15px;
-    line-height: 1;
-    padding: 2px 4px;
-}
-
-/* A tapped note's own tags, on their own line under its text (a note is a wrapping flex
-   row); tapping one searches. */
-.phone-note-tags {
-    flex: 0 0 100%;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 6px 0 2px;
-}
-
-.phone-tag-pill {
-    padding: 3px 10px;
-    border: 1px solid rgba(127, 127, 127, 0.45);
-    border-radius: 999px;
-    background: transparent;
-    color: inherit;
-    font-size: 14px;
-}
-
-.phone-no-tags {
-    font-size: 13px;
-    opacity: 0.6;
 }
 
 .phone-bar-button {
@@ -12728,13 +12798,9 @@ iframe.print-frame {
     padding: 0;
 }
 
-.phone-readonly {
-    font-size: 13px;
-    opacity: 0.7;
-}
-
-.phone-readonly[hidden] {
-    display: none;
+/* A read-only vault takes no new note: dimmed in its place (read-only-vault.js). */
+.phone-bar-capture:disabled {
+    opacity: 0.35;
 }
 
 .phone-sheet-handle {
@@ -12749,6 +12815,32 @@ iframe.print-frame {
     margin: 4px 0;
     font-size: 13px;
     color: var(--modal-text-muted);
+}
+
+/* A row's icon and words: the desktop menu's icons (2026-12-05), a little larger for a finger. */
+.phone-sheet-label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.phone-sheet-icon {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+    opacity: 0.72;
+}
+
+.phone-sheet-buttons button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
 }
 
 .phone-sheet-row {
@@ -12783,6 +12875,33 @@ iframe.print-frame {
     margin-top: 14px;
 }
 
+/* Undo and Redo, first in the sheet: no space above, a row's space below. */
+/* Undo and Redo, just above Lock and Sign Out. */
+.phone-sheet-buttons.phone-sheet-history + .phone-sheet-buttons {
+    margin-top: 10px;
+}
+
+/* More of the sheet below its edge: the edge fades and a ⌄ says so; gone at the end. */
+.phone-sheet-more {
+    display: none;
+}
+
+.phone-sheet.has-more-below .phone-sheet-more {
+    position: sticky;
+    bottom: 0;
+    display: block;
+    height: 44px;
+    /* Over the rows above it, taking no room: showing or hiding it changes nothing's height. */
+    margin: -44px -16px 0;
+    padding-top: 12px;
+    background: linear-gradient(to bottom, transparent, var(--modal-surface) 60%);
+    color: var(--modal-text-muted);
+    font-size: 22px;
+    line-height: 1;
+    text-align: center;
+    pointer-events: none;
+}
+
 .phone-sheet-buttons button {
     flex: 1;
     padding: 10px;
@@ -12793,116 +12912,12 @@ iframe.print-frame {
     font-size: 16px;
 }
 
-.phone-capture .phone-capture-content {
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    margin: 0;
-    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
-    border-radius: 0;
-}
-
-.phone-capture-content h3 {
-    margin: 0 0 10px;
-    text-align: center;
-}
-
-.phone-capture-content textarea {
-    width: 100%;
-    font-size: 16px;
-}
-
-.phone-capture-label {
-    margin-top: 14px;
-    font-size: 13px;
-    color: var(--modal-text-muted);
-}
-
-.phone-capture-tag-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin-top: 6px;
-    padding: 6px 8px;
-    border: 1px solid var(--modal-border);
-    border-radius: 8px;
-}
-
-.phone-capture-tag-line input {
-    flex: 1 1 80px;
-    min-width: 0;
-    border: none;
-    background: transparent;
-    color: inherit;
-    font-size: 16px;
-}
-
-.phone-capture-tag-pill {
-    padding: 2px 9px;
-    border-radius: 999px;
-    background: #dbe8ff;
-    color: #1d3f7a;
-    font-size: 14px;
-}
-
-.phone-capture-suggestions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 8px;
-}
-
-.phone-capture-content .dialog-actions {
-    margin-top: auto;
-}
-
-/* Capture keeps the mock's look inside the shared dialog styles: Cancel and Save side by side
-   at the lower right,
-a plain text box,
-a borderless tag field,
-suggestions as pills. */
-#phone-capture .phone-capture-content .form-actions {
-    flex-direction: row;
-    justify-content: flex-end;
-    align-items: center;
-}
-
-#phone-capture .phone-capture-content .form-actions button {
-    width: auto;
-    min-width: 96px;
-}
-
-#phone-capture textarea {
-    font-family: inherit;
-}
-
-#phone-capture .phone-capture-tag-line input {
-    padding: 4px 2px;
-    border: none;
-    background: transparent;
-    box-shadow: none;
-}
-
-#phone-capture .phone-tag-pill {
-    width: auto;
-    min-width: 0;
-    padding: 3px 10px;
-    border: 1px solid var(--modal-border);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--modal-text);
-    font-size: 14px;
-}
-
 /* The phone layout: a narrow screen whose main pointer is a finger (phone-mode.js, the same
    query). A narrow window on a desktop keeps the desktop layout. */
 @media (max-width: 640px) and (pointer: coarse) {
     body {
         --phone-bar-height: 56px;
+        --phone-contexts-icon-width: 44px;
         padding: 0 0 calc(var(--phone-bar-height) + env(safe-area-inset-bottom)) 0;
     }
 
@@ -12915,10 +12930,7 @@ suggestions as pills. */
     }
 
     .global-controls,
-    #tab-hover-zone,
     #tab-indicator,
-    #search-contexts-list,
-    .ai-chat-panel,
     .note-tags {
         display: none !important;
     }
@@ -12927,21 +12939,43 @@ suggestions as pills. */
         left: 0;
     }
 
-    .search-controls {
+    /* Safari on an iPhone zooms in on any field whose text is under 16px when it is tapped, and
+       stays zoomed, cutting off the right of the page. Every field typed in or picked from is at
+       least 16px on the phone; !important, so no desktop rule written more specifically wins, as
+       the search bar's, the tag bar's (11.5px), the AI box's (13px) and its pickers' (12px) did
+       (found on an iPhone 2026-12-03). */
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+    textarea,
+    select {
+        font-size: max(16px, 1em) !important;
+    }
+
+    /* Each phone rule for the search bar names .controls as the desktop's does: with less, the
+       desktop's won, and the field kept 14px text (Safari zoomed in on it), the icon's 36px gap
+       and a narrow, centred suggestion list (found on an iPhone 2026-12-03). */
+    .controls .search-controls {
         --search-input-width: 100%;
     }
 
-    .search-input-row {
+    /* The white search field, with the search-contexts icon left of it on the black header, as on
+       the desktop (phone-same-app.md §4). */
+    .controls .search-input-row {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 4px 6px;
-        width: 100%;
+        width: calc(100% - var(--phone-contexts-icon-width));
         min-height: 36px;
+        margin-left: var(--phone-contexts-icon-width);
         padding: 4px 8px;
         box-sizing: border-box;
         border-radius: 10px;
         background: #fff;
+    }
+
+    .controls .tab-hover-zone {
+        left: calc(-1 * var(--phone-contexts-icon-width));
+        width: var(--phone-contexts-icon-width);
     }
 
     .search-input-row > svg,
@@ -12949,35 +12983,44 @@ suggestions as pills. */
         display: none;
     }
 
-    .search-input {
+    /* 16px: Safari on an iPhone zooms in on a field whose text is smaller, and stays zoomed. No
+       padding: the white row's own 8px either side is the text's margin. */
+    .controls .search-input {
         flex: 1 1 120px;
         width: auto;
         min-width: 0;
-        padding-right: 0;
+        padding: 0;
         border: none;
         background: transparent;
         color: #111;
         font-size: 16px;
     }
 
-    .search-input-chips {
+    .controls .search-input-chips {
         position: static;
         display: contents;
     }
 
-    .search-results-count {
+    /* Under the white field, as wide as it, from its left edge, each suggestion's text starting
+       where the typed text does: the row's 8px is the box's border and the suggestion's own
+       border and 6px. */
+    .controls .search-suggestions {
+        left: 0;
+        right: 0;
+        width: auto;
+        margin: 0;
+        padding: 6px 0;
+    }
+
+    .controls .search-suggestion {
+        padding-inline: 6px;
+    }
+
+    .controls .search-results-count {
         position: static;
         width: auto;
         margin-left: auto;
         color: #555;
-    }
-
-    .search-input-row.phone-search-has-pills .phone-search-pills {
-        display: contents;
-    }
-
-    .search-input-row.phone-search-has-pills #search-input {
-        display: none;
     }
 
     .phone-sheet:not([hidden]) {
@@ -12997,7 +13040,46 @@ suggestions as pills. */
 
     /* The expand arrow hangs in the desktop's side gutter; on the phone it sits inside the row. */
     .note {
-        padding-left: 22px;
+        padding-left: var(--phone-note-arrow-column);
+    }
+
+    /* The step between levels (2026-12-04, fixed at 12px since 2026-12-05): each level moves a
+       note's box and text this far right of its parent's. The children's box starts the step past
+       the parent's own left edge, so it reaches back over the parent's arrow column and border. */
+    :root {
+        /* Fixed (decided 2026-12-04; a pinch no longer changes it). */
+        --phone-level-step: 12px;
+        /* How far the keyboard covers the page's bottom while the bar rides on it (phone-mode.js). */
+        --phone-keyboard-lift: 0px;
+        --phone-note-arrow-column: 22px;
+        --phone-note-border: 1px;
+    }
+
+    .note-children {
+        --phone-children-inset: calc(var(--phone-level-step) - var(--phone-note-arrow-column) - var(--phone-note-border));
+        margin-left: var(--phone-children-inset);
+        /* The basis, not only the width: the note is a wrapping flex row, and its basis of 100%
+           would keep the children's box full width, shifted left, ending short on the right. */
+        flex-basis: calc(100% - var(--phone-children-inset));
+        width: calc(100% - var(--phone-children-inset));
+    }
+
+    /* Holds the keyboard while a tapped note opens (phone-mode.js, holdKeyboardForTappedNote):
+       unseen and untouchable, at the finger so focusing it scrolls nothing, 16px so Safari does not
+       zoom in on it. */
+    .phone-keyboard-holder {
+        position: fixed;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        border: 0;
+        margin: 0;
+        opacity: 0;
+        pointer-events: none;
+        resize: none;
+        font-size: 16px;
+        caret-color: transparent;
+        display: block;
     }
 
     /* The search bar: one field on a black header holding the term pills, the typed text when
@@ -13026,6 +13108,25 @@ suggestions as pills. */
         color: #fff;
     }
 
+    /* On the keyboard: right on top of it, without the home indicator's strip, which it covers. */
+    html.phone-keyboard-up .phone-bar {
+        bottom: var(--phone-keyboard-lift);
+        padding-bottom: 0;
+    }
+
+    /* The menu sheet too, on top of the keyboard, which stays up while it is open (2026-12-05). */
+    html.phone-keyboard-up .phone-sheet:not([hidden]) {
+        bottom: var(--phone-keyboard-lift);
+        max-height: calc(80vh - var(--phone-keyboard-lift));
+        padding-bottom: 16px;
+    }
+
+    /* And room below the notes as tall as the keyboard, so the last line typed on can scroll up
+       above the bar. */
+    html.phone-keyboard-up body {
+        padding-bottom: calc(var(--phone-bar-height) + var(--phone-keyboard-lift));
+    }
+
     /* The menu sheet, up from the bottom over a dimmed list. */
     .phone-sheet-backdrop:not([hidden]) {
         display: block;
@@ -13033,15 +13134,6 @@ suggestions as pills. */
         inset: 0;
         z-index: 13500;
         background: rgba(0, 0, 0, 0.4);
-    }
-
-    /* Capture: a full-screen sheet, Cancel and Save at the lower right. */
-    .phone-capture:not([hidden]) {
-        display: block;
-        position: fixed;
-        inset: 0;
-        z-index: 14000;
-        background: var(--modal-surface);
     }
 
     /* Work cards: along the bottom, the page's width. */
@@ -14730,4 +14822,128 @@ html[data-theme="dark"] .note > .note-edited-in-window {
 
 .is-question-locked {
     cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------------------------
+   Phone screens (docs/design/phone-same-app.md §5, §5a, §5b; agreed 2026-11-28): one
+   screen at a time, in the desktop's column order, folders · notes · AI. The folders slide in
+   from the left and the chat from the right, filling the page above the bar; the notes slide the
+   other way. The slide is the one added motion (docs/ui/interaction-principles.md, principle 2);
+   Reduce Motion makes it instant. Last in the file: the narrow-window rules above hide both panels.
+   --------------------------------------------------------------------------------------- */
+@media (max-width: 640px) and (pointer: coarse) {
+    /* The notes moved aside leave no room to scroll sideways into, and do not widen the page
+       (a phone would zoom out to show them). Clip, not hidden: hidden on the body as well as the
+       page makes the body a scroller of its own, which never scrolls, and the search bar would
+       stick to it and scroll away with the notes instead of staying at the top. */
+    html,
+    body {
+        overflow-x: clip;
+        overscroll-behavior-x: none;
+    }
+
+    /* A sideways drag is MetaList's swipe between its screens, not the browser's: left to the
+       browser, Chrome on Linux, Windows and ChromeOS takes it as Back and leaves MetaList. Said
+       on the page and on each screen's own scroller (a scroller takes sideways drags back for
+       itself). Something inside that scrolls sideways (a wide table) still does. Zoomed in, the
+       drag is the browser's again: it moves over the enlarged page (phone-mode.js, drawZoom). */
+    html:not(.phone-zoomed),
+    html:not(.phone-zoomed) .virtual-folders,
+    html:not(.phone-zoomed) .ai-chat-messages {
+        touch-action: pan-y pinch-zoom;
+    }
+
+    body {
+        --phone-slide: transform 0.25s ease;
+    }
+
+    #app,
+    .virtual-folders,
+    .ai-chat-panel {
+        transition: var(--phone-slide);
+    }
+
+    body.phone-screen-folders #app {
+        transform: translateX(100%);
+    }
+
+    body.phone-screen-ai #app {
+        transform: translateX(-100%);
+    }
+
+    body.virtual-folders-on #app {
+        margin: 0;
+        width: 100%;
+    }
+
+    .virtual-folders,
+    .ai-chat-panel,
+    body.pref-show-ai-chat .ai-chat-panel,
+    body:not(.pref-show-ai-chat) .ai-chat-panel {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        /* Above the bar and its 1px top border. */
+        bottom: calc(var(--phone-bar-height) + 1px + env(safe-area-inset-bottom));
+        width: 100%;
+        height: auto;
+        z-index: 12000;
+        border: none;
+        box-shadow: none;
+    }
+
+    .virtual-folders:not([hidden]) {
+        display: block;
+        padding: 16px;
+        transform: translateX(-100%);
+    }
+
+    .ai-chat-panel,
+    body.pref-show-ai-chat .ai-chat-panel,
+    body:not(.pref-show-ai-chat) .ai-chat-panel {
+        display: flex;
+        transform: translateX(100%);
+    }
+
+    body.phone-screen-folders .virtual-folders:not([hidden]),
+    body.phone-screen-ai .ai-chat-panel {
+        transform: none;
+    }
+
+    .ai-chat-resizer,
+    .virtual-folders-resizer {
+        display: none;
+    }
+
+    /* On the phone the chat keeps the conversation, the composer and Clear Chat (§5): the
+       developer's eye and spend, the history export, Agent Debug and AI settings stay on the
+       desktop, and the arrow in the bar is the way back, not a ×. */
+    #ai-chat-diagnostics-toggle,
+    #ai-chat-spend-toggle,
+    #ai-chat-export-history,
+    #ai-chat-debug,
+    #ai-chat-settings,
+    #ai-chat-close {
+        display: none !important;
+    }
+
+    /* Folders bottom left, AI bottom right: each where its screen comes from. */
+    .phone-bar-screen svg {
+        width: 30px;
+        height: 24px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+}
+
+@media (max-width: 640px) and (pointer: coarse) and (prefers-reduced-motion: reduce) {
+    #app,
+    .virtual-folders,
+    .ai-chat-panel {
+        transition: none;
+    }
 }

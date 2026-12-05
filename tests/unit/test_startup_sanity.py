@@ -336,6 +336,52 @@ def delete_partial_archives(partial_backup_paths):
     assert not any(violation.rule_id == "BKP001" for violation in violations)
 
 
+@pytest.mark.parametrize("module", ["app/db/snapshot_area.py", "app/services/hosted_snapshot.py"])
+def test_startup_sanity_allows_the_one_deletion_in_the_snapshot_area(tmp_path: Path, module: str) -> None:
+    # At a start MetaList deletes the snapshot folders a stop left with no manifest, through
+    # one function (the maintainer, 2026-12-02); the note in the vault's own folder is not in
+    # the area.
+    _write_file(
+        tmp_path / module,
+        """
+import os
+
+def delete_unfinished_snapshot_folders(folders):
+    for folder in folders:
+        (folder / "notes.db").unlink(missing_ok=True)
+        os.rmdir(folder)
+
+def _forget_current_snapshot(note_path):
+    note_path.unlink()
+""".strip()
+        + "\n",
+    )
+
+    _, violations = collect_startup_sanity_violations(tmp_path)
+
+    assert not any(violation.rule_id == "BKP001" for violation in violations)
+
+
+@pytest.mark.parametrize("module", ["app/db/snapshot_area.py", "app/services/hosted_snapshot.py"])
+@pytest.mark.parametrize("statement", [
+    "folder.rmdir()",
+    "os.rmdir(folder)",
+    "os.removedirs(folder)",
+    "(folder / 'manifest.json').unlink()",
+    "os.remove(folder / 'manifest.json')",
+    "os.unlink(folder / 'manifest.json')",
+    "shutil.rmtree(folder)",
+])
+def test_startup_sanity_rejects_any_other_deletion_where_snapshots_are_handled(tmp_path: Path, module: str, statement: str) -> None:
+    _write_file(tmp_path / module, f"import os\nimport shutil\n\ndef trim_finished_snapshots(folder):\n    {statement}\n")
+
+    _, violations = collect_startup_sanity_violations(tmp_path)
+
+    assert [violation.message for violation in violations if violation.rule_id == "BKP001"] == [
+        "in the snapshot area only delete_unfinished_snapshot_folders deletes",
+    ]
+
+
 def test_authenticated_migration_may_create_a_backup_and_trim_safety_backups(tmp_path: Path) -> None:
     _write_file(
         tmp_path / "app" / "services" / "auth_service.py",

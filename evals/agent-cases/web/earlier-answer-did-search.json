@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "web-earlier-answer-did-search",
   "description": "Asked whether an earlier answer searched the web, the agent answers from its record: it did, with these searches and pages.",
   "reviewed": true,
@@ -149,7 +149,8 @@
         "tags": "papers formal-languages transformers",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

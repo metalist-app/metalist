@@ -6,8 +6,6 @@ import { DAYS_PER_WEEK, MS_PER_DAY } from './time-units.js';
 export const BACKUP_REMINDER_PREFERENCE = 'pref.backup_reminder';
 export const BACKUP_REMINDER_HIDDEN_UNTIL_PREFERENCE = 'pref.backup_reminder_hidden_until';
 export const BACKUP_REMINDER_OFF = 'off';
-// Until the user picks another frequency, the reminder runs weekly.
-export const BACKUP_REMINDER_DEFAULT = 'weekly';
 
 const WEEKS_IN_A_FORTNIGHT = 2;
 const DAYS_IN_A_MONTH = 30;
@@ -55,6 +53,10 @@ export function isBackupReminderDue({ frequency, newestBackupAt, hiddenUntil, no
     requireMoment(newestBackupAt, 'newestBackupAt');
     return now.getTime() - newestBackupAt.getTime() >= PERIOD_DAYS_BY_FREQUENCY[frequency] * MS_PER_DAY;
 }
+
+// What the reminder's card says where a vault is backed up to a folder (backup-reminder-service.js).
+export const FOLDER_BACKUP_REMINDER_ACTION = 'Back Up Now';
+export const FOLDER_BACKUP_REMINDER_DISMISS = 'Hide the backup reminder for a day';
 
 export function backupReminderMessage({ newestBackupAt, now }) {
     requireMoment(now, 'now');

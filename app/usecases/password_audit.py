@@ -394,6 +394,8 @@ class CmdReplacePassword(QueryCommand):
         if self.new_password == "" or self.new_password != self.new_password.strip():
             raise InputRejected("The new password can't be empty or start or end with a space.")
         password = matching[0]
+        # The password replaced is kept in a note of its own. A hosted vault at its limit of notes
+        # takes that one note all the same: changing a password is never refused (storage_limits.py).
         new_content = _replaced_content(record, password, self.new_password)
         apply_update_note_sources(note_id=record.id, content=new_content, tags=record.tags,
                                   proposed_tags=record.proposed_tags, token=self.token)

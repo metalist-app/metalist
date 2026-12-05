@@ -47,7 +47,7 @@ async function createNotes(page) {
       if (index % every === 0) tags.push(folderA);
       if (index % every === inB) tags.push(folderB);
       if (index % todoEvery === 0) tags.push(todo);
-      await NotesAPI.saveNote(note.id, lines, tags.join(' '));
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, lines, tags.join(' '));
       ids.unshift(note.id);
     }
     return ids;

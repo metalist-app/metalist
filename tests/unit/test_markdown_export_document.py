@@ -342,3 +342,21 @@ def test_the_choices_must_be_ones_the_export_has() -> None:
         _options(hidden_metadata="everything")
     with pytest.raises(TypeError):
         _options(shows_tags="yes")
+
+
+def test_a_tag_the_notes_text_already_says_is_written_once() -> None:
+    """An imported note keeps `#meeting` in its text and carries the tag (obsidian-mapping.md
+    G1): going back out, the text says it, and the first line adds only the others."""
+    vault = _Vault(notes={
+        "call": ("<p>Notes from the #meeting with Ada.</p><p>Bring the #Budget sheet.</p>", "meeting budget trips", []),
+        "code": ("<p>Run <code>#meeting</code> first</p>", "meeting", []),
+    })
+    assert _body(vault, ["call", "code"]) == (
+        "- Notes from the #meeting with Ada. #trips\n"
+        "\n"
+        "    Bring the #Budget sheet.\n"
+        "- Run `#meeting` first #meeting"
+    )
+    # The hidden tags are the note's whole tag bar, as MetaList writes it.
+    assert "<!-- tags: meeting budget trips -->" in _body(vault, ["call"], hidden_metadata=METADATA_DATES_AND_TAGS).replace(
+        f"created: {CREATED.isoformat(timespec='seconds')}; updated: {UPDATED.isoformat(timespec='seconds')}; ", "")

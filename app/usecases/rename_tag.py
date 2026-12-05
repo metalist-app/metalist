@@ -22,7 +22,7 @@ from app.utils.text_utils import strip_html
 
 def _write_note_fields(connection: GuardedConnection, note_id: str, **fields: object) -> None:
     """One note's fields written, keeping its updated time (a rename is not an edit)."""
-    db_update_note_fields_preserving_updated_at(connection, note_id, **fields)
+    db_update_note_fields_preserving_updated_at(connection, note_id, raises_revision=True, **fields)
 
 
 def _write_contents(connection: GuardedConnection, content_updates: list[tuple[str, str]], token: str) -> None:

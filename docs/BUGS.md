@@ -2,6 +2,71 @@
 
 ----
 
+## Text dictated while an edited note was moved was reverted on leaving it (fixed 2026-12-03, found 2026-12-03)
+
+A note being edited is moved with Cmd+Down, and text reaches its editor while the move runs
+with no key press (dictation, autocorrect, the emoji picker, a writing assistant). MetaList
+ignores input while a command runs, so nothing recorded the text (the entry of 2026-10-31
+below). The move then ended as every command on an edited note does: its list refresh
+returned the editor's text, and the command recorded that as the note's text
+(`setCurrentContent`) without counting it as a change. From then on the editor and the
+recorded text agreed, so Escape found nothing to save, and the refresh after it drew the note
+as last saved: the text was gone with no notice. The 2026-10-31 entry said leaving the note
+always saves such text; that held only while no command had refreshed the list in between.
+
+Reached by: dictating, or accepting an autocorrection, while Move Note Up or Down, Indent,
+Outdent or any other command that keeps the note in edit mode is running. A key pressed then
+never reached the editor (keys are blocked at `keydown`), so plain typing was not affected.
+Found with the built-in browser's typing tool, which inserts text without key presses.
+
+Fix: the list refresh reads the edited note's text before it draws its answer and again
+after (`actionRefreshAndMaybeSelect`, `ui-actions.js`). When the refresh left the text as it
+was and it is not the recorded text, it becomes the recorded text and the note counts as
+changed, as at a save (`recordTextEditorKeptThroughRefresh`, `content-actions.js`). A refresh
+that drew other text for the note (an undo, a split) records nothing. One place covers every
+command, since each ends with that refresh. Tests: `tests/unit/external_editor_save.test.mjs`
+(the last four), and the `typing-after-move` browser suite, which holds the move's refresh,
+inserts a letter and checks it is in the note after Escape and after a reload.
+
+----
+
+## A drawing over 1 MiB was written unencrypted to the temp folder while it was saved (fixed 2026-12-02, found 2026-12-02)
+
+Saving a drawing (`PUT /files/{id}/content`) or its previews (`PUT /files/{id}/previews`)
+sends the file as a form upload. The web framework (Starlette's `MultiPartParser`,
+`spool_max_size`, 1 MiB) holds a form file larger than that in a temp file until the request
+ends, and that file is not encrypted. The route then reads it whole into memory
+(`read_attachment`, up to 100 MiB) and stores it encrypted, so the temp file is the only
+place a password vault's content reaches the disk unencrypted. It is gone when the request
+ends; a crash during the request could leave it. Every other new file streams straight into
+its encrypted blob (`app/api/streaming_upload.py`).
+
+Found while answering what a hosted process uses the temp directory for; the hosted service
+was told to keep its temp directory off the vault's persistent storage.
+
+Fix (the maintainer, 2026-12-02: "Yes, fix it"): the two routes read their form with
+MetaList's own reader, as it arrives, into memory (`app/api/held_upload.py`, on
+`streaming_upload.py`, which now takes a form of several files). The save holds no more
+memory than before: the route already read the whole file into memory, and the temp file was
+an extra copy on disk. The form is read before the route's transaction opens, as it was, so a
+slow upload holds up nobody else's change. A file the route has no use for, or one sent
+twice, is now refused (422) before it is held; before, it was parsed and ignored. No route
+uses the framework's form parser any more, and a test fails if one declares a form field or
+file again. The size limit's refusal of a request that doesn't say its size
+(`UploadLimitMiddleware`) is now an HTTP 413 of its own, not an error the form parser turned
+into one.
+
+Tests: `tests/unit/test_held_upload.py`, which failed before the fix (a 3 MB drawing and its
+previews saved while every way to make a temporary file fails the test, with and without a
+password). Tried in a throwaway: a 3 MB drawing uploaded slowly and 2 MB previews saved and
+came back the same, and the server had no file open outside its vault during the upload.
+
+ShockHarness: no rule proposed. The shape is a web framework's default (a form file over a
+size goes to a temp file), which only matters where files must never be on disk unencrypted;
+a rule for it would be this project's, not a general one.
+
+----
+
 ## Text dictated or autocorrected while a save ran was skipped by the autosave (fixed 2026-10-31, found 2026-10-31)
 
 While any command runs (an autosave, opening a note), MetaList ignores input. Keys are

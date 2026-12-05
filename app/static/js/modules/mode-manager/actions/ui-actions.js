@@ -4,6 +4,8 @@ import { ApplicationState } from '../../application-state.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { NotesAPI } from '../../api-client.js';
+import { recordNoteRevision } from '../../note-revision.js';
+import { editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh } from './content-actions.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { CONFIG } from '../../config.js';
 import { applyDifferentialView } from '../services/differential-view-service.js';
@@ -377,10 +379,21 @@ export async function actionRefreshAndMaybeSelect(options) {
                 isFocusElsewhere = leaveFocusElsewhere && !editedNote.contains(document.activeElement);
             }
         }
+        // From here to the return nothing waits, so no text reaches the editor in between.
+        const editedTextBefore = editedNoteTextBeforeRefresh(noteId);
         const diffResult = applyDifferentialView(snapshot, { previousHashes, animateNoteChanges });
         const notesContainer = diffResult.notesContainer;
         if (!notesContainer) {
             throw new Error('Notes container not found after diff application');
+        }
+        // The edited note's revision, which its saves start from (note-revision.js); null when
+        // this view edits no note in the list.
+        if (snapshot.editingNoteRevision === undefined) {
+            throw new Error('notes.view answer missing editingNoteRevision');
+        }
+        if (snapshot.editingNoteRevision !== null) {
+            const editedInList = findListNoteElement(snapshot.editingNoteId);
+            if (editedInList !== null) recordNoteRevision(editedInList, snapshot.editingNoteRevision);
         }
         // A source view's chip shows its note's first line, read from the render.
         updateReferenceSourceIndicator();
@@ -494,6 +507,8 @@ export async function actionRefreshAndMaybeSelect(options) {
                 ms: Number(renderMs.toFixed(PERF_LOG_MS_DECIMALS))
             });
         }
+
+        recordTextEditorKeptThroughRefresh(editedTextBefore, result);
 
         if (startAtListEnd) {
             scrollWindowToListBottom();

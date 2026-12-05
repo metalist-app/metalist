@@ -21,7 +21,7 @@ async function seedNotes(page) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const make = async (html, tags) => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       return note.id;
     };
     // The @markdown tag makes the note's text Markdown.

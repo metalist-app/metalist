@@ -5,7 +5,7 @@ from io import BytesIO
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
@@ -14,7 +14,7 @@ from app.api.note_requests import DiscardFileEditSessionRequest, FinishFileEditS
 from app.api.transactions import one_step_read_route, serialized_read_route, transactional_route
 from app.api.byte_ranges import UNSATISFIABLE_RANGE, resolve_byte_range
 from app.api.streaming_upload import declared_body_bytes, receive_upload
-from app.api.upload_limits import read_attachment
+from app.api.held_upload import HeldUpload, held_upload_reader
 from app.api.request_auth import require_request_auth_token
 from app.services.disk_space import full_disk_is_rejected, require_room_for_files
 from app.services.file_registry import file_registry
@@ -235,21 +235,25 @@ def download_email_attachment_endpoint(request: Request, file_id: str, index: in
     )
 
 
+# A drawing's content and its previews are held whole, and never in a temporary file (held_upload.py).
+_DRAWING_FILE_FIELD = "file"
+_read_drawing_content = held_upload_reader(file_fields=frozenset({_DRAWING_FILE_FIELD}), number_field="expected_revision")
+_read_drawing_previews = held_upload_reader(file_fields=frozenset(FILE_PREVIEW_VARIANTS), number_field="content_revision")
+
+
 @router.put("/{file_id}/content", response_model=FileContentUpdatedResponse)
 @transactional_route
 async def replace_file_content_endpoint(
     request: Request,
     file_id: str,
-    file: Annotated[UploadFile, File()],
-    expected_revision: Annotated[int, Form()],
+    sent: Annotated[HeldUpload, Depends(_read_drawing_content)],
 ):
     token = _require_bearer_token(request)
     _require_known_file(file_id)
-    content_bytes = await read_attachment(file)
     record = replace_file_content(
         file_id=file_id,
-        content_bytes=content_bytes,
-        expected_revision=expected_revision,
+        content_bytes=sent.files[_DRAWING_FILE_FIELD],
+        expected_revision=sent.number,
         token=token,
     )
     return FileContentUpdatedResponse(
@@ -282,20 +286,14 @@ def rename_file_endpoint(request: Request, file_id: str, body: RenameFileRequest
 async def store_file_previews_endpoint(
     request: Request,
     file_id: str,
-    light: Annotated[UploadFile, File()],
-    dark: Annotated[UploadFile, File()],
-    content_revision: Annotated[int, Form()],
+    sent: Annotated[HeldUpload, Depends(_read_drawing_previews)],
 ):
     token = _require_bearer_token(request)
     _require_known_file(file_id)
-    previews_by_variant = {
-        "light": await read_attachment(light),
-        "dark": await read_attachment(dark),
-    }
     record = store_file_previews(
         file_id=file_id,
-        previews_by_variant=previews_by_variant,
-        content_revision=content_revision,
+        previews_by_variant=dict(sent.files),
+        content_revision=sent.number,
         token=token,
     )
     return FilePreviewsStoredResponse(file_id=record.id, content_revision=record.content_revision)

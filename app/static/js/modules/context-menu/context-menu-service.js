@@ -1,5 +1,7 @@
 import { parseDecimalInteger } from '../decimal-integer.js';
 import { ApplicationState } from '../application-state.js';
+import { isVaultReadOnly } from '../deployment-profile.js';
+import { menuItemsOfReadOnlyVault } from './read-only-items.js';
 const MENU_PADDING_PX = 8;
 // Moving the pointer this far outside the menu (and its open submenu) closes it,
 // like the tab overlay: far enough that small movements near the edge do not.
@@ -892,9 +894,14 @@ export function showContextMenu(payload) {
         throw new Error('showContextMenu requires payload object');
     }
 
-    const items = payload.items;
     const position = payload.position;
-    validateMenuItems(items, 0);
+    validateMenuItems(payload.items, 0);
+    // A read-only vault's menus leave out what would change it; a menu of nothing but that does not open.
+    const items = isVaultReadOnly() ? menuItemsOfReadOnlyVault(payload.items) : payload.items;
+    if (items.length === 0) {
+        if (typeof payload.onClose === 'function') payload.onClose();
+        return;
+    }
 
     const menu = ensureMenuElement();
     moduleState.activeMenu = { items, onClose: payload.onClose };

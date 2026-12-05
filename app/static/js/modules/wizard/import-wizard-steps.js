@@ -3,7 +3,9 @@ import { formatByteSize } from '../byte-sizes.js';
 import { NotesAPI } from '../api-client.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
 import { bookmarksFileChoices } from './bookmarks-file.js';
-import { heldDroppedFolder } from '../mode-manager/services/dropped-folders.js';
+import { heldDroppedFolder, holdDroppedFolder, readChosenFolder } from '../mode-manager/services/dropped-folders.js';
+import { hasNativeFolderDialog, pageDeployment } from '../deployment-profile.js';
+import { FloatingMessages } from '../floating-messages.js';
 import { checkBackgroundWork, setShownElsewhere } from '../mode-manager/services/background-work-cards.js';
 import { workProgressText } from '../mode-manager/services/background-work-text.js';
 import { importFinishedMessage } from './import-finished-message.js';
@@ -74,6 +76,12 @@ export function importPreviewHtml(preview, choices) {
         [preview.attachmentCount, 'images and files your notes show or link to will be stored as file data, shown where the notes show them'],
         [preview.keptFileCount, 'Canvas, Base and Excalidraw files will be stored as file data, each shown in a note of its own'],
     ];
+    if (choices.source === LOGSEQ_SOURCE) {
+        counts = [
+            [preview.textFileCount, `pages and journal days will become ${notesWord(textNoteCount)} (${preview.textFileCount} root ${preview.textFileCount === 1 ? 'note' : 'notes'})`],
+            [preview.attachmentCount, 'images and files your notes show or link to will be stored as file data, shown where the notes show them'],
+        ];
+    }
     if (choices.source === FILES_SOURCE) {
         const otherFileCount = preview.keptFileCount - preview.keptImageCount;
         let otherFiles = 'files';
@@ -98,6 +106,9 @@ export function importPreviewHtml(preview, choices) {
         [preview.blockIdCount, 'block IDs', '(<code>^abc123</code>) will be hidden; links to it will still lead to its note.',
             '(<code>^abc123</code>) will be hidden; links to them will still lead to their notes.'],
         [preview.calloutCount, 'callouts', 'will become a quote with its title in bold.', 'will become quotes with their title in bold.'],
+        [preview.taskMarkerCount, 'canceled tasks', '(<code>CANCELED</code>) will keep its marker as text.',
+            '(<code>CANCELED</code>) will keep their markers as text.'],
+        [preview.queryCount, 'queries', 'will stay as text.', 'will stay as text.'],
         [preview.missingLinkCount, 'links', 'leads to a note that isn\'t in the folder; it will stay as written.',
             'lead to notes that aren\'t in the folder; they will stay as written.'],
         [preview.unreadableFileCount, 'files', 'isn\'t UTF-8 text and will be left out.', 'aren\'t UTF-8 text and will be left out.'],
@@ -282,10 +293,7 @@ export async function runImport(wizard, progress) {
     // Waiting for a command still running: dropped, the wizard closed having imported nothing.
     await CommandGate.runWhenFree('importWizard.import', async () => {
         if (isBookmarks) {
-            result = await NotesAPI.importBookmarks({
-                // Bookmarks go into a folder that exists: there is no box to untick for that.
-                ...bookmarksRequest(wizard.choices), addToExisting: true,
-            });
+            result = await NotesAPI.importBookmarks(bookmarksRequest(wizard.choices));
         } else {
             // The bar follows the files stored, as the server counts them (the maintainer,
             // 2026-11-02: "I have no idea how long it's going to take").
@@ -356,7 +364,7 @@ function importRequest(choices) {
     return {
         source: choices.source, folderPath: choices.folderPath,
         splitMode: turnsMarkdownIntoNotes(choices) ? choices.split : WHOLE_FILES, contentFormat: choices.content,
-        prefixFolder: choices.prefixText, addToExisting: choices.addToExisting,
+        prefixFolder: choices.prefixText,
         compressesImages: bringsInImages(choices) && choices.imagesAs === IMAGES_COMPRESSED,
         imageLongestSide: Number(choices.imageLongestSide),
         // A dropped folder's holding folder has the files changed since alone (scanFolder).
@@ -419,6 +427,7 @@ export function choiceCardsHtml(key, chosen, cards, layout) {
 // nothing about a source until it is picked (the maintainer, 2026-11-01: an import may be any
 // folder); then the folder step says what that source brings in (folderIntro) and counts
 // what it reads (fileWord).
+const LOGSEQ_SOURCE = 'logseq';
 const SOURCES = [
     { value: 'obsidian', title: 'Obsidian vault', badge: '', text: '',
         folderIntro: 'Choose the vault\'s folder. Each Markdown file in it becomes a note, with its folder, its tags, its links and the files it shows.',
@@ -426,6 +435,10 @@ const SOURCES = [
     { value: 'markdown', title: 'Markdown folder', badge: '', text: '',
         folderIntro: 'Choose the folder. Each Markdown file in it becomes a note, tagged with the folder it was in.',
         fileWord: 'Markdown files' },
+    // A Logseq graph (import-export-launch.md §3): its pages and journal days, each block a note.
+    { value: LOGSEQ_SOURCE, title: 'Logseq graph', badge: '', text: '',
+        folderIntro: 'Choose the graph\'s folder. Each page and journal day becomes a note, each block a note under it, with its tags, properties, links and the files it shows.',
+        fileWord: 'pages' },
     { value: 'files', title: 'Any folder', badge: '', text: '',
         folderIntro: 'Choose any folder. Each file in it becomes a note: Markdown and text files with their text, every other file as its card or picture.',
         fileWord: 'files' },
@@ -529,21 +542,34 @@ const FILE_CARD_SAMPLE_HTML = `
         <div class="wizard-sample-note wizard-sample-file"><span class="wizard-sample-badge">.MD</span><span class="wizard-sample-file-name">Trip to Lisbon.md</span></div>
     </div>`;
 
-// Whether the Markdown files are split and written as chosen (not kept as files).
+// Whether the text coming in is split and written as chosen: Markdown not kept as files, or a
+// folder's text files alone (Keep as files is about Markdown files; there are none to keep).
 function turnsMarkdownIntoNotes(choices) {
+    if (bringsInTextAlone(choices)) return true;
     return bringsInMarkdown(choices) && !(choices.source === FILES_SOURCE && choices.markdownAs === MARKDOWN_AS_FILES);
+}
+
+function sampleCaption(choices) {
+    if (bringsInTextAlone(choices)) return 'A text file\'s notes, while you edit them';
+    if (bringsInGraph(choices)) return 'A page\'s notes, while you edit them';
+    return turnsMarkdownIntoNotes(choices) ? 'A Markdown file\'s notes, while you edit them' : 'A Markdown file, as it will show';
 }
 
 // The Markdown screen's left side: a folder of files first asks notes or files; notes then
 // asks how to split and write them.
 function markdownChoicesHtml(choices) {
     let asWhat = '';
-    if (choices.source === FILES_SOURCE) {
+    if (choices.source === FILES_SOURCE && !bringsInTextAlone(choices)) {
         asWhat = `
             <h3 class="wizard-choice-group">Markdown files</h3>
             ${choiceCardsHtml('markdownAs', choices.markdownAs, MARKDOWN_AS, 'pair')}`;
     }
     if (!turnsMarkdownIntoNotes(choices)) return asWhat;
+    // A graph's blocks are its notes already: only how they are written is asked.
+    if (choices.source === LOGSEQ_SOURCE) {
+        return `<h3 class="wizard-choice-group">Write as</h3>
+        ${choiceCardsHtml('content', choices.content, CONTENTS, 'pair')}`;
+    }
     return `${asWhat}
         <h3 class="wizard-choice-group">Split each file</h3>
         ${choiceCardsHtml('split', choices.split, SPLITS, 'compact')}
@@ -620,7 +646,19 @@ function folderName(folderPath) {
     return parts[parts.length - 1];
 }
 
-async function chooseFolder(wizard) {
+// On a server, Choose Folder… opens the browser's own folder chooser: the server's folder dialog
+// would open on nobody's screen (docs/ready-to-build/deployment-profiles.md §2).
+const FOLDER_CHOOSER_HTML = '<input type="file" class="wizard-folder-chooser" webkitdirectory hidden>';
+const COPYING_FOLDER_KEY = 'copyingChosenFolder';
+const COPYING_FOLDER_TEXT = 'Copying your folder…';
+// A vault's or a Markdown folder's hidden files and folders (.obsidian, .git): its import reads none.
+const HIDDEN_PATH_RE = /(^|\/)\./;
+
+async function chooseFolder(wizard, screen) {
+    if (!hasNativeFolderDialog(pageDeployment())) {
+        screen.querySelector('.wizard-folder-chooser').click();
+        return;
+    }
     const picked = await NotesAPI.pickImportFolder(wizard.choices.source);
     if (typeof picked.selected !== 'boolean' || typeof picked.folderPath !== 'string'
         || !Number.isInteger(picked.fileCount) || !Number.isInteger(picked.imageCount)) {
@@ -638,6 +676,57 @@ async function chooseFolder(wizard) {
         scan: null,
     });
     wizard.redrawScreen();
+}
+
+/** The folder chosen in the browser's folder chooser. Any folder goes as a folder dropped on the
+ * page does: its checklist first, then its ticked files copied. A vault or a Markdown folder is
+ * copied up at once, every file it reads, and the rest reads the copy as a folder chosen on this
+ * computer. */
+async function chooseFolderInBrowser(wizard, fileList) {
+    const folder = readChosenFolder(fileList);
+    if (folder === null) return;
+    // A folder chosen here replaces one chosen or dropped before, and its files copied so far.
+    await discardDroppedUpload(wizard);
+    if (wizard.choices.source === FILES_SOURCE) {
+        wizard.chooseMany({ ...droppedFolderChoices(holdDroppedFolder(folder), folder, ''), folderPath: '', scan: null });
+        wizard.redrawScreen();
+        return;
+    }
+    const run = wizard.openGeneration;
+    const started = await NotesAPI.startImportUpload();
+    if (typeof started.uploadId !== 'string' || typeof started.folderPath !== 'string') {
+        throw new Error('The import upload answered malformed');
+    }
+    // Closed meanwhile: its holding folder is not the walkthrough's yet, so it goes here.
+    if (!wizard.isCurrentOpen(run)) {
+        await NotesAPI.discardImportUpload(started.uploadId);
+        return;
+    }
+    // The walkthrough's from now on: closing it discards the holding folder (ImportWizard.onClose).
+    wizard.chooseMany({ uploadId: started.uploadId, folderPath: '', droppedFolderId: '', scan: null });
+    FloatingMessages.showProgress(COPYING_FOLDER_KEY, COPYING_FOLDER_TEXT);
+    const read = folder.files.filter(({ path }) => !HIDDEN_PATH_RE.test(path));
+    await copyChosenFiles(wizard, run, started.uploadId, read).finally(() => FloatingMessages.end(COPYING_FOLDER_KEY));
+    if (!wizard.isCurrentOpen(run) || wizard.choices.uploadId !== started.uploadId) return;
+    const counts = await NotesAPI.countImportUpload(started.uploadId, wizard.choices.source);
+    if (!Number.isInteger(counts.fileCount) || !Number.isInteger(counts.imageCount)) {
+        throw new Error('The import upload\'s counts answered malformed');
+    }
+    if (!wizard.isCurrentOpen(run) || wizard.choices.uploadId !== started.uploadId) return;
+    // The folder the notes go into starts as the vault's name (import-prefix-folder.md §2).
+    wizard.chooseMany({
+        folderPath: started.folderPath, folderName: folder.name, fileCount: counts.fileCount, imageCount: counts.imageCount,
+        prefixText: folder.name,
+    });
+    wizard.redrawScreen();
+}
+
+// One by one, until done or the walkthrough closes or moves to another folder.
+async function copyChosenFiles(wizard, run, uploadId, files) {
+    for (const { path, file } of files) {
+        if (!wizard.isCurrentOpen(run) || wizard.choices.uploadId !== uploadId) return;
+        await NotesAPI.uploadImportFile(uploadId, path, file);
+    }
 }
 
 // --- A browser's bookmarks export (docs/design/bookmark-import.md) ---------------
@@ -788,14 +877,13 @@ function wirePrefixField(screen, wizard) {
         wizard.choose('prefixText', input.value);
         void checkPrefix(screen, wizard);
     });
-    wirePrefixStatus(screen.querySelector('.wizard-prefix-status'), wizard);
     if (wizard.choices.prefixCheckedFor !== wizard.choices.prefixText) void checkPrefix(screen, wizard);
 }
 
 // What the typed name makes, as the server last said: the folder (cleaned as folder names
 // are), whether it exists, and what is wrong with the name; prefixCheckedFor is the text it
 // was said for, so an answer for older text is dropped.
-function prefixStatusHtml(choices) {
+export function prefixStatusHtml(choices) {
     if (choices.prefixText.trim() === '') {
         return '<p class="wizard-note">No folder: your folders stay at the top.</p>';
     }
@@ -804,9 +892,18 @@ function prefixStatusHtml(choices) {
     const folder = `<code>${escapeHtml(choices.prefixFolder)}</code>`;
     if (!choices.prefixExists) return `<p class="wizard-note">The notes go into ${folder}.</p>`;
     if (choices.source === BOOKMARKS_SOURCE) return bookmarksIntoExistingHtml(choices, folder);
-    return `
-        <p class="wizard-note">${folder} already exists.</p>
-        <label class="wizard-toggle"><input type="checkbox" data-wizard-add-existing${choices.addToExisting ? ' checked' : ''}> Add the notes to it</label>`;
+    return folderIntoExistingHtml(choices, folder);
+}
+
+// A vault or folder into a folder that exists: its notes go into it, beside what is there,
+// said in words (the maintainer, 2026-11-27: a box "Add the notes to it" said nothing of
+// what ticking it did). The same folder imported into it before: the Summary asks whether
+// to keep both or replace the old notes (import-export-launch.md §5, "Importing again").
+function folderIntoExistingHtml(choices, folder) {
+    if (choices.prefixImportedBefore === '') {
+        return `<p class="wizard-note">${folder} already exists: the notes go into it, beside what is there. Nothing in it is overwritten.</p>`;
+    }
+    return `<p class="wizard-note"><strong>${escapeHtml(choices.folderName)} was imported into ${folder} before</strong> (${escapeHtml(dayText(choices.prefixImportedBefore))}). The notes go into it again: the Summary asks whether to keep both or replace the old notes.</p>`;
 }
 
 // Bookmarks into a folder that exists: they go into it, beside what is there, and the ones an
@@ -830,10 +927,7 @@ function bookmarksIntoExistingHtml(choices, folder) {
 
 async function checkPrefix(screen, wizard) {
     const typed = wizard.choices.prefixText;
-    const answer = await NotesAPI.checkImportPrefixFolder(typed);
-    if (typeof answer.folder !== 'string' || typeof answer.exists !== 'boolean' || typeof answer.problem !== 'string') {
-        throw new Error('Import folder check answered malformed');
-    }
+    const answer = validatePrefixAnswer(await NotesAPI.checkImportPrefixFolder(typed, wizard.choices.folderName));
     // Typed on since: the answer is for older text.
     if (wizard.choices.prefixText !== typed) return;
     let alreadyThere = { bookmarksAlreadyThere: NONE, bookmarksImportedBefore: '' };
@@ -845,19 +939,21 @@ async function checkPrefix(screen, wizard) {
     }
     wizard.chooseMany({
         prefixCheckedFor: typed, prefixFolder: answer.folder, prefixExists: answer.exists, prefixProblem: answer.problem,
-        ...alreadyThere,
+        prefixImportedBefore: answer.importedBefore, ...alreadyThere,
     });
     const status = screen.querySelector('.wizard-prefix-status');
     if (status === null || !status.isConnected) return;
     status.innerHTML = prefixStatusHtml(wizard.choices);
-    wirePrefixStatus(status, wizard);
     // Next follows the answer (the wizard listens for input).
     screen.dispatchEvent(new Event('input'));
 }
 
-function wirePrefixStatus(status, wizard) {
-    const box = status.querySelector('[data-wizard-add-existing]');
-    if (box !== null) box.onchange = () => wizard.choose('addToExisting', box.checked);
+function validatePrefixAnswer(answer) {
+    if (typeof answer.folder !== 'string' || typeof answer.exists !== 'boolean' || typeof answer.problem !== 'string'
+        || typeof answer.importedBefore !== 'string') {
+        throw new Error('Import folder check answered malformed');
+    }
+    return answer;
 }
 
 // --- What comes in, for a folder of files (folder-import-and-file-previews.md §3) --------
@@ -926,14 +1022,14 @@ export async function droppedFilesChoices(files, intoFolder) {
     if (!Array.isArray(scan.groups) || !Number.isInteger(scan.freeBytes)) {
         throw new Error('Import folder scan answered malformed');
     }
-    let prefix = { prefixCheckedFor: null, prefixFolder: '', prefixExists: false, prefixProblem: '' };
+    let prefix = { prefixCheckedFor: null, prefixFolder: '', prefixExists: false, prefixProblem: '', prefixImportedBefore: '' };
     // The Folder screen, which checks the folder's name, isn't shown: checked here.
     if (intoFolder !== '') {
-        const answer = await NotesAPI.checkImportPrefixFolder(intoFolder);
-        if (typeof answer.folder !== 'string' || typeof answer.exists !== 'boolean' || typeof answer.problem !== 'string') {
-            throw new Error('Import folder check answered malformed');
-        }
-        prefix = { prefixCheckedFor: intoFolder, prefixFolder: answer.folder, prefixExists: answer.exists, prefixProblem: answer.problem };
+        const answer = validatePrefixAnswer(await NotesAPI.checkImportPrefixFolder(intoFolder, files[0].name));
+        prefix = {
+            prefixCheckedFor: intoFolder, prefixFolder: answer.folder, prefixExists: answer.exists, prefixProblem: answer.problem,
+            prefixImportedBefore: answer.importedBefore,
+        };
     }
     return {
         source: FILES_SOURCE, folderPath: started.folderPath, uploadId: started.uploadId, folderName: files[0].name,
@@ -943,6 +1039,8 @@ export async function droppedFilesChoices(files, intoFolder) {
 }
 
 export const MARKDOWN_STEP = 'markdown';
+const TEXT_STEP = 'text';
+const GRAPH_STEP = 'graph';
 const IMAGES_STEP = 'images';
 
 /** The screen a drop of files opens at: Markdown's when there is any, then images'. */
@@ -1116,11 +1214,11 @@ function markMixedKinds(screen) {
 // Write as come or go with the text ticked, which draws the screen again.
 function tickFile(screen, wizard, box) {
     const path = box.dataset.wizardFile;
-    const hadText = bringsInMarkdown(wizard.choices);
+    const hadText = tickedTextKind(wizard.choices);
     const exceptions = wizard.choices.fileExceptions.filter((flipped) => flipped !== path);
     const isAgainstKind = box.checked !== isTicked(wizard.choices, box.dataset.wizardFileKind);
     wizard.choose('fileExceptions', isAgainstKind ? [...exceptions, path] : exceptions);
-    if (bringsInMarkdown(wizard.choices) !== hadText) {
+    if (tickedTextKind(wizard.choices) !== hadText) {
         wizard.redrawScreen();
         return;
     }
@@ -1182,11 +1280,38 @@ function checklistProblem(choices) {
 // maintainer, 2026-11-01). Without them, a folder of files' text files come in whole.
 const MARKDOWN_FILE_RE = /\.(md|markdown)$/i;
 
+// What text a folder of files' ticked files bring: Markdown among it, .txt files alone, or none.
+const TICKED_MARKDOWN = 'markdown';
+const TICKED_TEXT_ALONE = 'text';
+const TICKED_NO_TEXT = 'none';
+
+function tickedTextKind(choices) {
+    if (choices.source !== FILES_SOURCE || choices.scan === null) return TICKED_NO_TEXT;
+    const text = tickedFiles(choices).filter(([groupKey]) => groupKey === TEXT_GROUP);
+    if (text.some(([, path]) => MARKDOWN_FILE_RE.test(path))) return TICKED_MARKDOWN;
+    return text.length > NONE ? TICKED_TEXT_ALONE : TICKED_NO_TEXT;
+}
+
 function bringsInMarkdown(choices) {
     if (choices.source === BOOKMARKS_SOURCE) return false;
     if (choices.source !== FILES_SOURCE) return true;
-    if (choices.scan === null) return false;
-    return tickedFiles(choices).some(([groupKey, path]) => groupKey === TEXT_GROUP && MARKDOWN_FILE_RE.test(path));
+    return tickedTextKind(choices) === TICKED_MARKDOWN;
+}
+
+// A Logseq graph's Markdown is its pages: asked about under its own screen and words
+// (docs/design/logseq-import.md).
+function bringsInGraph(choices) {
+    return choices.source === LOGSEQ_SOURCE;
+}
+
+function bringsInMarkdownFiles(choices) {
+    return bringsInMarkdown(choices) && !bringsInGraph(choices);
+}
+
+// A folder of files whose ticked text is .txt files alone: asked how to split and write them
+// too, under the screen's own title (decided 2026-11-29; files-shown-not-copied.md, check 27).
+function bringsInTextAlone(choices) {
+    return tickedTextKind(choices) === TICKED_TEXT_ALONE;
 }
 
 // The Images screen shows only when images compression shrinks come in: a folder of files'
@@ -1264,8 +1389,45 @@ function prefixProblem(choices) {
         }
         return '';
     }
-    if (choices.prefixExists && !choices.addToExisting) return 'That folder already exists: tick Add the notes to it, or choose another name.';
     return '';
+}
+
+// The screen that asks how text becomes notes, on a sample. Shown for Markdown, and, under its
+// own title, for a folder of files whose ticked text is .txt files alone (decided 2026-11-29).
+function textFilesStep(key, label, title, applies) {
+    return makeStep({
+            key, label, title,
+            intro: 'Shown on a sample: this is exactly how the notes will look in MetaList.',
+            nextLabel: NEXT, isAction: false, applies,
+            render: (choices) => `
+                <div class="wizard-split is-choices-wide">
+                    <div>${markdownChoicesHtml(choices)}</div>
+                    <div>
+                        <span class="wizard-caption">${sampleCaption(choices)}</span>
+                        ${sampleHtml(choices)}
+                    </div>
+                </div>`,
+            wire: NOTHING_TO_WIRE,
+            // The sample follows both choices in place: a split moves its notes, the format
+            // slides Markdown's marks in or out (CSS transitions on the sample's class).
+            onChoice: (screen, key, value, wizard) => {
+                // Notes or files changes what the screen asks: drawn again.
+                if (key === 'markdownAs') {
+                    wizard.redrawScreen();
+                    return;
+                }
+                markChosenCards(screen, key, value);
+                const sample = screen.querySelector('.wizard-write-sample');
+                if (key === 'split') {
+                    animateSample(sample.querySelector('.wizard-sample-tree'), value);
+                    return;
+                }
+                for (const content of CONTENTS) {
+                    sample.classList.toggle(`is-${content.value}`, content.value === value);
+                }
+            },
+            onNext: null, problems: null, missing: NOTHING_MISSING,
+        });
 }
 
 /**
@@ -1298,7 +1460,8 @@ export function importSteps({ withSourceStep, withSummaryAndRun }) {
                 let into = '';
                 if (hasFolder(choices)) {
                     // Chosen: drawn as a chosen card is, with its check (the maintainer, 2026-11-01).
-                    const where = choices.droppedFolderId === '' ? choices.folderPath : choices.folderName;
+                    // A folder copied up from the browser is known by its name, not the copy's path.
+                    const where = [choices.droppedFolderId, choices.uploadId].every((id) => id === '') ? choices.folderPath : choices.folderName;
                     chosen = `<div class="wizard-folder-chosen is-chosen" role="button" tabindex="0" title="${escapeHtml(where)}">
                         <span class="wizard-choice-check" aria-hidden="true">✓</span>
                         <span class="wizard-folder-name">${escapeHtml(choices.folderName)}</span>
@@ -1306,16 +1469,18 @@ export function importSteps({ withSourceStep, withSummaryAndRun }) {
                     into = `${prefixFieldHtml(choices)}${changedSinceFieldHtml(choices)}`;
                 }
                 return `<p class="wizard-intro">${escapeHtml(source.folderIntro)}</p>
-                    ${chosen}<button type="button" class="secondary-btn wizard-choose-folder" data-wizard-focus>Choose Folder…</button>${into}`;
+                    ${chosen}<button type="button" class="secondary-btn wizard-choose-folder" data-wizard-focus>Choose Folder…</button>${FOLDER_CHOOSER_HTML}${into}`;
             },
             wire: (screen, wizard) => {
-                screen.querySelector('.wizard-choose-folder').onclick = async () => chooseFolder(wizard);
+                screen.querySelector('.wizard-choose-folder').onclick = async () => chooseFolder(wizard, screen);
+                const chooser = screen.querySelector('.wizard-folder-chooser');
+                chooser.onchange = async () => chooseFolderInBrowser(wizard, chooser.files);
                 const card = screen.querySelector('.wizard-folder-chosen');
-                card.onclick = async () => chooseFolder(wizard);
+                card.onclick = async () => chooseFolder(wizard, screen);
                 card.onkeydown = (event) => {
                     if (event.key !== 'Enter' && event.key !== ' ') return;
                     event.preventDefault();
-                    void chooseFolder(wizard);
+                    void chooseFolder(wizard, screen);
                 };
                 wirePrefixField(screen, wizard);
                 wireChangedSinceField(screen, wizard);
@@ -1398,39 +1563,9 @@ export function importSteps({ withSourceStep, withSummaryAndRun }) {
             onChoice: null, onNext: null,
             problems: null, missing: (choices) => (isUploaded(choices) ? '' : 'Your files are still being copied.'),
         }),
-        makeStep({
-            key: MARKDOWN_STEP, label: 'Markdown', title: 'How should your Markdown files come in?',
-            intro: 'Shown on a sample: this is exactly how the notes will look in MetaList.',
-            nextLabel: NEXT, isAction: false, applies: bringsInMarkdown,
-            render: (choices) => `
-                <div class="wizard-split is-choices-wide">
-                    <div>${markdownChoicesHtml(choices)}</div>
-                    <div>
-                        <span class="wizard-caption">${turnsMarkdownIntoNotes(choices) ? 'A Markdown file\'s notes, while you edit them' : 'A Markdown file, as it will show'}</span>
-                        ${sampleHtml(choices)}
-                    </div>
-                </div>`,
-            wire: NOTHING_TO_WIRE,
-            // The sample follows both choices in place: a split moves its notes, the format
-            // slides Markdown's marks in or out (CSS transitions on the sample's class).
-            onChoice: (screen, key, value, wizard) => {
-                // Notes or files changes what the screen asks: drawn again.
-                if (key === 'markdownAs') {
-                    wizard.redrawScreen();
-                    return;
-                }
-                markChosenCards(screen, key, value);
-                const sample = screen.querySelector('.wizard-write-sample');
-                if (key === 'split') {
-                    animateSample(sample.querySelector('.wizard-sample-tree'), value);
-                    return;
-                }
-                for (const content of CONTENTS) {
-                    sample.classList.toggle(`is-${content.value}`, content.value === value);
-                }
-            },
-            onNext: null, problems: null, missing: NOTHING_MISSING,
-        }),
+        textFilesStep(MARKDOWN_STEP, 'Markdown', 'How should your Markdown files come in?', bringsInMarkdownFiles),
+        textFilesStep(GRAPH_STEP, 'Pages', 'How should your pages come in?', bringsInGraph),
+        textFilesStep(TEXT_STEP, 'Text', 'How should your text files come in?', bringsInTextAlone),
         makeStep({
             key: 'images', label: 'Images', title: 'Should images be compressed?',
             intro: '',
@@ -1481,8 +1616,9 @@ export function importChoices() {
         // estimate ({ request, estimate }, null until asked) for the choices it was asked for.
         imagesAs: IMAGES_ORIGINALS, imageLongestSide: FIRST_IMAGE_LONGEST_SIDE, imageCount: 0, imageEstimate: null,
         // The folder the notes go into, as typed (the vault's name once a folder is chosen), and
-        // what the server last said of it (prefixStatusHtml); adding to an existing one is ticked.
-        prefixText: '', prefixCheckedFor: null, prefixFolder: '', prefixExists: false, prefixProblem: '', addToExisting: true,
+        // what the server last said of it (prefixStatusHtml): an existing one is added to, and
+        // when this folder last came into it ('' for never).
+        prefixText: '', prefixCheckedFor: null, prefixFolder: '', prefixExists: false, prefixProblem: '', prefixImportedBefore: '',
         // A bookmarks export (bookmarks-file.js): its name, its text, its counts, and the
         // sentence saying it isn't one ('' when it is).
         bookmarksFileName: '', bookmarksText: '', bookmarkCount: 0, bookmarkFolderCount: 0, bookmarksProblem: '',

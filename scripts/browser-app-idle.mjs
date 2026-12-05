@@ -108,7 +108,10 @@ export async function installRequestMonitor(page) {
     const FRAMES_SAID = 8;
     const FRAMES_LOOKED_AT = 60;
     const SUITES_OWN = /pptr:|__puppeteer_evaluation_script__/;
-    const PLUMBING = /input-recorder\.js|at (requestTabState|send|callTabStateApiAt) /;
+    // fetch's own wrappers, MetaList's: the problem report's recorder, and the turning of a
+    // restarting vault's answer into a lost connection (restarting-answer.js, 2026-12-03).
+    const FETCH_WRAPPERS = /input-recorder\.js|restarting-answer\.js/;
+    const PLUMBING = /input-recorder\.js|restarting-answer\.js|at (requestTabState|send|callTabStateApiAt) /;
     let gate = null;
     const noteTabChange = (resource, options) => {
       const path = pathOf(resource);
@@ -129,10 +132,10 @@ export async function installRequestMonitor(page) {
       Error.stackTraceLimit = FRAMES_LOOKED_AT;
       const frames = new Error().stack.split('\n');
       Error.stackTraceLimit = framesKept;
-      // Frames nearer than MetaList's own sender are fetch itself and what stands in for it (the
-      // problem report's recorder, a suite holding an answer back): only what called the sender
+      // Frames nearer than MetaList's own sender are fetch itself and what stands in for it (its
+      // wrappers, FETCH_WRAPPERS; a suite holding an answer back): only what called the sender
       // says who asked.
-      const sender = frames.findIndex(line => line.includes('/static/') && !line.includes('input-recorder.js'));
+      const sender = frames.findIndex(line => line.includes('/static/') && !FETCH_WRAPPERS.test(line));
       if (sender < 0) return;
       const callers = frames.slice(sender);
       if (callers.some(line => SUITES_OWN.test(line))) return;

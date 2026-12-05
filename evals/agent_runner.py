@@ -35,7 +35,6 @@ from app.services.agent.openai_inference import OPENAI_API_BASE_URL
 from app.services.agent.prompt_settings import DEFAULT_AGENT_PROMPTS
 from app.services.agent.prompts import AGENT_LOOP_INSTRUCTIONS
 from app.services.agent.retrieval_settings import AgentRetrievalSettings
-from app.services.agent.retrieval_settings import DEFAULT_OPENAI_MAX_PAGE_APPROXIMATE_TOKENS
 from app.services.agent.runtime import AgentRuntime
 from app.services.agent.scope import AgentScopeDescriptor, FrozenScopedNote, FrozenScopedTreeNode
 from app.services.agent.scope import NoteText
@@ -125,7 +124,7 @@ def build_snapshot(case: AgentCase, *, session_key: str) -> ScopedSearchSnapshot
         note_records_at_send=MappingProxyType({}),
         disclosable_search_query=descriptor.search_query, date_filter=None, file_filter=None,
         selected_note=selected_note_context(case.selected_note),
-        preparation_ms=0.0, text_extraction=TextExtractionMeter.start(),)
+        preparation_ms=0.0, text_extraction=TextExtractionMeter.start(), warns_above_bytes=0)
 
 
 def _page_result(url: str) -> WebPageFetchResult:
@@ -175,9 +174,9 @@ class _RecordingTagging:
     def __init__(self) -> None:
         self.operations: list[dict[str, object]] = []
 
-    async def stream_generation(self, *, inference, run):
+    async def stream_generation(self, *, inference, run, focus):
         del inference, run
-        async for event in self._operation({"operation": "generate"}, "tag_scope_confirmation"):
+        async for event in self._operation({"operation": "generate", "focus": focus}, "tag_scope_confirmation"):
             yield event
 
     async def stream_review(self, *, action, scope, tag_filter):
@@ -192,10 +191,9 @@ class _RecordingTagging:
             choices = tuple(_ANSWERS[kind].values())
             question_id, answer = guard.question(choices)
             question = {"type": "bulk_question", "question_id": question_id, "kind": kind,
-                        "label": "Fixture tag operation", "items": []}
+                        "label": "Fixture tag operation", "items": [], "blocks_changes": False, "confirm_label": "Apply"}
             if kind == "tag_scope_confirmation":
-                question |= {"root_count": 1, "batch_count": 1, "prefix_root_count": 0,
-                             "chooses_focus": True, "focus": "existing"}
+                question |= {"root_count": 1, "batch_count": 1, "focus": "existing"}
             yield question
             choice = await answer
         details["answer"] = choice
@@ -339,7 +337,7 @@ async def run_trial(case: AgentCase, *, adapter, judge, model: str, thinking_lev
                     canonical_messages=[message.model_dump() for message in case.conversation],
                     prompts=DEFAULT_AGENT_PROMPTS, skills=DEFAULT_AGENT_SKILLS,
                     retrieval_settings=AgentRetrievalSettings(
-                        max_page_approximate_tokens=DEFAULT_OPENAI_MAX_PAGE_APPROXIMATE_TOKENS),
+                        max_page_approximate_tokens=case.view.read_budget_tokens),
                     web_settings=AgentWebSettings(mode=case.web.mode),
                     frozen_scope=snapshot, tagging_run=tagging,
                 ):

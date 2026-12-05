@@ -13,7 +13,20 @@ CAPTURE_BOUNDARIES = {
     # An Obsidian vault being imported is the user's files: unreadable settings or frontmatter
     # are reported, and the rest of the vault still comes in (PLAN.md).
     'app/services/obsidian_import/vault.py:_read_line_break_setting:settings_capture': ('JSONDecodeError',),
+    # A JSON note's text is the user's: what is not JSON, or is nested past the parser, draws as
+    # Invalid JSON with why (structured_note_renderers.py).
+    'app/services/structured_note_renderers.py:_pretty_print_json:parse_capture': ('JSONDecodeError', 'RecursionError'),
+    'app/services/structured_note_renderers.py:_pretty_print_json:layout_capture': ('RecursionError',),
     'app/services/obsidian_import/notes.py:_read_frontmatter:yaml_capture': ('YAMLError',),
+    # A key that is not the vault's cannot unwrap its data key: a wrong password, said plainly.
+    'app/services/auth_service.py:unwrap_dek_for_key:tag_capture': ('InvalidTag',),
+    # Python's in-memory TLS says "I have sent my message and need the answer" by raising: the
+    # key exchange check reads that first message (docs/ready-to-build/post-quantum-key-exchange.md).
+    'app/security/tls_key_exchange.py:_first_flight:want_read': ('SSLWantReadError',),
+    # A snapshot folder with no manifest: unfinished, or removed by the hosted service's uploader a moment ago.
+    'app/db/snapshot_area.py:_finished_snapshot_in:no_manifest': ('FileNotFoundError', 'NotADirectoryError'),
+    # An unfinished snapshot folder the uploader is removing at the same moment: already gone.
+    'app/db/snapshot_area.py:delete_unfinished_snapshot_folders:already_gone': ('FileNotFoundError',),
     # A PDF that can't be read keeps no searchable text; it matches by name only.
     'app/services/file_text_worker.py:read_pages:pdf_capture': ('PdfiumError', 'ValueError'),
     'app/services/file_text_worker.py:read_document:document_capture': ('UnreadableDocument',),
@@ -124,9 +137,9 @@ CAPTURE_BOUNDARIES = {
     # Parse external host, URL, IP or date input at the named boundary.
     'app/security/request_boundary.py:_parse_origin:parse_capture': ('ValueError',),
     # MetaList's own certificate or key that does not parse is replaced with a new pair.
-    'app/server_runtime.py:_default_tls_pair_replace_reason:certificate_capture': ('ValueError',),
+    'app/server_runtime.py:_load_own_pair:certificate_capture': ('ValueError',),
     # MetaList's own certificate or key that does not parse is replaced with a new pair.
-    'app/server_runtime.py:_default_tls_pair_replace_reason:key_capture': ('ValueError',),
+    'app/server_runtime.py:_load_own_pair:key_capture': ('ValueError',),
     # Parse external host, URL, IP or date input at the named boundary.
     'app/server_runtime.py:_detect_lan_ip:configured_ip_capture': ('ValueError',),
     # Parse external host, URL, IP or date input at the named boundary.
@@ -187,7 +200,7 @@ CAPTURE_BOUNDARIES = {
     # Handle expected external I/O, provider, image or LaTeX parsing failure.
     'app/services/namespace_switcher.py:_probe_namespace_status:decode_capture': ('UnicodeDecodeError', 'JSONDecodeError'),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.
-    'app/services/namespace_switcher.py:_probe_namespace_status:request_capture': ('OSError',),
+    'app/services/namespace_switcher.py:_probe_namespace_status:request_capture': ('OSError', 'HTTPException'),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.
     'app/services/namespace_switcher.py:_read_namespace_launch_log_tail:read_capture': ('OSError',),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.
@@ -209,6 +222,8 @@ CAPTURE_BOUNDARIES = {
     'main.py:_bind_https_proxy_server:bind_capture': ('OSError',),
     # A vault saved by a newer MetaList: its message for the person, not a traceback.
     'main.py:run_refusing_newer_vaults_plainly:needs_newer_capture': ('VaultNeedsNewerMetaList',),
+    # A hosted vault waiting for a confirmed snapshot before it upgrades: its message and its own status.
+    'main.py:run_refusing_newer_vaults_plainly:needs_snapshot_capture': ('UpgradeNeedsSnapshot',),
     'main.py:_is_process_running:kill_capture': ('ProcessLookupError', 'PermissionError'),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.
     'main.py:_send_signal_if_running:signal_capture': ('ProcessLookupError',),

@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "help-output-encryption-backups",
   "description": "Are my backups encrypted? What happens to an old backup when I add or change the namespace password?",
   "reviewed": true,
@@ -17,7 +17,8 @@
     "label": "All notes",
     "search_query": "",
     "sort_mode": "normal",
-    "notes": []
+    "notes": [],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

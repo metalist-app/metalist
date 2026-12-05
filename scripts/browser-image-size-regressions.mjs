@@ -36,7 +36,7 @@ export async function checkImageSizes(page) {
     for (const [width, height, name] of [[small, small, 'icon.png'], [large.width, large.height, 'photo.png']]) {
       const fileId = await picture(width, height, name);
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>![[${fileId}]]</p>`, 'imagesizetest');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>![[${fileId}]]</p>`, 'imagesizetest');
       made.push(note.id);
     }
     return made;

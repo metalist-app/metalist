@@ -64,7 +64,6 @@ const LABELS = {
     'form.cloud_ai_privacy': 'Cloud AI Privacy…',
     'form.proposals': 'Accept or Reject AI-Proposed Tags…',
     'action.remove_all_tag_suggestions_current_context': 'Reject All AI-Proposed Tags (Current Context)…',
-    'form.tagging_vocabulary': 'AI Tagging Vocabulary…',
     'action.fully_expand_all': 'Fully Expand All Notes (Current View)',
     'action.fully_collapse_all': 'Fully Collapse All Notes (Current View)',
     'action.expand_all': 'Expand All Root Notes (Current View)',
@@ -78,6 +77,7 @@ const LABELS = {
     'form.reminders': 'Open Reminders',
     'form.version_info': 'Version Info',
     'form.memory_usage': 'Memory Usage',
+    'form.storage': 'Storage…',
     'form.recent_messages': 'Recent Messages',
     'form.note_layout_appearance': 'Note Layout & Appearance…',
     'form.visual_cues': 'Visual Cues…',
@@ -91,6 +91,8 @@ const LABELS = {
     'form.delete_current_namespace': 'Delete Vault…',
     'action.create_backup': 'Back Up Now…',
     'pref.backup_reminder': 'Backup Reminder',
+    'action.download_own_copy': 'Download Your Own Copy…',
+    'pref.own_copy_reminder': 'Remind Me to Keep My Own Copy',
     'pref.trim_reminder': 'Trim Reminder',
     'pref.password_audit_reminder': 'Password Audit Reminder',
     'form.restore_backup': 'Restore from Backup…',
@@ -137,9 +139,9 @@ test('commands with a key show it', () => {
 });
 
 test('commands that cannot apply are hidden', () => {
-    const withPassword = { hasPassword: true, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false };
-    const withoutPassword = { hasPassword: false, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false };
-    const sorted = { hasPassword: false, isRootReorderLocked: true, hasFileFilter: false, hasProblemReports: false };
+    const withPassword = { hasPassword: true, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false, takesChanges: true };
+    const withoutPassword = { hasPassword: false, isRootReorderLocked: false, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false, takesChanges: true };
+    const sorted = { hasPassword: false, isRootReorderLocked: true, hasFileFilter: false, hasProblemReports: false, hasFolderBackups: true, hasServersOwnControls: true, canRemovePassword: true, hasStorageLimits: false, takesChanges: true };
     assert.equal(isCommandAvailable('form.add_password', withPassword), false);
     assert.equal(isCommandAvailable('form.add_password', withoutPassword), true);
     for (const id of ['form.change_password', 'form.remove_password']) {
@@ -160,6 +162,29 @@ test('commands that cannot apply are hidden', () => {
     assert.equal(isCommandAvailable('action.report_problem', withoutPassword), true);
     // The Obsidian import exists in production too (the maintainer, 2026-10-31).
     assert.equal(isCommandAvailable('form.import_wizard', withPassword), true);
+    // The hosted service backs up to no folder: its backup commands are left out (deployment-profiles.md §2).
+    for (const id of ['action.create_backup', 'pref.backup_reminder', 'form.restore_backup']) {
+        assert.equal(isCommandAvailable(id, withoutPassword), true);
+        assert.equal(isCommandAvailable(id, { ...withoutPassword, hasFolderBackups: false }), false);
+    }
+    // In their place there: the vault's own copy, downloaded through the browser, and its reminder (hosted-own-copy.md).
+    for (const id of ['action.download_own_copy', 'pref.own_copy_reminder']) {
+        assert.equal(isCommandAvailable(id, withPassword), false);
+        assert.equal(isCommandAvailable(id, { ...withPassword, hasFolderBackups: false }), true);
+    }
+    // Storage… is offered only where a vault has limits: on the hosted service.
+    assert.equal(isCommandAvailable('form.storage', withPassword), false);
+    assert.equal(isCommandAvailable('form.storage', { ...withPassword, hasStorageLimits: true }), true);
+    // A vault on the hosted service keeps its password: Remove Password is left out, Change stays.
+    assert.equal(isCommandAvailable('form.remove_password', { ...withPassword, canRemovePassword: false }), false);
+    assert.equal(isCommandAvailable('form.change_password', { ...withPassword, canRemovePassword: false }), true);
+    // The server is the operator's on the hosted service (deployment-profiles.md §4).
+    // A container there runs one vault, so the vault commands are left out with them.
+    for (const id of ['form.manage_namespace_ports', 'form.memory_usage', 'form.open_namespace', 'form.create_namespace',
+        'form.rename_current_namespace', 'form.delete_current_namespace']) {
+        assert.equal(isCommandAvailable(id, withoutPassword), true);
+        assert.equal(isCommandAvailable(id, { ...withoutPassword, hasServersOwnControls: false }), false);
+    }
 });
 
 test('every list the palette shows or activates comes from the available commands', async () => {

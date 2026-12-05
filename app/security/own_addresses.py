@@ -21,13 +21,24 @@ _ADDRESS_FAMILIES = frozenset({socket.AF_INET, socket.AF_INET6})
 _IPV6_ZONE_SEPARATOR = "%"
 
 
-def own_host_names() -> frozenset[str]:
-    """The computer's name as the system reports it, and its multicast DNS name."""
-    hostname = socket.gethostname().strip().casefold().rstrip(".")
+def _reported_host_name() -> str:
+    hostname = socket.gethostname().strip().rstrip(".")
     if hostname == "":
         raise RuntimeError("The computer reported an empty host name")
-    first_label = hostname.split(".")[0]
-    return frozenset({hostname, f"{first_label}{_MULTICAST_DNS_SUFFIX}"})
+    return hostname
+
+
+def multicast_dns_name() -> str:
+    """The name other devices on the local network open this computer at (Thomass-MacBook-Air.local),
+    in the case the system reports it. Unlike its address it stays the same on every network, and
+    MetaList's own certificate always names it (server_runtime._write_default_tls_pair)."""
+    first_label = _reported_host_name().split(".")[0]
+    return f"{first_label}{_MULTICAST_DNS_SUFFIX}"
+
+
+def own_host_names() -> frozenset[str]:
+    """The computer's name as the system reports it, and its multicast DNS name."""
+    return frozenset({_reported_host_name().casefold(), multicast_dns_name().casefold()})
 
 
 def own_ip_addresses() -> frozenset[str]:

@@ -30,7 +30,7 @@ async function createFixture(page) {
     // createNote(null, '') inserts at the top, so create bottom-up.
     for (const number of [4, 3, 2, 1]) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Click ${number}: a note to edit.</p>`, number === 4 ? `${tag} ${folder}` : tag);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Click ${number}: a note to edit.</p>`, number === 4 ? `${tag} ${folder}` : tag);
       ids[number] = note.id;
     }
     return ids;

@@ -26,6 +26,7 @@ from app.db.link_titles_sql import (
 )
 from app.db.session import begin_writer
 from app.security.encryption import decrypt, encrypt, get_encryption_service
+from app.services.fetch_pace import take_fetch_turn
 from app.services.exception_capture import CapturedExceptionContext
 from app.services.public_http import PinnedPublicHTTPTransport
 from app.services.public_http import PublicHttpTargetRejected
@@ -613,13 +614,20 @@ class LinkTitleFetcher:
     def submit(self, normalized_url: str, generation: int) -> None:
         if not isinstance(normalized_url, str) or normalized_url == "":
             raise TypeError("normalized_url must be a non-empty string")
-        _FETCHER_EXECUTOR.submit(_run_fetch_job, normalized_url, generation)
+        _FETCHER_EXECUTOR.submit(_run_in_its_turn, _run_fetch_job, normalized_url, generation)
 
     def submit_job(self, job: Callable[..., None], *args: object) -> None:
         """Run a lookup job on the title-lookup workers (manual retries)."""
         if not callable(job):
             raise TypeError("job must be callable")
-        _FETCHER_EXECUTOR.submit(job, *args)
+        _FETCHER_EXECUTOR.submit(_run_in_its_turn, job, *args)
+
+
+def _run_in_its_turn(job: Callable[..., None], *args: object) -> None:
+    """Every lookup of a title or an icon starts here, so the hosted service's pace counts them all."""
+    if not take_fetch_turn():
+        return
+    job(*args)
 
 
 _FETCHER_WORKER_COUNT = 3

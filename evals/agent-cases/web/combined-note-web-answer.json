@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "web-combined-note-web-answer",
   "description": "A final comparison combines selected-note and web evidence with both citation types.",
   "reviewed": true,
@@ -25,7 +25,8 @@
         "tags": "",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "available",

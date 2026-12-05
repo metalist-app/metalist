@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "help-menu-action-reset_updated_at_to_created_at",
   "description": "Open the Repair: reset updated time to created time (current view) menu item. Do not apply, submit, or run its operation.",
   "reviewed": true,
@@ -17,7 +17,8 @@
     "label": "All notes",
     "search_query": "",
     "sort_mode": "normal",
-    "notes": []
+    "notes": [],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

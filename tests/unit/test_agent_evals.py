@@ -21,7 +21,7 @@ AGENT_CASES = sorted((ROOT / "evals/agent-cases").rglob("*.json"))
 
 def _case(**overrides) -> AgentCase:
     case = {
-        "schema_version": 3, "id": "fixture-case", "description": "Fixture", "reviewed": True,
+        "schema_version": 4, "id": "fixture-case", "description": "Fixture", "reviewed": True,
         "model": "gpt-5.6-luna", "thinking_level": "low",
         "conversation": [{"role": "user", "content": "Open the AI settings"}],
         "earlier_actions": [],
@@ -29,7 +29,8 @@ def _case(**overrides) -> AgentCase:
                  "notes": [{"note_id": "root", "parent_id": "", "content_text": "Garden plan", "tags": "garden",
                             "proposed_tags": "seedling"},
                            {"note_id": "child", "parent_id": "root", "content_text": "Tomatoes", "tags": "",
-                            "proposed_tags": ""}]},
+                            "proposed_tags": ""}],
+                 "read_budget_tokens": 500_000},
         "selected_note": {"status": "none", "note_id": "", "content_text": "", "tags": ""},
         "web": {"mode": "none", "pages": [], "retained_urls": []},
         "answer_questions": "no",

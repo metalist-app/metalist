@@ -17,15 +17,38 @@ does not appear on another computer at all.
 Back Up Now… is an operation, not merely opening a dialog. It can prompt for
 backup folder/settings and creates one versioned .tar.gz archive per vault
 containing its notes database and its files (the file catalog and every stored file) when present. The result
-shows one row per vault. The help action cannot invoke backup creation.
+shows one row per vault. A vault whose stored file is gone (lost from disk) is
+still backed up, without that file: the result says "<vault> is missing 1 file.
+This backup was made without it.", and the backup before an update says the same
+and the update goes on. The help action cannot invoke backup creation.
 Backup reminder (menu: Off, Daily, Weekly, Every 2 weeks, Monthly; Weekly by
 default) floats a card when this vault's newest backup is older than that;
 its Back Up Now opens Backup Settings and × hides it for a day.
+On the hosted service (MetaList run for you) there is no backup folder: the
+service keeps hourly snapshots, and Download Your Own Copy… saves the whole
+vault (every note and file) as one encrypted backup file through the browser,
+after a dialog that says its size. That file opens only with the vault's
+password, with Restore from Backup… in the free MetaList on your own computer.
+Remind Me to Keep My Own Copy (Off by default) floats a card with Download a
+copy when the last downloaded copy is older than the chosen interval.
+When a hosted account's subscription or trial has ended, its vault is
+read-only: everything can be read, searched, exported and downloaded as your
+own copy, and the password can be changed, but nothing can be edited, added,
+imported or deleted until the person subscribes (the Subscribe button on the
+"This vault is read-only." card). Reminders and tag relationships can still be
+looked at, not changed, and no reminder fires. Nothing is deleted meanwhile.
+After subscribing, an open page asks for the password once the vault has
+restarted and then takes edits again, without a reload.
 Restore from Backup… opens a picker for configured-folder snapshots. The user
 chooses and confirms a restore; success is confirmed with OK before reloading.
 Choose File… under its list restores a backup kept anywhere on this computer
 (Downloads, a USB stick): the file joins the list on top, chosen; the backup
 folder setting stays as it is. The file must keep the name MetaList gave it.
+A copy that lacks files (a backup made after the vault lost a stored file, or a
+hosted vault's own copy after the service lost one) says so before the restore starts: "This copy is missing 1 file."
+Going on restores everything else; a note that showed a lost file shows
+"Missing reference" where it was. The lost file cannot be brought back from
+that copy.
 Opening this picker neither restores data nor changes backups. Existing backup
 files are immutable recovery artifacts: no rewriting/repackaging/migration of
 historical backups, including after password or schema changes. Restore installs
@@ -57,6 +80,10 @@ When @password or @username notes would show, an Include Unredacted Passwords
 (Usernames, or Usernames and Passwords) checkbox appears (unchecked: shown as
 ••••••••; checked: readable, and the file or print is not encrypted).
 Exported files copy usernames, included passwords and copyable values on click.
+In an exported file a link to a note that is in the file goes to that note when pressed, opening the notes it sits in; a link to a note outside the file stays text.
+With files that are not pictures in what is exported, the Export dialog has Include N Files (size), ticked: the files go inside the HTML page, and pressing a file's card in the exported page saves it. Unticked, the cards show the files' names only. Pictures are in the page either way; a print carries no files.
+When a note going out has a tag of its own, the Export and Print dialogs have Include Tags, ticked: each note's own tags, with their values, follow its first line in small muted text (after the block, when a note opens with code, a table or an embed). Inherited tags and @ tags are not shown. Unticked, no tags are in the page.
+When a note going out links to a note that is not in the export, the Export dialog has Include N Referenced Notes, unticked. Ticked, those notes are added at the end of the page under a rule and a Referenced Notes: heading, each with the notes under it, and the links go to them; their own links to yet other notes stay text. Ticking it also updates the file, password and tag boxes below it to count the linked notes. A print has no such box.
 Attach File… stores an attachment in the vault's files folder, one file per attachment. A file can be any size, as long as it fits on the disk with some room to spare. Over 100 MiB a file can't be previewed, read for search or inlined in an export; it is still kept, downloaded and found by its name.
 Trim Unused Files… removes unused attachments and is not an opening action.
 The agent can explain these operations but cannot execute them through help.

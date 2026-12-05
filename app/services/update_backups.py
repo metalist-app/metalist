@@ -30,7 +30,7 @@ def backup_all_namespaces_for_update(*, namespaces_directory: Path) -> tuple[Pat
     archive as any other backup (notes, file catalog and every blob it names)."""
     # Here, not at the top: the backup service reads app.config, which fixes the vault (as in
     # main.py's trim-safety-backups). By now the command has chosen to update, not to serve.
-    from app.services.backup_service import create_verified_backup_for_update
+    from app.services.backup_service import create_verified_backup_for_update, lost_file_count_of_backup
     if not isinstance(namespaces_directory, Path):
         raise TypeError("namespaces_directory must be a Path")
     databases = namespace_database_paths(namespaces_directory.resolve())
@@ -40,4 +40,12 @@ def backup_all_namespaces_for_update(*, namespaces_directory: Path) -> tuple[Pat
         archive = create_verified_backup_for_update(database)
         archives.append(archive)
         print(f"Verified backup: {archive}", flush=True)
+        # A file lost from the vault does not stop the update (the maintainer's company, 2026-12-03).
+        lost_file_count = lost_file_count_of_backup(archive)
+        if lost_file_count > 0:
+            print(
+                f"Vault {database.parent.name} is missing {lost_file_count} file(s): they were gone before "
+                "this backup was made, so it lacks them too.",
+                flush=True,
+            )
     return tuple(archives)

@@ -40,7 +40,7 @@ async function seedNotes(page) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const make = async html => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, '');
       return note.id;
     };
     const open = await make(`<p>${url}</p><p>open note</p>`);

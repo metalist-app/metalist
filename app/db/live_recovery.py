@@ -6,6 +6,7 @@ marker means startup restores the entire original set, including absent files.
 """
 
 from app.db.blob_store import resolve_file_catalog_path, resolve_legacy_file_database_path
+from app.db.vault_claim import require_claim_held
 from app.utils.byte_sizes import MIB
 from contextlib import contextmanager
 import hashlib
@@ -168,6 +169,8 @@ class LiveDatabaseRecovery:
         self._finished = False
 
     def begin(self) -> None:
+        # A replaced process never copies the vault for a journal the new one would restore.
+        require_claim_held(self.database_path.parent)
         _lock.acquire()
         # lint: allow-PY001 rationale="release the transaction lock before propagating snapshot I/O failure"
         try:

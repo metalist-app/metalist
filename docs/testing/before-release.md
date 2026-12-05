@@ -1,0 +1,350 @@
+# To try before the next release
+
+The maintainer tries behind-the-scenes work in one pass before a release rather than after
+each change (agreed 2026-11-28). Every such change adds what to try here; the list empties
+when the release ships. Automated tests already cover each item. This list is for the real
+install: the user's own vault, a real Wi-Fi drop, a real update.
+
+## Saves that survive a bad connection (steps 1 and 2, checkpoint 6777a905)
+
+`docs/ui/state-handling.md`, "A lost connection or a server restart".
+
+1. **A drop while typing:**
+   1. Open a note and type a few words.
+   2. Turn Wi-Fi off, or quit MetaList.
+   3. Type a few more words.
+
+   Expected: the note stays open, typing goes on, the amber "Not saved, reconnecting…" card shows, and Escape leaves you in the note.
+2. **The reconnect:** turn Wi-Fi back on, or start MetaList.
+
+   Expected: "Reconnected" shows, the note is still open with the caret where it was, and a second tab shows every word.
+3. **A restart with a password:** do the same with a vault that has a password, restarting MetaList while typing.
+
+   Expected: the login screen comes over the page; after logging in, the page is as it was and the text is saved.
+4. **A Lock still locks:** Lock from another tab or device while a note is open here.
+
+   Expected: this tab goes to Session locked, as before.
+5. **An update:** update MetaList while a note is open with unsaved typing.
+
+   Expected: as in 2 (or 3 with a password).
+
+## Change IDs (step 3, database version 22)
+
+1. **The upgrade:** start the new MetaList on a real vault on a Mac and on Windows, with and without a password.
+
+   Expected: it opens as usual, and the startup audit passes (database version 22).
+2. **A shaky connection:** on a phone or laptop with a weak signal, add, move and delete notes.
+
+   Expected: each change happens once. No note is doubled, and none goes missing.
+
+## Revisions (step 4, database version 23)
+
+1. **Two devices:**
+   1. Open a note on the laptop and type.
+   2. Close the laptop's lid for more than 3 minutes, so its edit lock lapses.
+   3. Edit the same note on the phone, and leave it.
+   4. Open the laptop.
+
+   Expected: the laptop's typing isn't saved over the phone's. The laptop shows "Not saved: changed elsewhere" with Copy, and the note shows the phone's text.
+2. **Everyday editing:** type, autosave, add tags, rename a tag, undo, and edit in a floating window and on the phone.
+
+   Expected: nothing ever shows "Not saved: changed elsewhere".
+
+## "Saving…" (step 5)
+
+1. **A slow connection** (a hosted MetaList over a weak signal): type and leave a note.
+
+   Expected: "Saving…" shows only when a save takes more than a second. On a fast connection it never shows.
+
+## One undo step per editing pass (step 6)
+
+1. **A long edit:** type in a note for a minute, pausing past 10 s a few times so it autosaves, switch to another app and back, then press Escape and ⌘Z.
+
+   Expected: one ⌘Z takes back the whole pass.
+
+## Phone, step 1: tap to edit, ☰ on the note
+
+1. **On a real iPhone, from the home screen:**
+   1. Tap a note: it opens for editing where you tapped, with its tags under it, and the keyboard doesn't push the note out of sight.
+   2. Type, tap another note, then tap below the notes.
+
+   Expected: the typing is saved each time.
+2. **☰ while editing:** add a child, move the note up, delete a note (with references: the warning shows).
+3. **A link in a note:** tapping it opens it; tapping beside it edits the note.
+
+## Phone, step 2: ＋
+
+1. **In a search** (say `journal`): tap ＋.
+
+   Expected: a blank note at the top, ready to type in, tagged `journal`. It shows in the desktop's `journal` search.
+2. **While editing a note:** tap ＋.
+
+   Expected: that note is saved, and a new one opens at the top.
+
+## Phone, step 3: the search bar
+
+1. **Tags as text:** on an iPhone, type a search of two tags, then tap one.
+
+   Expected: the whole tag is selected, and delete removes it. The same happens in a note's tag bar.
+2. **Search contexts:** tap the icon left of the search, pick another context, and check the desktop.
+
+   Expected: the desktop's own context doesn't change.
+
+## Phone, step 4: the bar and the screens
+
+1. **On an iPhone:** tap folders, then ▶; tap AI, then ◀; swipe both ways; tap a folder. Pinch to zoom in, then drag sideways: the page moves under the finger and the screen does not switch; pinch back out and swipe: it switches.
+
+   Expected: each slide is smooth and goes the way the screens sit, and the notes come back where they were.
+2. **Reduce Motion on** (Settings → Accessibility → Motion).
+
+   Expected: the switches are instant.
+3. **While editing:** tap folders.
+
+   Expected: the note is saved and you leave it.
+4. **Swiping on a wide table or code block:**
+
+   Expected: it scrolls the table and doesn't switch screens.
+
+## Phone, steps 5–7: answers, passwords, photos
+
+1. **AI answers:** on an iPhone, tap an answer, then Save as Note.
+
+   Expected: the note is at the top with your search's tags and `@ai`. Copy Response pastes into another app.
+2. **Passwords:** tap the dots, then paste in another app.
+
+   Expected: the password pastes. The eye shows the password until your next tap.
+3. **Photos:** while editing, ☰ → Attach File… → Take Photo.
+
+   Expected: the photo shows in the note.
+
+## Dates follow your time zone
+
+1. **Another zone:** set the computer (or phone) to a zone where it is already tomorrow or still yesterday, such as Pacific/Kiritimati or Pacific/Honolulu, and reload MetaList.
+
+   Expected: Today, the date ranges and the day groups follow the new clock: a note added now is under Today.
+2. **Export:** export the notes.
+
+   Expected: the file's name and the time inside it are the new clock's.
+
+## Tags written in an Obsidian note (2026-12-02)
+
+1. **A vault with `#tags` in its text:** Import… → Obsidian vault, choose a vault whose notes say tags in their text (`Talked about the #budget`), split at paragraphs, import. Search for one of those tags.
+
+   Expected: the search finds the paragraph that says the tag (the whole file's note when the file was kept whole), and its text still says `#budget`. A `#` in code, in a link or in a heading's marks made no tag. Exported as Markdown with tags shown, that paragraph says `#budget` once.
+
+## Logseq import
+
+1. **A real graph:** Import… → Logseq graph, choose a Logseq graph's folder, Write as Rich text, import. The third step is named Pages and asks "How should your pages come in?", with Write as alone.
+
+   Expected: each page and journal day is a note with its blocks nested under it; links, block references and embeds lead to their notes; images show; folded blocks are folded; tags and properties are on their notes; `TODO` blocks are `@todo` tasks and `DONE` blocks `@done`. Nothing from the graph's `logseq/` folder comes in.
+
+## Tag rules in a Markdown export
+
+1. **A tag with a rule:** with a rule such as `jogging => exercise`, export a note tagged `jogging` as Markdown, tags on.
+
+   Expected: the file ends with "MetaList tag rules" and that rule; rules about tags the note doesn't have aren't there; the Done screen says "and 1 tag rule".
+
+## Files in an HTML export
+
+1. **A note with a PDF:** note menu → Export ▸ Note as HTML…; the dialog says `Include 1 File` with its size, ticked. Export, open the file in a browser, press the PDF's card.
+
+   Expected: the browser saves the PDF under its own name, and it opens. Exported again with the box unticked, the card only names the file.
+2. **A note with a diagram** (one MetaList has drawn): Export ▸ Note as HTML…; the dialog says `Include 1 File`. Export, open the file, rest the pointer on the diagram's picture, then press it.
+
+   Expected: the tooltip says `Save <name>.excalidraw`, and pressing saves the scene file, which opens in Excalidraw. Unticked, the picture is there and nothing is saved by pressing it.
+
+## A large drawing saves (2026-12-02)
+
+1. **A drawing with a photo in it:** add a drawing to a note, paste or drop a photo of a few megabytes into it, wait for `Saved`, press Done, then reload the page.
+
+   Expected: the note shows the drawing with the photo, and opening it again shows the same. (The save is read into memory with no temporary file, `docs/BUGS.md`; the automatic tests hold that part.)
+
+## Convert to Note
+
+1. **A text file among other text:** make a note with a line of text, drop a `.txt` file into it as a File, add another line, leave edit mode. Right-click the card's name → Convert to Note.
+
+   Expected: the menu starts with Rename File… and Convert to Note; the file's text stands where the card was, between the two lines; the note's tags are unchanged. Undo puts the card back.
+2. **A Markdown file alone in its note:** drop a `.md` file on the list as a File, click Open on its card, then Convert to Note in the viewer.
+
+   Expected: the viewer closes and the note shows the file drawn as Markdown, tagged `@markdown`. Undo puts the card back and removes the tag.
+3. **Any other file's card** (a PDF, a `.csv`): right-click it.
+
+   Expected: Rename File… and no Convert to Note.
+
+## Links in an HTML export
+
+1. **A link inside the export:** export as HTML a note whose child links to another of its children, one far down and inside a collapsed note. Open the file and press the link.
+
+   Expected: the collapsed note opens and the linked note comes into sight. A link to a note that was not exported is plain text.
+
+## Tags and linked notes in an HTML export (2026-12-03)
+
+1. **A tagged note that links out:** tag a note `travel jogging:miles=3`, give it a second line and a child with no tag, and write in it a link to a root note elsewhere (tagged `lodging`, with a child). Note menu → Export ▸ Note as HTML….
+
+   Expected: the dialog has `Include 1 Referenced Note` (unticked) and `Include Tags` (ticked). Exported as offered and opened in a browser: `travel jogging:miles=3` follows the note's first line in small grey text, the child shows no tag, and the link is plain text.
+2. **The same, with the linked note:** export again with `Include 1 Referenced Note` ticked and open the file.
+
+   Expected: under a rule and a `Referenced Notes:` heading at the end, the linked note with `lodging` after its first line and its child under it; pressing the link in the first note brings it into sight.
+3. **Print ▸ Note…** on the same note.
+
+   Expected: `Include Tags` (ticked) and no linked notes box; the printed page shows the tags, and none when the box is unticked.
+
+## A replaced hosted process stops writing (2026-12-03; tried in a hosted throwaway)
+
+1. **With the hosted service's control plane:** start a vault, then start its replacement the way the control plane does (it writes the next number into `.claim-generation`), and make a change in a page still open on the old process.
+
+   Expected: the old process logs `vault.claim_lost` and exits 5, the control plane doesn't restart it, the change reaches the new process, and nothing the old process didn't commit before is in the vault.
+
+## Post-quantum key exchange (2026-12-03)
+
+1. **An install that can't:** on a Python with OpenSSL older than 3.5 (the python.org 3.11 or 3.12 installers), start MetaList with a vault shared on the network.
+
+   Expected: at start, one line saying connections from other computers aren't protected against a future quantum computer, naming the OpenSSL version and ending with `uv tool install --managed-python metalist`. Version Info shows `OpenSSL` and `Post-quantum key exchange: No. To fix it, …`. AI Agent Settings, Keys, says "Sent without post-quantum key exchange on this install." A vault that isn't shared prints no line.
+2. **The fix:** `uv tool install --managed-python metalist --force`, then start it again.
+
+   Expected: no startup line; Version Info says `Yes`; no line in AI Agent Settings.
+
+## A phone trusts MetaList once (2026-12-03)
+1. Start MetaList with a vault shared. The start says it made MetaList's root certificate.
+2. On an iPhone on the same Wi-Fi, open `http://<computer>.local:<the vault's HTTP port>/metalist-root.cer` in Safari: it offers a configuration profile. Install it (Settings → General → VPN & Device Management) and turn on "MetaList on <computer>" in Settings → General → About → Certificate Trust Settings.
+3. Open `https://<computer>.local:<HTTPS port>`: no warning. The number address works too.
+4. Restart the vaults on another network, or after a new address from the router: still no warning, and nothing installed again.
+
+## The step between levels on a phone (2026-12-04, fixed the same day)
+On an iPhone, in a note nested five or six levels deep (a journal):
+1. Each level sits 12px right of its parent, and the deepest one's text is still readable, not a few letters wide.
+2. Pinch and spread two fingers on the notes: Safari zooms the page; the step between levels never changes.
+3. On a phone that had pinched the levels flush left before: open MetaList; every level is 12px right of its parent again.
+
+## The hosted profile (before the hosted service launches, not for a personal release)
+
+1. **A hosted vault in a browser:** start one from an empty folder: first `mkdir -p <folder>/namespaces/default && echo 1 > <folder>/namespaces/default/.claim-generation` (the control plane's claim file), then `METALIST_DEPLOYMENT=hosted METALIST_NOTE_LIMIT=10 METALIST_FILE_BYTES_LIMIT=1048576 METALIST_DATA_DIRECTORY=<folder> METALIST_SNAPSHOT_DIR=<another folder that exists> METALIST_VAULT_ACCESS=full METALIST_ACCOUNT_URL=https://example.com/account METALIST_CLAIM_GENERATION=1 metalist --vault default --port <port>`, and open it. (Without the two limits, the snapshot folder, `METALIST_VAULT_ACCESS`, `METALIST_ACCOUNT_URL` or `METALIST_CLAIM_GENERATION` it must refuse to start and say which is missing; without the claim file, or with it naming another number, it exits 5 and creates nothing.)
+
+   Expected: no notes, only the MetaList logo with "Create your vault's password…", New password, Confirm password and Create Password. Two different passwords, or a weak one, are refused under the button. A good one opens the empty vault at once, signed in.
+2. **Then on that vault:** Log Out…, sign in, Change Password….
+
+   Expected: each works; in the browser's network panel the requests go to `/login/key` and `/password/…/key` and hold long hexadecimal values, never the password. A weak new password is refused by the page.
+3. **On a real phone:** sign in to that vault.
+
+   Expected: the wait after pressing Log In is short enough to live with (it is the key being derived on the phone). Not measured yet.
+4. **Remove Password and the vault commands on that vault:** open the command palette (≡) and type "password", then "vault".
+
+   Expected: Remove Password… is not offered and Change Password… is; no Open/Switch Vault…, Create Vault…, Rename Current Vault…, Delete Vault… or Manage Vault Ports….
+4a. **The idle timeout on that vault** (2026-12-02): open Session Idle Timeout… from the command palette.
+
+   Expected: it shows 1440 minutes, not disabled. Turned off and saved, it stays off after the server restarts. On MetaList on your own computer a new vault shows it disabled.
+5. **The limits on that vault** (10 notes, 1 MB of files): add notes until there are 8, reload; add two more, reload; press Enter for an eleventh; drop a file over 1 MB; open Storage… from the menu.
+
+   Expected: at 8 notes a card says 80% of the room for notes is used, with a Storage… button, and it doesn't show again on the next reload; at 10 a card says 95%; the eleventh note and the large file are each refused in a calm card that says how much was needed and how much room is left; Storage… shows "10 of 10 notes" and the files figure. Deleting a note, editing and Undo all still work. Replace Password in Password Audit still works at 10 of 10 notes, and leaves 11.
+6. **The encrypted hop** (a certificate and `--https-port` added to the start, with `METALIST_SSL_CERTFILE`, `METALIST_SSL_KEYFILE` and `METALIST_FORWARDED_ALLOW_IPS=<the proxy's range>`): ask `/api2/health` over plain HTTP at the machine's network address, then over HTTPS; send six wrong sign-ins through the HTTPS port with `X-Forwarded-For: 203.0.113.9`, then one with `203.0.113.10`.
+
+   Expected: plain HTTP answers on `127.0.0.1` only; HTTPS answers; the sixth sign-in for `.9` says too many attempts, and the one for `.10` is only told its password is wrong.
+7. **Many links at once on that vault:** paste a note with about 100 different web addresses.
+
+   Expected: the first 60 or so get their titles and icons within the first minute, and the rest follow in the next; nothing is lost.
+8. **A database upgrade on hosted** (when the release raises the database version): stop a hosted vault made by the release before, start it with this release and no `METALIST_UPGRADE_SNAPSHOT_CONFIRMED`, then with `METALIST_UPGRADE_SNAPSHOT_CONFIRMED=<the vault's database version, which the first start says>`, and sign in.
+
+   Expected: the first start stops with exit status 4 and one line saying the vault's database version and the variable it needs, and the vault's database file is unchanged; the second starts, the sign-in opens the vault, and the vault's folder has no `backups` folder.
+
+9. **Snapshots on that vault** (2026-12-02; tried in a throwaway vault, not in a container): with the vault running, make an empty file `.request-try-1` in the snapshot folder and wait 30 seconds; stop the server with its stop signal (Ctrl-C, or `kill <pid>`); start it again; kill it (`kill -9 <pid>`); start it again.
+
+   Expected: a folder appears for the request, holding the two databases and a `manifest.json` whose `reason` is `on_request` and `request` is `try-1`; the stop adds one whose reason is `graceful_stop`; the start after it adds none; the start after the kill adds one whose reason is `after_abrupt_stop`. `/api2/health` says `"hourly_snapshots": "running"`. No finished snapshot is ever changed or removed by MetaList.
+
+   Then, with the server stopped: in the snapshot folder make a folder named like the others (for example `20260101T000000Z-00000000`) holding any file and no `manifest.json`, and a folder `kept` holding any file; start the server.
+
+   Expected: the first folder is gone and the log says `snapshot.unfinished_deleted count=1`; `kept` and every finished snapshot are as they were.
+9a. **Your own copy on that vault** (2026-12-03; tried in a throwaway vault with the link fetched directly, not saved by a browser): attach a few files to notes; open the menu and choose Download Your Own Copy…; press Download. Then on a MetaList on your own computer: Restore from Backup…, Choose File…, that file.
+
+   Expected: the dialog says about how large the copy is and that it opens only with your password; the browser saves `<vault>-<time>.metalist-backup.tar.gz`, about that size. After the restore the vault asks for the hosted vault's password, and every note and file is there. The hosted vault's folder has no `own-copy-work` folder left, and nothing new is in the snapshot folder. The archive's last member is `manifest.json` (`tar -tzf <file> | tail -1`), and the download starts at once however large the files are.
+
+   Then in the hosted vault's menu set Remind Me to Keep My Own Copy to Daily on a vault that never downloaded one, and hover over that row.
+
+   Expected: a tooltip explains it; a card at the bottom right says "You haven't downloaded your own copy of this vault yet." with Download a copy and ×. Download a copy opens the same dialog; once the download starts the card goes, and it stays away after a reload. A download cancelled in the browser partway through does not count: after a reload the card is back.
+9b. **That vault read-only** (2026-12-03; tried in a throwaway vault in the built-in browser, not on a real phone): stop it and start it again with `METALIST_VAULT_ACCESS=read-only`. Sign in. Click in a note's text; press Enter; drag a note; drop a file on the page; right-click a note; open the menu; fold and unfold a note; search; press Subscribe, then Download Your Own Copy… on the card; press ×, then click in a note's text. Then stop it and start it with `METALIST_VAULT_ACCESS=full`.
+
+   Expected: a card at the bottom right, on one line, says "This vault is read-only." with Subscribe, Download Your Own Copy… and ×. No editor opens, no note is added, the note doesn't move and the file isn't taken. The note's menu has Copy Note, Focus, Export, Print and the timestamps, and nothing that changes it; the menu has no Import…, Attach File…, Insert …, Trim Unused Files… or Delete Notes…. Open Reminders shows the list of reminders with its search and filter, with no form and no buttons on a row; Edit Tag Relationships… shows the tags and their rules with nothing to add, edit or remove. No reminder card shows, and no notice offers Trim Unused Files…. Folding and search work. Subscribe opens the account address in a new tab; Download Your Own Copy… opens its dialog and the download works. × hides the card, and the click in a note's text brings it back. Back on `full`, the card is gone, every note is as it was, and a note can be edited. At phone width the card fits the screen and the ＋ is dimmed.
+9b2. **That vault restarted with the other access while its page stays open** (2026-12-03; tried in a throwaway vault in the built-in browser, the vault restarted by hand; not through a real Subscribe, and not on a real phone). With the vault on `full`, a reminder due and a note open for editing with a few words typed: stop the vault, start it with `METALIST_VAULT_ACCESS=read-only`, and type the password on the login screen that comes over the page. Then, without reloading: stop it, start it with `METALIST_VAULT_ACCESS=full`, type the password, and edit a note.
+
+   Expected, read-only: the note leaves edit mode and shows as last saved; a lasting card says "Not saved: this vault is read-only" with Copy, which copies the words typed; the read-only card shows; the reminder's card and any trim notice are gone; no red error covers the login screen. Expected, back on `full`: the read-only card goes as soon as the login screen shows; after the password the reminder's card is back, and the edit is saved (it is still there after a reload).
+9c. **A closed account's copy** (2026-12-03; tried with the files copied by hand, not from the service's storage): stop that vault (it leaves a snapshot in the snapshot folder), then run `metalist-pack-snapshot --snapshot <the snapshot's folder> --stored-files <the vault's folder> --name`, and the same without `--name`, sending its output to a file of that name. Restore that file on a MetaList on your own computer (Restore from Backup…, Choose File…).
+
+   Expected: the name is `<vault>-<date>-<time>-000000.metalist-backup.tar.gz`; the command ends with status 0 and leaves both folders as they were; the restored vault asks for the hosted vault's password and has every note and file. With a stored file moved out of the vault's folder first, it ends with status 3, says how many files are not there, and writes nothing.
+
+9e. **A backup of a vault that lost a file** (2026-12-03; checked by unit tests only): in a throwaway personal vault, attach a picture to a note, quit MetaList, delete the newest `.mlb` from the vault's `files/blobs/` folder, start it and choose Back Up Now….
+
+   Expected: the backup is made; under the result's table, "<vault> is missing 1 file. This backup was made without it." Restoring that backup first says "This copy is missing 1 file."
+9f. **Packing a snapshot with a file gone since** (with the hosted service): delete one stored file under `--stored-files` that the snapshot does not list as `missing`, then pack it.
+
+   Expected: status 0, one `missing stored file: files/blobs/…` line on standard error, and the archive restores after saying it lacks 1 file.
+9d. **A copy that lacks a lost file** (2026-12-03; tried in a throwaway personal vault with the copy made by a script, not by the hosted service): on the hosted vault, attach a picture to one note and a text file to another; stop it, delete the picture's stored file from the vault's `files/blobs/` folder (the newest `.mlb` after attaching it last), start it and choose Download Your Own Copy…. Restore that file on a MetaList on your own computer (Restore from Backup…, Choose File…, Continue).
+
+   Expected: the download works and the vault's log has `own_copy.stored_files_missing count=1`; the restore's confirmation shows "This copy is missing 1 file." above Restore Backup; after it, the picture's note shows "⚠ Missing reference: …" where the picture was, the text file opens, and Back Up Now makes a backup. The same for `metalist-pack-snapshot` on a snapshot taken after the file was deleted: status 0, and its archive restores the same way.
+10. **Still to try where the hosted service runs** (not possible on this computer): a real Subscribe from a read-only vault's card, to see the open tab takes edits again once the service has restarted the vault (9b2, restarted by hand here); `metalist-pack-snapshot` on a snapshot the service put back from its own storage; a multi-gigabyte vault's own copy through the service's real proxy (since 2026-12-03 it sends from the first byte, once the two databases are copied; tried here with 723 MB of files, not with a large notes database); a stop of the real container with a large vault, to see the last snapshot finishes before the container is killed (`METALIST_DRAIN_SECONDS` against the container's stop timeout, 120 seconds by the hosted service's answer of 2026-12-03, which also asks for the measured time); losing the host in the middle of a save, to see every acknowledged save is there (`synchronous=FULL` on the service's storage); that the service's real proxy answers `503` with `{"restarting": true}` while a vault's container is stopped or starting, and that a page with a note open then shows "Not saved, reconnecting…" and sends the typing once the vault is back (tried 2026-12-02 behind a stand-in proxy only).
+
+## A person's own server (the `self-hosted` profile; before anyone is pointed at self-hosting)
+
+Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; not tried in a container or behind a real proxy.
+
+1. **A new vault on a server:** start one from an empty folder with its own ports (`METALIST_DEPLOYMENT=self-hosted METALIST_DATA_DIRECTORY=<folder> METALIST_ALLOWED_HOSTS=127.0.0.1 metalist --vault try --port 8600 --https-port 8601 --share`) and open `http://127.0.0.1:8600`.
+
+   Expected: the start prints `Vault try has no password yet. Setup code to create it: …` and the file it names holds the same code. The page shows New password, Confirm password, Setup code and Create Password, and nothing of the vault. Create Password without a code, then with a wrong one, is refused in words under the button. With the right code (typed in lower case, with spaces for the dashes) the vault opens, and `setup-code.txt` is gone.
+2. **Then on that vault:** open the command palette (≡) and type "password", then open Manage Vault Ports…, then Log Out….
+
+   Expected: there is no Remove Password. Manage Vault Ports shows the vault Shared. The sign-in screen names the vault and offers no list of vaults.
+3. **Start it again without `--share`, and once with `--enable-shell`.**
+
+   Expected: without `--share` it prints no setup code, still listens beyond this computer, and shows the plain sign-in form. With `--enable-shell` it does not start, and says `@shell` runs only on a person's own computer.
+4. **Every vault at once:** on a server folder holding two vaults, one with a password and one without, run `metalist` with no arguments (each vault on ports of its own).
+
+   Expected: under the table of vaults, one line with the setup code of the vault that has no password. Not tried yet: the unit test covers the line, not a real start.
+
+## A folder of text files
+
+1. **`.txt` files alone:** Import… → Any folder, choose a folder holding only `.txt` files (a few paragraphs each), go on to the screen "How should your text files come in?", import with what is chosen.
+
+   Expected: the screen asks Split each file and Write as, and nothing about Markdown files; each file is a note with its paragraphs as notes under it.
+
+## The AI reads the whole view
+
+1. **A large view:** in All Notes (or a big search), ask the AI "Which of my notes mention <something only a few notes mention, in different words>?".
+
+   Expected: it names every such note, and never says it skipped notes for lack of room.
+2. **Tagging:** ask "suggest tags for these notes".
+
+   Expected: one card asks Existing / New / Both (your last answer chosen) and Tag all N; no "Use first … only". Ask "suggest new tags for these" and it asks nothing.
+3. **File text:** with Send file text off (AI Agent Settings, Privacy), ask about what's inside a PDF in a note.
+
+   Expected: the AI says it can't see file text and points to the switch. Turn it on (the notice under it shows), ask again: it answers from the PDF.
+4. **The warning:** in a view with more than 1 MB of text, ask the AI a question about the notes.
+
+   Expected: "This is a very large request. It will send about N MB of text to …" with Go Ahead and Cancel; Cancel sends nothing. Untick the setting (Reading tab) and it doesn't ask.
+
+## Restore from Backup restarts by itself (Windows too)
+
+1. **On a Windows computer with MetaList installed:** Back Up Now, then Restore from Backup… and pick that backup.
+
+   Expected: "Restore Complete", then the page comes back by itself within a few seconds. No "MetaList can't reach its server", and nothing to start by hand.
+
+## The phone after a restart, and the red error's Close (2026-12-04)
+
+1. **Restart with the phone open:** open a vault that has a password on the iPhone, switch to another app, restart that vault on the computer, then switch back to Safari.
+
+   Expected: the login screen, with no red error and no bottom bar under it; the password logs in and the page is as it was.
+2. **Close on a red error:** when a red error shows (anywhere, on any device), press Close.
+
+   Expected: the red bar goes; messages float at the top again; Export Problem Reports… still lists that error.
+3. **The search bar on the iPhone:** scroll down a long list of notes, with and without the keyboard up.
+
+   Expected: the search bar stays at the very top of the screen the whole way.
+4. **☰ on the phone:** with no note edited, ☰ shows Undo and Redo, the sort order and the other view options; editing a note, it shows Undo and Redo, the note's actions, Lock and Sign Out. Delete a note with ☰, then ☰ → Undo.
+
+   Expected: the note comes back; Redo deletes it again.
+5. **One tap opens a note on the iPhone:** with no note edited, tap ten different notes once each, waiting for each.
+
+   Expected: each opens for editing on the first tap, with the keyboard; scrolling by dragging a note opens nothing.
+6. **☰ while editing on the iPhone:** tap a note that has one above it, then ☰.
+
+   Expected: the keyboard stays and the menu opens on top of it, with Indent; nothing on the page moves. Move Down and Move Up swap the note with its neighbour and nothing else moves; Indent moves it under the one above, it stays edited and the keyboard stays; ☰ → Outdent moves it back.
+7. **The bar on the keyboard (iPhone):** tap a note high on the screen, then one near the bottom; type a few new lines at the end of a long note; then type in the search, and in the AI chat box.
+
+   Expected: in a note and the search the bar sits right on top of the keyboard and the line typed on is just above it, never behind it; the note high on the screen does not move; in the AI chat box the bar stays behind the keyboard; when the keyboard goes, the bar is back at the bottom.

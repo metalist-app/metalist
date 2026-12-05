@@ -1,3 +1,4 @@
+import { isVaultReadOnly } from '../../deployment-profile.js';
 import { isCopyOfNoteEditedInWindow, startDraggingInWindow, stopDraggingInWindow } from '../../editing-surface.js';
 import { half } from '../../half.js';
 import { ApplicationState } from '../../application-state.js';
@@ -35,6 +36,8 @@ import { NotesAPI } from '../../api-client.js';
 import { isContextMenuInteractionTarget } from '../../context-menu/context-menu-target-service.js';
 import { downloadEmailAttachment, downloadFileReference } from '../services/file-reference-service.js';
 import { openFileViewer, opensInViewer } from '../services/file-viewer-service.js';
+import { cardPlaceOf } from '../services/file-to-note.js';
+import { convertFileCardToNote } from '../services/file-to-note-service.js';
 import { FILE_BUTTON, FILE_CLICK, decideFileClick, fileButtonOf } from '../services/file-click-policy-service.js';
 import { REFERENCE_CLICK, REFERENCE_LINK, decideReferenceClick } from '../services/reference-click-policy-service.js';
 import { TASK_BOX_PRESS, decideTaskBoxPress } from '../services/task-box-press-policy-service.js';
@@ -358,6 +361,10 @@ function isMouseDownOutsideEditExclusion(target) {
             '#untagged-view-indicator',
             '#menu-button',
             '#chat-toggle-button',
+            // The phone's bar and its ☰ sheet act on the note being edited (phone-mode.js).
+            '#phone-bar',
+            '#phone-sheet',
+            '#phone-sheet-backdrop',
             // The arrows leave edit mode themselves before going to an end of the list.
             '#scroll-to-top-button',
             '#scroll-to-bottom-button',
@@ -896,7 +903,8 @@ function beginMoveDrag(event, target, floatingWindow) {
         // The window's own note stays where it is: any move would take it out of its window (case 3).
         isWindowsOwnNote: noteElement !== null && isWindowsOwnNoteElement(noteElement, floatingWindow),
     });
-    if (!starts) {
+    // A read-only vault's notes stay where they are (read-only-vault.js): no drag starts.
+    if (!starts || isVaultReadOnly()) {
         return;
     }
     if (!noteElement) {
@@ -2047,9 +2055,11 @@ function handleClick(event) {
 		});
     } else {
         // Decided in page-press-policy-service.js, where every case is tested.
+        // The page's own controls (the phone's ☰ among them) act on the note being edited, as for
+        // the press before this click.
         const { leavesEditing, leavesSearch } = decideOutsidePress({
             isOnNote: false,
-            isOnOwnControl: false,
+            isOnOwnControl: isMouseDownOutsideEditExclusion(event.target),
             isEditing: ModeContext.isEditing,
             isSearching: ModeContext.isSearching,
         });
@@ -2429,7 +2439,8 @@ function showGalleryFullScreen(clickedTile) {
     const hasFile = clickedTile.hasAttribute('data-file-ref-id');
     if (hasFile && (isPdf || index === -1)) {
         void CommandGate.run('mouse.open_file_viewer', async () => {
-            await openFileViewer(clickedTile.dataset.fileRefId);
+            // A gallery tile is no card: nothing to convert.
+            await openFileViewer(clickedTile.dataset.fileRefId, null);
         });
         return;
     }
@@ -2453,7 +2464,7 @@ function showGalleryFullScreen(clickedTile) {
                 return;
             }
             void CommandGate.run('mouse.open_file_viewer', async () => {
-                await openFileViewer(picture.openFileId);
+                await openFileViewer(picture.openFileId, null);
             });
         },
     });
@@ -2533,8 +2544,12 @@ function handleFileReferenceClick(event) {
     }
     if (action === FILE_CLICK.OPEN) {
         void CommandGate.run('mouse.open_file_viewer', async () => {
+            // Found before editing is left, which redraws the note and the button with it.
+            const place = cardPlaceOf(button);
             await leaveEditing(leavesEditing);
-            await openFileViewer(fileId);
+            let convertToNote = null;
+            if (place !== null) convertToNote = () => convertFileCardToNote(fileId, place);
+            await openFileViewer(fileId, convertToNote);
         });
         return true;
     }

@@ -142,6 +142,8 @@ This prevents accidental substring matches (e.g. `"TODO"` does not match `TODORS
 
 This section defines the initial UI interaction model for exploring and editing ontology rules.
 
+In a read-only vault (the hosted service, a lapsed account; `docs/future-plans/hosted-account-states.md` §3.1) the dialog opens for exploring only: the controls that add, edit or remove a tag or a rule are left out.
+
 ### Concepts
 
 - **Focus tag**: the tag currently centered in the UI.

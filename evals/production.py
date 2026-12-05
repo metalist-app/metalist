@@ -67,7 +67,7 @@ def fixture_snapshot(context) -> ScopedSearchSnapshot:
         note_records_at_send=MappingProxyType({}),
         disclosable_search_query=descriptor.search_query, date_filter=None, file_filter=None,
         selected_note=selected_note_context(context.selected_note),
-        preparation_ms=0.0, text_extraction=TextExtractionMeter.start(),)
+        preparation_ms=0.0, text_extraction=TextExtractionMeter.start(), warns_above_bytes=0)
 
 
 def selected_note_context(fixture) -> SelectedNoteContext:

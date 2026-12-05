@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "synthetic-papers-without-notes-word",
   "description": "A request about papers in the active view still depends on saved evidence.",
   "reviewed": true,
@@ -144,7 +144,8 @@
         "tags": "synthetic-papers",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

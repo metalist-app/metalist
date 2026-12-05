@@ -151,12 +151,12 @@ MetaList has **tag values** (`name=value`, which may repeat) and **super tags** 
 
 | # | Obsidian | Into MetaList | Back out | Loss |
 |---|---|---|---|---|
-| G1 | Inline `#meeting` | Options: (a) ★ keep `#meeting` in the text **and** add the tag `meeting` to the note it's in: the paragraph's note in split modes, the file's note in no splitting; (b) move it from the text to the tag bar | (a): the text is written as is, with no duplicate in `tags:` | None with (a). In split modes the tag lands on the exact paragraph, finer than Obsidian |
+| G1 | Inline `#meeting` | Options: (a) ★ keep `#meeting` in the text **and** add the tag `meeting` to the note it's in: the paragraph's note in split modes, the file's note in no splitting; (b) move it from the text to the tag bar | (a): the text is written as is, with no duplicate in `tags:` | None with (a). In split modes the tag lands on the exact paragraph, finer than Obsidian. **Built 2026-12-02, (a):** `app/services/markdown_inline_tags.py` reads the tags; the import tags the note whose text says one (`obsidian_import/tree.py`; a file kept whole, its one note), the file's name is not text, a rename or drop is reported once per file, and the Markdown export writes a tag its note's text already says once (`markdown_export/document.py`). Files imported before this keep the tags they got: Import Again writes only files that changed. Tests: `tests/unit/test_markdown_inline_tags.py`, `test_obsidian_inline_tags.py` |
 | G2 | Nested `#inbox/to-read` | ★ The plain tag `inbox/to-read` (decided: no rule `inbox/to-read => inbox`) | As written | **Lossy in MetaList:** searching `inbox` doesn't find `inbox/to-read`, though the search suggests it (decided) |
 | G3 | Unicode and emoji tags, `#y1984` | ★ As written (Unicode tags, built 2026-10-30). `#1984` is no tag in Obsidian and stays text | As written | None |
 | G4 | Case: Obsidian ignores it and shows the first-seen spelling | MetaList ignores case too and keeps each note's spelling | Each note's spelling | None |
 | G5 | A tag with characters MetaList forbids (`, ; ~ * …`) | Obsidian forbids most of them too. ★ Anything left over is dropped, and the report lists each rename (A4) | The original name, from the record | None |
-| G6 | `#` inside code, URLs, headings (`# Title` is a heading) | ★ Not tags (match Obsidian; *unverified* edge cases: what may precede `#`) | — | — |
+| G6 | `#` inside code, URLs, headings (`# Title` is a heading) | ★ Not tags (match Obsidian; *unverified* edge cases: what may precede `#`). **Built 2026-12-02:** a tag starts a line or follows a space; nothing in a code fence, a code span or `$$` math is one, nor `a#b`, a URL's `#top`, `\#escaped` or digits alone. Still *unverified* against Obsidian itself: the exact characters it lets end a tag (taken here as a space or punctuation other than `_ - /`), and tags inside `%%comments%%` or HTML, which are read as tags here | — | — |
 
 ---
 

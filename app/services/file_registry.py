@@ -258,6 +258,13 @@ class FileRegistry:
                 kinds[file_id] = file_kind_of(thumbnail_kind=thumbnail_kind, file_name=file_name)
             return kinds
 
+    def total_size_bytes(self) -> int:
+        """The real size in bytes of every stored file together (storage_limits.py)."""
+        with self._lock:
+            self._ensure_details_locked()
+            assert self._sizes_by_id is not None
+            return sum(self._sizes_by_id.values())
+
     def sizes_of_kind(self, kind: str) -> dict[str, int]:
         """The real size in bytes of each file a Files filter keeps, by id (the File size order)."""
         with self._lock:

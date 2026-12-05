@@ -29,6 +29,8 @@ def _record(file_id: str, name: str, mime_type: str) -> SimpleNamespace:
     return SimpleNamespace(
         id=file_id, title=name, original_filename=name, mime_type=mime_type, size_bytes=len(MARKDOWN),
         thumbnail_kind="file", first_page_revision=0,
+        # What an export's own record adds: no file is carried inside this page.
+        export_block_id="",
     )
 
 

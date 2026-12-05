@@ -73,7 +73,7 @@ def test_a_restore_brings_back_the_chat_the_backup_holds(plaintext_vault: Path, 
     ai_chat_store.clear()
     _ask("Asked after the backup")
 
-    restore_backup_to_paths(backup_path, plaintext_vault)
+    restore_backup_to_paths(backup_path, plaintext_vault, accepts_missing_files=False)
     auth_routes._reset_runtime_state_after_restore()
 
     # The backup's conversation, in place of the current one: not merged.
@@ -84,7 +84,7 @@ def test_a_backup_made_with_no_chat_restores_none(plaintext_vault: Path, tmp_pat
     backup_path = _back_up(plaintext_vault, tmp_path / "backups")
     _ask("Asked after the backup")
 
-    restore_backup_to_paths(backup_path, plaintext_vault)
+    restore_backup_to_paths(backup_path, plaintext_vault, accepts_missing_files=False)
     auth_routes._reset_runtime_state_after_restore()
 
     assert _questions() == []

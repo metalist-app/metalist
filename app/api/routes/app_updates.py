@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from http import HTTPStatus
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 import httpx
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from starlette.responses import JSONResponse
 
 from app.api.transactions import one_step_read_route, transactional_route
+from app.deployment_profile import refuse_servers_own_controls_when_hosted
 from app.services import app_updates
 from app.services.exception_capture import CapturedExceptionContext
 from app.services.app_updates import AppUpdateRejected
@@ -42,7 +43,8 @@ def check_update():
     return JSONResponse(content=status, headers={'Cache-Control': 'no-store'})
 
 
-@router.post('')
+# Not on the hosted service: its images are shipped by the operator (deployment-profiles.md §4).
+@router.post('', dependencies=[Depends(refuse_servers_own_controls_when_hosted)])
 @transactional_route
 def start_update(body: AppUpdateRequest):
     admission = CapturedExceptionContext(AppUpdateRejected,

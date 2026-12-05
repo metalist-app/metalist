@@ -12,11 +12,12 @@ import re
 from collections.abc import Callable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime
 from typing import Dict, List
 
 from app.services.import_origins import EarlierFile, earlier_files, notes_fingerprint
 from app.services.input_errors import InputRejected
+from app.services.viewer_time import start_of_viewer_day
 
 # What happens to the notes of files that came in before and changed since.
 KEEP_BOTH = "keep"
@@ -29,6 +30,8 @@ _DAY_RE = re.compile(r"(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})")
 _NO_DAY = ""
 # The standing note of a file that never came in.
 NO_NOTE = ""
+# When a folder last came into a place, for one that never did.
+NEVER_IMPORTED = ""
 _FIRST_MONTH = 1
 _LAST_MONTH = 12
 
@@ -50,10 +53,10 @@ def changed_since_day(changed_since: str) -> date | None:
 
 
 def is_changed_since(modified_at: datetime, since: date | None) -> bool:
-    """Whether a file last changed on that day or later, by this computer's clock."""
+    """Whether a file last changed on that day or later, by the clock of the person importing."""
     if since is None:
         return True
-    return modified_at >= datetime.combine(since, time.min).astimezone()
+    return modified_at >= start_of_viewer_day(since)
 
 
 def nothing_changed_since(since: date) -> InputRejected:
@@ -152,6 +155,17 @@ def meet_earlier_import(
             is_edited=notes_fingerprint(before.file.root_id) != before.file.written,
         )
     return ImportedBefore(met=met, choice=choice, earlier=earlier, left_out=left_out)
+
+
+def last_imported_at(*, folder_name: str, prefix_folder: str) -> str:
+    """When the folder named folder_name last came into prefix_folder, its notes still there
+    ('' for never): the walkthrough's Folder screen says so before the Summary asks."""
+    if folder_name == "":
+        return NEVER_IMPORTED
+    earlier = earlier_files(folder_name=folder_name, prefix_folder=prefix_folder)
+    if not earlier:
+        return NEVER_IMPORTED
+    return max(file.imported_at for file in earlier.values()).isoformat()
 
 
 def nothing_to_bring_in(before: ImportedBefore, paths: List[str]) -> bool:

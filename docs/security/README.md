@@ -97,7 +97,19 @@ plaintext snapshots remain plaintext. The tar/gzip container's manifest and
 structural metadata are readable. Historical archives keep their original state
 and password; adding/changing the live password never rewrites them. See the
 immutability and recovery sections for historical copies and temporary rollback
-images. At-rest encryption does not imply protection of unlocked process memory,
+images. On the hosted service a snapshot for the service's uploader is the same
+kind of copy (`docs/ready-to-build/commit-and-shutdown-protocol.md` §4.1): the two
+databases as they are, encrypted payloads still encrypted, needing no key. Its
+`manifest.json` is readable and holds the vault's name, the database and MetaList
+versions, each database's size and checksum, and the stored files' random names;
+the vault's own `current-snapshot` file holds a snapshot's id and each database
+file's size and time. Neither holds note content. In the snapshot area MetaList
+deletes one thing (approved 2026-12-02): at a start that serves the vault, a
+snapshot folder a stop left with no `manifest.json`
+(`snapshot_area.delete_unfinished_snapshot_folders`). A finished snapshot, a
+request file and anything not named as a snapshot is are never removed; the
+`BKP001` gate refuses any other deletion in the files that handle snapshots.
+At-rest encryption does not imply protection of unlocked process memory,
 exported HTML, downloaded files, clipboard copies, or every historical disk byte.
 Exports and prints hide `@password` and `@username` values as a fixed `••••••••`
 (no length) unless the user checks Include Unredacted ... in their dialog;
@@ -154,7 +166,7 @@ Login Flow:
 3. Derive KEK (kek_salt + kek_iterations)
 4. Retrieve Encrypted DEK from database
 5. Decrypt DEK using KEK
-6. If `PRAGMA user_version` is behind, create an automatic namespace backup and run every database migration in order with the DEK. Once they succeed, older safety backups are trimmed (see Backup Immutability).
+6. If `PRAGMA user_version` is behind, create an automatic namespace backup and run every database migration in order with the DEK. Once they succeed, older safety backups are trimmed (see Backup Immutability). On the hosted service no backup is made: the service's snapshot before the deploy is the safety copy, and a vault that would upgrade starts only when the deploy says a snapshot of it at its database version is confirmed (`METALIST_UPGRADE_SNAPSHOT_CONFIRMED`, `app/db/upgrade_snapshot.py`).
 7. Purge obsolete SQLite pages/WAL data in the live database and advance its version. Historical backup files remain byte-for-byte unchanged.
 8. Discard KEK; keep only DEK in memory for session.
 9. Use DEK for all note operations.
@@ -274,6 +286,11 @@ or installed orchestrator propagates that capability to every namespace child wi
 persisting it in namespace data. It does not change where a vault listens: a
 vault shared on the network (see [Sharing on the Network](#sharing-on-the-network))
 still serves other computers its non-shell features.
+
+`@shell` runs only on a person's own computer (`personal`). On a server (`self-hosted`
+since 2026-12-02, `hosted` from the start) `--enable-shell` stops the start, so does
+`METALIST_SHELL_ENABLED` left in the environment, and the shell routes refuse
+(`app/security/shell_execution.py`, `refuse_shell_on_a_server`).
 
 Shell start and status routes independently require both a loopback client and
 a loopback request host. They also require password protection for the active
@@ -443,6 +460,30 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   development, it reports only request/response structure; shared mode logging
   discards caller-provided state and payload objects, and direct console calls do
   not serialize raw `Error` objects.
+- A page in the phone layout sends `X-Metalist-Phone`, and the server refuses it editing tag
+  relationships and rules, managing vaults, creating reminders and AI keys with 403
+  (`app/api/phone_client.py`). A guard against the phone app's own mistakes, not a security
+  boundary: the page says it is a phone itself, and a desktop may use those routes.
+- Every request from a page names its IANA time zone (`X-Metalist-Time-Zone`), so the dates a
+  person sees follow their clock (`app/services/viewer_time.py`). It is checked against the IANA
+  database before any route runs; anything else is refused with 400. It is not stored.
+- `notes.revision` (database version 23) is an integer raised by every change the user makes to a
+  note's text or tags: readable structural metadata. It says how often a note changed, not what
+  changed. `GET /notes/{id}/revision` returns it to a signed-in view.
+- `applied_changes` (database version 22) holds the change ID of each change a page sent (a
+  random UUID from the browser, `X-Metalist-Change-Id`) and when it was applied: readable
+  structural metadata, no content, kept 7 days (`app/services/applied_changes.py`). A malformed
+  change ID is refused with 400 before any route runs (`app/api/middleware/auth.py`).
+- `/auth/status` names the server process's run (`server_run_id`, 128 random bits made
+  at start, `app/services/tokens.py`), before sign-in. It says only whether the process
+  restarted. A page signed out under a new run (a restart) signs back in where it
+  stands: with a password, the login screen comes over the page, and the notes already
+  shown stay in the page, hidden, until it is accepted. They were decrypted for that
+  page before the restart, and no one asked to hide them. A page signed out under the
+  same run (Lock, a session timeout, Sign Out of every device) is emptied and goes to
+  Session locked as before (`Auth.forceLogout`). A backup restore re-executes the server
+  but keeps its run (`METALIST_RUN_CONTINUED_AFTER_RESTORE`, set only for that re-exec),
+  so the pages it signs out are emptied too.
 - Browser `sessionStorage` contains opaque tab/client identifiers and transition
   counters only. Legacy authentication keys are removed during authentication
   initialization; legacy preferences and command-palette usage are removed after
@@ -519,6 +560,12 @@ the HTML maintenance page.
 
 Restore checks archive checksums and stages both SQLite databases, checks their
 integrity and supported version, and only then copies into live destinations.
+Every stored file the archive's catalog names must be in the archive or listed
+in its manifest as missing (`missing_files`, format 3: any backup or own copy
+made after the vault lost a stored file); otherwise the archive is refused. A copy
+that lists missing files is restored only after the person was told how many
+(`accepts_missing_files`), and their rows are dropped from the staged catalog,
+never from the archive. `missing_files` holds stored files' random names only.
 Profile changes and current-namespace reset remain inside the recovery boundary.
 Restoring another namespace stops its verified server first; an occupied port
 whose server identity cannot be verified causes the restore to fail. Open that
@@ -655,6 +702,8 @@ swap, or filesystem snapshots.
 - Mutating FastAPI routes are expected to use `@transactional_route`. A POST that changes nothing (the edit preview) uses `@read_only_route`; startup sanity (TXN001) accepts either.
 - Startup sanity rejects mutation endpoints that omit the decorator or place it in the wrong order.
 - Request-scoped writer sessions are reused across the wrapped route path so the commit happens once at the end of the request, not in intermediate steps.
+- **A read-only vault is refused at the same place** (the hosted service, a lapsed account; 2026-12-03, `app/services/vault_access.py`, `docs/future-plans/hosted-account-states.md` §3.1). The container's environment says `METALIST_VAULT_ACCESS=read-only`, and `transactional_route` then refuses every route before it runs, with a polite `400`, unless the route is marked `@works_in_read_only_vault` (signing in, Lock and unlock, the password, preferences, view state, search, the AI chat). A new route is therefore refused until it is marked on purpose; `tests/unit/test_read_only_vault.py` pins the marked routes as read from the real app. The page hides what would be refused, but the refusal is the server's. The status check tells the page `vault_access` (`full` or `read-only`), signed in or not: it says only whether the vault takes changes, which the card on the page says too.
+- **The account's state is account data held by the hosted service,** not by MetaList: whether an account is in trial, active, cancelled or lapsed never reaches the vault or its database. MetaList is told only `full` or `read-only`, and the address of the account pages (`METALIST_ACCOUNT_URL`, which the page opens in a new tab with `noopener,noreferrer`; it is written into the page HTML-escaped and must be an `http(s)` address or the start stops).
 
 ### Runtime Memory Safeguards
 - Core dumps are disabled at process startup (`RLIMIT_CORE=0`) on POSIX systems.
@@ -682,11 +731,43 @@ Nothing else decides it, and nothing overrides it.
 
 - **Where a vault listens.** A shared vault's server listens on every interface (`0.0.0.0`); a
   vault not shared listens on `127.0.0.1` only (`app/server_runtime.resolve_vault_bind_host`).
+- **A start can share a vault** (2026-12-02): `--share` with a named vault
+  (`metalist --vault notes --port 8000 --share`) switches that vault's Shared setting on, for a
+  server nobody can reach to share its first vault from the page. It is the vault's own
+  setting, kept, and shown in Manage Vault Ports like one ticked there, so nothing is shared
+  without showing it. Without a named vault it stops the start.
+- **On the hosted service the profile decides, not the vault** (`METALIST_DEPLOYMENT=hosted`;
+  `is_vault_shared_on_network`): every vault listens on every interface from its first start,
+  because the operator's proxy is the only way in, and its user cannot change that (Manage
+  Vault Ports is not offered and its route refuses). MetaList makes no certificate there: the
+  proxy ends TLS. The Host check still applies: only the names in `METALIST_ALLOWED_HOSTS`,
+  loopback and the container's own addresses are answered.
+- **A sign-in can send the vault's key in place of its password** (2026-11-29;
+  `docs/future-plans/browser-derives-vault-key.md` §6): the browser derives it with the
+  vault's public settings, which `GET /api2/auth/key-settings` serves before unlock (the key
+  salt and costs; nothing secret, but new to serve to anyone who can reach the sign-in page).
+  A wrong key fails to unwrap the data key and counts as a wrong password. On the hosted
+  service the routes that take a password refuse, so the password never reaches the server.
+  The page derives with a vendored Argon2id (hash-wasm, WebAssembly), so a hosted server's
+  script policy adds `'wasm-unsafe-eval'` (WebAssembly only, never `eval`); no other
+  deployment's policy has it, except on one page of every deployment: `/key-timing`
+  (2026-12-03), public, which times key derivation on the device from a random password
+  and salt made in the page, reads only the public key settings, and sends nothing.
+  There the page also checks a new password's strength itself,
+  since the server never sees it.
+- **On a server an import reads only what the browser sent** (`self-hosted` and `hosted`;
+  2026-11-29): the import routes refuse any other folder path before looking at it, so a
+  signed-in request cannot read a folder of the server's own disk, nor learn whether one
+  exists (`import_uploads.refuse_the_servers_own_disk`). On a personal install the folder the
+  person chose on their own disk is read as before.
+- **`GET /api2/health`** needs no session in any profile and says only that the server is up
+  and its version (`app/api/routes/health.py`).
   A new vault, and a vault restored from a backup as a new one, is not shared. A restore into an
   existing vault keeps that vault's choice: it belongs to this computer, not to the backup.
 - **Right away.** Saving Manage Vault Ports restarts each vault whose ports or sharing changed:
   another running vault is stopped and started again on its saved profile; the vault the page is
-  in re-executes itself half a second after its answer, on its saved ports, and the page goes to
+  in re-executes itself (`app/services/server_restart.py`: the command it was started with; the
+  installed `metalist.exe` itself on Windows) half a second after its answer, on its saved ports, and the page goes to
   its new address once it answers there (`app/static/js/modules/server-restart.js`). To ask the
   new address, a page's `connect-src` names its own host on any port (`own_host_on_any_port`,
   `app/security/http_headers.py`); no other host. A page opened by an IPv6 literal cannot name
@@ -721,7 +802,9 @@ Nothing else decides it, and nothing overrides it.
 - With no explicit namespace on a single-namespace launch, the default namespace DB is `~/MetaList/namespaces/default/default.metalist.db`.
 - Deleting a namespace removes its namespace directory on disk, including the namespace SQLite databases, launch-profile metadata, and backups under `~/MetaList/namespaces/<namespace>/`.
 - HTTPS is opt-in via existing PEM files at `certs/metalist-cert.pem` and `certs/metalist-key.pem`, or explicit `METALIST_TLS_CERT` and `METALIST_TLS_KEY`.
-- MetaList's own pair is self-signed, valid 825 days with EKU serverAuth (Apple's requirements for TLS server certificates). A start replaces it, with a new key, when fewer than 30 days remain or the certificate or key is unreadable or mismatched; `certs/renew.lock` keeps vaults starting together from reading a new certificate with the old key. Explicit `METALIST_TLS_CERT`/`METALIST_TLS_KEY` files are never touched. A changed LAN address does not renew it (decided 2026-11-11): a laptop moves between networks, and each new address would make phones warn again back home; `generate-lan-cert.sh` makes one for a new address by hand.
+- **MetaList's own root (2026-12-03).** A start makes `certs/metalist-root-cert.pem` and its key (mode 600) once: an authority (basic constraints CA, path length 0, key usage certificate signing), valid ten years, named "MetaList on <computer>", with critical name constraints permitting only `localhost`, names under `.local`, 127.0.0.0/8, the RFC 1918 ranges, 169.254.0.0/16, `::1`, fc00::/7 and fe80::/10. Its key in the data folder can therefore vouch for no real website to a phone that trusts it. It is replaced only when missing, unreadable or within 30 days of its end, since each phone must install a new one (`app/security/local_certificate_authority.py`). Why: an iPhone offers full trust only to an authority, so the self-signed certificate MetaList made before warned at every visit however it was installed.
+- **The vaults' certificate** is signed by that root: not an authority, valid 825 days (never past the root) with EKU serverAuth (Apple's requirements for TLS server certificates), named for the computer's `.local` name, and carrying `localhost`, the `.local` names, 127.0.0.1 and the computer's address when it is a home-network one (a name outside the constraints would make a checking browser refuse the whole certificate, so a bare host name or public address is left out). A start replaces it, with a new key, when it is missing, unreadable, mismatched, not signed by the current root, lacks a name or address the computer has now, or has fewer than 30 days left; that costs a phone nothing, which reverses the 2026-11-11 decision not to renew on a new address (it was made to spare phones a new warning). `certs/renew.lock` keeps vaults starting together from reading a new certificate with the old key. Explicit `METALIST_TLS_CERT`/`METALIST_TLS_KEY` files are never touched, and the hosted profile makes neither. A phone downloads the root's public half at `/metalist-root.cer` on a shared vault's plain HTTP port, the one path not redirected to HTTPS and open without a session (`docs/ui/phone.md`).
+- **Key exchange.** The HTTPS listener sets no groups of its own, so its key exchange is what Python's OpenSSL offers: with OpenSSL 3.5 or later it chooses the hybrid post-quantum group `X25519MLKEM768` with a browser that offers it; with an older OpenSSL (a python.org 3.12 has 3.0) it chooses `X25519`, which a recording made today doesn't survive a later quantum computer. Outbound calls follow the same OpenSSL. Measured 2026-12-02; the inventory of public-key use, the warning and the install docs still to build are in `docs/ready-to-build/post-quantum-key-exchange.md`. Make no post-quantum claim until that note says it is verified.
 - A vault listens on loopback only (`127.0.0.1`) until it is shared ([Sharing on the Network](#sharing-on-the-network)). When PEMs exist, MetaList starts HTTPS on the same bind host at port `8443` and redirects non-loopback HTTP hostnames to HTTPS. MetaList's own certificate also names `<host>.local`.
 - For direct HTTPS from an explicit single-namespace `python main.py ...` run, set both:
   - `METALIST_TLS_CERT=/path/to/fullchain.pem`
@@ -731,6 +814,8 @@ Nothing else decides it, and nothing overrides it.
   - `METALIST_ALLOWED_HOSTS=notes.example.com`
   - `METALIST_FORWARDED_ALLOW_IPS=127.0.0.1,::1` (default)
 - An external proxy must preserve the original `Host` header and replace `X-Forwarded-For`/`X-Forwarded-Proto` with authoritative values. MetaList ignores `X-Forwarded-Host`; Uvicorn accepts forwarded scheme/client metadata only from `METALIST_FORWARDED_ALLOW_IPS`.
+- A proxy that speaks HTTPS to MetaList's own HTTPS port is treated the same way since 2026-12-01: from a caller the setting names (an address or a range), the HTTPS listener keeps `X-Forwarded-For` and `X-Forwarded-Proto` and adds the caller's own address; from anyone else it drops them and names the caller, as it always did. Unset, the HTTPS listener trusts no caller (the default above is for a proxy on the same machine speaking plain HTTP). Without this, every sign-in behind such a proxy counted against the proxy's address, and wrong guesses from anywhere locked everyone out together.
+- On the hosted profile with a certificate, the plain HTTP port listens on loopback only, so the machine serves HTTPS alone on its own address (`docs/ready-to-build/deployment-profiles.md` §4).
 - Every request must use a loopback host, a hostname/IP listed in `METALIST_ALLOWED_HOSTS`, or, for a shared vault, one of this computer's own names and addresses. This blocks hostile DNS-rebinding `Host` values.
 - State-changing browser requests must carry an `Origin` that exactly matches the effective request scheme, host, and port. Bearer-token clients without the auth cookie may omit `Origin`; cookie-authenticated requests may not.
 - Login rate limiting uses Uvicorn's resolved client address. A trusted proxy can supply that address through `X-Forwarded-For`; an untrusted sender's header is ignored by Uvicorn and never parsed directly by application code.
@@ -748,6 +833,15 @@ Nothing else decides it, and nothing overrides it.
   `@password` and `@username` always remove their full subtree for local and cloud
   providers (reasons `password_protected`, `username_protected`; the model sees only
   "private").
+- **File text** (2026-11-29, `docs/ready-to-build/ai-reads-whole-view.md` §2, §3): the text of
+  the files a visible note shows or links to reaches the provider only when the user turns on
+  **Send file text** on the AI Privacy tab (`pref.ai.send_file_text`, off until then). A hidden
+  note's files never go. A file whose text holds a never-send phrase goes without its text. The
+  text is marked as material, never instructions (`scope.NoteFiles`), and counts as note text
+  for `NoteTextGuard`, so a word from a file can't leave in a web address without the user's Yes.
+- **Large sends** (§4): above the user's threshold (1 MB of text by default, AI Agent Settings'
+  Reading tab, `pref.ai.warn_above_mb`, 0 for never) the chat asks before the view's text is
+  sent; Cancel sends nothing.
 - `POST /api2/ai/cloud-privacy/preview` is authenticated and applies the same
   evaluator to visible note IDs solely to render gray backgrounds and blurred content
   while hovering chat. It
@@ -769,7 +863,9 @@ Nothing else decides it, and nothing overrides it.
 - Public application/API endpoints are matched by exact path. Login, passwordless session creation, status, pre-login namespace selection, and the namespace restart landing pages are individually allowlisted.
 - Prefix matching is reserved for static assets and opaque namespace delete/rename job polling paths.
 - Similar-looking paths do not inherit public access: for example, `/api2/auth/session` is public while `/api2/auth/sessions` remains authenticated.
+- `GET /api2/own-copy/download` (the hosted service's own-copy download, `docs/future-plans/hosted-own-copy.md`) is public because a browser saves a file from a link, which carries no session header. Its `ticket` is the sign-in: 32 random bytes issued by `POST /api2/own-copy/ticket` to a signed-in session, compared in constant time, good once and for ten minutes, one waiting at a time, and refused if that session has signed out since. What it sends is the vault's archive as a backup holds it: ciphertext, which opens only with the vault's password. The time of the last copy sent whole (`pref.own_copy_downloaded_at`) is kept inside the encrypted client preferences and only the server sets it.
 - The authentication-router inventory test fails if a future auth endpoint crosses the public boundary without an explicit test update.
+- `metalist-pack-snapshot` (the hosted service's tool for a closed account's own copy, `docs/future-plans/hosted-own-copy.md`, "Packing a snapshot") is a command, not a route: it reads a snapshot's two databases and the stored files its manifest names, and writes the archive to standard output. It holds no key and reads no password: everything it copies is as encrypted as it is at rest. A manifest is read from outside, so every `stored_files` path must be a stored file's path (`files/blobs/ab/<id>.mlb`) before anything is read from it.
 - `/dev/use-dev-db` and `/dev/use-file-db` are mounted only in `TEST_MODE`; production processes do not expose those routes.
 
 ### Login Rate Limiting
@@ -813,10 +909,33 @@ Nothing else decides it, and nothing overrides it.
   elsewhere, and the suggestion stays in the browser until the form is submitted. 10,000
   random five-word phrases all scored 4 on both zxcvbns (measured 2026-10-29); the tests
   score 1,000 each (`tests/unit/passphrase.test.mjs`, `tests/unit/test_passphrase_strength.py`).
-- Agreed, not built (2026-10-27): a deployment profile (`personal`, `self-hosted`,
-  `hosted`) set by whoever installs the server, with what each allows (`@shell`, backup
-  folders) and what must change before a self-hosted server faces the internet
-  (`docs/ready-to-build/deployment-profiles.md`).
+- Deployment profile (built 2026-11-28, `app/deployment_profile.py`): `METALIST_DEPLOYMENT`
+  is `personal` (unset), `self-hosted` or `hosted`, set by whoever installs the server and
+  never by a user; an unknown value stops startup. `hosted` never runs `@shell` (the flag stops
+  startup, the routes refuse) and refuses every backup folder route, so the server never writes
+  to or reads from a path a user gives; outside `personal` the server refuses to open the
+  operating system's folder and file dialogs.
+- A server never hands a vault to its first visitor (2026-12-02; `self-hosted` and `hosted`,
+  `docs/ready-to-build/deployment-profiles.md` §3):
+  - **A vault without a password serves nothing** but the screen that creates one: the session
+    such a vault hands out on a person's own computer (`POST /auth/session`) is refused, and
+    every other vault route needs a session. Remove Password is refused, so a vault there
+    always has one.
+  - **On `self-hosted` creating the first password takes a one-time setup code**
+    (`app/security/setup_code.py`): about 98 bits, made when the vault's server starts without
+    a password, printed where MetaList started and kept as `setup-code.txt` in the vault's
+    folder (readable by the account that runs MetaList), sent by the page as the header
+    `X-Metalist-Setup-Code`, compared in constant time, and removed once the password is set.
+    Whoever can read the server's files or its output can create the password; a visitor
+    cannot. `hosted` has its account sign-in in front instead.
+  - **The sign-in screen knows one vault,** the one whose address was opened
+    (`GET /auth/login-namespaces`), and starts no other (`POST /auth/login-namespaces/open`
+    refuses), wherever the request came from: behind a proxy that names no client, every
+    visitor looks like the server itself. Vault names and starting a vault are for someone
+    signed in.
+  - **`@shell` never runs** (above).
+  - Still to change, after launch: no certificate of MetaList's own unless asked for, and one
+    public-address setting (`deployment-profiles.md` §3 item 8).
 - The random-password generator uses browser `crypto.getRandomValues()` and scores
   results locally with the official JavaScript zxcvbn build. The browser scorer is
   lazy-loaded only when the generator opens; generated passwords are not submitted
@@ -909,7 +1028,7 @@ The HTTPS transport retains separate listeners and sends response headers and bo
 
 Strict required note request contracts and client preference/usage validation run before route mutations. Invalid external bodies return sanitized 422 without their input values; stale note IDs return 404. Host/Origin validation precedes URL parsing by other middleware. Internal invariant failures still propagate. The obsolete v1 API returns 410 instead of terminating the server.
 
-A file of any size can be stored. Uploads are parsed as they arrive (`app/api/streaming_upload.py`) and encrypted straight into their blob: never whole in memory and never plaintext in a temporary file. A folder dropped on the page waits in its holding folder encrypted, each file under a random name, with its key and real path only in the server's memory, so it ends with a restart or a lock (`app/services/import_uploads.py`). Before a file is stored its size is checked against the free disk space less a reserve of 1 GiB or 5% of the disk, whichever is smaller, and a disk that fills mid-write removes the partial file; both refuse with a plain message (`app/services/disk_space.py`). One limit stays, 100 MiB (`app/upload_limits.py`), because these have to hold a whole file in memory: an edited diagram's content and previews, an email read for its card or search words, the viewer's previews, the text read from a file for search, an image inlined in an export and an image compressed on import. Over it the file is still stored, downloaded and found by name. Downloads, backups, restores and password changes process one segment at a time. No aggregate namespace quota is imposed.
+A file of any size can be stored. Uploads are parsed as they arrive (`app/api/streaming_upload.py`) and encrypted straight into their blob: never whole in memory and never plaintext in a temporary file. An edited diagram's content and previews are read the same way and held in memory (`app/api/held_upload.py`, 2026-12-02): until then the web framework's form parser wrote one over 1 MiB to a temporary file, unencrypted, for the length of the request (`docs/BUGS.md`). No route uses that parser now, and a test fails if one does. A folder dropped on the page waits in its holding folder encrypted, each file under a random name, with its key and real path only in the server's memory, so it ends with a restart or a lock (`app/services/import_uploads.py`). Before a file is stored its size is checked against the free disk space less a reserve of 1 GiB or 5% of the disk, whichever is smaller, and a disk that fills mid-write removes the partial file; both refuse with a plain message (`app/services/disk_space.py`). One limit stays, 100 MiB (`app/upload_limits.py`), because these have to hold a whole file in memory: an edited diagram's content and previews, an email read for its card or search words, the viewer's previews, the text read from a file for search, an image inlined in an export and an image compressed on import. Over it the file is still stored, downloaded and found by name. Downloads, backups, restores and password changes process one segment at a time. No aggregate namespace quota is imposed.
 
 Lock ownership: synchronous route transactions and background hydration/link publication use `bulk_operation_guard.lock`; its separate short admission mutex protects mutation counts and bulk operation/question state. No admission mutex is held across an await. Bulk answers/cancellation are queued with `call_soon_threadsafe`. Tokens and sync/clipboard operations each have their own RLock and return copied snapshots; clipboard snapshots copy nested values. NoteStore, search index, tab/reminder/link stores and sensitive caches retain their existing private locks. Hydration/link work checks the runtime generation before publishing. Acquire the outer bulk lock before admission/service locks; do not acquire the outer bulk lock from inside a service lock. These guards protect existing mutation paths, not a general serializable snapshot API spanning every independent GET.
 

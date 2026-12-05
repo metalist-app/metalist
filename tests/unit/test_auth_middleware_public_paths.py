@@ -15,6 +15,8 @@ from app.config import API_PREFIX
 def test_auth_router_public_route_inventory_is_explicit_and_complete() -> None:
     expected_public_paths = {
         f"{API_PREFIX}/auth/login",
+        f"{API_PREFIX}/auth/login/key",
+        f"{API_PREFIX}/auth/key-settings",
         f"{API_PREFIX}/auth/login-namespaces",
         f"{API_PREFIX}/auth/login-namespaces/open",
         f"{API_PREFIX}/auth/namespaces/delete-jobs/{{job_id}}",
@@ -45,6 +47,8 @@ def test_auth_router_public_route_inventory_is_explicit_and_complete() -> None:
         "/api2/auth/session",
         "/api2/auth/status",
         "/locked",
+        "/key-timing",
+        "/metalist-root.cer",
         "/namespace-renamed?job=11111111-1111-1111-1111-111111111111",
         "/namespace-renamed/open?job=11111111-1111-1111-1111-111111111111",
         "/api2/auth/namespaces/rename-jobs/11111111-1111-1111-1111-111111111111",

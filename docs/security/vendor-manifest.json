@@ -1,14 +1,14 @@
 [
   {
     "name": "dompurify",
-    "version": "3.4.17",
-    "path": "app/static/js/vendor/dompurify-3.4.17.min.js",
-    "license": "app/static/js/vendor/dompurify-3.4.17.LICENSE.txt",
-    "sha256": "cd37898f9782adf54820c413191b5691803f0f137c799d6edcfd38523b4c2c31",
-    "tarball": "https://registry.npmjs.org/dompurify/-/dompurify-3.4.17.tgz",
-    "integrity": "sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w==",
+    "version": "3.5.0",
+    "path": "app/static/js/vendor/dompurify-3.5.0.min.js",
+    "license": "app/static/js/vendor/dompurify-3.5.0.LICENSE.txt",
+    "sha256": "f69a46022ab1f53e969c8ebbca98172c8995785a9b3be72ea4a12d25b1a1bf67",
+    "tarball": "https://registry.npmjs.org/dompurify/-/dompurify-3.5.0.tgz",
+    "integrity": "sha512-LYC0ZkE8P1V42JsRYTwMdme/2ET8SpOc5AA2eOFjP/IadvRd2fwiT4TVz5vkfy0XUx12aS2UaRkTnfVPNOv9vw==",
     "member": "package/dist/purify.min.js",
-    "upstream": "https://www.npmjs.com/package/dompurify/v/3.4.17"
+    "upstream": "https://www.npmjs.com/package/dompurify/v/3.5.0"
   },
   {
     "name": "mermaid",
@@ -31,6 +31,17 @@
     "license": "app/static/js/vendor/zxcvbn-4.4.2.LICENSE.txt",
     "member": "package/dist/zxcvbn.js",
     "upstream": "https://www.npmjs.com/package/zxcvbn/v/4.4.2"
+  },
+  {
+    "name": "hash-wasm",
+    "version": "4.13.0",
+    "path": "app/static/js/vendor/hash-wasm-argon2-4.13.0.min.js",
+    "license": "app/static/js/vendor/hash-wasm-4.13.0.LICENSE.txt",
+    "sha256": "acfe11b015852f593aaddc51116f71dc7850e4551e6b34d42c1f88cf39635f03",
+    "tarball": "https://registry.npmjs.org/hash-wasm/-/hash-wasm-4.13.0.tgz",
+    "integrity": "sha512-GrWl7wsV46fKIXQZB5ebskLZLAmKL6d9RS0fspCxDeQyjoNu1AfTJTMLPOJyfzaQm0ldFiwFN21/w+sE/kgEFQ==",
+    "member": "package/dist/argon2.umd.min.js",
+    "upstream": "https://www.npmjs.com/package/hash-wasm/v/4.13.0"
   },
   {
     "name": "@excalidraw/excalidraw",

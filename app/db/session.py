@@ -198,6 +198,14 @@ def begin_request_transaction() -> Iterator[None]:
         callback()
 
 
+def request_changed_rows() -> bool:
+    """Whether the request's own transaction has changed any row so far."""
+    request_state = _request_transaction_state.get()
+    if request_state is None:
+        raise RuntimeError("request_changed_rows needs a request transaction")
+    return request_state.session is not None and request_state.session.connection().total_changes > 0
+
+
 def note_change_refused() -> None:
     """The request's change was refused because another view edits the note's root: when it
     changed nothing else, its failure needs no reload (request_recovery.py)."""

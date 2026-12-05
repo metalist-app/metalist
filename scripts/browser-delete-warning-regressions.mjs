@@ -34,7 +34,7 @@ async function createNotes(page, spec) {
       ids[name] = note.id;
     }
     for (const [name, html] of spec) {
-      await NotesAPI.saveNote(ids[name], html.replace(/\[\[(\w+)\]\]/g, (_, ref) => `[[${ids[ref]}]]`), '');
+      await NotesAPI.saveNoteAtCurrentRevision(ids[name], html.replace(/\[\[(\w+)\]\]/g, (_, ref) => `[[${ids[ref]}]]`), '');
     }
     return ids;
   }, spec);
@@ -283,8 +283,8 @@ async function searchCopyDeleteCase(page) {
   ]);
   await page.evaluate(async ids => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(ids.first, '<p>First handoff note</p>', 'handofftag');
-    await NotesAPI.saveNote(ids.second, '<p>Second handoff note</p>', 'handofftag');
+    await NotesAPI.saveNoteAtCurrentRevision(ids.first, '<p>First handoff note</p>', 'handofftag');
+    await NotesAPI.saveNoteAtCurrentRevision(ids.second, '<p>Second handoff note</p>', 'handofftag');
   }, ids);
   await reloadApp(page);
   await searchFor(page, 'handofftag');

@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "help-route-datetime-tag",
   "description": "What does the @datetime tag do?",
   "reviewed": true,
@@ -17,7 +17,8 @@
     "label": "garden",
     "search_query": "garden",
     "sort_mode": "normal",
-    "notes": []
+    "notes": [],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

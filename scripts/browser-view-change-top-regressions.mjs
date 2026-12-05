@@ -27,7 +27,7 @@ async function seed(page) {
     // New notes go to the top: the three are created first, so they end at the bottom.
     const note = async (text, tags) => {
       const created = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(created.id, `<p>${text}</p><p>Second line</p><p>Third line</p>`, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(created.id, `<p>${text}</p><p>Second line</p><p>Third line</p>`, tags);
       ids.push(created.id);
     };
     await note('Dated long ago', `${fillerTag} ${oldDatetime}`);

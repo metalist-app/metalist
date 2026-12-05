@@ -182,7 +182,7 @@ Other (non-meta) tags may also appear inside wrapper tokens (e.g. `{{foo bar}}`)
 ## Shell meta tags
 - `@shell`: renders the note content as a terminal-style script block in view mode.
 - Scoped shell rendering applies only to the matching wrapped region.
-- Shell execution requires a `--enable-shell` launch, a loopback client, and password protection on the active vault. Otherwise, clicking the block shows an inline error and no process is started.
+- Shell execution requires a `--enable-shell` launch, a loopback client, and password protection on the active vault. Otherwise, clicking the block shows an inline error and no process is started. It runs only on the person's own computer: a MetaList running as a server (self-hosted or the hosted service) never runs `@shell`.
 - In a password-protected vault, clicking the block starts a background shell session on the connected server and streams stdout/stderr inline while it runs.
 - Finished shell feedback stays inline until the user dismisses it with the `Close` button in the output header.
 - The transport is cross-platform (Windows/macOS/Linux), but the script itself still runs inside the server host's shell, so command syntax must match that host environment.

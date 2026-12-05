@@ -7,6 +7,8 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api.phone_client import PHONE_HEADER, PHONE_REFUSAL, refuses_phone
+from app.services import applied_changes, viewer_time
 from app.services.edit_locks import edit_locks
 from app.api.request_auth import read_request_auth_token
 from app.services.tokens import token_service
@@ -31,15 +33,28 @@ async def _maintenance_ended_within(*, seconds: float) -> bool:
     return True
 
 
+# Setting a vault's first password needs no sign-in: there is nothing to sign in with yet.
+_FIRST_PASSWORD_PATHS = frozenset({
+    f"{API_PREFIX}/auth/settings/password/create",
+    f"{API_PREFIX}/auth/settings/password/create/key",
+})
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     """Middleware to check authentication on protected routes."""
 
     PUBLIC_EXACT_PATHS = frozenset({
         "/",
         f"{API_PREFIX}/auth/login",
+        # Signing in with the key the browser derived, and the vault's public settings it derives
+        # it with (docs/future-plans/browser-derives-vault-key.md).
+        f"{API_PREFIX}/auth/login/key",
+        f"{API_PREFIX}/auth/key-settings",
         f"{API_PREFIX}/auth/login-namespaces",
         f"{API_PREFIX}/auth/login-namespaces/open",
         f"{API_PREFIX}/auth/status",
+        # Whether the server is up, for whatever runs it; nothing about the vault (routes/health.py).
+        f"{API_PREFIX}/health",
         f"{API_PREFIX}/auth/app-update/check",
         # Whether the server runs older code than its files (server_code.py): a yes or no.
         f"{API_PREFIX}/auth/app-update/server-code",
@@ -47,7 +62,14 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # A problem report from the login page: redacted and checked, kept nowhere, no vault read
         # (app/api/routes/problem_reports.py).
         f"{API_PREFIX}/problem-reports/unsaved",
+        # A hosted vault's own copy: a link starts the download and can carry no header, so its
+        # one-use ticket, issued to a signed-in session, is the sign-in (app/services/own_copy.py).
+        f"{API_PREFIX}/own-copy/download",
         "/favicon.ico",
+        # How long this device takes to derive a key: random input, nothing of the vault (main.py).
+        "/key-timing",
+        # MetaList's root, which a phone with no session installs (app/server_runtime.py).
+        "/metalist-root.cer",
         "/locked",
         "/namespace-deleted",
         "/namespace-deleted/open",
@@ -106,7 +128,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         
         # Startup and recoverable password transitions publish this memory-owned flag.
-        if path == f"{API_PREFIX}/auth/settings/password/create" and not is_encryption_required():
+        if path in _FIRST_PASSWORD_PATHS and not is_encryption_required():
             return await call_next(request)
 
         token, error_detail = read_request_auth_token(request)
@@ -137,10 +159,33 @@ class AuthMiddleware(BaseHTTPMiddleware):
         user_agent = ""
         if "user-agent" in request.headers:
             user_agent = request.headers["user-agent"]
+        # What the phone is not offered (phone_client.py).
+        if PHONE_HEADER in request.headers and path.startswith(API_PREFIX) and refuses_phone(
+            method=request.method, route_path=path[len(API_PREFIX):],
+        ):
+            return JSONResponse(status_code=HTTPStatus.FORBIDDEN, content={"detail": PHONE_REFUSAL})
+
+        # A change sent again after its answer was lost applies once (applied_changes.py).
+        change_id = applied_changes.NO_CHANGE_ID
+        if applied_changes.CHANGE_ID_HEADER in request.headers:
+            change_id = request.headers[applied_changes.CHANGE_ID_HEADER]
+            if not applied_changes.is_change_id(change_id):
+                return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": "X-Metalist-Change-Id must be a random UUID"})
+        # Dates the person sees follow the zone their page names (viewer_time.py).
+        zone = viewer_time.NO_VIEWER_ZONE
+        if viewer_time.VIEWER_TIME_ZONE_HEADER in request.headers:
+            zone_name = request.headers[viewer_time.VIEWER_TIME_ZONE_HEADER]
+            if not viewer_time.is_zone_name(zone_name):
+                return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": "X-Metalist-Time-Zone must name an IANA time zone"})
+            zone = viewer_time.zone_named(zone_name)
         view_token = edit_locks.enter_request(
             view_id=request.headers["x-metalist-tab-id"], token=token, user_agent=user_agent,
         )
+        change_token = applied_changes.enter_request(change_id)
+        zone_token = viewer_time.enter_request(zone)
         try:
             return await call_next(request)
         finally:
+            viewer_time.leave_request(zone_token)
+            applied_changes.leave_request(change_token)
             edit_locks.leave_request(view_token)

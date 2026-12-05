@@ -27,7 +27,6 @@ from app.services.structured_note_renderers import (
     _is_full_width_csv_media_row,
     _json_string_is_key,
     _match_json_word,
-    _normalize_json_indent,
     _parse_csv_rows,
     _pretty_print_json,
     _remove_csv_image_placeholders,

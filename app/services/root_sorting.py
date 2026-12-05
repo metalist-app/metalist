@@ -11,6 +11,7 @@ from app.services.file_registry import file_registry
 from app.services.note_store import store as note_store
 from app.utils.text_utils import strip_html
 from app.security.sensitive_cache import sensitive_lru_cache
+from app.services.viewer_time import in_viewer_zone
 
 
 SORT_MODE_NORMAL = "normal"
@@ -397,7 +398,7 @@ def build_root_sort_buckets(
     for root_id in root_ids:
         if root_id not in root_timestamps:
             raise RuntimeError(f"Missing root sort timestamp for {root_id}")
-        timestamp = root_timestamps[root_id].astimezone()
+        timestamp = in_viewer_zone(root_timestamps[root_id])
         buckets[root_id] = {
             "key": timestamp.strftime("%Y-%m-%d"),
             "label": timestamp.strftime("%Y/%m/%d - %A"),

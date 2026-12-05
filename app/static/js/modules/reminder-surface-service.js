@@ -273,6 +273,9 @@ class ReminderSurfaceService {
         }
         this._clearLocalDueTimer();
         this._clearElapsedTimers();
+        // The reminders on screen go: their buttons would change the vault, and the one caller
+        // stops them because it takes no changes (read-only-vault.js).
+        this._reconcileRenderedItems({ reminders: [] });
         if (this._shownOccurrenceKeys.size > 0) this._shownOccurrenceKeys.clear();
         this._syncExpandedState();
     }

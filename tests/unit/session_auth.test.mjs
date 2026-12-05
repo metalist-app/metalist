@@ -37,5 +37,7 @@ test('reload reuses stored identity and active requests no longer depend on stor
     assert.equal(api.getRequiredTabId(), 'existing-tab');
     assert.deepEqual(api.buildSessionHeaders(true), {
         'X-Metalist-Tab-Id': 'existing-tab', 'Content-Type': 'application/json',
+        // Dates the person sees follow their zone (viewer_time.py).
+        'X-Metalist-Time-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
 });

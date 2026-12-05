@@ -51,6 +51,7 @@ from app.services.tag_words_in_note import tags_from_words
 from app.services.link_titles import link_title_store
 from app.services.search_query import tags_excluded_by_search
 from app.services.search_text import link_titles_in_html
+from app.services.viewer_time import in_viewer_zone, viewer_now, viewer_wall_clock
 
 _UNMATCHED_SEGMENT_PENALTY = 10
 _PHRASE_MATCH_BONUS = 1000
@@ -1299,8 +1300,8 @@ def _year_last_updated(note_id: str) -> int:
     note not saved yet is being written now."""
     record = _get_note_record_or_none(note_id)
     if record is None:
-        return datetime.now().year
-    return record.updated_at.astimezone().year
+        return viewer_now().year
+    return in_viewer_zone(record.updated_at).year
 
 
 def _datetime_named_in_text(
@@ -1318,7 +1319,7 @@ def _datetime_named_in_text(
         return None
     text = strip_html(content_html)
     # Most notes name no date: the note's record is read only for one that does.
-    if datetime_tag_in_text(text, year_if_missing=datetime.now().year) is None:
+    if datetime_tag_in_text(text, year_if_missing=viewer_now().year) is None:
         return None
     term = datetime_tag_in_text(text, year_if_missing=_year_last_updated(note_id))
     if term is None or not term.casefold().startswith(typed.casefold()):
@@ -1373,7 +1374,7 @@ def _with_datetime_dated(ranked: _RankedSuggestions, *, note_id: str, content_ht
     if DATETIME_TAG not in ranked.tags:
         return ranked
     dated = suggested_datetime_tag(
-        text=strip_html(content_html), now=datetime.now(), year_if_missing=_year_last_updated(note_id),
+        text=strip_html(content_html), now=viewer_wall_clock(), year_if_missing=_year_last_updated(note_id),
     )
     tags = [dated if tag == DATETIME_TAG else tag for tag in ranked.tags]
 
@@ -1439,7 +1440,7 @@ def _suggest_meta_tags(*, note_id: str, prefix: str, content_html: str, limit: i
     datetime_term: str | None = None
     if may_be_datetime_tag(prefix):
         datetime_term = suggested_datetime_tag(
-            text=strip_html(content_html), now=datetime.now(), year_if_missing=_year_last_updated(note_id),
+            text=strip_html(content_html), now=viewer_wall_clock(), year_if_missing=_year_last_updated(note_id),
         )
     tags = search_index.suggest_meta_tag_completions(prefix=prefix, limit=limit, datetime_term=datetime_term)
     gallery_values = _gallery_values(note_id=note_id, prefix=prefix)

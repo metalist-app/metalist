@@ -20,6 +20,7 @@ from app.services.markdown_export.note_markdown import (
     AttachedFile, Block, Conversion, Losses, NoteMarkdown, link_destination, list_item, note_to_markdown,
     without_blank_line_indents, wrap_inline,
 )
+from app.services.markdown_inline_tags import inline_tag_names
 from app.services.search_index import own_tag_tokens
 from app.services.tag_ontology import FOLDER_TAG_END
 
@@ -125,6 +126,8 @@ class ExportedDocument:
     losses: dict[str, int]
     # The tags written with `#` that common apps do not read as tags, each once.
     tags_not_standard: tuple[str, ...]
+    # Every tag the export writes, visibly or in its hidden metadata, as MetaList names it.
+    tags_written: frozenset[str]
 
 
 @dataclass(slots=True)
@@ -151,7 +154,7 @@ def build_document(
         files = (ExportedFile(name=file_name, text=builder.document(root_ids, header, file_of={})),)
     return ExportedDocument(
         files=files, note_count=len(builder.entries), losses=dict(builder.losses.counts),
-        tags_not_standard=tuple(builder.tags_not_standard),
+        tags_not_standard=tuple(builder.tags_not_standard), tags_written=frozenset(builder.tags_written),
     )
 
 
@@ -164,6 +167,7 @@ class _Builder:
         self.losses = Losses()
         self.entries: dict[str, _Entry] = {}
         self.tags_not_standard: list[str] = []
+        self.tags_written: set[str] = set()
         self._image_path = image_path
         self._attached_file = attached_file
         self._linked: set[str] = set()
@@ -304,15 +308,22 @@ class _Builder:
     def _visible_tags(self, entry: _Entry) -> str:
         if not self.options.shows_tags:
             return ""
+        # A tag the note's own text says (`#meeting`, as an imported note keeps it) is there
+        # already: writing it again would say it twice (obsidian-mapping.md G1).
+        said_in_text = {name.casefold() for name in inline_tag_names("\n".join(block.text for block in entry.markdown.blocks))}
         written = []
         for name, _as_written in own_tag_tokens(self.source.tags(entry.note_id)):
             tag = name.removesuffix(FOLDER_TAG_END)
             if tag == "":
                 continue
+            if tag.casefold() in said_in_text:
+                self.tags_written.add(name)
+                continue
             if _STANDARD_TAG_RE.match(tag) is None and tag not in self.tags_not_standard:
                 self.tags_not_standard.append(tag)
                 self.losses.add(LOSS_TAG_NOT_STANDARD)
             written.append(f"#{tag}")
+            self.tags_written.add(name)
         return " ".join(dict.fromkeys(written))
 
     def _hidden_metadata(self, entry: _Entry) -> str:
@@ -325,7 +336,9 @@ class _Builder:
             if moment is not None:
                 fields.append(f"{label}: {moment.isoformat(timespec='seconds')}")
         if choice == METADATA_DATES_AND_TAGS:
-            tags = " ".join(as_written for _name, as_written in own_tag_tokens(self.source.tags(entry.note_id)))
+            tokens = own_tag_tokens(self.source.tags(entry.note_id))
+            tags = " ".join(as_written for _name, as_written in tokens)
+            self.tags_written.update(name for name, _as_written in tokens)
             if tags != "":
                 fields.append(f"tags: {tags.replace(_COMMENT_END, _COMMENT_END_WRITTEN)}")
         if not fields:

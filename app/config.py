@@ -42,11 +42,6 @@ def _env_int(name: str, default: int) -> int:
     return int(value)
 
 
-# Development settings - CRASH SERVER ON ANY ERROR
-CRASH_SERVER_ON_FAIL = _env_flag("CRASH_SERVER_ON_FAIL", default=True)
-DEV_ENFORCE_INTEGRITY_CHECKS = _env_flag("DEV_ENFORCE_INTEGRITY_CHECKS", default=False)
-DISABLE_UNDO_SNAPSHOT = _env_flag("DISABLE_UNDO_SNAPSHOT", default=True)
-
 # Tag suggestions
 TAG_SUGGESTION_CONNECTORS = "-_/."
 DEFAULT_MAX_SEARCH_SUGGESTIONS = 20
@@ -59,7 +54,7 @@ TAG_SUGGESTION_SUPPRESS_REDUNDANT_CONTENT_VARIANTS = _env_flag(
 )
 
 # Authentication configuration
-DEFAULT_TOKEN_EXPIRY_MINUTES = 0  # Disabled unless a namespace explicitly enables idle expiry
+# A vault's idle timeout until its owner chooses one: deployment_profile.idle_timeout_default_minutes.
 DEFAULT_KDF_TIME_COST = 3
 KDF_TIME_COST = _env_int("KDF_TIME_COST", DEFAULT_KDF_TIME_COST)
 KDF_MIN_TIME_COST = 1

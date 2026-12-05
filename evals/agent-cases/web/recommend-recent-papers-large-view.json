@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "web-recommend-recent-papers-large-view",
   "description": "In a large view of papers, finding newer ones still needs the notes and a web search, not recommendations from memory.",
   "reviewed": true,
@@ -2818,7 +2818,8 @@
         "tags": "papers test-time-adaptation",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

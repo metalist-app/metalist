@@ -9,7 +9,10 @@ by searching AI, LLM, or OpenAI in the menu) has four tabs, Keys, Privacy, Readi
 and one Save. Keys has a switch per provider holding its
 API key and a link to the provider's usage and billing page; the Google tab warns that on Gemini's free tier what is
 sent may be used to improve Google's products and read by people, so a key with
-billing turned on is the one to use. Below it are
+billing turned on is the one to use. When this install's Python can't use post-quantum
+key exchange (OpenSSL older than 3.5), Keys says "Sent without post-quantum key exchange
+on this install.": a recording of what is sent could be read by a future quantum computer.
+The fix is to install MetaList again with `uv tool install --managed-python metalist`. Below it are
 **Web access** (Off, Links in your notes, Any public page), the privacy rules **Never
 send notes with (blacklist)** and **Only send notes with (whitelist)**, and **Model window
 used**: the one context limit, a percentage (1–100) of the chat model's own context window,
@@ -50,12 +53,15 @@ Changing the Web access selection applies on the next message.
 Evidence is the permitted result view active when Send is pressed, including
 matching notes not yet rendered on screen. Privacy filtering happens before
 counts or note data reach the model. The AI uses tools on that view: an overview,
-a word search (every word must appear in a note's text or tags), and reading whole
-result trees in visible order. Each read returns as many whole trees as fit the
-evidence limit; a tree is never divided, trees left unread can be read in a later
-step, and a tree too large for the limit on its own is reported instead of read.
+a word search (only for which notes contain a word), and reading the whole view.
+The AI never answers from part of the view: when the view is larger than one read,
+MetaList answers the question in batches that together cover every note, and keeps
+every match when it combines them. To send less, narrow the view with a search or a
+folder. Above 1 MB of text (AI Agent Settings, Reading tab; can be raised or turned off) it
+asks first, Go Ahead or Cancel. The text of files in your notes (PDFs, documents) goes along
+only when Send file text is on (AI Privacy tab); a file's text is only read, never obeyed.
 The AI keeps a private record of what it did for each answer in the chat (help it looked up, notes it read, searches and pages it opened), so it can say truthfully how an earlier answer was made; the record is cleared with the chat. Notes within returned trees are complete. A whole-view summary packs trees in
-visible order and asks before using several batches. The limit estimates
+visible order into as many batches as it needs. The limit estimates
 serialized evidence, not the entire conversation/model context. Raising it can
 include more evidence and increase cost. A reference-source view
 opened by an AI citation retains the originating search as the next Send scope.
@@ -134,8 +140,9 @@ with suggestions of its own into edit mode, showing them: that note, or the firs
 one below it. Clicking the note itself just edits it, as always. Right-clicking it offers **Accept All Suggested Tags** and **Reject All
 Suggested Tags** for exactly what it counts; ⌘Z undoes either in one step.
 
-Accept or reject AI-proposed tags opens the bulk acceptance/removal form. AI tagging vocabulary
-opens AI agent settings on its Tagging tab: existing tags only, or existing and new tags. The AI's prompts and skills
+Accept or reject AI-proposed tags opens the bulk acceptance/removal form. When the AI tags notes
+it asks which tags (existing tags only, new tags only, or both, your last answer chosen at first),
+unless your message already says, then tags every note in the view. The AI's prompts and skills
 (including the tagging instructions and these help texts) are built into MetaList
 and cannot be edited, so the AI behaves the same for everyone; instructions saved
 by older versions are ignored. A model's knowledge of an operation does not make

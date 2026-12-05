@@ -254,7 +254,7 @@ def test_a_backup_holds_the_name_it_was_taken_with(tmp_path: Path, monkeypatch, 
         backup = create_timestamped_backup_for_paths(database_path, backup_directory)
         rename_file(file_id=file_id, name="Lease draft.pdf", token="token")
 
-        restore_backup_to_paths(backup_directory / backup.filename, database_path)
+        restore_backup_to_paths(backup_directory / backup.filename, database_path, accepts_missing_files=False)
         file_registry.reset()
         bootstrap_file_registry()
 

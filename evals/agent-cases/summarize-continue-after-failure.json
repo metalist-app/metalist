@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "summarize-continue-after-failure",
   "description": "After a whole-view summary failed, 'try that again' continues it.",
   "reviewed": true,
@@ -82,7 +82,8 @@
         "tags": "ml",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

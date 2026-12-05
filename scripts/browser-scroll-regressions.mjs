@@ -28,7 +28,7 @@ async function createFixture(page) {
     // createNote(null, '') inserts at the top, so create bottom-up.
     for (const html of content) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, '');
       ids.push(note.id);
     }
     return ids;
@@ -249,10 +249,10 @@ async function createLateContentFixture(page) {
     canvas.getContext('2d').fillRect(0, 0, 320, 180);
     const lines = ['```mermaid', 'flowchart TD', 'A[Start] --> B[Middle]', 'B --> C[Finish]', '```', '', 'Text after the diagram.'];
     const mermaid = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(mermaid.id, lines.map(line => `<div>${line}</div>`).join(''), '@markdown');
+    await NotesAPI.saveNoteAtCurrentRevision(mermaid.id, lines.map(line => `<div>${line}</div>`).join(''), '@markdown');
     const image = await NotesAPI.createNote(null, '');
     const paragraphsHtml = Array.from({length: 8}, (_, index) => `<p>Image paragraph ${index + 1}: text below the picture.</p>`).join('');
-    await NotesAPI.saveNote(image.id, `<p><img src="${canvas.toDataURL('image/png')}"></p>${paragraphsHtml}`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(image.id, `<p><img src="${canvas.toDataURL('image/png')}"></p>${paragraphsHtml}`, '');
     return {imageId: image.id, mermaidId: mermaid.id};
   });
 }
@@ -336,7 +336,7 @@ async function unmatchedFormatCase(page, ids) {
       ...Array.from({length: 14}, (_, index) => `    S${index}[Step ${index}] --> S${index + 1}[Step ${index + 1}]`), '```', ''];
     for (let index = 1; index <= 30; index += 1) lines.push(`Paragraph ${index} after the diagram, with ordinary text.`, '');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, lines.map(line => `<div>${line}</div>`).join(''), '@markdown');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, lines.map(line => `<div>${line}</div>`).join(''), '@markdown');
     return note.id;
   });
   ids.push(noteId);
@@ -384,7 +384,7 @@ async function compactMermaidCase(page, ids) {
       '    C -- No --> A', '    C -- Yes --> D[Run browser smoke]', '    D --> E{Smoke passes?}', '    E -- No --> A',
       '    E -- Yes --> F[Human testing]', '    F --> G[Commit checkpoint]', '    G --> H[Merge to main]', '```'];
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, lines.map(line => `<div>${line}</div>`).join(''), '@markdown');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, lines.map(line => `<div>${line}</div>`).join(''), '@markdown');
     return note.id;
   });
   ids.push(noteId);
@@ -472,12 +472,12 @@ async function enterEditCases(page, ids, longId) {
       'A paragraph before the list, ending above it.', '', '- A short list item', '- Another list item', '- A final list item', ''];
     for (let index = 1; index <= 30; index += 1) lines.push(`Markdown paragraph ${index} after the diagram.`, '');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, lines.map(line => `<div>${line}</div>`).join(''), '@markdown');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, lines.map(line => `<div>${line}</div>`).join(''), '@markdown');
     // Notes above it, so the page can scroll either way around it.
     const fillers = [];
     for (let index = 0; index < 6; index += 1) {
       const filler = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(filler.id, `<p>Filler note ${index} above the Markdown note.</p>`.repeat(3), '');
+      await NotesAPI.saveNoteAtCurrentRevision(filler.id, `<p>Filler note ${index} above the Markdown note.</p>`.repeat(3), '');
       fillers.push(filler.id);
     }
     return {id: note.id, fillers};
@@ -597,11 +597,11 @@ async function formattedClickCase(page, ids, spec) {
   const noteId = await page.evaluate(async ({lines, tags}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, lines.map(line => `<div>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</div>`).join(''), tags);
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, lines.map(line => `<div>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</div>`).join(''), tags);
     const fillers = [];
     for (let index = 0; index < 4; index += 1) {
       const filler = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(filler.id, `<p>Filler note ${index} above the formatted note.</p>`.repeat(3), '');
+      await NotesAPI.saveNoteAtCurrentRevision(filler.id, `<p>Filler note ${index} above the formatted note.</p>`.repeat(3), '');
       fillers.push(filler.id);
     }
     return [note.id, ...fillers];
@@ -923,10 +923,10 @@ export async function checkExitEditScroll(page) {
       const parentId = await page.evaluate(async () => {
         const {NotesAPI} = await import('/static/js/modules/api-client.js');
         const parent = await NotesAPI.createNote(null, '');
-        await NotesAPI.saveNote(parent.id, '<p>Parent with children</p>', '');
+        await NotesAPI.saveNoteAtCurrentRevision(parent.id, '<p>Parent with children</p>', '');
         for (let index = 3; index >= 1; index -= 1) {
           const child = await NotesAPI.createChild(parent.id, '');
-          await NotesAPI.saveNote(child.id, `<p>Child note ${index} with a line of text.</p>`, '');
+          await NotesAPI.saveNoteAtCurrentRevision(child.id, `<p>Child note ${index} with a line of text.</p>`, '');
         }
         await NotesAPI.collapseNote(parent.id);
         return parent.id;

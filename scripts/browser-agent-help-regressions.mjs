@@ -59,6 +59,20 @@ export async function checkAgentHelpMenus(page) {
                 detail: `${target.label} is not offered in this view right now.`}, target.id);
             continue;
         }
+        // A command the palette does not offer in this view (Storage… and Download Your Own Copy…
+        // off the hosted service) is not offered to the AI either: it hears so.
+        const isOfferedHere = await page.evaluate(async (id) => {
+            const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+            const {explainsWhyNotOffered} = await import('/static/js/modules/command-palette/endpoint-registry.js');
+            // The palette itself (command_palette) is no command in it: always offered.
+            const isCommand = CommandPalette._endpoints.some((endpoint) => endpoint.id === id);
+            return !isCommand || explainsWhyNotOffered(id) || CommandPalette._availableEndpoints().some((endpoint) => endpoint.id === id);
+        }, target.id);
+        if (!isOfferedHere) {
+            assert.deepEqual(result.result, {status: 'unavailable',
+                detail: `${target.label} is not offered in this view right now.`}, target.id);
+            continue;
+        }
         if (target.id === 'form.add_password') {
             // This vault has a password, so Add Password cannot open: the error dialog says
             // why, and the AI hears that reason, at once, not "opened".

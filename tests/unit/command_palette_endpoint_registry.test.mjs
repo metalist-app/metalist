@@ -26,6 +26,7 @@ test('buildCommandPaletteEndpoints includes utility action endpoints', async () 
             deleteNotesInView: noop,
             tagNotesInView: noop,
             openMemoryUsage: noop,
+            openStorage: noop,
             openRecentMessages: noop,
             openNoteLayoutAppearance: noop,
             openVisualCues: noop,
@@ -34,11 +35,11 @@ test('buildCommandPaletteEndpoints includes utility action endpoints', async () 
             openCloudPrivacySettings: noop,
             openProposalManager: noop,
             removeAllTagSuggestionsFromCurrentContext: () => { removeAllTagSuggestionsCalls += 1; },
-            openTaggingVocabulary: noop,
             openOntologyEditor: noop,
             openFindBar: noop,
             summarizeAiChat: noop,
             createBackup: noop,
+            downloadOwnCopy: noop,
             openBackupRestore: noop,
             logout: noop,
             openRandomPasswordGenerator: noop,
@@ -130,7 +131,7 @@ test('buildCommandPaletteEndpoints includes utility action endpoints', async () 
     assert.equal(endpointIds.has('form.recent_messages'), true);
     assert.equal(endpointIds.has('form.note_layout_appearance'), true);
     assert.equal(endpointIds.has('form.agent_prompts'), false);
-    assert.equal(endpointIds.has('form.tagging_vocabulary'), true);
+    assert.equal(endpointIds.has('form.tagging_vocabulary'), false);
     const removeAllTagSuggestionsEndpoint = endpoints.find(
         (endpoint) => endpoint.id === 'action.remove_all_tag_suggestions_current_context',
     );

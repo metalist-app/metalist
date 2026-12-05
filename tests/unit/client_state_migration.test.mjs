@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { initializeSessionIdentity } from '../../app/static/js/modules/session-auth.js';
 
+// Every request names the person's zone (viewer_time.py).
+const VIEWER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 
 function createStorage(initialEntries = {}) {
     const entries = new Map(Object.entries(initialEntries));
@@ -66,9 +69,11 @@ test('buildSessionHeaders includes the tab id and optional content type', async 
     assert.deepEqual(buildSessionHeaders(true), {
         'Content-Type': 'application/json',
         'X-Metalist-Tab-Id': 'tab-123',
+        'X-Metalist-Time-Zone': VIEWER_ZONE,
     });
     assert.deepEqual(buildSessionHeaders(false), {
         'X-Metalist-Tab-Id': 'tab-123',
+        'X-Metalist-Time-Zone': VIEWER_ZONE,
     });
 
     restoreGlobals();
@@ -122,6 +127,7 @@ test('client-state API helpers call the database-backed auth endpoints', async (
     assert.equal(requests[0].options.method, 'GET');
     assert.deepEqual(requests[0].options.headers, {
         'X-Metalist-Tab-Id': 'tab-123',
+        'X-Metalist-Time-Zone': VIEWER_ZONE,
     });
 
     assert.equal(requests[1].url, '/api2/auth/client-state/preferences');
@@ -129,6 +135,7 @@ test('client-state API helpers call the database-backed auth endpoints', async (
     assert.deepEqual(requests[1].options.headers, {
         'Content-Type': 'application/json',
         'X-Metalist-Tab-Id': 'tab-123',
+        'X-Metalist-Time-Zone': VIEWER_ZONE,
     });
     assert.equal(
         requests[1].options.body,
@@ -140,6 +147,7 @@ test('client-state API helpers call the database-backed auth endpoints', async (
     assert.deepEqual(requests[2].options.headers, {
         'Content-Type': 'application/json',
         'X-Metalist-Tab-Id': 'tab-123',
+        'X-Metalist-Time-Zone': VIEWER_ZONE,
     });
     assert.equal(
         requests[2].options.body,

@@ -48,7 +48,7 @@ async function createTaggedNotes(page) {
     const ids = [];
     for (const tag of tags) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>List check ${tag}</p>`, tag);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>List check ${tag}</p>`, tag);
       ids.push(note.id);
     }
     return ids;

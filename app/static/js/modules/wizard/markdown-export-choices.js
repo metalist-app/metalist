@@ -118,7 +118,7 @@ export function validateExportSummary(summary) {
         || !Array.isArray(summary.tags_not_standard)) {
         throw new Error('A Markdown export\'s summary says what was left out and which tags are not standard');
     }
-    for (const field of ['note_count', 'document_count', 'file_count', 'file_bytes']) {
+    for (const field of ['note_count', 'document_count', 'file_count', 'file_bytes', 'rule_count']) {
         if (!Number.isInteger(summary[field]) || summary[field] < 0) {
             throw new Error(`A Markdown export's summary ${field} must be a count`);
         }
@@ -132,6 +132,8 @@ export function summaryLines(summary, savedAs) {
     let saved = `${counted(summary.note_count, 'note', 'notes')} saved as ${savedAs}`;
     if (summary.document_count > 1) saved += `, in ${counted(summary.document_count, 'file', 'files')}`;
     if (summary.file_count > 0) saved += `, with ${counted(summary.file_count, 'file', 'files')} beside them (${formatByteSize(summary.file_bytes)})`;
+    // The rules about the export's own tags, written after the notes or as a file beside them.
+    if (summary.rule_count > 0) saved += `, and ${counted(summary.rule_count, 'tag rule', 'tag rules')}`;
     const differently = [];
     for (const [kind, one, several] of LEFT_OUT) {
         if (Object.hasOwn(summary.left_out, kind)) differently.push(counted(summary.left_out[kind], one, several));

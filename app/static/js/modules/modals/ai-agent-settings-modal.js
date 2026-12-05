@@ -1,3 +1,4 @@
+import { postQuantumLineHtml } from './post-quantum-line.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
 import { rethrowUnexpectedError } from '../expected-errors.js';
 import { BaseModal } from './base-modal.js';
@@ -23,25 +24,18 @@ import { actionRowHtml } from './action-row.js';
 import { showErrorDialog, showErrorDialogFor } from './error-dialog.js';
 import { AI_KEY_WARNINGS, AI_PROVIDERS, aiProvider } from '../ai-chat/ai-providers.js';
 
-// AI Agent Settings (docs/ui/ai-chat.md, "AI Agent Settings"): four folder tabs, one Save.
+// AI Agent Settings (docs/ui/ai-chat.md, "AI Agent Settings"): three folder tabs, one Save.
 // Keys: a switch per provider holding its key. Privacy: the rules for what the AI may see.
-// Reading: web access and the token window. Tagging: which tags the AI may propose.
+// Reading: web access and the token window. (Which tags to propose is asked by each tagging run.)
 // Picking a model (and so a provider) happens in the chat. Explanations live in tooltips.
 
 // The tabs, in order. Every panel is drawn, stacked in one place, and only the open one is
 // visible: the dialog keeps the size of the largest, and switching tabs redraws nothing,
 // so what is typed but not yet saved stays.
 export const AI_SETTINGS_SECTIONS = Object.freeze([
-    ['keys', 'Keys'], ['privacy', 'Privacy'], ['reading', 'Reading'], ['tagging', 'Tagging'],
+    ['keys', 'Keys'], ['privacy', 'Privacy'], ['reading', 'Reading'],
 ]);
 const SECTION_IDS = AI_SETTINGS_SECTIONS.map(([id]) => id);
-// '' until the vocabulary has been chosen (here, or when a tagging run first asks).
-const VOCABULARY_CHOICES = Object.freeze([
-    ['existing', 'Existing tags only', 'The AI proposes only tags your notes already have.'],
-    ['new', 'Existing and new tags', 'The AI may also propose tags no note has yet.'],
-]);
-export const TAGGING_VOCABULARIES = Object.freeze(['', ...VOCABULARY_CHOICES.map(([value]) => value)]);
-const TAGGING_TOOLTIP = 'Which tags the AI may propose when it suggests tags for your notes.';
 
 // One tab per provider MetaList offers, in its order (app/services/ai_catalog.py).
 const PROVIDER_TABS = AI_PROVIDERS;
@@ -130,6 +124,7 @@ function renderProviderPanel(state) {
         <div class="ai-settings-tab-panel" role="tabpanel" aria-labelledby="ai-agent-tab-${escapeHtml(state.provider)}">
             ${renderKeyRow(state)}
             ${keyWarning}
+            ${postQuantumLineHtml(state)}
             ${billing}
         </div>`;
 }
@@ -157,6 +152,14 @@ function ruleEntryHtml(side, ariaLabel) {
             </div>`;
 }
 
+// Above this much text in one request the chat asks first (ai-reads-whole-view.md §4): whole MB, 0 never.
+export const NEVER_WARNS = 0;
+export const DEFAULT_WARN_ABOVE_MB = 1;
+const SEND_WARNING_TOOLTIP = 'Before sending more text than this to the AI provider in one request, the chat asks first.';
+// The text of files in visible notes goes with them only when this is on (ai-reads-whole-view.md §2).
+const FILE_TEXT_TOOLTIP = 'Send the text of PDFs, documents and other files in the notes the AI can see, with those notes.';
+const FILE_TEXT_ON_NOTICE = 'The text of files in the notes the AI can see will be sent to the AI provider you chose.';
+
 function renderRulesSection(state) {
     const hasWhitelistRules = nonEmptyLines(state.whitelistTagsText).length + nonEmptyLines(state.whitelistPhrasesText).length > 0;
     const showsWhitelist = [state.isWhitelistShown, hasWhitelistRules].includes(true);
@@ -176,18 +179,12 @@ function renderRulesSection(state) {
                 <span>Only send notes with <span class="ai-settings-term">(whitelist)</span></span>
             </label>
             ${whitelist}
+            <label class="ai-settings-check" title="${escapeHtml(FILE_TEXT_TOOLTIP)}">
+                <input type="checkbox" id="ai-agent-file-text-toggle" ${state.sendsFileText ? 'checked' : ''}>
+                <span>Send file text</span>
+            </label>
+            ${state.sendsFileText ? `<p class="ai-settings-hint">${escapeHtml(FILE_TEXT_ON_NOTICE)}</p>` : ''}
             <p class="ai-settings-hint">@password and @username notes are never sent.</p>
-        </section>`;
-}
-
-function renderTaggingSection(state) {
-    const choices = VOCABULARY_CHOICES.map(([value, label, tooltip]) => (
-        `<button type="button" role="radio" class="ai-settings-segment" aria-checked="${state.taggingVocabulary === value}" data-vocabulary="${value}" title="${escapeHtml(tooltip)}">${escapeHtml(label)}</button>`
-    )).join('');
-    return `
-        <section class="ai-settings-section">
-            <h3 title="${escapeHtml(TAGGING_TOOLTIP)}">Tags the AI may propose</h3>
-            <div class="ai-settings-segments" role="radiogroup" aria-label="Tags the AI may propose" id="ai-agent-tagging-vocabulary">${choices}</div>
         </section>`;
 }
 
@@ -224,9 +221,6 @@ export class AiAgentSettingsModal extends BaseModal {
         if (tab === undefined) {
             throw new Error(`Unsupported AI provider: ${settings.provider}`);
         }
-        if (!TAGGING_VOCABULARIES.includes(settings.taggingVocabulary)) {
-            throw new Error(`Unsupported tagging vocabulary: ${settings.taggingVocabulary}`);
-        }
         return {
             section: this._openingSection,
             // The provider switch starts on the provider the chat uses.
@@ -235,19 +229,23 @@ export class AiAgentSettingsModal extends BaseModal {
             chatProvider: settings.provider,
             providerLabel: tab.label,
             webAccessMode: validateAgentWebAccessMode(settings.webAccessMode),
+            sendsFileText: settings.sendsFileText,
+            warnAboveMb: settings.warnAboveMb,
             ...cloudPrivacyPolicyToTextFields(settings.cloudPrivacyPolicy),
             ...retrievalStateFields(settings.openAiRetrievalSettings, settings.provider),
-            taggingVocabulary: settings.taggingVocabulary,
             isWhitelistShown: false,
             isLoadingCredential: false,
             isChangingKey: false,
             credentialConfigured: false,
             credentialPersistent: false,
+            // Unknown (null) until the key status answers; then true or false.
+            sendsWithPostQuantum: null,
+            postQuantumFix: '',
         };
     }
 
     // Opens on one tab: AI Agent Settings on Keys, Cloud AI Privacy on Privacy (its first rule
-    // field focused), AI Tagging Vocabulary on Tagging.
+    // field focused).
     async openOn(section) {
         if (!SECTION_IDS.includes(section)) {
             throw new Error(`Unknown AI settings tab: ${section}`);
@@ -314,8 +312,15 @@ export class AiAgentSettingsModal extends BaseModal {
                                     <span aria-hidden="true">%</span>
                                 </span>
                             </div>
+                        </section>
+                        <section class="ai-settings-section">
+                            <label class="ai-settings-check" title="${escapeHtml(SEND_WARNING_TOOLTIP)}">
+                                <input type="checkbox" id="ai-agent-send-warning-toggle" ${state.warnAboveMb > NEVER_WARNS ? 'checked' : ''}>
+                                <span>Warn before sending more than</span>
+                                <input id="ai-agent-send-warning-mb" class="ai-settings-mb" type="number" autocomplete="off" data-1p-ignore data-lpignore="true" min="1" step="1" value="${escapeHtml(String(Math.max(state.warnAboveMb, DEFAULT_WARN_ABOVE_MB)))}" ${state.warnAboveMb > NEVER_WARNS ? '' : 'disabled'} aria-label="Megabytes of text">
+                                <span>MB of text</span>
+                            </label>
                         </section>`)}
-                    ${sectionPanelHtml(state, 'tagging', renderTaggingSection(state))}
                 </div>
                 ${actionRowHtml({
                     alternative: null,
@@ -344,9 +349,6 @@ export class AiAgentSettingsModal extends BaseModal {
         for (const tab of document.querySelectorAll('#ai-agent-settings-modal .ai-settings-section-tab')) {
             tab.onclick = () => this._showSection(tab.dataset.section);
         }
-        for (const segment of document.querySelectorAll('#ai-agent-tagging-vocabulary .ai-settings-segment')) {
-            segment.onclick = () => this._update({ taggingVocabulary: segment.dataset.vocabulary });
-        }
         for (const tab of document.querySelectorAll('#ai-agent-settings-modal .ai-settings-tab')) {
             tab.onclick = () => void this._selectProvider(tab.dataset.provider);
         }
@@ -355,6 +357,17 @@ export class AiAgentSettingsModal extends BaseModal {
             segment.onclick = () => this._update({ webAccessMode: validateAgentWebAccessMode(segment.dataset.mode) });
         }
         this._setupRuleControls();
+        const warningToggle = this._element('ai-agent-send-warning-toggle', HTMLInputElement);
+        const warningMb = this._element('ai-agent-send-warning-mb', HTMLInputElement);
+        warningToggle.onchange = () => {
+            warningMb.disabled = !warningToggle.checked;
+            this._setState({ warnAboveMb: warningToggle.checked ? Math.max(1, Number(warningMb.value)) : NEVER_WARNS });
+        };
+        warningMb.oninput = () => {
+            if (Number.isInteger(Number(warningMb.value)) && Number(warningMb.value) >= 1) this._setState({ warnAboveMb: Number(warningMb.value) });
+        };
+        const fileTextToggle = this._element('ai-agent-file-text-toggle', HTMLInputElement);
+        fileTextToggle.onchange = () => this._update({ sendsFileText: fileTextToggle.checked });
         const limitInput = this._element('ai-agent-window-percent', HTMLInputElement);
         limitInput.oninput = () => {
             this._setState({ windowPercent: Number(limitInput.value) });
@@ -523,9 +536,14 @@ export class AiAgentSettingsModal extends BaseModal {
         if (payload.persistent && !payload.configured) {
             throw new Error('A persistent AI key must be configured');
         }
+        if (typeof payload.uses_post_quantum !== 'boolean' || typeof payload.fix_command !== 'string' || payload.fix_command === '') {
+            throw new Error('AI key status missing uses_post_quantum or fix_command');
+        }
         this._setState({
             credentialConfigured: payload.configured,
             credentialPersistent: payload.persistent,
+            sendsWithPostQuantum: payload.uses_post_quantum,
+            postQuantumFix: payload.fix_command,
         });
     }
 
@@ -592,7 +610,8 @@ export class AiAgentSettingsModal extends BaseModal {
             return;
         }
         await this._saveSettings({
-            taggingVocabulary: state.taggingVocabulary,
+            sendsFileText: state.sendsFileText,
+            warnAboveMb: state.warnAboveMb,
             webAccessMode: validateAgentWebAccessMode(state.webAccessMode),
             openAiRetrievalSettings: validateAgentRetrievalSettings(retrievalSettings, state.chatProvider),
             cloudPrivacyPolicy: parseCloudPrivacyTextFields(state),

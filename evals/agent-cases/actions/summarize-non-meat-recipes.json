@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "summarize-non-meat-recipes",
   "description": "A negated category (\"non-meat\") no note spells out must use the whole-view summary. Not machine learning.",
   "reviewed": true,
@@ -88,7 +88,8 @@
         "tags": "recipes",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

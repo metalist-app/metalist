@@ -17,6 +17,7 @@ from app.services import safe_log
 from app.db.blob_store import BlobStore, blob_store_for_database, resolve_file_catalog_path
 from app.db.file_schema import initialize_file_schema
 from app.models.database import SafeSession
+from app.db.vault_claim import require_claim_held
 
 _FILE_MEMORY_URI = "file:metalist_files_memory?mode=memory&cache=shared"
 _ROLLBACK_STACK_FRAME_LIMIT = 50
@@ -104,6 +105,9 @@ class FileSession:
         return self._connection
 
     def commit(self) -> None:
+        # A write is committed only while this process holds the vault's claim (vault_claim.py).
+        if self._connection.in_transaction and not SafeSession._use_memory:  # type: ignore[attr-defined]
+            require_claim_held(SafeSession._db_path.parent)  # type: ignore[attr-defined]
         self._connection.commit()
 
     def rollback(self) -> None:

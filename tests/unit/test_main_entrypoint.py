@@ -10,6 +10,7 @@ from types import ModuleType
 from types import SimpleNamespace
 
 import main as main_entrypoint
+from app.security.trusted_proxies import NO_TRUSTED_PROXIES
 import errno
 
 import pytest
@@ -218,7 +219,7 @@ def test_run_startup_sanity_gates_runs_python_then_js_in_development(
         f"shockharness:{tmp_path}",
     ]
     assert capsys.readouterr().out == (
-        f"MetaList {main_entrypoint.__version__} · development\n"
+        f"MetaList {main_entrypoint.__version__} · development · personal\n"
         " ✓ Python sanity checks       2 Python files\n"
         " ✓ JS sanity checks           1 JS/JSX files\n"
         " ▸ ShockHarness report        3 files · 2 errors · 0 review · 1 warnings · 0.1s · logs/shockharness/latest.json\n"
@@ -259,7 +260,7 @@ def test_run_startup_sanity_gates_skips_checks_in_production(
 
     main_entrypoint._run_startup_sanity_gates(repo_root=tmp_path)
 
-    assert capsys.readouterr().out == f"MetaList {main_entrypoint.__version__} · production\n"
+    assert capsys.readouterr().out == f"MetaList {main_entrypoint.__version__} · production · personal\n"
 
 
 def test_startup_encryption_audit_crashes_for_fatal_findings(
@@ -739,6 +740,25 @@ def test_shell_execution_enabled_notice_is_concise(capsys) -> None:
     assert output == " @shell enabled for authenticated loopback clients (this launch only)\n"
 
 
+@pytest.mark.parametrize("deployment", ["self-hosted", "hosted"])
+def test_a_server_outside_personal_never_asks_for_ports(monkeypatch, deployment: str) -> None:
+    # deployment-profiles.md §3 item 4: a server may have no terminal; it saves the suggestion.
+    calls: list[object] = []
+    missing = {"namespace": "work", "has_launch_profile": False, "default_profile": {"namespace": "work", "port": 8010, "https_port": 8453}}
+    catalogs = iter([{"namespaces": [missing]}, {"namespaces": [{**missing, "has_launch_profile": True}]}])
+    monkeypatch.setattr(main_entrypoint, "build_namespace_catalog", lambda *, environ, current_namespace: next(catalogs))
+    monkeypatch.setattr(main_entrypoint, "save_namespace_launch_profile", lambda **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(builtins, "input", lambda prompt: (_ for _ in ()).throw(AssertionError("a server must not prompt")))
+    monkeypatch.setattr(builtins, "print", lambda text: calls.append(text))
+
+    main_entrypoint._prompt_for_missing_namespace_launch_profiles(environ={"METALIST_DEPLOYMENT": deployment})
+
+    assert calls == [
+        "Vault work has no saved launch profile. Saving suggested default ports.",
+        {"namespace": "work", "port": 8010, "https_port": 8453, "mcp_port": None},
+    ]
+
+
 def test_prompt_for_missing_namespace_launch_profiles_auto_saves_default_ports(monkeypatch) -> None:
     calls: list[object] = []
     catalog_calls = {"count": 0}
@@ -853,8 +873,8 @@ def test_print_namespace_bootstrap_results_shows_http_and_https_urls(monkeypatch
     )
     monkeypatch.setattr(main_entrypoint, "seconds_since_launch", lambda: 3.4712)
     # "cla" is shared on the network, "default" kept to this computer.
-    monkeypatch.setattr(main_entrypoint, "load_namespace_network_sharing", lambda *, namespace: namespace == "cla")
-    monkeypatch.setattr(main_entrypoint, "detect_network_ip", lambda *, environ: "10.0.0.76")
+    monkeypatch.setattr(main_entrypoint, "is_vault_shared_on_network", lambda *, environ, namespace: namespace == "cla")
+    monkeypatch.setattr(main_entrypoint, "multicast_dns_name", lambda: "Thomass-MacBook-Air.local")
     main_entrypoint._print_namespace_bootstrap_results(
         environ={},
         launch_results=[
@@ -897,7 +917,7 @@ def test_print_namespace_bootstrap_results_shows_http_and_https_urls(monkeypatch
         "   http://127.0.0.1:8001",
         "   disabled",
         # The address other devices open, for the shared vault only.
-        "   http://10.0.0.76:8001",
+        "   http://Thomass-MacBook-Air.local:8001",
         "",
         # Since this process started, every import included, to two decimal places.
         " Ready in 3.47 s",
@@ -992,6 +1012,8 @@ def test_https_proxy_binding_does_not_require_reverse_dns(monkeypatch) -> None:
     monkeypatch.setattr(socket, "socket", lambda *args: fake_socket)
     monkeypatch.setattr(socket, "getfqdn", _unexpected_reverse_lookup)
     monkeypatch.setattr(main_entrypoint, "_evict_processes_listening_on_port", lambda **kwargs: None)
+    # The stand-in context makes no handshake: the post-quantum check has its own tests.
+    monkeypatch.setattr(main_entrypoint, "_say_when_a_shared_vault_cannot_use_post_quantum", lambda **kwargs: None)
     monkeypatch.setattr(main_entrypoint.ssl, "SSLContext", lambda protocol: SimpleNamespace(
         load_cert_chain=lambda **kwargs: None,
         wrap_socket=lambda sock, **kwargs: sock,
@@ -1005,6 +1027,7 @@ def test_https_proxy_binding_does_not_require_reverse_dns(monkeypatch) -> None:
         backend_port=18000,
         ssl_certfile="/unused/cert.pem",
         ssl_keyfile="/unused/key.pem",
+        trusted_proxies=NO_TRUSTED_PROXIES,
     )
 
     assert bind_calls == [("localhost", 18443)]
@@ -1053,6 +1076,8 @@ def test_start_https_proxy_server_evicts_port_conflicts_before_bind(monkeypatch)
         lambda *, port: calls.append(("evict", port)),
     )
     monkeypatch.setattr(main_entrypoint, "_HttpsProxyServer", _FakeServer)
+    # The stand-in context makes no handshake: the post-quantum check has its own tests.
+    monkeypatch.setattr(main_entrypoint, "_say_when_a_shared_vault_cannot_use_post_quantum", lambda **kwargs: None)
     monkeypatch.setattr(main_entrypoint.ssl, "SSLContext", _FakeSslContext)
     monkeypatch.setattr(main_entrypoint.threading, "Thread", _FakeThread)
 
@@ -1063,6 +1088,7 @@ def test_start_https_proxy_server_evicts_port_conflicts_before_bind(monkeypatch)
         backend_port=8000,
         ssl_certfile="/tmp/cert.pem",
         ssl_keyfile="/tmp/key.pem",
+        trusted_proxies=NO_TRUSTED_PROXIES,
     )
 
     assert calls == [
@@ -1142,6 +1168,8 @@ def test_https_proxy_replaces_caller_supplied_forwarding_headers() -> None:
             ("Connection", "keep-alive"),
         ),
         client_ip="10.0.0.52",
+        # No proxy is named: nobody is believed about another client (test_encrypted_hop.py has the rest).
+        trusted_proxies=NO_TRUSTED_PROXIES,
     )
 
     assert forwarded_headers == {
@@ -1177,3 +1205,24 @@ def test_startup_recovers_namespaces_always_and_audits_only_in_development(
     main_entrypoint._prepare_namespaces_for_startup(namespaces_directory=tmp_path, repo_root=tmp_path)
 
     assert calls == expected
+
+
+def test_the_launcher_prints_each_waiting_setup_code_on_a_persons_own_server_alone(tmp_path, monkeypatch, capsys) -> None:
+    """A launched vault's own output goes to its log, so the launcher prints the code where
+    whoever started MetaList reads it (deployment-profiles.md §3 item 1)."""
+    monkeypatch.setattr(server_runtime, "_DEFAULT_DATABASE_DIRECTORY", tmp_path)
+    for vault in ("notes", "work"):
+        server_runtime.resolve_namespace_directory(namespace=vault).mkdir(parents=True)
+    notes_folder = server_runtime.resolve_namespace_directory(namespace="notes")
+    (notes_folder / "setup-code.txt").write_text("ABCDE-FGHJK-MNPQR-STVWX\n", encoding="utf-8")
+
+    for profile in ({}, {"METALIST_DEPLOYMENT": "personal"}, {"METALIST_DEPLOYMENT": "hosted"}):
+        main_entrypoint._print_waiting_setup_codes(environ=profile, namespaces=["notes", "work"])
+        assert capsys.readouterr().out == ""
+    main_entrypoint._print_waiting_setup_codes(
+        environ={"METALIST_DEPLOYMENT": "self-hosted"}, namespaces=["notes", "work"])
+    # work has its password (no code waits): one line, for notes.
+    assert capsys.readouterr().out == (
+        "Vault notes has no password yet. Setup code to create it: ABCDE-FGHJK-MNPQR-STVWX "
+        f"(also in {notes_folder / 'setup-code.txt'})\n"
+    )

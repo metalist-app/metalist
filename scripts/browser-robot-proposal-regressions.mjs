@@ -24,7 +24,7 @@ async function createTree(page, label) {
   const ids = await page.evaluate(async label => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = async (created, html, tags, proposals) => {
-      await NotesAPI.saveNote(created.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(created.id, html, tags);
       if (proposals.length > 0) await NotesAPI.addTagProposals(created.id, {[created.id]: proposals});
       return created.id;
     };
@@ -321,9 +321,9 @@ export async function checkRobotProposals(page) {
   const plan = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const planNote = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(planNote.id, '<p>Packing plan</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(planNote.id, '<p>Packing plan</p>', '');
     const bags = await NotesAPI.createChild(planNote.id, '');
-    await NotesAPI.saveNote(bags.id, '<p>Bags</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(bags.id, '<p>Bags</p>', '');
     await NotesAPI.addTagProposals(bags.id, {[bags.id]: ['luggage']});
     await NotesAPI.setCollapsedSubtree(planNote.id, true);
     return {plan: planNote.id, bags: bags.id};
@@ -334,7 +334,7 @@ export async function checkRobotProposals(page) {
     const ids = [];
     for (let index = 0; index < 6; index += 1) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Filler ${index + 1}</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Filler ${index + 1}</p>`, '');
       ids.push(note.id);
     }
     return ids;

@@ -75,7 +75,7 @@ async function fitMediumLine(page, noteId) {
   }, {start: 'A one-line note', word: MEDIUM_LINE_WORD, narrowWidth: NARROW_WIDTH_PX, half: HALF});
   await page.evaluate(async ({noteId, text}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    await NotesAPI.saveNote(noteId, `<div>${text}</div>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(noteId, `<div>${text}</div>`, '');
   }, {noteId, text});
   await reloadApp(page);
 }
@@ -86,12 +86,12 @@ async function seedNotes(page) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const make = async (html, tags) => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       return note.id;
     };
     const child = async (parentId, html, tags) => {
       const note = await NotesAPI.createChild(parentId, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       return note.id;
     };
     const ids = {};
@@ -423,7 +423,7 @@ async function foldArrowCases(browser, page, ids) {
   await attempt('14 a downloaded export', async () => {
     const htmlText = await page.evaluate(async () => {
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
-      const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: null, includeCredentials: false, title: ''});
+      const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: null, includeCredentials: false, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
       return blob.text();
     });
     const file = await browser.newPage();
@@ -551,7 +551,7 @@ async function foldArrowCases(browser, page, ids) {
   await attempt('18 the source gains a second line: the embed gets an arrow', async () => {
     await page.evaluate(async id => {
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
-      await NotesAPI.saveNote(id, '<div>Almonds</div><div>raw, unsalted</div>', '');
+      await NotesAPI.saveNoteAtCurrentRevision(id, '<div>Almonds</div><div>raw, unsalted</div>', '');
     }, ids.oneLine);
     await reloadApp(page);
     assert.deepEqual(await arrowState(page, ids.oneLineHolder), {shown: true, folded: false});

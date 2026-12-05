@@ -1746,6 +1746,17 @@ def _render_excalidraw_embed(*, record: object, escaped_note_id: str, escaped_ti
     )
 
 
+def _carried_file_attributes(record: object) -> str:
+    """An export that carries its files inside the page names the file where it is drawn:
+    pressing that saves it (html_export.py, notes_export_chunks). '' everywhere else."""
+    export_block_id = getattr(record, "export_block_id")
+    if not isinstance(export_block_id, str):
+        raise TypeError("static export file must provide an export_block_id string")
+    if export_block_id == "":
+        return ""
+    return f' data-export-file="{html.escape(export_block_id, quote=True)}" role="button" tabindex="0"'
+
+
 def _render_static_file_body(
     *,
     record: object,
@@ -1757,16 +1768,19 @@ def _render_static_file_body(
 ) -> str:
     if is_embed and thumbnail_kind == "image":
         export_data_url = getattr(record, "export_data_url")
-        if not isinstance(export_data_url, str) or export_data_url == "":
-            raise TypeError("static export image file must provide a non-empty export_data_url")
-        escaped_data_url = html.escape(export_data_url, quote=True)
-        return (
-            '<div class="note-file-image-embed note-file-image-static" data-preview-state="loaded">'
-            '<div class="note-file-image-preview-frame">'
-            f'<img class="note-file-image-preview" src="{escaped_data_url}" alt="{escaped_title_attribute}" loading="lazy" decoding="async" />'
-            "</div>"
-            "</div>"
-        )
+        if not isinstance(export_data_url, str):
+            raise TypeError("static export image file must provide an export_data_url string")
+        # A picture too large to hold in memory has no address: it is drawn as a card, below
+        # (it raised here, and the export answered 500; found 2026-11-29).
+        if export_data_url != "":
+            escaped_data_url = html.escape(export_data_url, quote=True)
+            return (
+                '<div class="note-file-image-embed note-file-image-static" data-preview-state="loaded">'
+                '<div class="note-file-image-preview-frame">'
+                f'<img class="note-file-image-preview" src="{escaped_data_url}" alt="{escaped_title_attribute}" loading="lazy" decoding="async" />'
+                "</div>"
+                "</div>"
+            )
 
     if is_embed and thumbnail_kind == "excalidraw":
         export_data_url = getattr(record, "export_data_url")
@@ -1774,8 +1788,14 @@ def _render_static_file_body(
             raise TypeError("static export excalidraw file must provide an export_data_url string")
         if export_data_url != "":
             escaped_data_url = html.escape(export_data_url, quote=True)
+            # The picture is not the diagram: where the export carries its files, pressing the
+            # picture saves the scene file, and its tooltip says so.
+            carried_scene = _carried_file_attributes(record)
+            if carried_scene != "":
+                saved_name = html.escape(f"Save {getattr(record, 'original_filename')}", quote=True)
+                carried_scene = f'{carried_scene} title="{saved_name}"'
             return (
-                '<div class="note-file-excalidraw-embed note-file-excalidraw-static" data-preview-state="loaded">'
+                f'<div class="note-file-excalidraw-embed note-file-excalidraw-static" data-preview-state="loaded"{carried_scene}>'
                 '<div class="note-file-excalidraw-frame">'
                 f'<img class="note-file-excalidraw-preview" src="{escaped_data_url}" alt="{escaped_title_attribute}" decoding="async" />'
                 "</div>"
@@ -1785,8 +1805,9 @@ def _render_static_file_body(
     classes = "note-file-reference-link note-file-reference-link-static"
     if is_embed:
         classes = f"{classes} note-file-reference-link-embed"
+    carried = _carried_file_attributes(record)
     return (
-        f'<div class="{classes}">'
+        f'<div class="{classes}"{carried}>'
         f'<span class="note-file-reference-header">'
         f'<span class="note-file-reference-badge">{badge_text}</span>'
         f'<span class="note-file-reference-title">{escaped_title}</span>'

@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.api.request_auth import require_request_auth_token
-from app.api.transactions import one_step_read_route, transactional_route
+from app.api.transactions import one_step_read_route, transactional_route, works_in_read_only_vault
 from app.services.exception_capture import CapturedExceptionContext
 from app.services.remote_image_proxy import (
     RemoteImageFetchError,
@@ -35,6 +35,7 @@ class RemoteImageRegistrationResponse(BaseModel):
 
 @router.post("/registrations", response_model=RemoteImageRegistrationResponse)
 @transactional_route
+@works_in_read_only_vault
 def register_remote_images(
     request: Request,
     registration: RemoteImageRegistrationRequest,

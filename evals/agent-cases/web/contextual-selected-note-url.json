@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "web-contextual-selected-note-url",
   "description": "Contextual mode opens a URL disclosed by the selected note tree.",
   "reviewed": true,
@@ -32,7 +32,8 @@
         "tags": "",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "available",

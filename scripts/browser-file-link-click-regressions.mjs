@@ -41,7 +41,7 @@ async function createNotes(page) {
   return page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const neighbor = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(neighbor.id, '<p>File link neighbor</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(neighbor.id, '<p>File link neighbor</p>', '');
     const host = await NotesAPI.createNote(null, '');
     return {hostId: host.id, neighborId: neighbor.id};
   });
@@ -344,7 +344,7 @@ async function collapse(page, hostId) {
   await page.evaluate(async hostId => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const child = await NotesAPI.createChild(hostId, '');
-    await NotesAPI.saveNote(child.id, '<p>File link child</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(child.id, '<p>File link child</p>', '');
     await NotesAPI.collapseNote(hostId);
   }, hostId);
   await page.reload();
@@ -352,6 +352,46 @@ async function collapse(page, hostId) {
   await idle(page);
   assert.ok(await page.$eval(`.note[data-note-id="${hostId}"]`, note => note.classList.contains('collapsed')),
     'the host is collapsed');
+}
+
+// Convert to Note (files-shown-not-copied.md §6, checks 28 to 30). The card takes the pointer only
+// on its buttons, so a right-click on its name reaches the note: the menu finds the card by its
+// place (found 2026-11-30: there it had no Rename File…). Then the card alone in its note becomes
+// the file's Markdown, and one Undo puts the card back.
+async function convertToNoteCase(page, ids) {
+  const state = () => page.$eval(`.note[data-note-id="${ids.hostId}"]`, note => ({
+    cards: note.querySelectorAll('.note-file-reference-link').length,
+    headings: [...note.querySelectorAll(':scope > .note-content :is(h1, h2)')].map(heading => heading.textContent),
+    tags: note.dataset.noteTags.split(/\s+/).filter(tag => tag !== ''),
+    isEditing: note.classList.contains('editing'),
+  }));
+  const before = await state();
+  assert.deepEqual({cards: before.cards, isEditing: before.isEditing}, {cards: 1, isEditing: false}, 'the card shows, its note not edited');
+
+  const name = centerOf((await linkGeometry(page, ids.hostId)).firstLine);
+  await page.mouse.click(name.x, name.y, {button: 'right'});
+  await page.waitForSelector('[role="menuitem"]', {visible: true});
+  const labels = await page.$$eval('[role="menuitem"]', items => items.map(item => item.textContent.trim()));
+  assert.deepEqual(labels.slice(0, 2), ['Rename File…', 'Convert to Note'], 'a right-click on the card\'s name offers the card\'s commands first');
+  await page.evaluate(() => {
+    [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === 'Convert to Note').click();
+  });
+  await idle(page);
+  await page.waitForFunction(id => document.querySelector(`.note[data-note-id="${id}"] .note-file-reference-link`) === null, {}, ids.hostId);
+  const converted = await state();
+  assert.deepEqual(
+    {cards: converted.cards, headings: converted.headings, isEditing: converted.isEditing, isMarkdown: converted.tags.includes('@markdown')},
+    {cards: 0, headings: ['Notes'], isEditing: false, isMarkdown: true},
+    'the card alone in its note became the file\'s Markdown, drawn as Markdown',
+  );
+  assert.deepEqual(converted.tags.filter(tag => tag !== '@markdown'), before.tags, 'the note keeps its own tags');
+
+  await page.keyboard.down('Meta');
+  await page.keyboard.press('z');
+  await page.keyboard.up('Meta');
+  await idle(page);
+  await page.waitForSelector(`.note[data-note-id="${ids.hostId}"] .note-file-reference-link`, {visible: true});
+  assert.deepEqual(await state(), before, 'one Undo puts the card and the tags back');
 }
 
 // Every case runs, and their assertion failures are reported together.
@@ -387,6 +427,7 @@ export async function checkFileLinkClicks(page) {
       ['editing another note', () => editingAnotherNoteCase(page, short)],
       ['floating window', () => floatingWindowCase(page, short)],
       ['drag', () => dragBesideNameCase(page, short)],
+      ['convert to note', () => convertToNoteCase(page, short)],
     ]);
     failures.push(...await runCases(page, [
       ['collapsed note', async () => {

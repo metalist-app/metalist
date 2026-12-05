@@ -37,7 +37,7 @@ test('an import running for an hour is never called stuck', async (t) => {
     }));
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const wizard = {
-        choices: { source: 'bookmarks', bookmarksText: '<DL></DL>', prefixText: '', addToExisting: false, isDrop: false },
+        choices: { source: 'bookmarks', bookmarksText: '<DL></DL>', prefixText: '', isDrop: false },
         services: { afterImport: async () => {}, announceImport() {} },
     };
     const progress = { working() {}, counted() {} };

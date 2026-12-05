@@ -29,7 +29,7 @@ async function createNote(page, content) {
   return page.evaluate(async content => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, content, '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, content, '');
     return note.id;
   }, content);
 }

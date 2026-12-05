@@ -1,8 +1,9 @@
 """Planning the note each Markdown file of an Obsidian vault becomes (PLAN.md, slice 1;
 docs/ready-to-build/obsidian-mapping.md rows B1-B4, C1, F1, H2, H13): its first line the
 file's name, its tags (folder, frontmatter, @markdown, the source tag), its times, and its
-Markdown, with Obsidian's own line breaks and block IDs made standard. What each file loses
-or changes is collected for the import report."""
+Markdown, with Obsidian's own line breaks and block IDs made standard. A tag written in the
+text (`#meeting`) is a tag of the note the text is in (rows G1-G6). What each file loses or
+changes is collected for the import report."""
 
 from __future__ import annotations
 
@@ -11,12 +12,13 @@ import unicodedata
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timezone
 from pathlib import PurePosixPath
-from typing import Dict, List, Tuple
+from typing import Callable, Dict, List, Tuple
 
 import yaml
 
 from app.services.exception_capture import CapturedExceptionContext
 from app.services.input_errors import InputRejected
+from app.services.markdown_inline_tags import inline_tag_names
 from app.services.obsidian_import.links import LinkReference, tokenize_links
 from app.services.obsidian_import.tree import (
     BLOCK_MARKER_FORMAT,
@@ -29,6 +31,7 @@ from app.services.obsidian_import.tree import (
 from app.services.obsidian_import.vault import VaultFile
 from app.services.tag_characters import clean_tag_text
 from app.services.tag_ontology import is_valid_tag_token
+from app.services.viewer_time import in_viewer_zone
 
 # Every imported root note carries it: `imported` finds (and `-imported` hides) every import,
 # children included; its values tell the source and the import apart (the maintainer, 2026-10-31).
@@ -92,6 +95,9 @@ class FileFindings:
     block_id_count: int
     # Callouts (`> [!note] …`), which come in as @quote notes or regions.
     callout_count: int
+    # A Logseq page's canceled tasks and queries, which stay as text (§3).
+    task_marker_count: int
+    query_count: int
 
 
 @dataclass(frozen=True)
@@ -145,8 +151,16 @@ def plan_file_note(
         title_line = f"{_TITLE_HEADING_MARK}{title_line}"
     if not title_is_heading and split_mode != SPLIT_NONE:
         tags.append(_HEADING_TAG)
-    root = _file_root(title_line, rest, split_mode=split_mode, content_format=content_format)
-    root = replace(root, tags=tuple(_unique_tags([*tags, *root.tags, source_tag])))
+    written_tags = _WrittenTags(renamed_tags=renamed_tags, dropped_tags=dropped_tags)
+    root = _file_root(title_line, rest, split_mode=split_mode, content_format=content_format, tag_of_name=written_tags.tag_of_name)
+    # The tree tags each note with what the body says; the root's own text is a heading of the
+    # file's (its name is not text), and the whole body when the file is kept as written.
+    root_text: List[str] = []
+    if title_is_heading:
+        root_text.append(title_line)
+    if split_mode == SPLIT_NONE and content_format == CONTENT_MARKDOWN:
+        root_text.append(rest)
+    root = replace(root, tags=tuple(_unique_tags([*tags, *root.tags, *written_tags.in_text("\n".join(root_text)), source_tag])))
     times_problem = ""
     created_at, problem = _frontmatter_time(frontmatter, _CREATED_KEY, vault_file.created_at)
     times_problem += problem
@@ -160,6 +174,8 @@ def plan_file_note(
         has_comments=has_comments,
         block_id_count=block_id_count,
         callout_count=_callout_count(lines),
+        task_marker_count=0,
+        query_count=0,
     )
     return PlannedNote(
         root=root,
@@ -203,7 +219,7 @@ def import_folder_prefix(name: str) -> str:
 def source_tag_for(imported_at: datetime, source: str) -> str:
     """The source tag of an import made at imported_at, in the importing user's local time."""
     assert imported_at.tzinfo is not None, "an import time knows its zone"
-    return SOURCE_TAG_FORMAT.format(source=source, at=imported_at.astimezone().strftime(SOURCE_TAG_TIME_FORMAT))
+    return SOURCE_TAG_FORMAT.format(source=source, at=in_viewer_zone(imported_at).strftime(SOURCE_TAG_TIME_FORMAT))
 
 
 def is_source_tag(tag: str) -> bool:
@@ -371,14 +387,37 @@ def _title_and_body(title: str, lines: List[str]) -> Tuple[str, str]:
     return _escaped_title(title), "\n".join(lines[content_index:]).rstrip("\n")
 
 
-def _file_root(title_line: str, body: str, *, split_mode: str, content_format: str) -> NoteNode:
+class _WrittenTags:
+    """The tags a file's text says (`#meeting`), each name checked once, so the report lists
+    a renamed or dropped one once however often it is written."""
+
+    def __init__(self, *, renamed_tags: List[Tuple[str, str]], dropped_tags: List[str]) -> None:
+        self._renamed_tags = renamed_tags
+        self._dropped_tags = dropped_tags
+        self._checked: Dict[str, str] = {}
+
+    def tag_of_name(self, name: str) -> str:
+        if name not in self._checked:
+            self._checked[name] = _made_tag(name, renamed_tags=self._renamed_tags, dropped_tags=self._dropped_tags)
+        return self._checked[name]
+
+    def in_text(self, markdown: str) -> List[str]:
+        tags = [self.tag_of_name(name) for name in inline_tag_names(markdown)]
+        return [tag for tag in tags if tag != ""]
+
+
+def _file_root(
+    title_line: str, body: str, *, split_mode: str, content_format: str, tag_of_name: Callable[[str], str],
+) -> NoteNode:
     """The file's notes. Kept whole as Markdown, the note is the file's text as written."""
     if split_mode == SPLIT_NONE and content_format == CONTENT_MARKDOWN:
         text = title_line
         if body != "":
             text = f"{title_line}\n\n{body}"
         return whole_markdown_note(text)
-    return build_file_tree(title_line=title_line, body=body, split_mode=split_mode, content_format=content_format)
+    return build_file_tree(
+        title_line=title_line, body=body, split_mode=split_mode, content_format=content_format, tag_of_name=tag_of_name,
+    )
 
 
 def _same_title(heading: str, title: str) -> bool:
@@ -454,6 +493,17 @@ def _has_comments(lines: List[str]) -> bool:
     """Whether the text holds an Obsidian %%comment%% outside code (kept as text, H13)."""
     marks = sum(line.count(_COMMENT_MARK) for line, is_text in zip(lines, _outside_fences(lines)) if is_text)
     return marks >= _COMMENT_MARKS_PER_COMMENT
+
+
+def with_standard_line_breaks(lines: List[str]) -> List[str]:
+    """lines with each single Return inside a paragraph a standard break (a Logseq block's lines
+    too, which Logseq shows as line breaks)."""
+    return _with_standard_line_breaks(lines)
+
+
+def escaped_title(title: str) -> str:
+    """A name as a first line Markdown shows as written."""
+    return _escaped_title(title)
 
 
 def _with_standard_line_breaks(lines: List[str]) -> List[str]:

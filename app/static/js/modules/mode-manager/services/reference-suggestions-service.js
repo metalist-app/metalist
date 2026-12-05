@@ -391,6 +391,8 @@ async function requestLines(query, section, noteId) {
 }
 
 async function requestSuggestions(query, noteId) {
+    // The note stays open while MetaList can't reach its server; the list waits for it.
+    if (!ModeContext.isConnected) return;
     const section = sectionQueryOf(query);
     if (section !== null) {
         await requestLines(query, section, noteId);

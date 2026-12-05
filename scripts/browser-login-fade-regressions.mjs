@@ -24,7 +24,7 @@ async function seedNotes(page) {
     const ids = [];
     for (const text of ['Plan the week', 'Garden plan', 'Groceries']) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>${text}</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>${text}</p>`, '');
       ids.push(note.id);
     }
     return ids;

@@ -23,7 +23,7 @@ async function createNotes(page) {
     const ids = [];
     for (const tag of tags) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Ontology search ${tag} note</p>`, tag);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Ontology search ${tag} note</p>`, tag);
       ids.push(note.id);
     }
     return ids;

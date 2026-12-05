@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "summarize-non-neural-papers",
   "description": "Reported regression: a summary of papers chosen by a category no note spells out must use the whole-view summary, not a word search.",
   "reviewed": true,
@@ -116,7 +116,8 @@
         "tags": "arxiv",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

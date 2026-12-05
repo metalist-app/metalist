@@ -20,7 +20,7 @@ The import walkthrough asks for a **prefix folder** that everything goes under. 
 - **Default: the vault's or folder's name,** made a valid tag the way the import makes folder tags (spaces become dashes).
 - **Editable,** and it may be a path (`Imports/Obsidian/`).
 - **Blank means no prefix:** top-level files get no folder tag, as today.
-- **If the folder already exists** (the same vault imported twice, say), the step says so, with a checkbox, ticked at first, to add to it: the notes go in together. Unticked, the user changes the name (decided 2026-11-01).
+- **If the folder already exists,** the step says in words what happens, with nothing to tick (changed 2026-11-27, below): "`Recipes/` already exists: the notes go into it, beside what is there. Nothing in it is overwritten." When the same folder came into it before (the same vault imported twice, say: `import_origins`), it says when, and that the Summary asks: "**Recipes was imported into `Recipes/` before** (1 November 2026). The notes go into it again: the Summary asks whether to keep both or replace the old notes." (`import-export-launch.md` §5, "Importing again".) To go elsewhere, the user changes the name.
 - **A path is cleaned up part by part** the way folder names are (spaces become dashes, disallowed characters removed), so every part is a valid tag part (decided 2026-11-01).
 - The summary before importing shows the prefix with the rest.
 
@@ -53,5 +53,5 @@ Found:
 
 ### Decided (the maintainer, 2026-11-01)
 
-- An existing folder of that name: adding to it is the default, as a ticked checkbox the user can untick (§2).
+- ~~An existing folder of that name: adding to it is the default, as a ticked checkbox the user can untick (§2).~~ **Changed 2026-11-27** (the maintainer): the box "Add the notes to it" said nothing of what ticking it did (a new folder? which one? the same one, overwriting what has the same name?), and unticked it only stopped the walkthrough. The step now says what happens in words, with no box, and the import no longer takes an "add to existing" choice (`folderIntoExistingHtml` in `import-wizard-steps.js`; the folder check's `importedBefore`, `last_imported_at` in `app/usecases/import_again.py`). Bookmarks had the same change the same day (`bookmark-import.md`).
 - A prefix given as a path (`Imports/Obsidian/`) is cleaned up part by part as folder names are (`_tag_text`), since only that makes it a valid tag (§2).

@@ -471,7 +471,7 @@ export async function checkEdgeTabs(page) {
   const noteId = await page.evaluate(async tag => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, '<div>Folders button fixture</div>', tag);
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<div>Folders button fixture</div>', tag);
     return note.id;
   }, FIXTURE_TAG);
   const hadWidth = await page.evaluate(key => window.localStorage.getItem(key), WIDTH_KEY);

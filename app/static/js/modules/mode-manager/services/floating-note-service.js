@@ -261,7 +261,7 @@ function handleWindowClick(event, target, id) {
     if (file) {
         event.preventDefault();
         if (opensInViewer(file)) {
-            void CommandGate.run('floatingNote.open', () => openFileViewer(file.dataset.fileRefId));
+            void CommandGate.run('floatingNote.open', () => openFileViewer(file.dataset.fileRefId, null));
             return;
         }
         void CommandGate.run('floatingNote.download', () => downloadFileReference(file.dataset.fileRefId));

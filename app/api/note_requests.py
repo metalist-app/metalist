@@ -24,6 +24,8 @@ Content = Annotated[str, Field(max_length=MAX_NOTE_CONTENT_CHARS)]
 # query ORing every cited note ID) plus that small fixed envelope.
 UndoContext = Annotated[str, Field(min_length=1, max_length=MIB + KIB)]
 Nonnegative = Annotated[int, Field(ge=0)]
+# A note's revision starts at 1 (app/db/schema.py, NOTE_REVISION_COLUMN).
+NoteRevision = Annotated[int, Field(ge=1)]
 
 
 def _unique_windows(value):
@@ -330,6 +332,10 @@ class SaveNoteRequest(TypedDict):
     clientId: Identifier
     content: Content
     tags: Text
+    # The note's revision this page opened it at, or had from its last save (§3.3).
+    baseRevision: NoteRevision
+    # The editing pass the save belongs to: one pass is one undo step (§3.1).
+    editPass: Identifier
     undoContext: UndoContext
     viewport: Viewport
 
@@ -485,6 +491,15 @@ class ToggleMarkdownFoldRequest(TypedDict):
 @with_config(ConfigDict(strict=True))
 class UnformatNoteContentRequest(TypedDict):
     clientId: Identifier
+    undoContext: UndoContext
+    viewport: Viewport
+
+# Convert to Note: the file whose card it is, and which of the note's references that card is.
+@with_config(ConfigDict(strict=True))
+class ConvertFileToNoteRequest(TypedDict):
+    clientId: Identifier
+    fileId: Identifier
+    occurrenceIndex: Nonnegative
     undoContext: UndoContext
     viewport: Viewport
 

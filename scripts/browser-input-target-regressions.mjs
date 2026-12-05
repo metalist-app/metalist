@@ -30,7 +30,7 @@ async function createNotes(page) {
     const ids = [];
     for (const label of ['second', 'first']) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Input target ${label} note</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Input target ${label} note</p>`, '');
       ids.unshift(note.id);
     }
     return ids;

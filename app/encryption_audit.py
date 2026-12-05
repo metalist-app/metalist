@@ -6,19 +6,22 @@ from app.security.crypto_sizes import AES_256_KEY_BYTES, GCM_NONCE_BYTES, GCM_TA
 import argparse
 from collections import Counter
 import base64
+import os
 from dataclasses import dataclass
 from pathlib import Path
 import re
 import sqlite3
 import sys
 
+from app.data_directory import resolve_data_directory
 from app.db.blob_store import blob_store_for_database, resolve_file_catalog_path
 from app.db.version import CURRENT_DATABASE_VERSION
 
 
 # The data encryption key is AES-256; GCM ciphertext is as long as its plaintext.
 _ENCRYPTED_DEK_BYTES = AES_256_KEY_BYTES
-_DEFAULT_NAMESPACES_DIRECTORY = Path.home() / "MetaList" / "namespaces"
+# The vaults of the data folder MetaList itself uses (METALIST_DATA_DIRECTORY, else ~/MetaList).
+_NAMESPACES_FOLDER_NAME = "namespaces"
 _CANONICAL_BASE64_PATTERN = re.compile(
     r"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
 )
@@ -294,6 +297,16 @@ _SHARED_ON_NETWORK_DATABASE_VERSION = 20
 # present because opening a database creates it ahead of the migration.
 _IMPORT_ORIGINS_TABLE = "import_origins"
 _IMPORT_ORIGINS_DATABASE_VERSION = 21
+# Migration 21→22 added the applied_changes table (the change IDs of the changes applied and when:
+# readable structural metadata, no payload). Before version 22 it may be missing, or already
+# present because opening a database creates it ahead of the migration.
+_APPLIED_CHANGES_TABLE = "applied_changes"
+_APPLIED_CHANGES_DATABASE_VERSION = 22
+# Migration 22→23 added each note's revision (an integer raised by every change to its text or
+# tags: readable structural metadata). Before version 23 it may be missing, or already present
+# because opening a database adds it ahead of the migration.
+_NOTE_REVISION_COLUMNS = frozenset({"revision"})
+_NOTE_REVISION_DATABASE_VERSION = 23
 
 _PROPOSED_TAG_COLUMNS = frozenset(
     {
@@ -311,6 +324,7 @@ _MAIN_SCHEMA_BEFORE_CONTENT_MIGRATIONS = {
             "encryption_tag", "tags_encryption_nonce", "tags_encryption_tag",
             *_PROPOSED_TAG_COLUMNS,
             "parent_id", "prev_id", "next_id", "created_at", "updated_at",
+            *_NOTE_REVISION_COLUMNS,
         }
     ),
     "app_settings": frozenset(
@@ -355,6 +369,8 @@ _MAIN_SCHEMA_BEFORE_CONTENT_MIGRATIONS = {
     _IMPORT_ORIGINS_TABLE: frozenset(
         {"id", "state_json", "state_encryption_nonce", "state_encryption_tag", "created_at"}
     ),
+    # The change IDs of the changes applied, from database version 22: structural metadata.
+    _APPLIED_CHANGES_TABLE: frozenset({"change_id", "applied_at"}),
     "link_titles": frozenset(
         {
             "id", "url", "url_encryption_nonce", "url_encryption_tag", "title",
@@ -675,6 +691,10 @@ _MIGRATION_DEFERRED_PLAINTEXT_FIELDS_BY_DATABASE_VERSION = dict(enumerate((
     frozenset(),
     # version 20
     frozenset(),
+    # version 21
+    frozenset(),
+    # version 22
+    frozenset(),
 )))
 
 
@@ -759,6 +779,11 @@ def _main_schema_for_database_version(
         resolved_schema = {table: columns for table, columns in resolved_schema.items() if table != _AI_CHAT_TABLE}
     if database_version < _IMPORT_ORIGINS_DATABASE_VERSION and _IMPORT_ORIGINS_TABLE not in actual_tables:
         resolved_schema = {table: columns for table, columns in resolved_schema.items() if table != _IMPORT_ORIGINS_TABLE}
+    if database_version < _APPLIED_CHANGES_DATABASE_VERSION and _APPLIED_CHANGES_TABLE not in actual_tables:
+        resolved_schema = {table: columns for table, columns in resolved_schema.items() if table != _APPLIED_CHANGES_TABLE}
+    # Before version 23 each note's revision may be absent, or already added by the on-open schema helper.
+    if database_version < _NOTE_REVISION_DATABASE_VERSION and _NOTE_REVISION_COLUMNS.isdisjoint(actual_notes_columns):
+        resolved_schema = {**resolved_schema, "notes": resolved_schema["notes"] - _NOTE_REVISION_COLUMNS}
     # Before version 20 the network-sharing choice may be absent, or already added by the on-open
     # schema helper.
     if database_version < _SHARED_ON_NETWORK_DATABASE_VERSION and _SHARED_ON_NETWORK_COLUMNS.isdisjoint(
@@ -1430,6 +1455,7 @@ def audit_all_namespaces(*, namespaces_directory: Path) -> EncryptionAuditReport
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
+    default_namespaces_directory = resolve_data_directory(environ=os.environ) / _NAMESPACES_FOLDER_NAME
     parser = argparse.ArgumentParser(
         description=(
             "Read-only, fail-closed audit of sensitive payload encryption in every MetaList namespace"
@@ -1438,8 +1464,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--namespaces-dir",
         type=Path,
-        default=_DEFAULT_NAMESPACES_DIRECTORY,
-        help=f"namespace root (default: {_DEFAULT_NAMESPACES_DIRECTORY})",
+        default=default_namespaces_directory,
+        help=f"namespace root (default: {default_namespaces_directory})",
     )
     return parser.parse_args(argv)
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app.version import __version__
 
-CURRENT_DATABASE_VERSION = 21
+CURRENT_DATABASE_VERSION = 23
 # A vault has no version before its database exists.
 NO_DATABASE_VERSION = 0
 # The exit status of a vault's server that found its vault saved by a newer MetaList: the
@@ -72,8 +72,26 @@ def require_connection_not_newer(connection: sqlite3.Connection) -> None:
     """The same refusal for a database already open, before its tables are set up (schema.py):
     every way of opening a vault passes here, so an older MetaList never sets up its tables in a
     newer vault."""
-    version = _checked_version(connection.execute("PRAGMA user_version").fetchone()[0])
+    version = database_version_of(connection)
     if version <= CURRENT_DATABASE_VERSION:
         return
+    raise VaultNeedsNewerMetaList(_newer_vault_message(vault=vault_name_of(connection), version=version))
+
+
+def database_version_of(connection: sqlite3.Connection) -> int:
+    """The version an open database was saved at."""
+    return _checked_version(connection.execute("PRAGMA user_version").fetchone()[0])
+
+
+def database_file_of(connection: sqlite3.Connection) -> Path | None:
+    """The file an open database is kept in; None for one in memory."""
     database_file = connection.execute("PRAGMA database_list").fetchall()[_MAIN_DATABASE_ROW][_DATABASE_FILE_COLUMN]
-    raise VaultNeedsNewerMetaList(_newer_vault_message(vault=Path(database_file).parent.name, version=version))
+    if database_file == "":
+        return None
+    return Path(database_file)
+
+
+def vault_name_of(connection: sqlite3.Connection) -> str:
+    """The vault an open database belongs to: its folder's name ('' for one in memory)."""
+    database_file = connection.execute("PRAGMA database_list").fetchall()[_MAIN_DATABASE_ROW][_DATABASE_FILE_COLUMN]
+    return Path(database_file).parent.name

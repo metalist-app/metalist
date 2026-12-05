@@ -129,6 +129,8 @@ This keeps the server authoritative while avoiding pointless server traffic duri
 
 ## UI Semantics
 
+In a read-only vault (the hosted service, a lapsed account; `docs/future-plans/hosted-account-states.md` §3.1) the dialog opens for reading: the list with its search and filter, with no form and no buttons on a row, and no reminder fires.
+
 `Add Reminder` and `Save Changes` always clear back to the default new-reminder form after a successful create/update.
 
 Editing a reminder keeps its history (how many times it has fired, when it last fired or was seen, missed and snoozed state) and where its schedule stands, as long as the schedule is unchanged: changing the title, details or pre-reminder neither restarts an "after N times" count nor moves a due occurrence on. Changing the schedule (one-time or recurring, date-time or date-only, the date or time, or the recurrence rule) makes a new schedule whose history starts over. Every request must send every reminder field, and a saved reminder must have every field; only reminders saved during development before details and pre-reminders existed load with those blank.

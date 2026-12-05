@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from sqlite3 import Connection
 
+from app.db.upgrade_snapshot import require_snapshot_before_setting_up_tables
 from app.db.version import require_connection_not_newer
 
 NOTES_TABLE = "notes"
@@ -14,6 +16,10 @@ TAB_STATE_TABLE = "tab_state"
 AI_CHAT_TABLE = "ai_chat"
 # Where each import's notes came from, a row per import (docs/ready-to-build/import-export-launch.md §5, "Importing again").
 IMPORT_ORIGINS_TABLE = "import_origins"
+# The change IDs of the changes applied, kept CHANGE_ID_RETENTION_DAYS, so a change sent again
+# after its answer was lost applies once (docs/ready-to-build/commit-and-shutdown-protocol.md §3.3).
+APPLIED_CHANGES_TABLE = "applied_changes"
+APPLIED_CHANGES_COLUMNS = ("change_id", "applied_at")
 LINK_TITLES_TABLE = "link_titles"
 LINK_ICONS_TABLE = "link_icons"
 REMINDERS_TABLE = "reminders"
@@ -24,6 +30,11 @@ NAMESPACE_LAUNCH_PROFILE_TABLE = "namespace_launch_profile"
 SHARED_ON_NETWORK_COLUMN = "shared_on_network"
 SHARED_ON_NETWORK_COLUMN_SQL = "INTEGER NOT NULL DEFAULT 0 CHECK (shared_on_network IN (0, 1))"
 NAMESPACE_CONTENT_MIGRATIONS_TABLE = "namespace_content_migrations"
+# Each note's revision: raised by every change to its text or tags, so a save made from an older
+# one is refused (docs/ready-to-build/commit-and-shutdown-protocol.md §3.3). A note starts at 1.
+NOTE_REVISION_COLUMN = "revision"
+FIRST_NOTE_REVISION = 1
+NOTE_REVISION_COLUMN_SQL = f"INTEGER NOT NULL DEFAULT {FIRST_NOTE_REVISION}"
 
 _CREATE_NOTES_TABLE = f"""
 CREATE TABLE IF NOT EXISTS {NOTES_TABLE} (
@@ -42,7 +53,8 @@ CREATE TABLE IF NOT EXISTS {NOTES_TABLE} (
     prev_id TEXT,
     next_id TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    revision {NOTE_REVISION_COLUMN_SQL}
 );
 """
 
@@ -172,6 +184,18 @@ def create_import_origins_table(connection: Connection) -> None:
     connection.execute(_CREATE_IMPORT_ORIGINS_TABLE)
 
 
+_CREATE_APPLIED_CHANGES_TABLE = f"""
+CREATE TABLE IF NOT EXISTS {APPLIED_CHANGES_TABLE} (
+    change_id TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+"""
+
+
+def create_applied_changes_table(connection: Connection) -> None:
+    connection.execute(_CREATE_APPLIED_CHANGES_TABLE)
+
+
 _CREATE_LINK_TITLES_TABLE = f"""
 CREATE TABLE IF NOT EXISTS {LINK_TITLES_TABLE} (
     id INTEGER PRIMARY KEY,
@@ -283,6 +307,11 @@ def create_namespace_launch_profile_table(connection: Connection) -> None:
     connection.execute(_CREATE_NAMESPACE_LAUNCH_PROFILE_TABLE)
 
 
+def add_note_revision_column(connection: Connection) -> None:
+    """Adds each note's revision when missing: every note there starts at 1."""
+    _ensure_columns(connection, NOTES_TABLE, {NOTE_REVISION_COLUMN: NOTE_REVISION_COLUMN_SQL})
+
+
 def add_shared_on_network_column(connection: Connection) -> None:
     """Adds the vault's network-sharing choice to its launch profile when missing: a vault never
     shared before is not shared."""
@@ -308,15 +337,18 @@ def _ensure_columns(connection: Connection, table: str, columns: dict[str, str])
 
 def initialize_schema(connection: Connection) -> None:
     """Create tables and indexes if they do not already exist; never in a vault saved by a newer
-    MetaList, which is refused first."""
+    MetaList, which is refused first, nor on the hosted service in an older vault the deploy took
+    no snapshot of (upgrade_snapshot.py)."""
 
     require_connection_not_newer(connection)
+    require_snapshot_before_setting_up_tables(connection, environ=os.environ)
     connection.execute(_CREATE_NOTES_TABLE)
     connection.execute(_CREATE_APP_SETTINGS_TABLE)
     connection.execute(_CREATE_ONTOLOGY_RULES_TABLE)
     connection.execute(_CREATE_TAB_STATE_TABLE)
     create_ai_chat_table(connection)
     create_import_origins_table(connection)
+    create_applied_changes_table(connection)
     connection.execute(_CREATE_LINK_TITLES_TABLE)
     create_link_icons_table(connection)
     connection.execute(_CREATE_REMINDERS_TABLE)
@@ -336,6 +368,7 @@ def initialize_schema(connection: Connection) -> None:
             "proposed_tags_encryption_tag": "BLOB",
         },
     )
+    add_note_revision_column(connection)
     _ensure_columns(
         connection,
         APP_SETTINGS_TABLE,

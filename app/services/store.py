@@ -27,6 +27,9 @@ class _AdapterStore:
     def contains(self, note_id: str) -> bool:
         return _note_store.has_note(note_id)
 
+    def note_count(self) -> int:
+        return _note_store.note_count()
+
     def snapshot(self) -> Mapping[str, NodeRecord]:
         """Every note, by id, as one consistent read."""
         return _note_store.snapshot()

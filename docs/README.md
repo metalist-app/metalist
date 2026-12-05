@@ -38,6 +38,7 @@
 ## Testing
 - [Mandatory refactor compatibility and automated release gates](testing/compatibility-gates.md)
 - Current testing status: `docs/testing/harness.md`
+- What to try before the next release, by hand: `docs/testing/before-release.md`
 
 - [Current implementation/test/doc map](testing/coverage-map.md)
 
@@ -55,7 +56,7 @@
 - One owner for the search contexts and what followed, all six ideas built by 2026-11-25 (the server owns the contexts, simulation tests, checks before merging, turns, the suites' idle fact, click and key decisions in tested modules); still a proposal: more logic that could move to the server: `docs/future-plans/one-writer-refactoring.md`
 - Future option (several kept AI conversations to choose from, as chatbots' web versions have): `docs/future-plans/ai-conversations.md`
 - Future UI plan (toolbar): `docs/future-plans/PLAN.toolbar.md`
-- Future plan (hosted MetaList: downloading your own copy, the backup reminder): `docs/future-plans/hosted-own-copy.md`
+- Future plan, built on MetaList's side (hosted MetaList: downloading your own copy, the backup reminder, and `metalist-pack-snapshot` for an account whose vault doesn't run): `docs/future-plans/hosted-own-copy.md`
 - Future plan (AI providers, what is left: evals for Claude and Gemini, the demo vault, hosted questions): `docs/future-plans/ai-providers-remaining.md`
 - Future plan (sharing notes as HTML, with ontology fragments, recipes and no code plugins; knowledge packs, provenance, updates and sharing by QR): `docs/future-plans/html-note-sharing.md`
 - Future plan (Obsidian import and export, aliases and image widths mapped both ways): `docs/future-plans/obsidian-import-export.md`; scheduled for launch in `docs/ready-to-build/import-export-launch.md`, with every Obsidian feature mapped into MetaList in `docs/ready-to-build/obsidian-mapping.md`
@@ -68,6 +69,8 @@
 - Built 2026-11-27 (how much text a conversation has sent, under the chat header): `docs/ui/ai-chat.md`, "How much text a chat has sent"
 - Built 2026-11-13 but for the phone (following a reference opens a reference page with back and forward arrows, not a search context): `docs/design/reference-cards.md`, described in `docs/ui/references.md`
 - Built (a prefix folder for every import, so a whole import is one folder): `docs/design/import-prefix-folder.md`
+- Built 2026-11-28 (the phone as the desktop app on a smaller screen: it edits, with search contexts, the folders and the AI chat each on a screen of its own): `docs/design/phone-same-app.md`, and what it does in `docs/ui/phone.md`
+- Built 2026-11-29, developer version (a Logseq graph as an import source: each page and journal day a note, each block a note under it, properties as tags, references and embeds as MetaList's): `docs/design/logseq-import.md`
 - Built but for two hosted leftovers, now in `docs/future-plans/resumable-uploads.md` (importing a folder of any files, with a size check and file-type checklist; previews for code, PDF, RTF/.docx, HTML, audio and video): `docs/design/folder-import-and-file-previews.md`
 - Ready to build, replacing that note's preview notes (files shown, not copied: kept text for every file with text, a viewer with Open and Download, audio and video players, dropped `.md`/`.txt` asked about, Convert to Note): `docs/ready-to-build/files-shown-not-copied.md`
 - Built 2026-11-27 (a link dragged from a browser becomes a note holding it, on the column, a tree folder or into an edited note): `docs/ui/paste-sanitization.md`, "A link dropped from a browser"
@@ -76,10 +79,11 @@
 - Being designed, nothing built (a decision model, such as OpenAI's Decisions API, for choosing tags and for choosing which notes the AI reads, with speed estimates): `docs/future-plans/decision-model.md`
 - File storage (one encrypted file per stored item, with a catalog; files of any size): `docs/design/file-storage.md`
 - Future plan, after streaming (uploads in pieces that resume after a dropped connection): `docs/future-plans/resumable-uploads.md`
-- Future plan, with the hosted control plane (free hosted accounts granted by the operator): `docs/future-plans/free-accounts.md`
-- Future plan (hosted account states: trial, active, cancelled, lapsed and read-only, closed, deleted): `docs/future-plans/hosted-account-states.md`
+- Moved 2026-11-29 to the hosted service's repository (free hosted accounts granted by the operator; `metalist-hosted`, `docs/plans/free-accounts.md`); a pointer and what MetaList keeps: `docs/future-plans/free-accounts.md`
+- Future plan (hosted account states: trial, active, cancelled, lapsed and read-only, closed, deleted; read-only mode is built, §3.1): `docs/future-plans/hosted-account-states.md`
+- Future plan, before hosted (the browser derives the vault key from the password and sends only the key; the password never leaves the device): `docs/future-plans/browser-derives-vault-key.md`
 - Future plan (backups to S3-compatible storage, uploaded by MetaList itself; manual or automatic): `docs/future-plans/backups-s3.md`
-- Ready to build, the autosave, the save when the page is hidden and the close warning built (nothing shown as Saved is ever lost: retries with change IDs, the Saved status, the graceful stop): `docs/ready-to-build/commit-and-shutdown-protocol.md`
+- Built on MetaList's side (nothing shown as Saved is ever lost: the autosave, the save when the page is hidden, the close warning, change IDs and revisions; on the hosted service, commits that wait for storage, the snapshots for its uploader, the snapshot at a stop, and a restarting vault shown as a lost connection; the hosted service's own tests are still to run): `docs/ready-to-build/commit-and-shutdown-protocol.md`
 - Ready to build (error reports: on a red overlay or on demand (Report a Problem…), a redacted record of the inputs that led to it, detailed enough to replay as a failing browser test; one plain log of safe records after login too; on each slow request, how busy the computer was (§6a, not built); the unreadable encrypted log files, which would have hit the 512 MB start-up wall around 2026-12-01, were dropped 2026-11-11): `docs/ready-to-build/error-reports.md`
 - Ready to do (an audit of everything that only grows, on disk and in the databases: each gets a bound, an owner that enforces it, and a test): `docs/ready-to-build/unbounded-growth-audit.md`
 - Future plan (model-checking the save, backup, lock and linked-list protocols with TLA+, with Hypothesis stateful tests on the real code): `docs/future-plans/model-checking-protocols.md`
@@ -88,7 +92,7 @@
 - Tried and rejected (dragging a note to any level by the note released on; needs a different control system): `docs/future-plans/drag-across-levels.md`
 - Future plan (a hover card on the Referenced by badge listing the referring notes): `docs/future-plans/referenced-by-hover-card.md`
 - Future plan (an embedded email drawn as its card in exports and prints, not as its file card): `docs/future-plans/email-in-exports.md`
-- Agreed designs ready to build, not started: `docs/ready-to-build/` (the phone as the desktop app on a smaller screen, editing, with search contexts and the AI chat: `phone-same-app.md`; deployment profiles (personal, self-hosted, hosted) and hardening self-hosted for the internet: `deployment-profiles.md`; a short community-only self-hosting page, no packaging: `self-hosting-page.md`; Obsidian and Logseq imports with an import report, and the export as one ordered document in standard Markdown or HTML, for launch: `import-export-launch.md`; every Obsidian feature mapped into MetaList: `obsidian-mapping.md`)
+- Agreed designs ready to build, not started: `docs/ready-to-build/` (deployment profiles (personal, self-hosted, hosted) and hardening self-hosted for the internet: `deployment-profiles.md`; a short community-only self-hosting page, no packaging: `self-hosting-page.md`; Obsidian and Logseq imports with an import report, and the export as one ordered document in standard Markdown or HTML, for launch: `import-export-launch.md`; every Obsidian feature mapped into MetaList: `obsidian-mapping.md`; post-quantum key exchange for connections, measured, with the warning and install docs still to build: `post-quantum-key-exchange.md`)
 - Incoming design notes, processed into the folders above as soon as they are seen: `inbox/` at the top of the repo, never committed (see AGENTS.md, "Design Inbox")
 
 ## Clients

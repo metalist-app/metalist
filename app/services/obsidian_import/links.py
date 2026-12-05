@@ -71,6 +71,17 @@ def _tokenize_outside_code_spans(line: str, references: List[LinkReference]) -> 
     return "".join(parts)
 
 
+def tokenize_text(text: str, references: List[LinkReference]) -> str:
+    """text, known to hold no code, with each link or embed replaced by a token (a Logseq
+    block's text, after its own references: logseq_import/page_notes.py)."""
+    return _tokenize(text, references)
+
+
+def token_for(references: List[LinkReference], reference: LinkReference) -> str:
+    """A token for reference, appended to references."""
+    return _token(references, reference)
+
+
 def _tokenize(text: str, references: List[LinkReference]) -> str:
     text = _WIKI_LINK_RE.sub(lambda link: _wiki_token(link, references), text)
     return _MARKDOWN_LINK_RE.sub(lambda link: _markdown_token(link, references), text)

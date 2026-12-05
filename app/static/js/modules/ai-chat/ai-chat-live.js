@@ -111,17 +111,14 @@ export function showScopeQuestionCard({ event, host, signal }) {
     const label = document.createElement('p');
     label.className = 'ai-chat-confirmation-label';
     label.textContent = event.label;
-    let focusSelect = null;
-    if (question.focusDefault !== null) {
-        focusSelect = document.createElement('select');
-        for (const [value, text] of TAG_FOCUS_CHOICES) {
-            const option = focusSelect.appendChild(document.createElement('option'));
-            option.value = value;
-            option.textContent = text;
-        }
-        focusSelect.value = question.focusDefault;
+    const focusSelect = document.createElement('select');
+    for (const [value, text] of TAG_FOCUS_CHOICES) {
+        const option = focusSelect.appendChild(document.createElement('option'));
+        option.value = value;
+        option.textContent = text;
     }
-    const selectedFocus = () => (focusSelect === null ? null : focusSelect.value);
+    focusSelect.value = question.focusDefault;
+    const selectedFocus = () => focusSelect.value;
     const error = document.createElement('p');
     error.setAttribute('role', 'alert');
     const cancel = document.createElement('button');
@@ -133,18 +130,11 @@ export function showScopeQuestionCard({ event, host, signal }) {
     all.type = 'button';
     all.textContent = question.allLabel;
     choices.push([all, 'all']);
-    if (question.prefixLabel !== null) {
-        const prefix = document.createElement('button');
-        prefix.type = 'button';
-        prefix.className = 'secondary-btn';
-        prefix.textContent = question.prefixLabel;
-        choices.push([prefix, 'prefix']);
-    }
     const actions = document.createElement('div');
     actions.className = 'form-actions';
     actions.append(cancel, ...choices.map(([button]) => button));
     card.append(label);
-    if (focusSelect !== null) card.append(focusSelect);
+    card.append(focusSelect);
     card.append(actions, error);
     host.append(card);
     const controls = [cancel, ...choices.map(([button]) => button)];

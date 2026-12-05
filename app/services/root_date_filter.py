@@ -14,13 +14,14 @@ from __future__ import annotations
 from calendar import monthrange
 from dataclasses import dataclass
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Dict, List
 
 from app.services.input_errors import InputRejected
 from app.services.note_datetime import note_date_of_tags
 from app.services.note_store import store as note_store
 from app.services.root_sorting import SORT_MODE_CREATED, get_root_sort_timestamps
+from app.services.viewer_time import in_viewer_zone, viewer_today
 
 DATE_FILTER_FIELDS = frozenset({"created", "updated"})
 DATE_RANGE_TODAY = "today"
@@ -120,7 +121,8 @@ def root_date_filter_payload(date_filter: RootDateFilter) -> Dict[str, str]:
 
 
 def local_today() -> date:
-    return datetime.now().astimezone().date()
+    """Today, for the person viewing (viewer_time.py)."""
+    return viewer_today()
 
 
 def _custom_end(value: str) -> date | None:
@@ -148,7 +150,7 @@ def filter_root_ids_by_date(root_ids: List[str], date_filter: RootDateFilter, *,
     for root_id in root_ids:
         if root_id not in timestamps:
             raise RuntimeError(f"Missing root {date_filter.field} timestamp for {root_id}")
-        root_date = timestamps[root_id].astimezone().date()
+        root_date = in_viewer_zone(timestamps[root_id]).date()
         if date_filter.field == SORT_MODE_CREATED:
             dated = note_date_of_tags(note_store.get_note(root_id).tags)
             if dated is not None:

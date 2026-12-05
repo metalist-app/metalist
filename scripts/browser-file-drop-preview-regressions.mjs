@@ -378,7 +378,7 @@ async function dropKeepsTheFileInSight(page) {
   const noteId = await page.evaluate(async lines => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, lines.map(line => `<div>${line}</div>`).join(''), '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, lines.map(line => `<div>${line}</div>`).join(''), '');
     return note.id;
   }, lines);
   const contentSelector = `.note[data-note-id="${noteId}"] > .note-content`;

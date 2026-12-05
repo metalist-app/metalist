@@ -29,6 +29,7 @@ from uuid import uuid4
 from app.config import ACTIVE_NAMESPACE
 from app.data_directory import resolve_data_directory
 from app.db.blob_store import BlobStore, BlobWriter, StoredBlob
+from app.deployment_profile import runs_on_the_persons_computer
 from app.services.input_errors import InputRejected
 from app.services.obsidian_import.file_groups import FolderFile, group_of
 from app.services.obsidian_import.import_folder import ROOT, DiskFolder, ImportFolder
@@ -252,8 +253,45 @@ class HeldFolder:
         return modified_at, modified_at
 
 
+def held_folder(upload_id: str) -> ImportFolder:
+    """The holding folder upload_id names, as an import reads it."""
+    return HeldFolder(upload_id)
+
+
+def refuse_the_servers_own_disk(folder: Path) -> None:
+    """On a server an import reads only what the browser sent (a held folder): never a folder of
+    the server's own disk, which is not the person's computer (deployment-profiles.md; the
+    maintainer, 2026-11-28). The page offers no way to name one there; this refuses a request
+    that does, before the path is looked at, so the answer says nothing of what exists."""
+    if folder.parent == _holding_root() or runs_on_the_persons_computer():
+        return
+    raise InputRejected(
+        "This MetaList runs on a server, so it imports only what you choose from your own computer. "
+        "Choose the folder again."
+    )
+
+
+_THE_FOLDER_SENT = "The folder you chose"
+
+
+def folder_as_the_person_knows_it(folder: Path) -> str:
+    """How a message names an import's folder: by its path where the person chose it on this
+    computer's disk; as "The folder you chose" where the browser sent it, since where the server
+    holds it is nothing they know, and a server's paths are not shown (deployment-profiles.md §4)."""
+    if folder.parent == _holding_root():
+        return _THE_FOLDER_SENT
+    return str(folder)
+
+
+def no_such_folder_message(folder: Path) -> str:
+    if folder.parent == _holding_root():
+        return f"{_THE_FOLDER_SENT} is no longer held here."
+    return f"There is no folder at {folder}."
+
+
 def open_import_folder(folder: Path) -> ImportFolder:
     """What an import reads at folder: a dropped folder's held files, or the folder on disk."""
+    refuse_the_servers_own_disk(folder)
     if folder.parent == _holding_root():
         return HeldFolder(folder.name)
     return DiskFolder(folder)

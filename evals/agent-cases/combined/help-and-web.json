@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "reviewed": true,
   "model": "gpt-5.6-luna",
   "thinking_level": "low",
@@ -22,7 +22,8 @@
     "label": "All notes",
     "search_query": "",
     "sort_mode": "normal",
-    "notes": []
+    "notes": [],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",
@@ -37,8 +38,8 @@
       {
         "evidence_id": "40000000-0000-4000-8000-000000000001",
         "url": "https://github.com/metalist/metalist/releases",
-        "title": "Releases \u00b7 metalist",
-        "content_text": "MetaList releases. 0.11.0 \u2014 large namespaces stay fast while scrolling. No newer release is published.",
+        "title": "Releases · metalist",
+        "content_text": "MetaList releases. 0.11.0 — large namespaces stay fast while scrolling. No newer release is published.",
         "links": []
       }
     ]

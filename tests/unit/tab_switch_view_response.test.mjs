@@ -35,7 +35,7 @@ function buildHarness() {
     const events = [];
     const heldFetch = deferred();
     let fetchCount = 0;
-    const snapshot = () => ({ diffOps: [], notes: {}, rootIds: [], rootCountTotal: 1, searchRootCountTotal: 1, rootWindowStart: 0, rootBandMargin: 75, pagesClosedAtVersion: 0 });
+    const snapshot = () => ({ diffOps: [], notes: {}, rootIds: [], rootCountTotal: 1, searchRootCountTotal: 1, rootWindowStart: 0, rootBandMargin: 75, pagesClosedAtVersion: 0, editingNoteId: null, editingNoteRevision: null });
     const ModeContext = {
         activeTabId: 'A', tabOrder: ['A', 'B'], isEditing: false, isUntaggedView: false,
         activeTabSortMode: 'normal', currentNoteId: null, isInitialPageLoad: false,
@@ -64,6 +64,8 @@ function buildHarness() {
         // No note is edited in a floating window here (editing-surface.js).
         isEditingInWindow: () => false, markNoteEditedInWindow() {},
         noticeRefusedEdit() {},
+        editedNoteTextBeforeRefresh: () => null,
+        recordTextEditorKeptThroughRefresh() {},
         tellOtherTabsWhatIsEdited() {},
         ModeContext,
         moduleState: ApplicationState.createFields(`test.tab-switch.${Math.random()}`, { viewRequestInFlight: false }),

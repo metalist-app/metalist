@@ -6,9 +6,10 @@ import uuid
 
 from app.usecases.base import QueryCommand
 from app.services.store import store
+from app.services.storage_limits import require_room_for_notes
 from app.services.sync import generate_new_uuid
 from app.services.undo_state import record_create
-from app.usecases.create_note import apply_insert_note, build_created_note_undo_record
+from app.usecases.create_note import NEW_NOTE, apply_insert_note, build_created_note_undo_record
 from app.usecases.search_comment_autofill import compute_initial_tags_for_new_note
 
 
@@ -22,6 +23,8 @@ class CmdCreateSibling(QueryCommand):
     viewport: Dict[str, object]
 
     def execute(self) -> Dict[str, str]:
+        # A hosted vault at its limit of notes takes no new one (storage_limits.py).
+        require_room_for_notes(NEW_NOTE)
         ref = store.get(self.reference_note_id)
         parent_id = ref.parent_id
         siblings = store.children(parent_id)

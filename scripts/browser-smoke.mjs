@@ -35,6 +35,7 @@ import {SHARED_AI_CHAT_SCRIPT, SHARED_AI_CHAT_SUITE, checkSharedAiChat} from './
 import {checkListEdges} from './browser-list-edge-regressions.mjs';
 import {checkClickWhileEditing} from './browser-click-while-editing-regressions.mjs';
 import {checkLeaving} from './browser-leaving-regressions.mjs';
+import {checkConnectionDrop} from './browser-connection-drop-regressions.mjs';
 import {checkLinkDrop} from './browser-link-drop-regressions.mjs';
 import {checkMarkdownExport} from './browser-markdown-export-regressions.mjs';
 import {checkSortedTabs} from './browser-sorted-tab-regressions.mjs';
@@ -76,6 +77,7 @@ import {checkRestoreSession} from './browser-restore-session-regressions.mjs';
 import {checkSearchSuggestions} from './browser-search-suggestion-regressions.mjs';
 import {checkTagBarSuggestions} from './browser-tag-bar-suggestion-regressions.mjs';
 import {checkInputTarget} from './browser-input-target-regressions.mjs';
+import {checkTypingAfterMove} from './browser-typing-after-move-regressions.mjs';
 import {checkOntologySearch} from './browser-ontology-search-regressions.mjs';
 import {checkSuperTags} from './browser-super-tag-regressions.mjs';
 import {checkDiagramClicks} from './browser-diagram-click-regressions.mjs';
@@ -184,7 +186,14 @@ if (process.env.BROWSER_TEST_SUITE === SHARED_AI_CHAT_SUITE) {
   env.METALIST_SCRIPTED_AI = resolve(SHARED_AI_CHAT_SCRIPT);
 }
 let logs = '';  // shockharness: ignore[STATE001] reason="single-threaded Node: the server output callbacks and the run share one event loop"
-const server = spawn(resolve(python), ['serve_namespace.py','--namespace','default','--port',String(port)], {env, stdio:['ignore','pipe','pipe']});
+function startServer() {
+  const child = spawn(resolve(python), ['serve_namespace.py','--namespace','default','--port',String(port)], {env, stdio:['ignore','pipe','pipe']});
+  child.stdout.on('data', chunk => { logs += chunk; });
+  child.stderr.on('data', chunk => { logs += chunk; });
+  return child;
+}
+// The one server, replaced only when a suite restarts it (restartServer).
+const servers = [startServer()];
 // The tab changes the page sent outside any turn (browser-app-idle.mjs says each in the
 // console), each once, without the time it was said at.
 const OUTSIDE_TURN_MARK = 'TAB-CHANGE-OUTSIDE-TURN ';
@@ -195,31 +204,47 @@ function tabChangesOutsideTurns(diagnostics) {
 }
 
 // Ctrl-C or a kill skips the `finally` below: the server still stops.
-stopChildrenOnExitSignals([server]);
-server.stdout.on('data', chunk => { logs += chunk; });
-server.stderr.on('data', chunk => { logs += chunk; });
-let browser;
-const browserDiagnostics = [];  // shockharness: ignore[STATE001] reason="single-threaded Node: the page event callbacks and the run share one event loop"
-try {
-  let ready = false;
+stopChildrenOnExitSignals(servers);
+
+async function waitUntilServerReady() {
   for (let count=0; count<(isScaleSuite ? SCALE_READINESS_TRIES : READINESS_TRIES); count++) {
-    if (server.exitCode !== null) throw new Error(`Server exited: ${logs}`);
+    if (servers[0].exitCode !== null) throw new Error(`Server exited: ${logs}`);
     let response = null;
     try { response = await fetch(`${origin}/api2/auth/status`, {headers:{"X-Metalist-Tab-Id":"smoke-readiness"}}); }
     catch (error) { if (!(error instanceof TypeError)) throw error; if (error.cause?.code !== 'ECONNREFUSED') throw error; }
     if (response !== null) {
-      if (response.ok) {ready=true; break;}
+      if (response.ok) return true;
       throw new Error(`Readiness failed: ${response.status} ${await response.text()}`);
     }
     await delay(READINESS_TRY_MS);
   }
-  assert(ready, 'Server did not become ready');
+  return false;
+}
+
+// A restart, as an update's: the server stops, and a new one starts on the same vault and port.
+async function restartServer() {
+  await stopAndWait(servers[0], SERVER_STOP_GRACE_MS);
+  servers[0] = startServer();
+  assert(await waitUntilServerReady(), 'Server did not become ready after its restart');
+}
+let browser;
+const browserDiagnostics = [];  // shockharness: ignore[STATE001] reason="single-threaded Node: the page event callbacks and the run share one event loop"
+// Classic scrollbars in Firefox: 0 is Firefox's own value for them (ui.useOverlayScrollbars).
+const FIREFOX_CLASSIC_SCROLLBARS = Object.freeze({'ui.useOverlayScrollbars': 0, 'widget.gtk.overlay-scrollbars.enabled': false});
+
+try {
+  assert(await waitUntilServerReady(), 'Server did not become ready');
   const browserName = process.env.BROWSER_TEST_BROWSER;
   assert(['chrome', 'firefox'].includes(browserName), 'BROWSER_TEST_BROWSER must be chrome or firefox');
   const browserDriver = process.env.BROWSER_TEST_DRIVER_MODULE
     ? (await import(process.env.BROWSER_TEST_DRIVER_MODULE)).default : puppeteer;
+  // Firefox draws classic scrollbars, a strip of their own, on every machine. On Linux it follows
+  // the desktop's GTK setting, and GitHub's runner moved to overlay scrollbars with Firefox 161
+  // (2026-12-05): right-edge found no strip, and file-size-sort's right-click at the window's edge
+  // met the scrollbar. The suites that need overlay scrollbars make them (right-edge's own style).
   browser = await browserDriver.launch({headless:true, browser:browserName,
-    executablePath:installedBrowserExecutable(browserName, process.env), timeout:BROWSER_LAUNCH_TIMEOUT_MS});
+    executablePath:installedBrowserExecutable(browserName, process.env), timeout:BROWSER_LAUNCH_TIMEOUT_MS,
+    extraPrefsFirefox:FIREFOX_CLASSIC_SCROLLBARS});
   const page = await browser.newPage();
   await installRequestMonitor(page);
   page.on('console', message => browserDiagnostics.push(`${new Date().toISOString()} ${message.type()} ${message.text()}`));
@@ -322,6 +347,10 @@ try {
     await checkLeaving(page);
     assert.deepEqual(errors, []);
     console.log(`PASS leaving the page regressions in ${await browser.version()}`);
+  } else if (process.env.BROWSER_TEST_SUITE === 'connection-drop') {
+    await checkConnectionDrop(page, restartServer);
+    assert.deepEqual(errors, []);
+    console.log(`PASS connection drop regressions in ${await browser.version()}`);
   } else if (process.env.BROWSER_TEST_SUITE === 'list-edges') {
     await checkListEdges(page);
     assert.deepEqual(errors, []);
@@ -414,6 +443,10 @@ try {
     await checkOntologySearch(page);
     assert.deepEqual(errors, []);
     console.log(`PASS ontology search regressions in ${await browser.version()}`);
+  } else if (process.env.BROWSER_TEST_SUITE === 'typing-after-move') {
+    await checkTypingAfterMove(page);
+    assert.deepEqual(errors, []);
+    console.log(`PASS typing after move regressions in ${await browser.version()}`);
   } else if (process.env.BROWSER_TEST_SUITE === 'input-target') {
     await checkInputTarget(page);
     assert.deepEqual(errors, []);
@@ -733,8 +766,8 @@ try {
   const noteId = await page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const created = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(created.id, '<p>Browser smoke original</p><p>Collapse smoke second line</p>', '');
-    await NotesAPI.saveNote(created.id, '<p>Browser smoke changed</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(created.id, '<p>Browser smoke original</p><p>Collapse smoke second line</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(created.id, '<p>Browser smoke changed</p>', '');
     const undone = await NotesAPI.undo();
     if (undone.status !== 'success') throw new Error('Undo failed');
     return created.id;
@@ -1011,7 +1044,7 @@ try {
   const secondNoteId = await page.evaluate(async noteId => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const second = await NotesAPI.createNote(noteId, '');
-    await NotesAPI.saveNote(second.id, '<p>Ordering smoke sibling</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(second.id, '<p>Ordering smoke sibling</p>', '');
     await NotesAPI.moveNote(noteId, second.id, 'BEFORE', null);
     await NotesAPI.deleteNote(second.id);
     const restored = await NotesAPI.undo();
@@ -1041,7 +1074,7 @@ try {
       executed: window.__auditXss === 1,
     };
   });
-  assert.equal(vendorChecks.purifier, '3.4.17');
+  assert.equal(vendorChecks.purifier, '3.5.0');
   assert(vendorChecks.clean && vendorChecks.mermaid && !vendorChecks.executed);
   console.log('PASS actual vendored sanitization and Mermaid rendering');
 
@@ -1102,7 +1135,7 @@ try {
   const restoreHeaders = await page.evaluate(async noteId => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const {buildSessionHeaders} = await import('/static/js/modules/session-auth.js');
-    await NotesAPI.saveNote(noteId, '<p>Changed after backup</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(noteId, '<p>Changed after backup</p>', '');
     return buildSessionHeaders(true);
   }, noteId);
   // The restore is sent from a same-origin page without the app. An app page still open
@@ -1151,7 +1184,7 @@ try {
 } finally {
   if (browser) await closeBrowser(browser);
   // Fully exited before its folder goes: a server still stopping could write there again.
-  await stopAndWait(server, SERVER_STOP_GRACE_MS);
+  await stopAndWait(servers[0], SERVER_STOP_GRACE_MS);
 }
 // Only a passing run gets here: a failure was rethrown above.
 await removeRunFolder(directory, RUN_FOLDER_PREFIX);

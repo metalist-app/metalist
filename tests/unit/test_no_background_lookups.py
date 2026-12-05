@@ -35,5 +35,8 @@ def test_a_render_asks_for_lookups_and_none_runs() -> None:
         link_title_store.reset()
         connection.close()
 
-    asked = [(job.__name__, args[0]) for job, args in link_titles._FETCHER_EXECUTOR.submitted]
+    submitted = link_titles._FETCHER_EXECUTOR.submitted
+    # Every lookup is handed over inside the step that takes its turn (app/services/fetch_pace.py).
+    assert [job for job, _args in submitted] == [link_titles._run_in_its_turn] * len(submitted)
+    asked = [(args[0].__name__, args[1]) for _job, args in submitted]
     assert asked == [("_run_fetch_job", "https://example.org/untitled"), ("_run_fetch_job", "https://example.net")]

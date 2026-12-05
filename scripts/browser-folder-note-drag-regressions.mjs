@@ -30,7 +30,7 @@ async function createNotes(page) {
     // createNote(null, '') inserts at the top, so create bottom-up.
     const make = async (name, tags) => {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Folder drag ${name}</p>`, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Folder drag ${name}</p>`, tags);
       return note.id;
     };
     const two = await make('two', `${search} ${folderA} ${folderB}`);
@@ -39,7 +39,7 @@ async function createNotes(page) {
     const mover = await make('mover', `${search} ${folderA}`);
     const above = await make('above', `${search} ${folderA}`);
     const child = await NotesAPI.createChild(above, '');
-    await NotesAPI.saveNote(child.id, '<p>Folder drag child</p>', search);
+    await NotesAPI.saveNoteAtCurrentRevision(child.id, '<p>Folder drag child</p>', search);
     return {above, mover, below, plain, two, child: child.id};
   }, {search: SEARCH, folderA: FOLDER_A, folderB: FOLDER_B});
 }

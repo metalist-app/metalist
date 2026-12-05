@@ -32,7 +32,7 @@ async function createFixture(page) {
     const noteIds = [];
     for (const [content, tags] of notes) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>${content}</p>`, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>${content}</p>`, tags);
       noteIds.push(note.id);
     }
     const ruleIds = [];

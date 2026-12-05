@@ -9,7 +9,7 @@ globalThis.sessionStorage = {
     setItem() {},
 };
 
-const { formatBackupSize } = await import('../../app/static/js/modules/modals/backup-result-modal.js');
+const { formatBackupSize, lostFilesNotice } = await import('../../app/static/js/modules/modals/backup-result-modal.js');
 
 if (typeof originalSessionStorage === 'undefined') {
     delete globalThis.sessionStorage;
@@ -28,4 +28,10 @@ test('formatBackupSize rejects negative sizes', () => {
         () => formatBackupSize(-1),
         /sizeBytes must be a non-negative integer/,
     );
+});
+
+test('a vault that lost files is named with how many its backup lacks', () => {
+    assert.equal(lostFilesNotice('dana', 1), 'dana is missing 1 file. This backup was made without it.');
+    assert.equal(lostFilesNotice('dana', 3), 'dana is missing 3 files. This backup was made without them.');
+    assert.throws(() => lostFilesNotice('dana', 0), /a count of at least one/);
 });

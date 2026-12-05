@@ -55,6 +55,16 @@ class BulkOperationGuard:
         finally:
             self.release_mutation_slot()
 
+    @contextmanager
+    def holding_the_one_writer(self):
+        """No change runs while this is held: a request's change holds the slot, and the work
+        beside the requests (link icons and titles, a bulk operation's steps) holds the lock.
+        Taken in a request's own order, the slot first. For work beside the requests that must
+        see the vault between two changes (a snapshot's copies, an own copy's)."""
+        with self.track_mutation():
+            with self.lock:
+                yield
+
     def claim_mutation_slot(self) -> None:
         """Blocks until no other change runs, then holds the slot: in a worker thread for an
         async request, so the event loop runs on."""

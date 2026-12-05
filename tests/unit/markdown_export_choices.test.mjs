@@ -65,13 +65,13 @@ test('the files sentence says how much the files come to', () => {
 });
 
 test('the last screen says what was saved and what was written differently', () => {
-    const plain = summaryLines({ note_count: 1, document_count: 1, file_count: 0, file_bytes: 0, left_out: {}, tags_not_standard: [] }, 'Trip.md');
+    const plain = summaryLines({ note_count: 1, document_count: 1, file_count: 0, file_bytes: 0, left_out: {}, tags_not_standard: [], rule_count: 0 }, 'Trip.md');
     assert.deepEqual(plain, { saved: '1 note saved as Trip.md.', differently: [] });
     const full = summaryLines({
         note_count: 1200, document_count: 3, file_count: 2, file_bytes: 42000,
-        left_out: { color: 2, link_outside: 1, file_left_out: 3, tag_not_standard: 2 }, tags_not_standard: ['node.js', 'c++'],
+        left_out: { color: 2, link_outside: 1, file_left_out: 3, tag_not_standard: 2 }, tags_not_standard: ['node.js', 'c++'], rule_count: 2,
     }, 'Trip.zip');
-    assert.equal(full.saved, '1,200 notes saved as Trip.zip, in 3 files, with 2 files beside them (41.0 KB).');
+    assert.equal(full.saved, '1,200 notes saved as Trip.zip, in 3 files, with 2 files beside them (41.0 KB), and 2 tag rules.');
     assert.deepEqual(full.differently, [
         '2 colours, written as plain text',
         '1 link to a note that is not in this export, written as its text',
@@ -79,4 +79,8 @@ test('the last screen says what was saved and what was written differently', () 
         '2 tags other apps may not read as a tag: #node.js, #c++',
     ]);
     assert.throws(() => summaryLines({ note_count: 1 }, 'x.md'));
+    const one = summaryLines({ note_count: 4, document_count: 1, file_count: 0, file_bytes: 0, left_out: {}, tags_not_standard: [], rule_count: 1 }, 'Trip.md');
+    assert.equal(one.saved, '4 notes saved as Trip.md, and 1 tag rule.');
+    // A summary without the rule count is not one this page knows how to show.
+    assert.throws(() => summaryLines({ note_count: 1, document_count: 1, file_count: 0, file_bytes: 0, left_out: {}, tags_not_standard: [] }, 'x.md'));
 });

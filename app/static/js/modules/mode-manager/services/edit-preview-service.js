@@ -1,6 +1,7 @@
 import { ApplicationState, stateValuesEqual } from '../../application-state.js';
 import { half } from '../../half.js';
 import { NotesAPI } from '../../api-client.js';
+import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { sanitizeNoteHtmlForStorage } from '../../note-html-sanitizer.js';
 import { serverRenderedHtml } from '../../server-rendered-html.js';
 import { unlessDiagramEditorOpen } from '../../excalidraw/excalidraw-editor-state.js';
@@ -299,6 +300,8 @@ async function askForPreview() {
     }
     // Leaving a note can redraw it without moving the selection: nothing of its formula carries over.
     if (caret.content !== moduleState.askedContent) forgetFormula();
+    // The note stays open while MetaList can't reach its server; the preview waits for it.
+    if (!ModeContext.isConnected) return;
     setState('askedContent', caret.content);
     const noteElement = caret.content.closest('.note');
     setState('requestSerial', moduleState.requestSerial + 1);

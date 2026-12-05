@@ -13,6 +13,7 @@ import shutil
 from app.data_directory import resolve_data_directory
 from app.db.blob_store import most_stored_bytes
 from app.services.input_errors import InputRejected
+from app.services.storage_limits import require_room_for_file_bytes
 from app.utils.byte_sizes import GIB, MIB
 
 # What stays free: 1 GiB or 5% of the disk, whichever is smaller (proposed in the plan, 2026-11-06).
@@ -29,6 +30,8 @@ def _readable_size(byte_count: int) -> str:
 
 def require_room_for_files(incoming_sizes: list[int]) -> None:
     """Refuse files that would leave the disk with less than its reserve, saying how much is missing."""
+    # The vault's own limit first, where it has one: said before a large file is sent at all.
+    require_room_for_file_bytes(sum(incoming_sizes))
     usage = shutil.disk_usage(resolve_data_directory(environ=os.environ))
     needed = sum(most_stored_bytes(size) for size in incoming_sizes) + min(_FREE_RESERVE_BYTES, usage.total // _FREE_RESERVE_DISK_DIVISOR)
     if needed > usage.free:

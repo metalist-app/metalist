@@ -95,7 +95,7 @@ def test_a_backup_made_under_a_former_name_restores_into_the_renamed_vault(names
     database = _database(namespaces, "notes")
     _write_counter(database, 99)
 
-    restore_own_backup(filename=old[0], database_path=database)
+    restore_own_backup(filename=old[0], database_path=database, accepts_missing_files=False)
 
     assert _read_counter(database) == 0
     assert _read_launch_profile_namespace(database_path=database) == "notes"

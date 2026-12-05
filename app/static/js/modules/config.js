@@ -29,6 +29,7 @@ export const CONFIG = {
             CREATE_SIBLING: (noteId) => `${API_NOTES_BASE}/new-sibling/${noteId}`,
             CREATE_CHILD: (noteId) => `${API_NOTES_BASE}/new-child/${noteId}`,
             SAVE: (noteId) => `${API_NOTES_BASE}/${noteId}/save`,
+            REVISION: (noteId) => `${API_NOTES_BASE}/${noteId}/revision`,
             ADD_SELECTED_TEXT_TAG: (noteId) => `${API_NOTES_BASE}/${noteId}/add-selected-text-tag`,
             ACCEPT_TAG_PROPOSAL: (noteId) => `${API_NOTES_BASE}/${noteId}/tag-proposals/accept`,
             REJECT_TAG_PROPOSAL: (noteId) => `${API_NOTES_BASE}/${noteId}/tag-proposals/reject`,
@@ -53,6 +54,7 @@ export const CONFIG = {
             PASSWORD_REPLACE: (noteId) => `${API_NOTES_BASE}/${encodeURIComponent(noteId)}/password-replace`,
             UNFORMAT: (noteId) => `${API_NOTES_BASE}/${noteId}/unformat`,
             RESIZE_IMAGE: (noteId) => `${API_NOTES_BASE}/${noteId}/resize-image`,
+            CONVERT_FILE_TO_NOTE: (noteId) => `${API_NOTES_BASE}/${noteId}/convert-file-to-note`,
             EDITING_IMAGE_SIZES: (noteId) => `${API_NOTES_BASE}/${noteId}/editing-image-sizes`,
             RUN_SHELL: (noteId) => `${API_NOTES_BASE}/${noteId}/run-shell`,
             RUN_SHELL_STATUS: (noteId, runId) => `${API_NOTES_BASE}/${noteId}/run-shell/${runId}`,
@@ -126,6 +128,8 @@ export const CONFIG = {
             SERVER_CODE: `${API_AUTH_BASE}/app-update/server-code`,
             STATUS: `${API_AUTH_BASE}/status`,
             LOGIN: `${API_AUTH_BASE}/login`,
+            // The vault's public key settings, for a page that derives its key (vault-key.js).
+            KEY_SETTINGS: `${API_AUTH_BASE}/key-settings`,
             LOGIN_NAMESPACES: {
                 LIST: `${API_AUTH_BASE}/login-namespaces`,
                 OPEN: `${API_AUTH_BASE}/login-namespaces/open`,
@@ -163,6 +167,14 @@ export const CONFIG = {
                 SESSION_TIMEOUT: `${API_AUTH_BASE}/settings/session-timeout`,
             }
         },
+        // What a hosted vault holds against its limits (app/api/routes/storage.py).
+        STORAGE: `${API_BASE}/storage`,
+        // A hosted vault's own copy, downloaded through the browser (app/api/routes/own_copy.py).
+        OWN_COPY: {
+            TIMES: `${API_BASE}/own-copy/times`,
+            TICKET: `${API_BASE}/own-copy/ticket`,
+            DOWNLOAD: `${API_BASE}/own-copy/download`,
+        },
         BACKUP: {
             SETTINGS: `${API_BASE}/backup/settings`,
             RUN: `${API_BASE}/backup/run`,
@@ -189,6 +201,7 @@ export const CONFIG = {
             UPLOADS: `${API_BASE}/import/uploads`,
             UPLOAD_FILE: (uploadId) => `${API_BASE}/import/uploads/${encodeURIComponent(uploadId)}/file`,
             DISCARD_UPLOAD: (uploadId) => `${API_BASE}/import/uploads/${encodeURIComponent(uploadId)}/discard`,
+            UPLOAD_COUNTS: (uploadId) => `${API_BASE}/import/uploads/${encodeURIComponent(uploadId)}/counts`,
             IMAGES: `${API_BASE}/import/images`,
             BOOKMARKS_PREVIEW: `${API_BASE}/import/bookmarks/preview`,
             BOOKMARKS: `${API_BASE}/import/bookmarks`,

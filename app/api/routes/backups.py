@@ -29,6 +29,8 @@ from app.services.backup_service import (
     is_backup_filename,
     parse_backup_namespace_from_filename,
     read_backup_launch_profile,
+    lost_file_count_of_backup,
+    require_missing_files_accepted,
     restore_backup_to_paths,
     restore_backup_to_paths_from_namespace,
     vault_has_password,
@@ -46,6 +48,7 @@ from app.server_runtime import validate_namespace
 from app.services.chosen_backup_file import chosen_backup_file
 from app.services.native_folder_picker import pick_file, pick_folder
 from app.services.synced_folders import provider_syncing, suggested_backup_folders
+from app.deployment_profile import refuse_backup_folders_when_hosted, runs_on_the_persons_computer
 from app.services.backup_settings_service import (
     acknowledged_unprotected_namespaces,
     list_available_namespaces,
@@ -63,7 +66,9 @@ from app.api.routes.auth import namespaces_shown_to_requester, require_vaults_sh
 from app.services.encryption import EncryptionService
 
 
-router = APIRouter(prefix="/backup", tags=["backup2"])
+# Every route here backs up to, or restores from, a folder or file on the server: the hosted
+# service refuses them all (docs/future-plans/hosted-own-copy.md, invariant 1).
+router = APIRouter(prefix="/backup", tags=["backup2"], dependencies=[Depends(refuse_backup_folders_when_hosted)])
 _FOLDER_PATH_REQUIRED_MESSAGE = "Folder backups require an absolute folder path."
 # A folder backup id is "folder::<namespace>::<filename>".
 _FOLDER_BACKUP_ID_SEPARATOR = "::"
@@ -156,10 +161,21 @@ class BackupRunDestinationResponse(BaseModel):
     deleted_count: int
     remaining_count: int
     message: str
+    # The vault's files that were gone when it was backed up: the backup goes on without them
+    # and says so (the maintainer's company, 2026-12-03), and the result tells the person.
+    missing_file_count: int
 
 
 class BackupRunResponse(BaseModel):
     results: list[BackupRunDestinationResponse]
+
+
+class BackupRestorePreflightRequest(BaseModel):
+    backup_id: str
+    source: str
+    backup_filename: str
+    backup_namespace: str
+    target_namespace: str
 
 
 class BackupRestoreRequest(BaseModel):
@@ -168,6 +184,9 @@ class BackupRestoreRequest(BaseModel):
     backup_filename: str
     backup_namespace: str
     target_namespace: str
+    # The person was told how many files the backup lacks (the preflight's missing_file_count)
+    # and went on. A backup that lacks files is refused without it.
+    accepts_missing_files: bool
 
 
 class BackupRestoreLaunchProfileRequest(BaseModel):
@@ -190,6 +209,8 @@ class BackupRestorePreflightResponse(BaseModel):
     restored_profile: BackupRestoreLaunchProfileResponse | None
     suggested_profile: BackupRestoreLaunchProfileResponse | None
     port_conflicts: list[str]
+    # Files the backup says it lacks (a hosted vault's own copy can; hosted-own-copy.md).
+    missing_file_count: int
 
 
 class BackupRestoreImportRequest(BaseModel):
@@ -201,6 +222,7 @@ class BackupRestoreImportRequest(BaseModel):
     overwrite_existing_target: bool
     target_password: str
     launch_profile: BackupRestoreLaunchProfileRequest
+    accepts_missing_files: bool
 
 
 class BackupRestoreResponse(BaseModel):
@@ -238,6 +260,17 @@ def _require_auth(token: Annotated[str | None, Depends(_verify_token)]) -> str:
     return token
 
 
+def _suggested_folders() -> list[SuggestedFolderResponse]:
+    """Downloads and the synced folders: the person's only when the server runs on their own
+    computer (docs/ready-to-build/deployment-profiles.md §2); a server offers none."""
+    if not runs_on_the_persons_computer():
+        return []
+    return [
+        SuggestedFolderResponse(label=folder.label, path=str(folder.path))
+        for folder in suggested_backup_folders(Path.home())
+    ]
+
+
 def _serialize_settings_response(settings: dict[str, object]) -> BackupSettingsResponse:
     folder_path = settings["folder_path"]
     if not isinstance(folder_path, str):
@@ -249,10 +282,7 @@ def _serialize_settings_response(settings: dict[str, object]) -> BackupSettingsR
     assert ACTIVE_NAMESPACE in available_namespaces, "the vault in use has a database"
     return BackupSettingsResponse(
         folder_path=folder_path,
-        suggested_folders=[
-            SuggestedFolderResponse(label=folder.label, path=str(folder.path))
-            for folder in suggested_backup_folders(Path.home())
-        ],
+        suggested_folders=_suggested_folders(),
         selected_namespaces=[namespace for namespace in available_namespaces if namespace not in unchecked_namespaces],
         available_namespaces=available_namespaces,
         current_namespace=ACTIVE_NAMESPACE,
@@ -806,11 +836,13 @@ def _restore_import_to_target(
     target_namespace: str,
     launch_profile: BackupLaunchProfile,
     shared_on_network: bool,
+    accepts_missing_files: bool,
 ) -> None:
     restore_backup_to_paths_from_namespace(
         backup_path,
         target_database_path,
         source_namespace=backup_namespace,
+        accepts_missing_files=accepts_missing_files,
     )
     save_namespace_launch_profile(
         namespace=target_namespace,
@@ -913,7 +945,9 @@ def list_backups(request: Request, token: Annotated[str, Depends(_require_auth)]
     if shown is not None:
         backups = [backup for backup in backups if backup.namespace in shown]
     return BackupListResponse(
-        backups=backups, can_choose_file=_is_from_this_computer(request), current_namespace=ACTIVE_NAMESPACE,
+        # The file dialog opens on the server's screen: only the person's own computer has one of theirs.
+        backups=backups, can_choose_file=_is_from_this_computer(request) and runs_on_the_persons_computer(),
+        current_namespace=ACTIVE_NAMESPACE,
     )
 
 
@@ -1029,6 +1063,7 @@ def run_backup(
                 deleted_count=deleted_folder_count,
                 remaining_count=len(remaining_folder_backups),
                 message=f"Folder backup completed: {folder_directory}",
+                missing_file_count=lost_file_count_of_backup(folder_directory / backup_info.filename),
             )
         )
 
@@ -1038,7 +1073,7 @@ def run_backup(
 @router.post("/restore/preflight", response_model=BackupRestorePreflightResponse)
 @transactional_route
 def restore_backup_preflight(
-    payload: BackupRestoreRequest,
+    payload: BackupRestorePreflightRequest,
     request: Request,
     token: Annotated[str, Depends(_require_auth)],
 ):
@@ -1085,6 +1120,7 @@ def restore_backup_preflight(
         restored_profile=_response_profile_from_backup_profile(profile=restored_profile),
         suggested_profile=suggested_profile,
         port_conflicts=port_conflicts,
+        missing_file_count=lost_file_count_of_backup(backup_path),
     )
 
 
@@ -1112,6 +1148,8 @@ def restore_backup(
         source=payload.source, backup_id=payload.backup_id, backup_filename=payload.backup_filename,
         backup_namespace=backup_namespace, token=token,
     )
+    # Before a vault is stopped for it.
+    require_missing_files_accepted(backup_path, accepts_missing_files=payload.accepts_missing_files)
     target_exists = _restore_target_exists(target_namespace=target_namespace)
     launch_profile = _resolve_same_name_restore_launch_profile(
         backup_path=backup_path,
@@ -1122,7 +1160,9 @@ def restore_backup(
     if target_namespace == ACTIVE_NAMESPACE:
         maintenance_service.enter_maintenance("Restoring backup")
         try:
-            restore_backup_to_paths(backup_path, target_database_path)
+            restore_backup_to_paths(
+                backup_path, target_database_path, accepts_missing_files=payload.accepts_missing_files,
+            )
             save_namespace_launch_profile(
                 namespace=target_namespace,
                 port=launch_profile.port,
@@ -1138,7 +1178,7 @@ def restore_backup(
         open_namespace_suggested = False
     else:
         stop_namespace_for_restore(namespace=target_namespace)
-        restore_backup_to_paths(backup_path, target_database_path)
+        restore_backup_to_paths(backup_path, target_database_path, accepts_missing_files=payload.accepts_missing_files)
         save_namespace_launch_profile(
             namespace=target_namespace,
             port=launch_profile.port,
@@ -1188,6 +1228,8 @@ def import_backup(
         source=payload.source, backup_id=payload.backup_id, backup_filename=payload.backup_filename,
         backup_namespace=backup_namespace, token=token,
     )
+    # Before a vault is stopped for it.
+    require_missing_files_accepted(backup_path, accepts_missing_files=payload.accepts_missing_files)
 
     if target_exists:
         launch_profile = _required_existing_target_launch_profile(
@@ -1216,6 +1258,7 @@ def import_backup(
                 target_namespace=target_namespace,
                 launch_profile=launch_profile,
                 shared_on_network=shared_on_network,
+                accepts_missing_files=payload.accepts_missing_files,
             )
             _reset_runtime_state_after_restore()
         finally:
@@ -1230,6 +1273,7 @@ def import_backup(
             target_namespace=target_namespace,
             launch_profile=launch_profile,
             shared_on_network=shared_on_network,
+            accepts_missing_files=payload.accepts_missing_files,
         )
 
     return BackupRestoreResponse(

@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "selected-note-tree-url-route",
   "description": "Can you summarize this one in three sentences?",
   "reviewed": true,
@@ -102,7 +102,8 @@
         "tags": "garden",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "available",

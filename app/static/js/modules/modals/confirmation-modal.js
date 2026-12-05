@@ -105,7 +105,7 @@ export class ConfirmationModal extends BaseModal {
                     <p class="prioritize-modal-eyebrow">${escapeHtml(state.eyebrow)}</p>
                     <h3>${escapeHtml(state.title)}</h3>
                 </div>
-                <div class="alphabetize-root-notes-warning">
+                <div class="${state.isDangerous ? 'alphabetize-root-notes-warning' : 'confirmation-plain-text'}">
                     <p>${escapeHtml(state.description)}</p>
                 </div>
                 ${actionRowHtml({

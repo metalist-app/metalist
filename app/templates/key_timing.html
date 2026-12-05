@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${page_title}</title>
+    <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="/static/img/favicon.ico?v=${asset_version}">
+    <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=${asset_version}">
+    <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=${asset_version}">
+    <link rel="stylesheet" href="/static/css/main.css?v=${asset_version}">
+</head>
+<body style="margin: 0;">
+    <%doc>How long this device takes to derive a vault key (docs/future-plans/browser-derives-vault-key.md
+    §5). The login screen's look; nothing of the vault is shown or read.</%doc>
+    <div class="login-page key-timing-page" style="display: flex;">
+        <div class="login-stage">
+            <div class="login-logo">
+                <%include file="_logo_mark.html"/>
+            </div>
+            <div class="login-panel key-timing-panel">
+                <h1>Key Timing</h1>
+                <p id="key-timing-settings">Loading…</p>
+                <pre id="key-timing-report" class="key-timing-report" title="One vault key derived at the settings a new password gets here, with random input. Nothing is sent."></pre>
+                <div class="key-timing-actions">
+                    <button type="button" id="key-timing-run" disabled>Run Again</button>
+                    <button type="button" id="key-timing-copy" disabled>Copy Result</button>
+                </div>
+                <span id="key-timing-version" hidden>${version}</span>
+            </div>
+        </div>
+    </div>
+    <script type="module" src="/static/js/key-timing.js?v=${asset_version}"></script>
+</body>
+</html>

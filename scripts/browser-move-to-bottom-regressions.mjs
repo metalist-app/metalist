@@ -39,20 +39,20 @@ async function createFixture(page) {
     // createNote(null, '') inserts at the top, so create bottom-up.
     for (let index = 3; index >= 1; index -= 1) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, `<p>Listed ${index}: a short note.</p>`, tag);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Listed ${index}: a short note.</p>`, tag);
       ids.push(note.id);
     }
     const parent = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(parent.id, '<p>Parent of children</p>', '');
+    await NotesAPI.saveNoteAtCurrentRevision(parent.id, '<p>Parent of children</p>', '');
     ids.push(parent.id);
     for (let index = 3; index >= 1; index -= 1) {
       const child = await NotesAPI.createChild(parent.id, '');
       // Deleted with their parent.
-      await NotesAPI.saveNote(child.id, `<p>Child ${index}: a line of text.</p>`, '');
+      await NotesAPI.saveNoteAtCurrentRevision(child.id, `<p>Child ${index}: a line of text.</p>`, '');
     }
     for (const html of roots) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNote(note.id, html, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, '');
       ids.push(note.id);
     }
     return ids;

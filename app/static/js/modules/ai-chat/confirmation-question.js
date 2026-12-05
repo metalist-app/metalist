@@ -29,5 +29,12 @@ export function describeConfirmationQuestion(event) {
     if (typeof event.blocks_changes !== 'boolean') {
         throw new Error('Confirmation question requires blocks_changes');
     }
-    return { questionId: event.question_id, label: event.label, items: [...event.items], blocksChanges: event.blocks_changes };
+    // The main button's words: Apply for a change, Go ahead for a large send (ai-reads-whole-view.md §4).
+    if (typeof event.confirm_label !== 'string' || event.confirm_label.trim() === '') {
+        throw new Error('Confirmation question requires confirm_label');
+    }
+    return {
+        questionId: event.question_id, label: event.label, items: [...event.items], blocksChanges: event.blocks_changes,
+        confirmLabel: event.confirm_label,
+    };
 }

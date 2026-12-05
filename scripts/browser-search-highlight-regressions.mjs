@@ -86,7 +86,7 @@ async function seed(page) {
       let note;
       if (parentId === null) note = await NotesAPI.createNote(null, '');
       else note = await NotesAPI.createChild(parentId, '');
-      await NotesAPI.saveNote(note.id, content, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, content, tags);
       return note.id;
     };
     const ids = {};
@@ -240,7 +240,7 @@ async function checkGreyBars(page) {
       let note;
       if (parent === null) note = await NotesAPI.createNote(null, '');
       else note = await NotesAPI.createChild(parent, '');
-      await NotesAPI.saveNote(note.id, html, tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
       return note.id;
     };
     const target = await make(null, '<p>Grey bar link target</p>', '');

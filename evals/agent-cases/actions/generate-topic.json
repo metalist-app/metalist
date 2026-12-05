@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "synthetic-generate-topic",
   "description": "A topic restriction still routes to proposal generation.",
   "reviewed": true,
@@ -144,7 +144,8 @@
         "tags": "synthetic-papers",
         "proposed_tags": ""
       }
-    ]
+    ],
+    "read_budget_tokens": 500000
   },
   "selected_note": {
     "status": "none",

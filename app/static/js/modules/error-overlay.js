@@ -1,10 +1,12 @@
 import { ApplicationState } from './application-state.js';
 import { isNetworkTransportError } from './api-failure-classification-service.js';
-import { HttpRequestError, NoteLockedElsewhereError, ServerInputRejectedError } from './expected-errors.js';
+import { ChangeAlreadyApplied, HttpRequestError, KeptWhileDisconnected, NoteChangedElsewhereError, NoteLockedElsewhereError, ServerInputRejectedError } from './expected-errors.js';
 import { isRestoringOpenVault } from './restore-session-end.js';
+import { isLoginOverPage, isPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
 import { CONFIG } from './config.js';
 import { HTTP_STATUS } from './http-status.js';
 import { settleResult } from './async-result.js';
+import { getRequiredTabId, hasSessionIdentity } from './session-auth.js';
 
 // The red overlay is drawn above every dialog (.modal, 15000), floating card (20000) and the
 // login cover (21000): under a dialog, an error there looked like a click doing nothing
@@ -26,6 +28,9 @@ const moduleState = ApplicationState.createFields('error-overlay', {
 const OVERLAY_TEXT_ID = 'fatal-error-text';
 const EXPORT_REPORT_ID = 'fatal-error-export-report';
 const COPY_ERROR_ID = 'fatal-error-copy';
+const CLOSE_ERROR_ID = 'fatal-error-close';
+// Messages float at the top again once the red error is closed.
+const NO_OVERLAY_HEIGHT = '0px';
 // How tall the red error is, for what floats below it (main.css, .floating-messages).
 const OVERLAY_HEIGHT_PROPERTY = '--fatal-overlay-height';
 const COPY_LABEL = 'Copy';
@@ -62,6 +67,8 @@ export function checkServerCodeIsStale() {
 }
 
 
+const SENTENCE_END = /[.!?]$/;
+
 // Input the server rejected (e.g. a search that does not parse) is an expected
 // failure: a polite warning, not the fatal overlay. Null for anything else,
 // which still fails fast and loud.
@@ -71,6 +78,10 @@ export function rejectedInputWarning(reason) {
     return reason.message;
   }
   if (reason instanceof ServerInputRejectedError) {
+    // A message that is whole sentences ends itself (2026-12-01: it read "… to make room..").
+    if (SENTENCE_END.test(reason.message)) {
+      return `That could not be used: ${reason.message}`;
+    }
     return `That could not be used: ${reason.message}.`;
   }
   return null;
@@ -90,6 +101,20 @@ export function isBrowserResizeObserverNote(event) {
   return (event.error === null || event.error === undefined) && RESIZE_OBSERVER_LOOP_NOTES.has(event.message);
 }
 
+// An error in a script that is not the page's own reaches the page muted: the words "Script
+// error." and nothing else (no error, file or line; the HTML standard's muted errors). Safari's
+// Share button runs Safari's script in the page for the share sheet's title and icon, and an error
+// there showed as fatal on an iPhone (2026-12-04). MetaList's scripts all come from its own origin
+// (the script policy allows nothing else, app/security/http_headers.py), and a browser never mutes
+// those, so a muted error is never MetaList's.
+const MUTED_ERROR_MESSAGE = 'Script error.';
+const NO_POSITION = 0;
+
+export function isMutedForeignScriptError(event) {
+  return (event.error === null || event.error === undefined) && event.message === MUTED_ERROR_MESSAGE
+    && event.filename === '' && event.lineno === NO_POSITION && event.colno === NO_POSITION;
+}
+
 // A request the server refused while the page waits to reload after restoring the open vault:
 // the restore ended the session, so every request is refused until the dialog is closed, and
 // the checks a tab runs when shown again (backup, trim, password audit, reminders) each showed
@@ -98,8 +123,22 @@ function isRefusedAfterRestore(reason) {
   return isRestoringOpenVault() && reason instanceof HttpRequestError;
 }
 
+// A request the server refused while the login screen is over the page after a server restart
+// (auth.js, signBackInAfterRestart): the page underneath is signed out until the password is
+// typed, and typing it is a key press, on which the trim, backup and password-audit notices ask
+// the server (2026-12-03: a red "Reading unused files failed: 401" over the login screen). The
+// login screen already says the page is signed out. Any other error then still shows.
+// The same from the moment a request finds the page signed out, before the login screen or the
+// passwordless sign-in has answered (2026-12-04, an iPhone after a restart: "Reminder request
+// failed: 401" shown as fatal, the page then stopped and Log In did nothing).
+function isRefusedWhileLoginIsOverPage(reason) {
+  return (isLoginOverPage() || isPageFoundSignedOut()) && reason instanceof HttpRequestError;
+}
+
 export function shouldSuppressFatalOverlay(reason) {
-  return [isNetworkTransportError(reason), isRefusedAfterRestore(reason)].includes(true);
+  return [isNetworkTransportError(reason), isRefusedAfterRestore(reason), isRefusedWhileLoginIsOverPage(reason),
+    reason instanceof KeptWhileDisconnected, reason instanceof ChangeAlreadyApplied,
+    reason instanceof NoteChangedElsewhereError].includes(true);
 }
 
 function overlayButton(id, label) {
@@ -182,7 +221,11 @@ function ensureOverlay() {
     const copyButton = overlayButton(COPY_ERROR_ID, COPY_LABEL);
     copyButton.style.marginLeft = '8px';
     copyButton.addEventListener('click', () => { void copyShownError(copyButton); });
-    overlay.append(text, exportButton, copyButton);
+    // Read, it can go (2026-12-04); the next error shows it again. The report stays saved.
+    const closeButton = overlayButton(CLOSE_ERROR_ID, 'Close');
+    closeButton.style.marginLeft = '8px';
+    closeButton.addEventListener('click', closeFatalError);
+    overlay.append(text, exportButton, copyButton, closeButton);
     document.body.appendChild(overlay);
     // Messages float below the red error, never under it: one shown under it could not be read
     // (the maintainer's dad, 2026-11-18: "MetaList can't reach its server" was half covered).
@@ -191,6 +234,14 @@ function ensureOverlay() {
     }).observe(overlay);
   }
   return overlay;
+}
+
+function closeFatalError() {
+  const overlay = document.getElementById('fatal-error-overlay');
+  if (overlay === null) throw new Error('Close pressed with no red error shown');
+  overlay.remove();
+  document.documentElement.style.setProperty(OVERLAY_HEIGHT_PROPERTY, NO_OVERLAY_HEIGHT);
+  if (moduleState.shownError !== null) moduleState.shownError = null;
 }
 
 function overlayText() {
@@ -229,6 +280,33 @@ export function showFatalError(message, details, className) {
   }
 }
 
+// Whether the server still counts this page signed in. Asked before a refused request is shown as
+// fatal: a page signed out (the server restarted, the session ended) has every request refused,
+// whatever code made it (the AI chat's own requests do not tell the sign-in code), and the status
+// check brings the login screen. Only a refusal while signed in is shown (2026-12-04, an iPhone:
+// "Authentication required" and "Reminder request failed: 401" over the login screen).
+async function isPageSignedIn() {
+  const response = await fetch(CONFIG.API.AUTH.STATUS, {
+    headers: { 'X-Metalist-Tab-Id': getRequiredTabId() },
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new HttpRequestError(`Sign-in check failed: ${response.status}`);
+  const status = await response.json();
+  if (typeof status.authenticated !== 'boolean') throw new Error('The sign-in check answered without authenticated');
+  return status.authenticated;
+}
+
+// Signed in (or the check failed), the refusal is thrown again as an uncaught error: shown red by
+// the error listener, and reported as any page error is.
+async function throwRefusalUnlessSignedOut(refusal) {
+  const asked = await settleResult(isPageSignedIn);
+  if (asked.ok && !asked.value) {
+    console.info('[ErrorOverlay] A request refused because this page is signed out; the login screen follows', refusal);
+    return;
+  }
+  window.setTimeout(() => { throw refusal; });
+}
+
 // The error's class for a report: its name if it is an Error, else nothing.
 function errorClassName(error) {
   return error instanceof Error ? error.name : '';
@@ -251,6 +329,10 @@ export function installGlobalErrorOverlay(showWarning) {
 
   window.addEventListener('error', (event) => {
     if (isBrowserResizeObserverNote(event)) return;
+    if (isMutedForeignScriptError(event)) {
+      console.info('[ErrorOverlay] An error in a script not the page\'s own (the browser\'s, or an extension\'s)');
+      return;
+    }
     let msg = null;
     if (event && event.error && typeof event.error.message === 'string') {
       msg = event.error.message;
@@ -281,7 +363,7 @@ export function installGlobalErrorOverlay(showWarning) {
     }
     if (shouldSuppressFatalOverlay(reason)) {
       event.preventDefault();
-      console.info('[ErrorOverlay] An expected request failure (no connection, or the session a restore ended)', reason);
+      console.info('[ErrorOverlay] An expected request failure (no connection, or a session a restore or a restart ended)', reason);
       return;
     }
     let msg = null;
@@ -293,6 +375,11 @@ export function installGlobalErrorOverlay(showWarning) {
       msg = 'Unhandled promise rejection';
     }
     const stack = reason && reason.stack ? reason.stack : '';
+    if (reason instanceof HttpRequestError && hasSessionIdentity()) {
+      event.preventDefault();
+      void throwRefusalUnlessSignedOut(reason);
+      return;
+    }
     showFatalError(msg, stack, errorClassName(reason));
   });
 }

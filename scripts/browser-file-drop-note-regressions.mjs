@@ -101,7 +101,9 @@ async function answerImageDialog(page, button) {
 async function waitForStep(page, title) {
   await page.waitForFunction(expected => {
     const node = document.querySelector('#import-wizard .wizard-screen:not(.is-leaving) .wizard-screen-title');
-    return node !== null && node.textContent === expected;
+    // On screen: a closed walkthrough keeps its last screen in the page, hidden, and the wait
+    // must not take that for the one now opening (GitHub, Firefox, 2026-11-29).
+    return node !== null && node.getClientRects().length > 0 && node.textContent === expected;
   }, {timeout: WAIT_MS}, title);
   await waitForAppFinished(page);
 }
@@ -361,7 +363,7 @@ export async function checkFileDropNotes(page) {
   const tripId = await page.evaluate(async folder => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const note = await NotesAPI.createNote(null, '');
-    await NotesAPI.saveNote(note.id, '<p>Trip</p>', folder);
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Trip</p>', folder);
     return note.id;
   }, FOLDER);
   await page.setViewport(WINDOW);

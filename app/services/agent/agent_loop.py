@@ -16,7 +16,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 
 from pydantic import BaseModel
@@ -26,6 +26,9 @@ from app.services.agent.agent_tools import OpenMenuArguments
 from app.services.agent.agent_tools import OpenWebPagesArguments
 from app.services.agent.agent_tools import ProposeTagGenerationArguments
 from app.services.agent.agent_tools import ProposeTagReviewArguments
+from app.services.agent.agent_tools import READ_VIEW_NOTES_TOOL
+from app.services.agent.agent_tools import ReadViewNotesArguments
+from app.services.agent.agent_tools import SUMMARIZE_VIEW_TOOL
 from app.services.agent.agent_tools import SummarizeViewArguments
 from app.services.agent.agent_tools import ToolContext
 from app.services.agent.agent_tools import ToolResult
@@ -39,7 +42,9 @@ from app.services.agent.investigation import InvestigationState
 from app.services.agent.menu_actions import menu_action_store
 from app.services.agent.model_policy import InferencePurpose
 from app.services.agent.scope import ScopedSearchSnapshot
+from app.services.agent.trace import AgentTraceStore
 from app.services.agent.scope import describe_text_extraction
+from app.services.agent.scope import read_notes_off_request_loop
 from app.services.agent.token_estimation import estimate_input_tokens
 from app.services.agent.token_estimation import estimate_text_tokens
 from app.services.agent.tool_calling import estimate_tool_conversation_tokens
@@ -52,6 +57,7 @@ from app.services.agent.web_evidence import citation_references_for_pages
 from app.services.agent.web_evidence import web_evidence_store
 from app.services.bulk_operation import bulk_operation_guard
 from app.services.agent.citation_tokens import ShortCitationTranslator
+from app.services.agent.cloud_privacy import BYTES_PER_MB
 from app.services.agent.note_aliases import NoteAliases
 from app.services.agent.execution_errors import AgentExecutionError
 from app.services.agent.action_log import describe_action
@@ -59,6 +65,16 @@ from app.services.agent.ai_send import send_tool_turn
 from app.utils.time_units import MS_PER_SECOND
 
 
+# The warning before a very large send (ai-reads-whole-view.md §4): its words, and 0 for never.
+NEVER_WARNS = 0
+_TEXT_ENCODING = "utf-8"
+_LARGE_SEND_LABEL = ("This is a very large request. It will send about {megabytes} MB of text to {provider}, on your own "
+                     "account. To send less, narrow the view with a search or a folder.")
+_GO_AHEAD = "Go Ahead"
+_NOTHING_SENT = "Nothing was sent. To send less, narrow the view with a search or a folder."
+WHOLE_VIEW_OPERATION_NAMES = frozenset({"summarize_view", "propose_tag_generation"})
+READ_VIEW_NOTES_TOOL_NAME = READ_VIEW_NOTES_TOOL.name
+SUMMARIZE_VIEW_TOOL_NAME = SUMMARIZE_VIEW_TOOL.name
 MAX_AGENT_TURNS = 8
 # A turn whose tool calls all fail is explained back once; a second such turn
 # in a row makes the next turn the last.
@@ -91,6 +107,8 @@ class AgentLoopState:
         # Note text shown to the model, and full-mode addresses the user approved.
         self.note_text_parts: list[str] = [selected_note_text]
         self.approved_urls: set[str] = set()
+        # Whether sending the whole view was asked about in this answer (ai-reads-whole-view.md §4).
+        self.is_large_send_settled = False
         # The latest model request's make-up (request_tokens.py), for the history meter.
         self.last_request: dict[str, int] = {}
 
@@ -149,6 +167,12 @@ class AgentLoopState:
 
 
 class AgentLoopMixin:
+    # Supplied by AgentRuntime, which this is mixed into.
+    _trace_store: AgentTraceStore
+    _provider_label: str
+    _status_event: Callable[..., dict[str, object]]
+    _output_status_event: Callable[..., dict[str, object]]
+
     async def _run_agent_loop(
         self, *, run, canonical_messages: list[dict[str, str]], frozen_scope: ScopedSearchSnapshot, tagging_run,
         earlier_actions: list[dict[str, object]],
@@ -212,7 +236,9 @@ class AgentLoopMixin:
                 is_last_turn = True
             if is_last_turn:
                 messages.append({"role": "system", "content": _ANSWER_NOW})
-            turn = {"content": "", "calls": [], "done": {}}
+            # The turn's tool calls, filled as the model's answer streams (_stream_agent_turn).
+            calls: list[dict[str, str]] = []
+            turn: dict[str, object] = {"content": "", "calls": calls, "done": {}}
             async with aclosing(self._stream_agent_turn(run=run, messages=messages, tools=tools,
                                                         state=state, turn=turn)) as turn_events:
                 async for event in turn_events:
@@ -225,12 +251,12 @@ class AgentLoopMixin:
                 prompt_tokens=turn_done["usage"]["prompt_tokens"],
             )
             assistant_message: dict[str, object] = {"role": "assistant", "content": turn["content"]}
-            if turn["calls"]:
-                assistant_message["tool_calls"] = turn["calls"]
-            if "provider_state" in turn["done"]:
-                assistant_message["provider_state"] = turn["done"]["provider_state"]
+            if calls:
+                assistant_message["tool_calls"] = calls
+            if "provider_state" in turn_done:
+                assistant_message["provider_state"] = turn_done["provider_state"]
             messages.append(assistant_message)
-            if not turn["calls"]:
+            if not calls:
                 if state.content == "" and not was_asked_to_answer and not is_last_turn:
                     # A model sometimes ends silently after a tool (e.g. a menu opened);
                     # ask once for the answer before reporting a failure.
@@ -253,8 +279,20 @@ class AgentLoopMixin:
                 self._trace_store.complete_run(session_key=run.session_key, run_id=run.run_id)
                 yield state.done_event()
                 return
+            if not state.is_large_send_settled and self._sends_whole_view(calls=calls, tools=tools):
+                # A very large send is asked about first, once (ai-reads-whole-view.md §4).
+                state.is_large_send_settled = True
+                approved: list[bool] = []
+                async for event in self._confirm_large_send(run=run, snapshot=snapshot, approved=approved,
+                                                            input_tokens=estimate_tool_conversation_tokens(messages)):
+                    yield event
+                if not approved[0]:
+                    yield state.content_event(self._separator(state) + _NOTHING_SENT)
+                    self._trace_store.complete_run(session_key=run.session_key, run_id=run.run_id)
+                    yield state.done_event()
+                    return
             answered_without_operation = False
-            for operation in self._lone_operation_calls(turn["calls"]):
+            for operation in self._lone_operation_calls(calls):
                 parsed = parse_tool_call(name=operation["name"], arguments=operation["arguments"], tools=tools)
                 if isinstance(parsed, SummarizeViewArguments) and snapshot.note_count == 0:
                     # Nothing to summarize: tell the model instead of asking the user to confirm.
@@ -280,12 +318,29 @@ class AgentLoopMixin:
                     return
             if answered_without_operation:
                 continue
+            if await self._reads_more_than_fits(run=run, calls=calls, tools=tools, snapshot=snapshot):
+                # The AI never answers from part of the view (ai-reads-whole-view.md §1): a read of
+                # a view that doesn't fit one read becomes MetaList's batch path, which reads every
+                # note and answers the question for each part, then combines the answers.
+                batch_call = {"id": calls[0]["id"], "name": SUMMARIZE_VIEW_TOOL_NAME,
+                              "arguments": json.dumps({"continues_failed_summary": False})}
+                self._record_tool_call(run=run, call=batch_call, result_text="(operation started)")
+                state.record_action(call=batch_call, result_content="{}", is_error=False)
+                async with aclosing(self._stream_agent_operation(
+                    run=run, canonical_messages=canonical_messages, snapshot=snapshot, tagging_run=tagging_run,
+                    arguments=SummarizeViewArguments(continues_failed_summary=False), state=state,
+                )) as operation_events:
+                    async for event in operation_events:
+                        if event["type"] == "done":
+                            event = {**event, "actions": list(state.actions)}
+                        yield event
+                return
             results: list[ToolResult] = []
-            for call in turn["calls"]:
+            for call in calls:
                 result_holder: list[ToolResult] = []
                 async with aclosing(self._run_agent_tool_call(
                     run=run, call=call, tools=tools, snapshot=snapshot, state=state,
-                    typed_text=typed_text, has_other_calls=len(turn["calls"]) > 1, result_holder=result_holder,
+                    typed_text=typed_text, has_other_calls=len(calls) > 1, result_holder=result_holder,
                     messages=messages,
                 )) as call_events:
                     async for event in call_events:
@@ -303,6 +358,63 @@ class AgentLoopMixin:
             else:
                 failed_turns = 0
         raise AssertionError("The agent loop always ends on its last turn")
+
+    @staticmethod
+    def _sends_whole_view(*, calls: list[dict[str, str]], tools) -> bool:
+        """Whether a call sends the whole view: reading it, summarizing it or tagging it."""
+        for call in calls:
+            if call["name"] in WHOLE_VIEW_OPERATION_NAMES:
+                return True
+            if call["name"] != READ_VIEW_NOTES_TOOL_NAME:
+                continue
+            parsed = parse_tool_call(name=call["name"], arguments=call["arguments"], tools=tools)
+            if isinstance(parsed, ReadViewNotesArguments) and not parsed.note_ids:
+                return True
+        return False
+
+    async def _confirm_large_send(self, *, run, snapshot, approved: list[bool], input_tokens: int):
+        """Above the user's threshold (0: never), ask before the view's text is sent: how many MB,
+        to which provider, on their own account, and how to send less."""
+        if snapshot.warns_above_bytes == NEVER_WARNS:
+            approved.append(True)
+            return
+        total_bytes = await read_notes_off_request_loop(snapshot=snapshot, read_notes=lambda: sum(
+            len(snapshot.notes_by_id[note_id].content_text.encode(_TEXT_ENCODING)) for note_id in snapshot.ordered_note_ids
+        ))
+        if total_bytes <= snapshot.warns_above_bytes:
+            approved.append(True)
+            return
+        megabytes = max(1, round(total_bytes / BYTES_PER_MB))
+        with bulk_operation_guard.ask(run.session_key, ("yes", "no")) as (question_id, answer):
+            yield self._status_event("confirmation", "started", "Waiting for your confirmation",
+                                     approx_input_tokens=input_tokens)
+            yield {"type": "bulk_question", "question_id": question_id, "kind": "change_confirmation",
+                   "label": _LARGE_SEND_LABEL.format(megabytes=megabytes, provider=self._provider_label),
+                   "items": [], "blocks_changes": False, "confirm_label": _GO_AHEAD}
+            choice = await answer
+        approved.append(choice == "yes")
+        yield self._status_event("confirmation", "completed",
+                                 {True: "Sending the view", False: "Nothing sent"}[approved[0]],
+                                 approx_input_tokens=input_tokens)
+
+    async def _reads_more_than_fits(self, *, run, calls: list[dict[str, str]], tools, snapshot) -> bool:
+        """Whether a call reads the whole view (read_view_notes with no note ids) and the view
+        holds more than one read takes."""
+        reads_whole_view = False
+        for call in calls:
+            if call["name"] != READ_VIEW_NOTES_TOOL_NAME:
+                continue
+            parsed = parse_tool_call(name=call["name"], arguments=call["arguments"], tools=tools)
+            if isinstance(parsed, ReadViewNotesArguments) and not parsed.note_ids:
+                reads_whole_view = True
+        if not reads_whole_view:
+            return False
+        investigation = InvestigationState.start(snapshot=snapshot, settings=run.retrieval_settings)
+        whole_read = await read_notes_off_request_loop(
+            snapshot=snapshot, read_notes=lambda: investigation.read_root_trees(requested_ids=()),
+        )
+        is_all_read = len(whole_read.unread_root_ids) == 0 and len(whole_read.too_large_root_ids) == 0
+        return not is_all_read
 
     @staticmethod
     def _separator(state: AgentLoopState) -> str:
@@ -494,7 +606,7 @@ class AgentLoopMixin:
             yield {"type": "bulk_question", "question_id": question_id, "kind": "change_confirmation",
                    "label": ("Open these web addresses? They include words from your notes that you "
                              "did not type, so a web page may be trying to send your notes elsewhere."),
-                   "items": list(urls), "blocks_changes": False}
+                   "items": list(urls), "blocks_changes": False, "confirm_label": "Apply"}
             choice = await answer
         approved.append(choice == "yes")
         yield self._status_event("confirmation", "completed",
@@ -542,7 +654,7 @@ class AgentLoopMixin:
         elif isinstance(arguments, ProposeTagGenerationArguments):
             skill = run.skills.for_action("tag_proposals")
             self._record_skill_activation(run=run, skill=skill)
-            events = tagging_run.stream_generation(inference=self._inference, run=run)
+            events = tagging_run.stream_generation(inference=self._inference, run=run, focus=arguments.focus)
         elif isinstance(arguments, ProposeTagReviewArguments):
             events = tagging_run.stream_review(action=arguments.action, scope=arguments.scope,
                                                tag_filter=arguments.tag_filter)
