@@ -151,7 +151,7 @@ def test_every_file_that_writes_new_notes_asks_for_room_first() -> None:
     assert "require_room_for_notes(len(snapshot))" in (APP / "usecases/paste_child.py").read_text(encoding="utf-8")
     assert "require_room" not in (APP / "usecases/password_audit.py").read_text(encoding="utf-8")
     # The notes table is written in one place, called by those two functions alone.
-    inserters = [str(path.relative_to(APP)) for path in sorted(APP.rglob("*.py")) if "db_insert_note(" in path.read_text(encoding="utf-8")]
+    inserters = [path.relative_to(APP).as_posix() for path in sorted(APP.rglob("*.py")) if "db_insert_note(" in path.read_text(encoding="utf-8")]
     assert inserters == ["usecases/create_note.py", "usecases/delete_subtree.py"]
 
 
