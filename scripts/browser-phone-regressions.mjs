@@ -455,6 +455,115 @@ async function indentFromSheetCase(page) {
   await waitQuiet(page);
 }
 
+// The bar on the keyboard (agreed 2026-12-04). Chrome shows no iPhone keyboard, so one is made as
+// iOS makes it: the page keeps its height, the visual viewport shrinks by the keyboard's height and
+// says so with a resize.
+const KEYBOARD_PX = 300;
+
+function showKeyboard(page, height) {
+  return page.evaluate(covered => {
+    const shown = window.visualViewport;
+    if (covered === 0) {
+      delete shown.height;
+    } else {
+      Object.defineProperty(shown, 'height', {configurable: true, get: () => window.innerHeight - covered});
+    }
+    shown.dispatchEvent(new Event('resize'));
+  }, height);
+}
+
+// The bottom of the caret's line, measured as the browser draws it.
+function caretLineBottom(page) {
+  return page.evaluate(() => {
+    const range = window.getSelection().getRangeAt(0).cloneRange();
+    range.collapse(false);
+    const lines = range.getClientRects();
+    return Math.round(lines[lines.length - 1].bottom);
+  });
+}
+
+async function barOnKeyboardCase(page) {
+  await search(page, 'phonedepth');
+  const height = await page.evaluate(() => window.innerHeight);
+  const barBottom = async () => Math.round((await box(page, '#phone-bar')).bottom);
+  const barTop = async () => Math.round((await box(page, '#phone-bar')).top);
+
+  // A note high on the screen: the bar comes up onto the keyboard; the note stays where it is.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await settle(page);
+  const high = await noteSelector(page, (await page.$$eval('#notes-container .note > .note-content', notes => notes.map(note => note.textContent.trim())))[0]);
+  await page.tap(`${high} > .note-content`);
+  await waitQuiet(page);
+  const highTop = (await box(page, high)).top;
+  const scrolledBefore = await page.evaluate(() => window.scrollY);
+  await showKeyboard(page, KEYBOARD_PX);
+  await settle(page);
+  assert.equal(await barBottom(), height - KEYBOARD_PX, 'typing in a note, the bar sits right on top of the keyboard');
+  assert.equal((await box(page, high)).top, highTop, 'a note high on the screen stays where it is');
+  assert.equal(await page.evaluate(() => window.scrollY), scrolledBefore, 'nothing scrolls for a note already above the bar');
+
+  // The keyboard goes: the bar goes back to the bottom; nothing else moves.
+  await showKeyboard(page, 0);
+  await settle(page);
+  assert.equal(await barBottom(), height, 'the keyboard gone, the bar is back at the bottom');
+  assert.equal((await box(page, high)).top, highTop, 'the keyboard gone, the note stays where it is');
+  await page.keyboard.press('Escape');
+  await waitQuiet(page);
+
+  // A note low on the screen: its tapped line is kept just above the bar, no further.
+  const low = await page.evaluate(level => {
+    const note = [...document.querySelectorAll('#notes-container .note')]
+      .find(element => element.querySelector(':scope > .note-content').textContent.trim().startsWith(`Depth ${level} `));
+    const content = note.querySelector(':scope > .note-content');
+    window.scrollBy(0, content.getBoundingClientRect().bottom - (window.innerHeight - 120));
+    return note.dataset.noteId;
+  }, DEPTH_LEVELS);
+  await settle(page);
+  const lowSelector = `.note[data-note-id="${low}"]`;
+  const lowContent = await box(page, `${lowSelector} > .note-content`);
+  await page.touchscreen.tap(lowContent.left + 40, lowContent.bottom - 8);
+  await waitQuiet(page);
+  assert.equal(await editedNoteId(page), low, 'the low note is edited');
+  await showKeyboard(page, KEYBOARD_PX);
+  await settle(page);
+  const lowState = await page.evaluate(() => ({up: document.documentElement.classList.contains('phone-keyboard-up'), lift: document.documentElement.style.getPropertyValue('--phone-keyboard-lift'),
+    scrollY: window.scrollY, focus: document.activeElement.className, vv: window.visualViewport.height, inner: window.innerHeight}));
+  assert.equal(await caretLineBottom(page), await barTop(), `the line tapped low on the screen sits right above the bar (${JSON.stringify(lowState)})`);
+
+  // Enter at the end: the new line is kept just above the bar too.
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('x');
+  await settle(page);
+  assert.equal(await caretLineBottom(page), await barTop(), 'a new line typed at the bottom sits right above the bar');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await showKeyboard(page, 0);
+  await page.keyboard.press('Escape');
+  await waitQuiet(page);
+
+  // The search field: the bar rides the keyboard too.
+  await page.focus('#search-input');
+  await showKeyboard(page, KEYBOARD_PX);
+  await settle(page);
+  assert.equal(await barBottom(), height - KEYBOARD_PX, 'typing in the search, the bar sits on the keyboard');
+  await showKeyboard(page, 0);
+  await page.evaluate(() => document.activeElement.blur());
+  await settle(page);
+
+  // The AI chat box: the bar stays behind the keyboard, which the box sits on.
+  await page.tap('#phone-ai-button');
+  await waitForScreen(page, 'ai');
+  await page.focus('#ai-chat-input');
+  await showKeyboard(page, KEYBOARD_PX);
+  await settle(page);
+  assert.equal(await barBottom(), height, 'typing to the AI, the bar stays behind the keyboard');
+  await showKeyboard(page, 0);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.tap('#phone-ai-button');
+  await waitForScreen(page, 'notes');
+}
+
 // What the phone is not offered, the server refuses it (phone_client.py).
 async function refusedRoutesCase(page) {
   const status = await page.evaluate(async () => {
@@ -1302,7 +1411,7 @@ export async function checkPhone(browser, page, origin) {
       ['☰ acts on the note', sheetNoteActionsCase], ['indent from ☰', indentFromSheetCase], ['undo and redo', undoRedoCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
-      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['the search bar stays at the top', searchBarPinnedCase], ['touches in the chat', chatTouchCase], ['an error in the share sheet', shareSheetErrorCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
+      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['the search bar stays at the top', searchBarPinnedCase], ['the bar on the keyboard', barOnKeyboardCase], ['touches in the chat', chatTouchCase], ['an error in the share sheet', shareSheetErrorCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
       ['no long-press menu', noMenuCase],
       ['the login screen', loginScreenCase],
       // Last: it reloads the page.

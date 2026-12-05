@@ -492,6 +492,69 @@ function drawZoom() {
     if (root.classList.contains(ZOOMED_CLASS) !== isZoomed) root.classList.toggle(ZOOMED_CLASS, isZoomed);
 }
 
+// --- The bar on the keyboard ---------------------------------------------------------------
+
+// While a note, its tags or the search are typed in, the bottom bar sits right on top of the
+// keyboard, so ☰ and ＋ stay in reach; the line typed on is kept above it, moved the least
+// distance (interaction principles 1 and 3). In the AI chat box the bar stays behind the
+// keyboard, which the chat box sits on, as in Messages. Zoomed in, as before. Agreed 2026-12-04.
+// iOS leaves the page's height as it is and shrinks the visual viewport over the keyboard: what
+// it covers is the page's bottom below the visual viewport's.
+const KEYBOARD_UP_CLASS = 'phone-keyboard-up';
+const KEYBOARD_LIFT_PROPERTY = '--phone-keyboard-lift';
+// Less than this between the page's bottom and what shows is the browser's own bars, not a keyboard.
+const KEYBOARD_LEAST_PX = 100;
+const TYPED_IN = 'input, textarea, [contenteditable="true"]';
+const BAR_STAYS_BEHIND = '.ai-chat-panel';
+const NO_CARET = null;
+
+function keyboardCover() {
+    const shown = window.visualViewport;
+    return Math.max(0, Math.round(window.innerHeight - (shown.offsetTop + shown.height)));
+}
+
+function isTypingWhereTheBarRides() {
+    const focused = document.activeElement;
+    return focused instanceof Element && focused.matches(TYPED_IN) && focused.closest(BAR_STAYS_BEHIND) === null;
+}
+
+// The bottom of the line typed on: the caret's line, else (an empty line has no box) the field's.
+function caretBottom() {
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement)) return NO_CARET;
+    if (focused.matches('input, textarea')) return focused.getBoundingClientRect().bottom;
+    const selection = window.getSelection();
+    if (selection.rangeCount === 0 || !focused.contains(selection.focusNode)) return focused.getBoundingClientRect().bottom;
+    const range = selection.getRangeAt(0).cloneRange();
+    range.collapse(false);
+    const lines = range.getClientRects();
+    if (lines.length > 0) return lines[lines.length - 1].bottom;
+    return focused.getBoundingClientRect().bottom;
+}
+
+function keepCaretAboveBar() {
+    const bottom = caretBottom();
+    if (bottom === NO_CARET) return;
+    const barTop = requireElement('phone-bar').getBoundingClientRect().top;
+    if (bottom > barTop) window.scrollBy(0, bottom - barTop);
+}
+
+function drawKeyboardBar() {
+    if (!isPhone()) return;
+    const cover = keyboardCover();
+    const isUp = cover >= KEYBOARD_LEAST_PX && isTypingWhereTheBarRides() && !isZoomedIn();
+    const root = document.documentElement;
+    const lift = `${isUp ? cover : 0}px`;
+    if (root.style.getPropertyValue(KEYBOARD_LIFT_PROPERTY) !== lift) root.style.setProperty(KEYBOARD_LIFT_PROPERTY, lift);
+    if (root.classList.contains(KEYBOARD_UP_CLASS) !== isUp) root.classList.toggle(KEYBOARD_UP_CLASS, isUp);
+    if (isUp) keepCaretAboveBar();
+}
+
+function keepTypedLineAboveBar() {
+    if (!isPhone() || !document.documentElement.classList.contains(KEYBOARD_UP_CLASS)) return;
+    keepCaretAboveBar();
+}
+
 function onSwipeStart(event) {
     if (!isPhone() || event.touches.length !== 1 || !(event.target instanceof Element)) return;
     if (ModeContext.modalStack.length > 0 || isZoomedIn() || swipeBelongsHere(event.target)) {
@@ -697,6 +760,12 @@ function installPhoneElements() {
     document.addEventListener('touchcancel', onSwipeCancel, { passive: true });
     // A pinch changes the visual viewport's size.
     window.visualViewport.addEventListener('resize', drawZoom);
+    window.visualViewport.addEventListener('resize', drawKeyboardBar);
+    window.visualViewport.addEventListener('scroll', drawKeyboardBar);
+    // Focus moves before the keyboard comes or goes; the line typed on moves as it is typed.
+    document.addEventListener('focusin', () => { window.requestAnimationFrame(drawKeyboardBar); });
+    document.addEventListener('focusout', () => { window.requestAnimationFrame(drawKeyboardBar); });
+    document.addEventListener('input', () => { window.requestAnimationFrame(keepTypedLineAboveBar); });
     drawZoom();
     // Two fingers on the notes change the step between levels; not passive, so the pinch is not
     // also the browser's zoom.

@@ -13002,6 +13002,8 @@ iframe.print-frame {
        so it reaches back over the parent's arrow column and border. */
     :root {
         --phone-level-step: 12px;
+        /* How far the keyboard covers the page's bottom while the bar rides on it (phone-mode.js). */
+        --phone-keyboard-lift: 0px;
         --phone-note-arrow-column: 22px;
         --phone-note-border: 1px;
     }
@@ -13063,6 +13065,18 @@ iframe.print-frame {
         border-top: 1px solid rgba(127, 127, 127, 0.3);
         background: #000;
         color: #fff;
+    }
+
+    /* On the keyboard: right on top of it, without the home indicator's strip, which it covers. */
+    html.phone-keyboard-up .phone-bar {
+        bottom: var(--phone-keyboard-lift);
+        padding-bottom: 0;
+    }
+
+    /* And room below the notes as tall as the keyboard, so the last line typed on can scroll up
+       above the bar. */
+    html.phone-keyboard-up body {
+        padding-bottom: calc(var(--phone-bar-height) + var(--phone-keyboard-lift));
     }
 
     /* The menu sheet, up from the bottom over a dimmed list. */

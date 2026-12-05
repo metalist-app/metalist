@@ -347,3 +347,6 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 6. **☰ while editing on the iPhone:** tap a note that has one above it, then ☰.
 
    Expected: the keyboard goes down and the whole menu shows, with Indent; Indent moves the note under the one above, it stays edited and the keyboard comes back; ☰ → Outdent moves it back.
+7. **The bar on the keyboard (iPhone):** tap a note high on the screen, then one near the bottom; type a few new lines at the end of a long note; then type in the search, and in the AI chat box.
+
+   Expected: in a note and the search the bar sits right on top of the keyboard and the line typed on is just above it, never behind it; the note high on the screen does not move; in the AI chat box the bar stays behind the keyboard; when the keyboard goes, the bar is back at the bottom.
