@@ -14766,10 +14766,12 @@ html[data-theme="dark"] .note > .note-edited-in-window {
    --------------------------------------------------------------------------------------- */
 @media (max-width: 640px) and (pointer: coarse) {
     /* The notes moved aside leave no room to scroll sideways into, and do not widen the page
-       (a phone would zoom out to show them). */
+       (a phone would zoom out to show them). Clip, not hidden: hidden on the body as well as the
+       page makes the body a scroller of its own, which never scrolls, and the search bar would
+       stick to it and scroll away with the notes instead of staying at the top. */
     html,
     body {
-        overflow-x: hidden;
+        overflow-x: clip;
         overscroll-behavior-x: none;
     }
 

@@ -802,8 +802,8 @@ async function assertStep(page, step, label) {
 function pageFrame(page) {
   return page.evaluate(() => ({
     scale: window.visualViewport.scale,
-    // Its size and side edges: the page scrolls under it to keep the pinched note still.
-    search: (({left, width, height}) => ({left, width, height}))(document.querySelector('.search-input-row').getBoundingClientRect()),
+    // Floating at the top, it stays put while the page scrolls under it to keep the pinched note still.
+    search: JSON.stringify(document.querySelector('.search-input-row').getBoundingClientRect()),
     searchText: getComputedStyle(document.getElementById('search-input')).fontSize,
     bar: JSON.stringify(document.getElementById('phone-bar').getBoundingClientRect()),
   }));
@@ -943,6 +943,21 @@ async function chatTouchCase(page) {
 
 // Safari's Share button runs Safari's own script in the page, and an error there reaches the page
 // muted ("Script error.", nothing else): it showed the red fatal bar on an iPhone (2026-12-04).
+// The search bar floats at the top of the screen however far the notes are scrolled.
+async function searchBarPinnedCase(page) {
+  await search(page, 'phonedepth');
+  const barTop = () => page.$eval('.controls', element => element.getBoundingClientRect().top);
+  const pinnedTop = await page.$eval('.controls', element => Number.parseFloat(getComputedStyle(element).top));
+  for (const [label, where] of [['scrolled a little', 'one screen'], ['scrolled to the bottom', 'bottom']]) {
+    await page.evaluate(to => window.scrollTo(0, to === 'bottom' ? document.documentElement.scrollHeight : window.innerHeight), where);
+    await settle(page);
+    assert(await page.evaluate(() => window.scrollY) > pinnedTop, `${label}: the notes scrolled`);
+    assert.equal(await barTop(), pinnedTop, `${label}: the search bar stays at the top of the screen`);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await settle(page);
+}
+
 async function shareSheetErrorCase(page) {
   await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', {message: 'Script error.', filename: '', lineno: 0, colno: 0, error: null})));
   await settle(page);
@@ -1157,7 +1172,7 @@ export async function checkPhone(browser, page, origin) {
       ['☰ acts on the note', sheetNoteActionsCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
-      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['touches in the chat', chatTouchCase], ['an error in the share sheet', shareSheetErrorCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
+      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['the search bar stays at the top', searchBarPinnedCase], ['touches in the chat', chatTouchCase], ['an error in the share sheet', shareSheetErrorCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
       ['no long-press menu', noMenuCase],
       // Last: it reloads the page.
       ['lock and sign out', signOutCase],
