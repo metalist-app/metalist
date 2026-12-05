@@ -144,6 +144,35 @@ async function hideThenShow(page) {
   await idle(page);
 }
 
+// An open page runs the code it loaded. Brought back into view, it loads MetaList's code again
+// when that changed since (2026-12-04, the maintainer, after an iPhone kept running code from an
+// hour before: "I need it to always load up new code"). Unchanged, it stays as it is.
+async function shownAgainLoadsNewCode(page) {
+  // From a page just loaded, no note edited.
+  await page.reload();
+  await untilReady(page);
+  await search(page, TAG);
+  await page.evaluate(() => { window.leavingSuiteMark = true; });
+  await hideThenShow(page);
+  assert.equal(await page.evaluate(() => window.leavingSuiteMark === true), true, 'shown again with the same code, the page stays');
+
+  await page.evaluate(() => {
+    const pageFetch = window.fetch;
+    window.fetch = async (resource, options) => {
+      const address = new URL(String(resource instanceof Request ? resource.url : resource), location.href);
+      if (address.pathname !== '/') return pageFetch(resource, options);
+      const html = await (await pageFetch(resource, options)).text();
+      return new Response(html.replace(/\/static\/v\/[0-9a-f]+\//g, '/static/v/0123456789abcdef/'), {status: 200, headers: {'Content-Type': 'text/html'}});
+    };
+  });
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await page.waitForFunction(() => window.leavingSuiteMark !== true, {timeout: STAY_WAIT_MS, polling: STAY_POLL_MS});
+  await untilReady(page);
+  assert.equal(await page.evaluate(() => window.leavingSuiteMark), undefined, 'shown again after the code changed, the page loads it');
+  await search(page, TAG);
+}
+
 // Records, for each note save the page sends from now on, whether it may outlive the page.
 async function recordSaves(page) {
   await page.evaluate(() => {
@@ -269,7 +298,9 @@ const STAY_POLL_MS = 50;
 export async function checkLeaving(page) {
   const ids = await createFixture(page);
   const failures = [];
-  const cases = [hidingSavesTheText, hidingSavesTheTagBar, longNoteIsSavedWhenHidden,
+  // The new-code case first: after the cases that answer the leave box Stay, Firefox under the
+  // driver no longer follows a reload the page starts itself (a real Firefox does).
+  const cases = [shownAgainLoadsNewCode, hidingSavesTheText, hidingSavesTheTagBar, longNoteIsSavedWhenHidden,
     reloadingAsksAndLeaveStillSaves, stayingKeepsEditingAndSaves, nothingTypedDoesNotAsk];
   await runThenCleanUp('leaving the page', async () => {
     await page.reload();

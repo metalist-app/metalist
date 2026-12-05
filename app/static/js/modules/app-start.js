@@ -11,6 +11,10 @@ import { ReadOnlyVault } from './read-only-vault.js';
 import { initializeNoteHtmlSanitizer } from './note-html-sanitizer.js';
 import { AiChatPanel } from './ai-chat/ai-chat-panel-controller.js';
 import { PhoneMode } from './phone/phone-mode.js';
+import { seeWorkspaceBusyWith } from './code-freshness.js';
+import { CommandGate } from './mode-manager/services/command-gate-service.js';
+import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
+import { editedNoteHoldsUnsavedWork } from './mode-manager/actions/content-actions.js';
 import { watchFoldArrows } from './mode-manager/services/fold-arrow-alignment-service.js';
 import { watchFoldability } from './mode-manager/services/collapse-affordance-service.js';
 import { queueMermaidDiagramRendering } from './mode-manager/services/mermaid-render-service.js';
@@ -50,6 +54,9 @@ export async function startWorkspace({ auth, onStage }) {
     await CommandPalette.init();
     // Under 640 px: the phone's read-only view and capture (docs/ui/phone.md).
     PhoneMode.init();
+    // New code loads when the page is shown again, but never over unsaved typing, a dialog or a command.
+    seeWorkspaceBusyWith(() => ModeContext.modalStack.length > 0 || CommandGate.isBusy()
+        || (ModeContext.isEditing && editedNoteHoldsUnsavedWork(ModeContext.currentNoteId)));
     onStage('initializing AI chat');
     await AiChatPanel.init({
         getSettings: () => CommandPalette.getAiSettings(),

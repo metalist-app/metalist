@@ -9,6 +9,7 @@ import { CONFIG } from './modules/config.js';
 import { Auth } from './modules/auth.js';
 import { ActivityTracker } from './modules/activity-tracker.js';
 import { FloatingMessages } from './modules/floating-messages.js';
+import { watchCodeFreshness } from './modules/code-freshness.js';
 
 // Before anything else listens or fetches: the trail a problem report is made from
 // (docs/ready-to-build/error-reports.md §1), in memory only.
@@ -22,6 +23,9 @@ takeRestartingAnswerAsLostConnection();
 installGlobalErrorOverlay((message) => FloatingMessages.show({
     text: message, type: 'info', detail: '', isClosable: false, isLasting: false, key: null, action: null,
 }));
+
+// Brought back into view, an open page loads MetaList's code again when it changed since.
+watchCodeFreshness();
 
 document.addEventListener('DOMContentLoaded', async () => {
     console.log('DOMContentLoaded fired');
