@@ -602,7 +602,8 @@ async function addNote() {
 // --- Setup -----------------------------------------------------------------------------
 
 function installPhoneElements() {
-    document.body.insertAdjacentHTML('beforeend', `
+    // In the workspace, so the login screen (which hides it) shows no bar, menu or keyboard holder.
+    requireElement('main-app').insertAdjacentHTML('beforeend', `
         <nav id="phone-bar" class="phone-bar" aria-label="Phone">
             <button type="button" id="phone-folders-button" class="phone-bar-button phone-bar-screen" aria-label="Folders">${FOLDERS_ICON}</button>
             <button type="button" id="phone-menu-button" class="phone-bar-button" aria-label="Menu">☰</button>

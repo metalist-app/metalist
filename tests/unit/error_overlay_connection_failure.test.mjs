@@ -59,6 +59,18 @@ test('a request refused while the login screen is over the page after a restart 
 });
 
 
+test('a request refused once a request found the page signed out, before the login shows, is no fatal error', async (t) => {
+    const { setPageFoundSignedOut } = await import('../../app/static/js/modules/excalidraw/excalidraw-editor-state.js');
+    const refused = new HttpRequestError('Reminder request failed: 401 Unauthorized');
+    assert.equal(shouldSuppressFatalOverlay(refused), false, 'refused at any other time: fatal');
+
+    setPageFoundSignedOut(true);
+    t.after(() => setPageFoundSignedOut(false));
+
+    assert.equal(shouldSuppressFatalOverlay(refused), true);
+    assert.equal(shouldSuppressFatalOverlay(new Error('Malformed response payload')), false, 'another error still shows');
+});
+
 test('input the server rejected becomes a polite warning, other failures do not', () => {
     assert.equal(
         rejectedInputWarning(new ServerInputRejectedError("Unclosed quote '\"' in search query")),

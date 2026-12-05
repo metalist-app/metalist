@@ -315,12 +315,29 @@ async function waitUntilSent(page) {
   await idle(page);
 }
 
+// A request the page makes on its own the moment the server is back, before it has noticed the
+// restart (a phone bringing Safari back checks the reminders): refused, it must not show a red
+// error, and nothing waits for it. 2026-12-04, on an iPhone: "FATAL: Reminder request failed:
+// 401" over the login screen, and Log In did nothing.
+function askRemindersUnawaited(page) {
+  return page.evaluate(async () => {
+    const {ReminderStore} = await import('/static/js/modules/reminder-store.js');
+    void ReminderStore.refresh();
+  });
+}
+
+function fatalErrorShows(page) {
+  return page.evaluate(() => document.getElementById('fatal-error-overlay') !== null);
+}
+
 // Case 4, no password: the page signs back in by itself, and the text is sent as on a reconnect.
 async function restartWithoutPassword(page, ids, restartServer) {
   await editNote(page, ids.shopping, ' jam');
   const before = await attention(page);
   await restartServer();
+  await askRemindersUnawaited(page);
   await waitUntilSent(page);
+  assert.equal(await fatalErrorShows(page), false, 'restart: a request refused before the page noticed shows no red error');
   assert.equal(new URL(page.url()).pathname, '/', 'restart: the page stays');
   assert.ok((await saved(page, ids.shopping)).includes('bread jam'), 'restart: the text typed before the restart is saved');
   const after = await editor(page, ids.shopping);
@@ -348,7 +365,9 @@ async function restartWithPassword(page, ids, restartServer) {
   await editNote(page, ids.shopping, ' tea');
   const before = await attention(page);
   await restartServer();
+  await askRemindersUnawaited(page);
   await page.waitForSelector(LOGIN_FIELD, {visible: true, timeout: CONNECTION_WAIT_MS});
+  assert.equal(await fatalErrorShows(page), false, 'restart with a password: a request refused before the page noticed shows no red error');
   assert.equal(new URL(page.url()).pathname, '/', 'restart with a password: the page stays, with the login over it');
   assert.equal(await page.evaluate(id => document.querySelector(`#notes-container .note[data-note-id="${id}"]`) !== null, ids.shopping), true,
     'restart with a password: the notes stay underneath');

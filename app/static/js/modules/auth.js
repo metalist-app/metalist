@@ -25,7 +25,7 @@ import { formatElapsedDuration } from './elapsed-time.js';
 import { MS_PER_SECOND } from './time-units.js';
 import { escapeHtml } from './html-escape.js';
 import { beginStartupTiming, enterStartupStage, finishStartupTiming } from './startup-timing.js';
-import { setLoginOverPage } from './excalidraw/excalidraw-editor-state.js';
+import { setLoginOverPage, setPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
 import { NO_RUN_KNOWN, hasLostSignInToRestart } from './lost-sign-in.js';
 
 // Matches the 350 ms slide in main.css (.login-view-leaving).
@@ -228,11 +228,13 @@ export const Auth = {
         }
         console.log('[Auth] The server restarted; signing back in');
         this._isSigningBackIn = true;
+        setPageFoundSignedOut(true);
         if (status.has_password !== true) {
             await this.claimPasswordlessSession().finally(() => {
                 this._isSigningBackIn = false;
             });
             this.noteSignedInServerRun(status.server_run_id);
+            setPageFoundSignedOut(false);
             this._app.resumeAfterSigningBackIn();
             return;
         }
@@ -252,6 +254,7 @@ export const Auth = {
         }
         this.revealMainApp();
         setLoginOverPage(false);
+        setPageFoundSignedOut(false);
         window.scrollTo(window.scrollX, before.scrollY);
         if (before.focused instanceof HTMLElement && before.focused.isConnected) {
             before.focused.focus({ preventScroll: true });
@@ -1106,6 +1109,7 @@ export const Auth = {
             console.log('[Auth] Session ended by the restore; closing its dialog reloads the page');
             return;
         }
+        setPageFoundSignedOut(true);
         if (this._isSigningBackIn) {
             console.log('[Auth] Not signed in while signing back in after a restart');
             return;

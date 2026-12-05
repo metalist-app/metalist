@@ -8,7 +8,23 @@ import { ApplicationState } from '../application-state.js';
 const editorState = ApplicationState.createFields('excalidraw-editor-state', {
     isOpen: false,
     isLoginOverPage: false,
+    isPageFoundSignedOut: false,
 });
+
+// A request found this page signed out (a 401), and the page is locking or signing back in
+// (auth.js, forceLogout and signBackInAfterRestart). Set at once, before that work's own
+// requests answer, so other requests refused meanwhile are expected (error-overlay.js); cleared
+// once the page is signed in again.
+export function setPageFoundSignedOut(isFound) {
+    if (typeof isFound !== 'boolean') {
+        throw new Error('setPageFoundSignedOut requires a boolean');
+    }
+    if (editorState.isPageFoundSignedOut !== isFound) editorState.isPageFoundSignedOut = isFound;
+}
+
+export function isPageFoundSignedOut() {
+    return editorState.isPageFoundSignedOut;
+}
 
 export function setLoginOverPage(isShown) {
     if (typeof isShown !== 'boolean') {

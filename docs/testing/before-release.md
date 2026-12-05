@@ -326,3 +326,18 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 1. **On a Windows computer with MetaList installed:** Back Up Now, then Restore from Backup… and pick that backup.
 
    Expected: "Restore Complete", then the page comes back by itself within a few seconds. No "MetaList can't reach its server", and nothing to start by hand.
+
+## The phone after a restart, and the red error's Close (2026-12-04)
+
+1. **Restart with the phone open:** open a vault that has a password on the iPhone, switch to another app, restart that vault on the computer, then switch back to Safari.
+
+   Expected: the login screen, with no red error and no bottom bar under it; the password logs in and the page is as it was.
+2. **Close on a red error:** when a red error shows (anywhere, on any device), press Close.
+
+   Expected: the red bar goes; messages float at the top again; Export Problem Reports… still lists that error.
+3. **The search bar on the iPhone:** scroll down a long list of notes, with and without the keyboard up.
+
+   Expected: the search bar stays at the very top of the screen the whole way.
+4. **☰ on the phone:** with no note edited, ☰ shows Undo and Redo, the sort order and the other view options; editing a note, it shows Undo and Redo, the note's actions, Lock and Sign Out. Delete a note with ☰, then ☰ → Undo.
+
+   Expected: the note comes back; Redo deletes it again.

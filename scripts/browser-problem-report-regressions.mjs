@@ -314,9 +314,15 @@ async function checkReportAfterSessionEnded(page) {
   await page.waitForFunction(() => document.getElementById('fatal-error-copy').textContent === 'Copied');
   assert.deepEqual(await page.evaluate(() => window.problemReportCopied), [shown]);
 
+  // Close takes the red error away, and messages float at the top again (2026-12-04: "there needs
+  // to be a way to close these error messages").
+  await page.click('#fatal-error-close');
+  assert.equal(await page.$('#fatal-error-overlay'), null, 'Close takes the red error away');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--fatal-overlay-height').trim()),
+    '0px', 'with the red error closed, messages float at the top again');
+
   await page.evaluate(async () => {
     window.fetch = window.problemReportFetch;
-    document.getElementById('fatal-error-overlay').remove();
     const {FloatingMessages} = await import('/static/js/modules/floating-messages.js');
     FloatingMessages.dismissAll();
   });

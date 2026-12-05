@@ -2,7 +2,7 @@ import { ApplicationState } from './application-state.js';
 import { isNetworkTransportError } from './api-failure-classification-service.js';
 import { ChangeAlreadyApplied, HttpRequestError, KeptWhileDisconnected, NoteChangedElsewhereError, NoteLockedElsewhereError, ServerInputRejectedError } from './expected-errors.js';
 import { isRestoringOpenVault } from './restore-session-end.js';
-import { isLoginOverPage } from './excalidraw/excalidraw-editor-state.js';
+import { isLoginOverPage, isPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
 import { CONFIG } from './config.js';
 import { HTTP_STATUS } from './http-status.js';
 import { settleResult } from './async-result.js';
@@ -27,6 +27,9 @@ const moduleState = ApplicationState.createFields('error-overlay', {
 const OVERLAY_TEXT_ID = 'fatal-error-text';
 const EXPORT_REPORT_ID = 'fatal-error-export-report';
 const COPY_ERROR_ID = 'fatal-error-copy';
+const CLOSE_ERROR_ID = 'fatal-error-close';
+// Messages float at the top again once the red error is closed.
+const NO_OVERLAY_HEIGHT = '0px';
 // How tall the red error is, for what floats below it (main.css, .floating-messages).
 const OVERLAY_HEIGHT_PROPERTY = '--fatal-overlay-height';
 const COPY_LABEL = 'Copy';
@@ -124,8 +127,11 @@ function isRefusedAfterRestore(reason) {
 // typed, and typing it is a key press, on which the trim, backup and password-audit notices ask
 // the server (2026-12-03: a red "Reading unused files failed: 401" over the login screen). The
 // login screen already says the page is signed out. Any other error then still shows.
+// The same from the moment a request finds the page signed out, before the login screen or the
+// passwordless sign-in has answered (2026-12-04, an iPhone after a restart: "Reminder request
+// failed: 401" shown as fatal, the page then stopped and Log In did nothing).
 function isRefusedWhileLoginIsOverPage(reason) {
-  return isLoginOverPage() && reason instanceof HttpRequestError;
+  return (isLoginOverPage() || isPageFoundSignedOut()) && reason instanceof HttpRequestError;
 }
 
 export function shouldSuppressFatalOverlay(reason) {
@@ -214,7 +220,11 @@ function ensureOverlay() {
     const copyButton = overlayButton(COPY_ERROR_ID, COPY_LABEL);
     copyButton.style.marginLeft = '8px';
     copyButton.addEventListener('click', () => { void copyShownError(copyButton); });
-    overlay.append(text, exportButton, copyButton);
+    // Read, it can go (2026-12-04); the next error shows it again. The report stays saved.
+    const closeButton = overlayButton(CLOSE_ERROR_ID, 'Close');
+    closeButton.style.marginLeft = '8px';
+    closeButton.addEventListener('click', closeFatalError);
+    overlay.append(text, exportButton, copyButton, closeButton);
     document.body.appendChild(overlay);
     // Messages float below the red error, never under it: one shown under it could not be read
     // (the maintainer's dad, 2026-11-18: "MetaList can't reach its server" was half covered).
@@ -223,6 +233,14 @@ function ensureOverlay() {
     }).observe(overlay);
   }
   return overlay;
+}
+
+function closeFatalError() {
+  const overlay = document.getElementById('fatal-error-overlay');
+  if (overlay === null) throw new Error('Close pressed with no red error shown');
+  overlay.remove();
+  document.documentElement.style.setProperty(OVERLAY_HEIGHT_PROPERTY, NO_OVERLAY_HEIGHT);
+  if (moduleState.shownError !== null) moduleState.shownError = null;
 }
 
 function overlayText() {

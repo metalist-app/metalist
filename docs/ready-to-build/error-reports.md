@@ -71,7 +71,7 @@ The goal: when a red fatal overlay shows, MetaList keeps a report detailed enoug
 ## 4. Where reports go, what the user sees
 
 - Each report is **kept encrypted** in the vault's folder, the last 20; older ones are deleted. An unencrypted vault keeps them plain, as its notes are.
-- The overlay gets one button: **Export Report…** (saves that report as readable JSON where the user picks).
+- The overlay gets one button: **Export Report…** (saves that report as readable JSON where the user picks). Beside it, **Copy** (the red text, since MetaList shows no browser menu) and **Close** (added 2026-12-04, the maintainer: "there needs to be a way to close these error messages"): the red error goes, messages float at the top again, the kept report stays, and the next error shows the overlay again (`closeFatalError`).
 - The command palette gets **Report a Problem…** (§1) and **Export Problem Reports…** (pick which kept reports, save one readable file; hidden when there are none). The list shows each report's time and its kind: the error's class for one the overlay made, "Reported" for one the user made. Called Export Error Reports… until 2026-11-12, renamed because the list now holds reports with no error; it pairs with Report a Problem….
 - The last 20 kept are of both kinds together.
 - **No automatic sending, no consent dialog:** the user exports a file they can open and read, and sends it themselves. That is their say. This holds for the personal and self-hosted profiles (`docs/ready-to-build/deployment-profiles.md`): nothing leaves a machine the user runs.

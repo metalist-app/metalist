@@ -1157,6 +1157,20 @@ async function narrowDesktopCase(browser, origin) {
 }
 
 // Lock and Sign Out log out (each vault has its own address, so the vault stays picked).
+// The login screen is the login screen alone: no bottom bar under it (2026-12-04, an iPhone after
+// a restart showed folders · ☰ · ＋ · AI below the password field).
+async function loginScreenCase(page) {
+  const barShown = () => page.$eval('#phone-bar', bar => bar.getClientRects().length > 0);
+  assert.equal(await barShown(), true, 'signed in, the bottom bar shows');
+  await page.evaluate(() => window.Auth._showLoginScreen());
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('login-page')).display !== 'none');
+  assert.equal(await barShown(), false, 'the login screen shows no bottom bar');
+  await page.evaluate(() => window.Auth.revealMainApp());
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('login-page')).display === 'none');
+  assert.equal(await barShown(), true, 'signed in again, the bottom bar is back');
+  await waitQuiet(page);
+}
+
 async function signOutCase(page) {
   for (const choice of ['lock', 'sign-out']) {
     const loggedOut = new Promise(resolve => {
@@ -1212,6 +1226,7 @@ export async function checkPhone(browser, page, origin) {
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
       ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['the search bar stays at the top', searchBarPinnedCase], ['touches in the chat', chatTouchCase], ['an error in the share sheet', shareSheetErrorCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
       ['no long-press menu', noMenuCase],
+      ['the login screen', loginScreenCase],
       // Last: it reloads the page.
       ['lock and sign out', signOutCase],
     ];
