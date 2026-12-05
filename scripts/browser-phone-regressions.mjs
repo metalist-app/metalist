@@ -445,7 +445,7 @@ async function indentFromSheetCase(page) {
   assert.equal(await editedNoteId(page), pair.id, 'the tapped note is edited');
   await page.tap('#phone-menu-button');
   await page.waitForSelector('#phone-sheet', {visible: true});
-  assert.equal(await page.evaluate(() => document.activeElement.closest('#notes-container') === null), true, '☰ puts the keyboard away');
+  assert.equal(await page.evaluate(() => document.activeElement.closest('#notes-container') !== null), true, '☰ leaves the keyboard up: the focus stays in the note');
   assert.equal(await editedNoteId(page), pair.id, 'the note stays edited while ☰ is open');
   const parentOf = () => page.$eval(selector, note => note.dataset.parentId);
   for (const [action, label, parent] of [['indent', 'Indent', pair.above], ['outdent', 'Outdent', '']]) {
@@ -469,6 +469,10 @@ async function indentFromSheetCase(page) {
 // iOS makes it: the page keeps its height, the visual viewport shrinks by the keyboard's height and
 // says so with a resize.
 const KEYBOARD_PX = 300;
+// How often a size is looked at again to see that it holds still.
+const STILL_LOOK_MS = 300;
+// Less than a line: an indented note's box takes its new parent's inner spacing.
+const NESTING_SHIFT_UNDER_PX = 10;
 
 function showKeyboard(page, height) {
   return page.evaluate(covered => {
@@ -572,6 +576,93 @@ async function barOnKeyboardCase(page) {
   await page.evaluate(() => document.activeElement.blur());
   await page.tap('#phone-ai-button');
   await waitForScreen(page, 'notes');
+}
+
+// ☰ with the keyboard up (agreed 2026-12-05): the keyboard stays and the menu opens on top of it;
+// nothing on the page moves when it opens or closes; Move Up and Move Down swap the note with its
+// neighbour and every other note stays exactly where it was; Indent leaves the note at its height.
+// Before, the keyboard went down for ☰ and came back after, and the page shifted each time.
+async function movesWithKeyboardCase(page) {
+  // Three short notes of their own: the middle one moves past the last and back.
+  await page.evaluate(async () => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    for (const text of ['Moves third', 'Moves second', 'Moves first']) {
+      const note = await NotesAPI.createNote(null, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>${text}</p>`, 'phonemoves');
+    }
+  });
+  await search(page, 'phonemoves');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await settle(page);
+  const pair = await page.evaluate(() => {
+    const notes = [...document.querySelectorAll('#notes-container > .note')];
+    const second = notes.find(note => note.querySelector(':scope > .note-content').textContent.trim() === 'Moves second');
+    return {id: second.dataset.noteId, next: second.nextElementSibling.dataset.noteId, above: second.previousElementSibling.dataset.noteId, text: 'Moves second'};
+  });
+  await settle(page);
+  const tops = () => page.$$eval('#notes-container > .note', notes => Object.fromEntries(notes.map(note => [note.dataset.noteId, Math.round(note.getBoundingClientRect().top)])));
+  const focusInNote = () => page.evaluate(() => document.activeElement.closest('#notes-container') !== null);
+  await tapNote(page, pair.text);
+  await showKeyboard(page, KEYBOARD_PX);
+  await settle(page);
+  // The opened note's tag bar settles in over a moment: measured once it holds still.
+  const editedHeight = () => page.$eval(`.note[data-note-id="${pair.id}"]`, note => note.getBoundingClientRect().height);
+  for (let last = -1, now = await editedHeight(); now !== last; last = now, now = await editedHeight()) {
+    await new Promise(resolve => setTimeout(resolve, STILL_LOOK_MS));
+  }
+  const before = await tops();
+  const scrolled = await page.evaluate(() => window.scrollY);
+
+  await page.tap('#phone-menu-button');
+  await page.waitForSelector('#phone-sheet', {visible: true});
+  await settle(page);
+  assert.equal(await focusInNote(), true, '☰ leaves the keyboard up');
+  assert.equal(Math.round((await box(page, '#phone-sheet')).bottom), await page.evaluate(() => window.innerHeight) - KEYBOARD_PX, '☰ opens right on top of the keyboard');
+  assert.deepEqual(await tops(), before, 'opening ☰ moves nothing on the page');
+  await page.touchscreen.tap(page.viewport().width / 2, 10);
+  await settle(page);
+  assert.deepEqual(await tops(), before, 'closing ☰ moves nothing on the page');
+  assert.equal(await focusInNote(), true, 'closing ☰ leaves the keyboard up');
+
+  for (const [action, label] of [['move-down', 'Move Down'], ['move-up', 'Move Up']]) {
+    const was = await tops();
+    await page.tap('#phone-menu-button');
+    await page.waitForSelector('#phone-sheet', {visible: true});
+    await page.tap(`#phone-sheet [data-phone-note-action="${action}"]`);
+    await waitQuiet(page);
+    await settle(page);
+    const now = await tops();
+    const upper = action === 'move-down' ? pair.next : pair.id;
+    const lower = action === 'move-down' ? pair.id : pair.next;
+    const others = id => id !== pair.id && id !== pair.next;
+    assert.deepEqual(Object.entries(now).filter(([id]) => others(id)), Object.entries(was).filter(([id]) => others(id)), `${label}: every other note stays exactly where it was`);
+    assert.equal(now[upper], Math.min(was[pair.id], was[pair.next]), `${label}: the pair swaps, the upper one where the pair began`);
+    assert.ok(now[lower] > now[upper], `${label}: the moved note is on the other side of its neighbour`);
+    assert.equal(await page.evaluate(() => window.scrollY), scrolled, `${label}: the page does not scroll`);
+    assert.equal(await editedNoteId(page), pair.id, `${label}: the note stays edited`);
+    assert.equal(await focusInNote(), true, `${label}: the keyboard stays up`);
+  }
+
+  const textTop = () => page.$eval(`.note[data-note-id="${pair.id}"] > .note-content`, content => Math.round(content.getBoundingClientRect().top));
+  const textAtIndent = await textTop();
+  const aboveAtIndent = (await tops())[pair.above];
+  await page.tap('#phone-menu-button');
+  await page.waitForSelector('#phone-sheet', {visible: true});
+  await page.tap('#phone-sheet [data-phone-note-action="indent"]');
+  await waitQuiet(page);
+  await settle(page);
+  // Indent nests the note in the one above: its box takes that note's inner spacing, a few pixels
+  // (3 here), as on the desktop. Nothing scrolls and nothing above it moves.
+  assert.ok(Math.abs(await textTop() - textAtIndent) < NESTING_SHIFT_UNDER_PX, `Indent: the note's text stays within the nesting's few pixels (${textAtIndent} → ${await textTop()})`);
+  assert.equal(await page.evaluate(() => window.scrollY), scrolled, 'Indent: the page does not scroll');
+  assert.equal((await tops())[pair.above], aboveAtIndent, 'Indent: the note above stays where it was');
+  await page.tap('#phone-menu-button');
+  await page.waitForSelector('#phone-sheet', {visible: true});
+  await page.tap('#phone-sheet [data-phone-note-action="outdent"]');
+  await waitQuiet(page);
+  await showKeyboard(page, 0);
+  await page.keyboard.press('Escape');
+  await waitQuiet(page);
 }
 
 // What the phone is not offered, the server refuses it (phone_client.py).
@@ -1324,7 +1415,7 @@ export async function checkPhone(browser, page, origin) {
     const cases = [
       ['layout', layoutCase], ['fields and the search bar', fieldsAndSearchBarCase], ['search as text', searchTextCase], ['tag bar as text', tagBarTextCase],
       ['search contexts', searchContextsCase], ['tapping edits', tapEditsCase], ['a tap iOS takes as a hover', hoverOnlyTapCase],
-      ['☰ acts on the note', sheetNoteActionsCase], ['indent from ☰', indentFromSheetCase], ['undo and redo', undoRedoCase], ['refused routes', refusedRoutesCase],
+      ['☰ acts on the note', sheetNoteActionsCase], ['indent from ☰', indentFromSheetCase], ['moves with the keyboard up', movesWithKeyboardCase], ['undo and redo', undoRedoCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
       ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['the search bar stays at the top', searchBarPinnedCase], ['the bar on the keyboard', barOnKeyboardCase], ['touches in the chat', chatTouchCase], ['an error in the share sheet', shareSheetErrorCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],

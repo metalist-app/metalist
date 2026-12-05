@@ -13021,11 +13021,9 @@ iframe.print-frame {
         padding-left: var(--phone-note-arrow-column);
     }
 
-    /* The step between levels (2026-12-04): each level moves a note's box and text this far
-       right of its parent's, 12px unless pinched to another (0 up to 55px, the step the phone had
-       before: the desktop's 2rem plus the row's arrow column and border). phone-mode.js sets the
-       pinched step on <html>. The children's box starts the step past the parent's own left edge,
-       so it reaches back over the parent's arrow column and border. */
+    /* The step between levels (2026-12-04, fixed at 12px since 2026-12-05): each level moves a
+       note's box and text this far right of its parent's. The children's box starts the step past
+       the parent's own left edge, so it reaches back over the parent's arrow column and border. */
     :root {
         /* Fixed (decided 2026-12-04; a pinch no longer changes it). */
         --phone-level-step: 12px;
@@ -13092,6 +13090,13 @@ iframe.print-frame {
     html.phone-keyboard-up .phone-bar {
         bottom: var(--phone-keyboard-lift);
         padding-bottom: 0;
+    }
+
+    /* The menu sheet too, on top of the keyboard, which stays up while it is open (2026-12-05). */
+    html.phone-keyboard-up .phone-sheet:not([hidden]) {
+        bottom: var(--phone-keyboard-lift);
+        max-height: calc(80vh - var(--phone-keyboard-lift));
+        padding-bottom: 16px;
     }
 
     /* And room below the notes as tall as the keyboard, so the last line typed on can scroll up

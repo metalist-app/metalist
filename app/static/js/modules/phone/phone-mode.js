@@ -199,9 +199,9 @@ function holdKeyboardForTappedNote(event) {
     window.setTimeout(() => { void letKeyboardGoIfUnused(holder); }, 0);
 }
 
-// A note action picked in ☰ while editing (Indent, Add Child Note): the keyboard comes back with
-// it, held from this tap until the action puts the caret in a note; an action that leaves edit
-// mode (Delete Note) lets it go (decided 2026-12-04).
+// A note action picked in ☰ while editing (Indent, Add Child Note): the keyboard is held from this
+// tap, where the finger is on the sheet above it (so iOS scrolls nothing to show it), until the
+// action puts the caret back in a note; an action that leaves edit mode (Delete Note) lets it go.
 function holdKeyboardForNoteAction(event) {
     const holder = requireElement(KEYBOARD_HOLDER_ID);
     holder.style.left = `${event.clientX}px`;
@@ -305,15 +305,18 @@ function sheetHtml() {
 }
 
 function openSheet() {
-    // The keyboard goes down so the whole menu shows; the note stays edited (decided 2026-12-04:
-    // it covered the menu). Picking a note action brings it back (holdKeyboardForNoteAction).
-    const focused = document.activeElement;
-    if (focused instanceof HTMLElement && focused.closest('#notes-container') !== null) focused.blur();
+    // The keyboard stays: the sheet opens on top of it, as the bar rides it (main.css,
+    // html.phone-keyboard-up). Putting it down and bringing it back shifted the whole page twice
+    // around a move (2026-12-05); nothing on the page moves now.
     const sheet = requireElement('phone-sheet');
     sheet.innerHTML = sheetHtml();
     sheet.hidden = false;
     requireElement('phone-sheet-backdrop').hidden = false;
     ModeContext.pushModal(SHEET_MODAL);
+}
+
+function keepFocusWhereItIs(event) {
+    if (isTypingWhereTheBarRides()) event.preventDefault();
 }
 
 function closeSheet() {
@@ -693,6 +696,11 @@ function installPhoneElements() {
     document.addEventListener('click', onChatTap);
     requireElement('phone-sheet-backdrop').addEventListener('click', closeSheet);
     requireElement('phone-sheet').addEventListener('click', onSheetTap);
+    // A press on the bar, the sheet or the dimmed list behind it leaves the focus where it is, so
+    // the keyboard stays up.
+    requireElement('phone-sheet').addEventListener('mousedown', keepFocusWhereItIs);
+    requireElement('phone-sheet-backdrop').addEventListener('mousedown', keepFocusWhereItIs);
+    requireElement('phone-bar').addEventListener('mousedown', keepFocusWhereItIs);
 
     window.addEventListener('contextmenu', onContextMenu, { capture: true });
     // On the tap's click, its last event: the press's own default action moves focus to the page.
