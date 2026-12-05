@@ -12849,6 +12849,11 @@ iframe.print-frame {
     margin-top: 14px;
 }
 
+/* Undo and Redo, first in the sheet: no space above, a row's space below. */
+.phone-sheet-buttons.phone-sheet-history {
+    margin: 0 0 10px;
+}
+
 .phone-sheet-buttons button {
     flex: 1;
     padding: 10px;

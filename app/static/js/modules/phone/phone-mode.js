@@ -10,6 +10,7 @@ import { showContextMenu } from '../context-menu/context-menu-service.js';
 import { actionRefreshAndMaybeSelect } from '../mode-manager/actions/ui-actions.js';
 import { searchQueryForNewNotes } from '../mode-manager/services/reference-page-edit-guard.js';
 import { actionDeselectNote } from '../mode-manager/actions/selection-actions.js';
+import { actionRedo, actionUndo } from '../mode-manager/actions/history-actions.js';
 import { setFoldersTreeShown } from '../mode-manager/events/keyboard-events.js';
 import { isVirtualFoldersShown } from '../mode-manager/services/virtual-folders-service.js';
 import { actionExitSearchMode } from '../mode-manager/actions/search-actions.js';
@@ -176,7 +177,10 @@ function noteActionsHtml() {
     return `<div class="phone-sheet-note-actions">${rows.join('')}</div>`;
 }
 
-function sheetHtml() {
+// The view's options: sort order, Reverse, Date Range, Notes with Files, Untagged Notes. Only
+// while no note is edited: editing, the sheet is about the note (decided 2026-12-04).
+function viewOptionsHtml() {
+    if (ModeContext.isEditing) return '';
     const sortMode = CommandPalette.getSortMode();
     const currentSort = baseRootSortMode(sortMode);
     const isReversed = isRootSortModeReversed(sortMode);
@@ -186,8 +190,6 @@ function sheetHtml() {
     const moreRows = hasFiles ? [...MORE_SORT_ROWS, FILE_SIZE_SORT_ROW] : MORE_SORT_ROWS;
     const moreLabels = moreRows.map(([, label]) => label).join(' · ');
     return `
-        <div class="phone-sheet-handle" aria-hidden="true"></div>
-        ${noteActionsHtml()}
         <p class="phone-sheet-heading">Sort order</p>
         ${SORT_ROWS.map(([mode, label]) => choiceHtml(`sort:${mode}`, label, mode === currentSort)).join('')}
         ${disclosureHtml('sort-more', moreLabels, '')}
@@ -206,7 +208,26 @@ function sheetHtml() {
             ${FILE_FILTER_CHOICES.map(([kind, label]) => choiceHtml(`files:${kind}`, label, kind === fileKind)).join('')}
             ${LINK_FILTER_CHOICES.map(([kind, label]) => choiceHtml(`files:${kind}`, label, kind === fileKind)).join('')}
         </div>
-        ${choiceHtml('untagged', 'Untagged Notes', CommandPalette.getIsUntaggedView())}
+        ${choiceHtml('untagged', 'Untagged Notes', CommandPalette.getIsUntaggedView())}`;
+}
+
+// Undo and Redo, as the desktop's right-click menu offers them (Cmd+Z, Shift+Cmd+Z): the saved
+// changes of this search context, a deleted note too (decided 2026-12-04). On the notes, where
+// what they change is in sight; never in a read-only vault, which refuses changes.
+function historyHtml() {
+    if (phoneState.screen !== SCREEN.NOTES || isVaultReadOnly()) return '';
+    return `<div class="phone-sheet-buttons phone-sheet-history">
+            <button type="button" class="secondary-btn" data-phone-choice="undo">Undo</button>
+            <button type="button" class="secondary-btn" data-phone-choice="redo">Redo</button>
+        </div>`;
+}
+
+function sheetHtml() {
+    return `
+        <div class="phone-sheet-handle" aria-hidden="true"></div>
+        ${historyHtml()}
+        ${noteActionsHtml()}
+        ${viewOptionsHtml()}
         <div class="phone-sheet-buttons">
             <button type="button" class="secondary-btn" data-phone-choice="lock">Lock</button>
             <button type="button" class="secondary-btn" data-phone-choice="sign-out">Sign Out</button>
@@ -241,6 +262,12 @@ function applyChoice(choice) {
     }
     if (kind === 'files') {
         return () => CommandPalette.setFileFilter(value);
+    }
+    if (kind === 'undo') {
+        return () => actionUndo();
+    }
+    if (kind === 'redo') {
+        return () => actionRedo();
     }
     if (kind === 'untagged') {
         return () => CommandPalette.setIsUntaggedView(!CommandPalette.getIsUntaggedView());

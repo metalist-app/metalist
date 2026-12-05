@@ -308,7 +308,7 @@ async function sheetActions(page) {
   return page.$$eval('#phone-sheet [data-phone-note-action]', rows => rows.map(row => row.textContent.trim()));
 }
 
-// ☰ acts on the note being edited, with the desktop note menu's actions, then the view options;
+// ☰ acts on the note being edited, with the desktop note menu's actions and no view options;
 // with no note edited it offers the view options alone.
 async function sheetNoteActionsCase(page) {
   await search(page, 'phonetest');
@@ -318,7 +318,9 @@ async function sheetNoteActionsCase(page) {
   for (const label of ['Add Sibling Note', 'Add Child Note', 'Copy Note', 'Delete Note']) {
     assert.ok(actions.includes(label), `☰ offers ${label} for the edited note`);
   }
-  assert.equal(await page.$eval('#phone-sheet', sheet => sheet.textContent.includes('Sort order')), true, '☰ still offers the view options');
+  const viewOptions = () => page.$$eval('#phone-sheet [data-phone-choice^="sort:"], #phone-sheet [data-phone-choice^="date:"], #phone-sheet [data-phone-choice^="files:"], #phone-sheet [data-phone-choice="untagged"], #phone-sheet .phone-sheet-heading', rows => rows.length);
+  assert.equal(await viewOptions(), 0, 'editing, ☰ offers no sort order, Reverse, Date Range, Notes with Files or Untagged Notes');
+  assert.equal(await page.$$eval('#phone-sheet [data-phone-choice="lock"], #phone-sheet [data-phone-choice="sign-out"]', rows => rows.length), 2, 'editing, ☰ still offers Lock and Sign Out');
   assert.equal(await editedNoteId(page), idOf(noodle), 'opening ☰ keeps the note edited');
   await page.tap('#phone-sheet [data-phone-note-action="add-child"]');
   await waitQuiet(page);
@@ -335,8 +337,44 @@ async function sheetNoteActionsCase(page) {
   await page.keyboard.press('Escape');
   await waitQuiet(page);
   assert.deepEqual(await sheetActions(page), [], 'with no note edited, ☰ offers no note actions');
+  assert(await viewOptions() > 0, 'with no note edited, ☰ offers the view options');
   await page.tap('#phone-sheet-backdrop');
   await waitQuiet(page);
+}
+
+// ☰'s Undo and Redo step through the saved changes, as Cmd+Z and Shift+Cmd+Z do: a deleted note
+// comes back, and goes again. Offered on the notes only.
+async function undoRedoCase(page) {
+  await page.evaluate(async () => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const note = await NotesAPI.createNote(null, '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Phone undo target</p>', 'phoneundo');
+  });
+  await search(page, 'phoneundo');
+  const shown = () => page.$$eval('#notes-container .note > .note-content', notes => notes.some(note => note.textContent.includes('Phone undo target')));
+  assert.equal(await shown(), true, 'the note to delete is shown');
+  await tapNote(page, 'Phone undo target');
+  await sheetActions(page);
+  await page.tap('#phone-sheet [data-phone-note-action="delete"]');
+  await waitQuiet(page);
+  await page.waitForFunction(() => ![...document.querySelectorAll('#notes-container .note > .note-content')].some(note => note.textContent.includes('Phone undo target')));
+  for (const [choice, isShown] of [['undo', true], ['redo', false], ['undo', true]]) {
+    await page.tap('#phone-menu-button');
+    await page.waitForSelector('#phone-sheet', {visible: true});
+    await page.tap(`#phone-sheet [data-phone-choice="${choice}"]`);
+    await waitQuiet(page);
+    await page.waitForFunction(expected => [...document.querySelectorAll('#notes-container .note > .note-content')]
+      .some(note => note.textContent.includes('Phone undo target')) === expected, {}, isShown);
+    assert.equal(await shown(), isShown, `☰ ${choice}: the deleted note is ${isShown ? 'back' : 'gone again'}`);
+  }
+  await page.tap('#phone-folders-button');
+  await waitForScreen(page, 'folders');
+  await page.tap('#phone-menu-button');
+  await page.waitForSelector('#phone-sheet', {visible: true});
+  assert.equal(await page.$('#phone-sheet [data-phone-choice="undo"]'), null, 'off the notes, ☰ offers no Undo');
+  await page.tap('#phone-sheet-backdrop');
+  await page.tap('#phone-folders-button');
+  await waitForScreen(page, 'notes');
 }
 
 // What the phone is not offered, the server refuses it (phone_client.py).
@@ -1169,7 +1207,7 @@ export async function checkPhone(browser, page, origin) {
     const cases = [
       ['layout', layoutCase], ['fields and the search bar', fieldsAndSearchBarCase], ['search as text', searchTextCase], ['tag bar as text', tagBarTextCase],
       ['search contexts', searchContextsCase], ['tapping edits', tapEditsCase],
-      ['☰ acts on the note', sheetNoteActionsCase], ['refused routes', refusedRoutesCase],
+      ['☰ acts on the note', sheetNoteActionsCase], ['undo and redo', undoRedoCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
       ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['the search bar stays at the top', searchBarPinnedCase], ['touches in the chat', chatTouchCase], ['an error in the share sheet', shareSheetErrorCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
