@@ -6,7 +6,7 @@ import { CommandGate } from '../mode-manager/services/command-gate-service.js';
 import { createNoteAtTop } from '../mode-manager/actions/note-actions.js';
 import { NotesAPI } from '../api-client.js';
 import { AiChatPanel } from '../ai-chat/ai-chat-panel-controller.js';
-import { showContextMenu } from '../context-menu/context-menu-service.js';
+import { contextMenuIconMarkup, showContextMenu } from '../context-menu/context-menu-service.js';
 import { actionRefreshAndMaybeSelect } from '../mode-manager/actions/ui-actions.js';
 import { searchQueryForNewNotes } from '../mode-manager/services/reference-page-edit-guard.js';
 import { actionDeselectNote } from '../mode-manager/actions/selection-actions.js';
@@ -38,13 +38,23 @@ import { phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/con
 const PHONE_CLASS = 'phone-layout';
 const SHEET_MODAL = 'phoneSheet';
 
-const SORT_ROWS = [[ROOT_SORT_MODES.NORMAL, 'Normal'], [ROOT_SORT_MODES.CREATED, 'Created']];
+// Each with the icon the desktop's Sort by menu gives it (context-menu-registry.js).
+const SORT_ROWS = [[ROOT_SORT_MODES.NORMAL, 'Normal', 'manual_order'], [ROOT_SORT_MODES.CREATED, 'Created', 'calendar']];
 const MORE_SORT_ROWS = [
-    [ROOT_SORT_MODES.UPDATED, 'Updated'],
-    [ROOT_SORT_MODES.ALPHABETICAL, 'A–Z'],
-    [ROOT_SORT_MODES.CONTENT_VOLUME, 'Length'],
+    [ROOT_SORT_MODES.UPDATED, 'Updated', 'clock'],
+    [ROOT_SORT_MODES.ALPHABETICAL, 'A–Z', 'alphabetical'],
+    [ROOT_SORT_MODES.CONTENT_VOLUME, 'Length', 'volume'],
 ];
-const FILE_SIZE_SORT_ROW = [ROOT_SORT_MODES.FILE_SIZE, 'File size'];
+const FILE_SIZE_SORT_ROW = [ROOT_SORT_MODES.FILE_SIZE, 'File size', 'attachment'];
+// A row with no icon of its own (a date range, a kind of file) keeps the icon's room, so the
+// words line up.
+const NO_ICON = '';
+
+// The icon before a row's words (the desktop menu's drawing), or its empty room.
+function iconHtml(icon) {
+    if (icon === NO_ICON) return '<span class="phone-sheet-icon" aria-hidden="true"></span>';
+    return contextMenuIconMarkup(icon, 'phone-sheet-icon');
+}
 
 // Under the date and file menus: what each current choice is called.
 const DATE_VALUE_LABELS = new Map([
@@ -216,24 +226,24 @@ function onContextMenu(event) {
 
 // --- The menu sheet --------------------------------------------------------------------
 
-function choiceHtml(choice, label, isCurrent) {
+function choiceHtml(choice, label, isCurrent, icon) {
     return `<button type="button" class="phone-sheet-row" data-phone-choice="${escapeHtml(choice)}">`
-        + `<span>${escapeHtml(label)}</span>${isCurrent ? '<span class="phone-sheet-check" aria-label="current">✓</span>' : ''}</button>`;
+        + `<span class="phone-sheet-label">${iconHtml(icon)}${escapeHtml(label)}</span>${isCurrent ? '<span class="phone-sheet-check" aria-label="current">✓</span>' : ''}</button>`;
 }
 
-function disclosureHtml(group, label, value) {
+function disclosureHtml(group, label, value, icon) {
     return `<button type="button" class="phone-sheet-row phone-sheet-disclosure" data-phone-group="${escapeHtml(group)}">`
-        + `<span>${escapeHtml(label)}</span><span class="phone-sheet-value">${escapeHtml(value)} ›</span></button>`;
+        + `<span class="phone-sheet-label">${iconHtml(icon)}${escapeHtml(label)}</span><span class="phone-sheet-value">${escapeHtml(value)} ›</span></button>`;
 }
 
 // The note being edited: the desktop note menu's actions that the phone keeps (context-menu-events.js).
 function noteActionsHtml() {
     if (!ModeContext.isEditing) return '';
-    const rows = phoneNoteMenuRows(ModeContext.currentNoteId).map(({ action, label }) =>
-        `<button type="button" class="phone-sheet-row" data-phone-note-action="${escapeHtml(action)}"><span>${escapeHtml(label)}</span></button>`);
+    const rows = phoneNoteMenuRows(ModeContext.currentNoteId).map(({ action, label, icon }) =>
+        `<button type="button" class="phone-sheet-row" data-phone-note-action="${escapeHtml(action)}"><span class="phone-sheet-label">${iconHtml(icon)}${escapeHtml(label)}</span></button>`);
     // A photo attaches as a file does on the desktop: the phone's picker offers the camera or the
     // photo library (§3, step 7).
-    rows.push('<button type="button" class="phone-sheet-row" data-phone-attach><span>Attach File…</span></button>');
+    rows.push(`<button type="button" class="phone-sheet-row" data-phone-attach><span class="phone-sheet-label">${iconHtml('attachment')}Attach File…</span></button>`);
     return `<div class="phone-sheet-note-actions">${rows.join('')}</div>`;
 }
 
@@ -251,24 +261,24 @@ function viewOptionsHtml() {
     const moreLabels = moreRows.map(([, label]) => label).join(' · ');
     return `
         <p class="phone-sheet-heading">Sort order</p>
-        ${SORT_ROWS.map(([mode, label]) => choiceHtml(`sort:${mode}`, label, mode === currentSort)).join('')}
-        ${disclosureHtml('sort-more', moreLabels, '')}
+        ${SORT_ROWS.map(([mode, label, icon]) => choiceHtml(`sort:${mode}`, label, mode === currentSort, icon)).join('')}
+        ${disclosureHtml('sort-more', moreLabels, '', 'sort')}
         <div class="phone-sheet-group" data-phone-group-items="sort-more" hidden>
-            ${moreRows.map(([mode, label]) => choiceHtml(`sort:${mode}`, label, mode === currentSort)).join('')}
+            ${moreRows.map(([mode, label, icon]) => choiceHtml(`sort:${mode}`, label, mode === currentSort, icon)).join('')}
         </div>
-        ${choiceHtml('sort:reverse', 'Reverse', isReversed)}
-        ${disclosureHtml('date', 'Date Range', valueLabel(DATE_VALUE_LABELS, dateKind))}
+        ${choiceHtml('sort:reverse', 'Reverse', isReversed, 'reverse_order')}
+        ${disclosureHtml('date', 'Date Range', valueLabel(DATE_VALUE_LABELS, dateKind), 'date_range')}
         <div class="phone-sheet-group" data-phone-group-items="date" hidden>
-            ${choiceHtml(`date:${DATE_RANGE_KINDS.NONE}`, 'Any Date', dateKind === DATE_RANGE_KINDS.NONE)}
-            ${DATE_RANGE_PRESETS.map(([kind, label]) => choiceHtml(`date:${kind}`, label, kind === dateKind)).join('')}
+            ${choiceHtml(`date:${DATE_RANGE_KINDS.NONE}`, 'Any Date', dateKind === DATE_RANGE_KINDS.NONE, NO_ICON)}
+            ${DATE_RANGE_PRESETS.map(([kind, label]) => choiceHtml(`date:${kind}`, label, kind === dateKind, NO_ICON)).join('')}
         </div>
-        ${disclosureHtml('files', 'Notes with Files', (fileKind === FILE_FILTER_KINDS.NONE ? 'All Notes' : fileFilterMenuLabel(fileKind)))}
+        ${disclosureHtml('files', 'Notes with Files', (fileKind === FILE_FILTER_KINDS.NONE ? 'All Notes' : fileFilterMenuLabel(fileKind)), 'attachment')}
         <div class="phone-sheet-group" data-phone-group-items="files" hidden>
-            ${choiceHtml(`files:${FILE_FILTER_KINDS.NONE}`, 'All Notes', fileKind === FILE_FILTER_KINDS.NONE)}
-            ${FILE_FILTER_CHOICES.map(([kind, label]) => choiceHtml(`files:${kind}`, label, kind === fileKind)).join('')}
-            ${LINK_FILTER_CHOICES.map(([kind, label]) => choiceHtml(`files:${kind}`, label, kind === fileKind)).join('')}
+            ${choiceHtml(`files:${FILE_FILTER_KINDS.NONE}`, 'All Notes', fileKind === FILE_FILTER_KINDS.NONE, NO_ICON)}
+            ${FILE_FILTER_CHOICES.map(([kind, label]) => choiceHtml(`files:${kind}`, label, kind === fileKind, NO_ICON)).join('')}
+            ${LINK_FILTER_CHOICES.map(([kind, label]) => choiceHtml(`files:${kind}`, label, kind === fileKind, NO_ICON)).join('')}
         </div>
-        ${choiceHtml('untagged', 'Untagged Notes', CommandPalette.getIsUntaggedView())}`;
+        ${choiceHtml('untagged', 'Untagged Notes', CommandPalette.getIsUntaggedView(), 'tag')}`;
 }
 
 // Undo and Redo, as the desktop's right-click menu offers them (Cmd+Z, Shift+Cmd+Z): the saved
@@ -277,8 +287,8 @@ function viewOptionsHtml() {
 function historyHtml() {
     if (phoneState.screen !== SCREEN.NOTES || isVaultReadOnly()) return '';
     return `<div class="phone-sheet-buttons phone-sheet-history">
-            <button type="button" class="secondary-btn" data-phone-choice="undo">Undo</button>
-            <button type="button" class="secondary-btn" data-phone-choice="redo">Redo</button>
+            <button type="button" class="secondary-btn" data-phone-choice="undo">${iconHtml('undo')}Undo</button>
+            <button type="button" class="secondary-btn" data-phone-choice="redo">${iconHtml('redo')}Redo</button>
         </div>`;
 }
 
@@ -289,8 +299,8 @@ function sheetHtml() {
         ${noteActionsHtml()}
         ${viewOptionsHtml()}
         <div class="phone-sheet-buttons">
-            <button type="button" class="secondary-btn" data-phone-choice="lock">Lock</button>
-            <button type="button" class="secondary-btn" data-phone-choice="sign-out">Sign Out</button>
+            <button type="button" class="secondary-btn" data-phone-choice="lock">${iconHtml('lock')}Lock</button>
+            <button type="button" class="secondary-btn" data-phone-choice="sign-out">${iconHtml('log_out')}Sign Out</button>
         </div>`;
 }
 

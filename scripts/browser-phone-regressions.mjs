@@ -345,9 +345,19 @@ async function tapEditsCase(page) {
   assert.equal(await editedNoteId(page), null, 'a tap outside the notes leaves edit mode');
 }
 
+// Every command in ☰ has its icon beside it (2026-12-05: "a little bit easier than reading
+// everything"); a choice inside a group keeps the icon's room, so the words line up.
+async function assertSheetIcons(page) {
+  const missing = await page.$$eval('#phone-sheet .phone-sheet-row, #phone-sheet .phone-sheet-buttons button', rows => rows
+    .filter(row => row.closest('.phone-sheet-group') === null && row.querySelector('svg.phone-sheet-icon path') === null)
+    .map(row => row.textContent.trim()));
+  assert.deepEqual(missing, [], 'every command in ☰ has its icon');
+}
+
 async function sheetActions(page) {
   await page.tap('#phone-menu-button');
   await page.waitForSelector('#phone-sheet', {visible: true});
+  await assertSheetIcons(page);
   return page.$$eval('#phone-sheet [data-phone-note-action]', rows => rows.map(row => row.textContent.trim()));
 }
 

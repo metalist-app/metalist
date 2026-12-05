@@ -804,23 +804,24 @@ export function phoneNoteMenuRows(noteId) {
     }
     const outline = describeOutlinePosition(noteElement);
     const isWindowsOwnNote = isEditedWindowsOwnNote(noteId);
+    // With this menu's icons (context-menu-registry.js), drawn beside each row (2026-12-05).
     const rows = [
-        [!isWindowsOwnNote, 'add-sibling', 'Add Sibling Note'],
-        [true, 'add-child', 'Add Child Note'],
-        [true, 'copy', 'Copy Note'],
-        [ModeContext.clipboardMode === 'note', 'paste', 'Paste Sibling Note'],
-        [outline.canMoveToTop, 'move-top', 'Move to Top'],
-        [outline.canMoveUp, 'move-up', 'Move Up'],
-        [outline.canMoveDown, 'move-down', 'Move Down'],
-        [outline.canMoveToBottom, 'move-bottom', 'Move to Bottom'],
+        [!isWindowsOwnNote, 'add-sibling', 'Add Sibling Note', 'add_sibling'],
+        [true, 'add-child', 'Add Child Note', 'add_child'],
+        [true, 'copy', 'Copy Note', 'copy'],
+        [ModeContext.clipboardMode === 'note', 'paste', 'Paste Sibling Note', 'paste'],
+        [outline.canMoveToTop, 'move-top', 'Move to Top', 'arrow_top'],
+        [outline.canMoveUp, 'move-up', 'Move Up', 'arrow_up'],
+        [outline.canMoveDown, 'move-down', 'Move Down', 'arrow_down'],
+        [outline.canMoveToBottom, 'move-bottom', 'Move to Bottom', 'arrow_bottom'],
         // Added 2026-12-04 (the maintainer): the phone has no Cmd+arrows to indent with.
-        [outline.canIndent, 'indent', 'Indent'],
-        [outline.canOutdent, 'outdent', 'Outdent'],
-        [outline.hasChildren, 'fully-expand', 'Fully Expand'],
-        [outline.hasChildren, 'fully-collapse', 'Fully Collapse'],
-        [!isWindowsOwnNote, 'delete', 'Delete Note'],
+        [outline.canIndent, 'indent', 'Indent', 'indent'],
+        [outline.canOutdent, 'outdent', 'Outdent', 'outdent'],
+        [outline.hasChildren, 'fully-expand', 'Fully Expand', 'expand_all'],
+        [outline.hasChildren, 'fully-collapse', 'Fully Collapse', 'collapse_all'],
+        [!isWindowsOwnNote, 'delete', 'Delete Note', 'trash'],
     ];
-    return rows.filter(([isOffered]) => isOffered).map(([, action, label]) => ({ action, label }));
+    return rows.filter(([isOffered]) => isOffered).map(([, action, label, icon]) => ({ action, label, icon }));
 }
 
 function deleteNoteFromMenu(targetNoteId) {

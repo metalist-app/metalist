@@ -12817,6 +12817,32 @@ iframe.print-frame {
     color: var(--modal-text-muted);
 }
 
+/* A row's icon and words: the desktop menu's icons (2026-12-05), a little larger for a finger. */
+.phone-sheet-label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.phone-sheet-icon {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+    opacity: 0.72;
+}
+
+.phone-sheet-buttons button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
 .phone-sheet-row {
     display: flex;
     justify-content: space-between;
