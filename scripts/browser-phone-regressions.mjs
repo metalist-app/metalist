@@ -354,6 +354,16 @@ async function assertSheetIcons(page) {
   assert.deepEqual(missing, [], 'every command in ☰ has its icon');
 }
 
+// A row in ☰, opening its group first when it is in one (Move ›, Outline ›, Sort by ›).
+async function tapSheetRow(page, selector) {
+  const group = await page.$eval(`#phone-sheet ${selector}`, row => {
+    const holder = row.closest('.phone-sheet-group');
+    return holder !== null && holder.hidden ? holder.dataset.phoneGroupItems : null;
+  });
+  if (group !== null) await page.tap(`#phone-sheet [data-phone-group="${group}"]`);
+  await page.tap(`#phone-sheet ${selector}`);
+}
+
 async function sheetActions(page) {
   await page.tap('#phone-menu-button');
   await page.waitForSelector('#phone-sheet', {visible: true});
@@ -375,7 +385,7 @@ async function sheetNoteActionsCase(page) {
   assert.equal(await viewOptions(), 0, 'editing, ☰ offers no sort order, Reverse, Date Range, Notes with Files or Untagged Notes');
   assert.equal(await page.$$eval('#phone-sheet [data-phone-choice="lock"], #phone-sheet [data-phone-choice="sign-out"]', rows => rows.length), 2, 'editing, ☰ still offers Lock and Sign Out');
   assert.equal(await editedNoteId(page), idOf(noodle), 'opening ☰ keeps the note edited');
-  await page.tap('#phone-sheet [data-phone-note-action="add-child"]');
+  await tapSheetRow(page, '[data-phone-note-action="add-child"]');
   await waitQuiet(page);
   // The new child is drawn once its refresh has run.
   await page.waitForFunction(async () => {
@@ -408,13 +418,13 @@ async function undoRedoCase(page) {
   assert.equal(await shown(), true, 'the note to delete is shown');
   await tapNote(page, 'Phone undo target');
   await sheetActions(page);
-  await page.tap('#phone-sheet [data-phone-note-action="delete"]');
+  await tapSheetRow(page, '[data-phone-note-action="delete"]');
   await waitQuiet(page);
   await page.waitForFunction(() => ![...document.querySelectorAll('#notes-container .note > .note-content')].some(note => note.textContent.includes('Phone undo target')));
   for (const [choice, isShown] of [['undo', true], ['redo', false], ['undo', true]]) {
     await page.tap('#phone-menu-button');
     await page.waitForSelector('#phone-sheet', {visible: true});
-    await page.tap(`#phone-sheet [data-phone-choice="${choice}"]`);
+    await tapSheetRow(page, `[data-phone-choice="${choice}"]`);
     await waitQuiet(page);
     await page.waitForFunction(expected => [...document.querySelectorAll('#notes-container .note > .note-content')]
       .some(note => note.textContent.includes('Phone undo target')) === expected, {}, isShown);
@@ -455,7 +465,7 @@ async function indentFromSheetCase(page) {
     }
     assert.ok((await page.$$eval('#phone-sheet [data-phone-note-action]', rows => rows.map(row => row.textContent.trim()))).includes(label), `☰ offers ${label}`);
     await watchFocusAtTapEnd(page);
-    await page.tap(`#phone-sheet [data-phone-note-action="${action}"]`);
+    await tapSheetRow(page, `[data-phone-note-action="${action}"]`);
     await waitQuiet(page);
     await page.waitForFunction((wanted, under) => document.querySelector(wanted)?.dataset.parentId === under, {}, selector, parent);
     assert.equal(await editedNoteId(page), pair.id, `${label}: the note stays edited`);
@@ -628,7 +638,7 @@ async function movesWithKeyboardCase(page) {
     const was = await tops();
     await page.tap('#phone-menu-button');
     await page.waitForSelector('#phone-sheet', {visible: true});
-    await page.tap(`#phone-sheet [data-phone-note-action="${action}"]`);
+    await tapSheetRow(page, `[data-phone-note-action="${action}"]`);
     await waitQuiet(page);
     await settle(page);
     const now = await tops();
@@ -648,7 +658,7 @@ async function movesWithKeyboardCase(page) {
   const aboveAtIndent = (await tops())[pair.above];
   await page.tap('#phone-menu-button');
   await page.waitForSelector('#phone-sheet', {visible: true});
-  await page.tap('#phone-sheet [data-phone-note-action="indent"]');
+  await tapSheetRow(page, '[data-phone-note-action="indent"]');
   await waitQuiet(page);
   await settle(page);
   // Indent nests the note in the one above: its box takes that note's inner spacing, a few pixels
@@ -658,7 +668,7 @@ async function movesWithKeyboardCase(page) {
   assert.equal((await tops())[pair.above], aboveAtIndent, 'Indent: the note above stays where it was');
   await page.tap('#phone-menu-button');
   await page.waitForSelector('#phone-sheet', {visible: true});
-  await page.tap('#phone-sheet [data-phone-note-action="outdent"]');
+  await tapSheetRow(page, '[data-phone-note-action="outdent"]');
   await waitQuiet(page);
   await showKeyboard(page, 0);
   await page.keyboard.press('Escape');
@@ -709,13 +719,13 @@ async function sheetCase(page) {
   for (const label of ['Normal', 'Created', 'Reverse', 'Untagged Notes', 'Lock', 'Sign Out']) {
     assert(labels.some(text => text.startsWith(label)), `the sheet must offer ${label}`);
   }
-  await page.tap('#phone-sheet [data-phone-choice="sort:created"]');
+  await tapSheetRow(page, '[data-phone-choice="sort:created"]');
   await waitForSortMode(page, 'created');
   await waitQuiet(page);
   assert.equal((await box(page, '#phone-sheet')).shown, false, 'picking an option closes the sheet');
   await page.tap('#phone-menu-button');
   await page.waitForSelector('#phone-sheet', {visible: true});
-  await page.tap('#phone-sheet [data-phone-choice="sort:normal"]');
+  await tapSheetRow(page, '[data-phone-choice="sort:normal"]');
   await waitForSortMode(page, 'normal');
   await waitQuiet(page);
   await fileSizeRowCase(page);
@@ -727,7 +737,7 @@ async function fileSizeRowCase(page) {
     await page.tap('#phone-menu-button');
     await page.waitForSelector('#phone-sheet', {visible: true});
     const labels = await page.$$eval('#phone-sheet [data-phone-choice]', nodes => nodes.map(node => node.dataset.phoneChoice));
-    const texts = await page.$$eval('#phone-sheet [data-phone-group-items="sort-more"] [data-phone-choice]', nodes => nodes.map(node => node.textContent.trim()));
+    const texts = await page.$$eval('#phone-sheet [data-phone-group-items="sort"] [data-phone-choice]', nodes => nodes.map(node => node.textContent.trim()));
     await page.tap('#phone-sheet-backdrop');
     await page.waitForSelector('#phone-sheet', {hidden: true});
     return {hasFileSize: labels.includes('sort:file-size'), texts};
@@ -736,10 +746,10 @@ async function fileSizeRowCase(page) {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     await CommandPalette.setFileFilter(kind);
   }, kind);
-  assert.deepEqual(await offered(), {hasFileSize: false, texts: ['Updated', 'A–Z', 'Length']});
+  assert.deepEqual(await offered(), {hasFileSize: false, texts: ['Normal✓', 'Created', 'Updated', 'A–Z', 'Length', 'Reverse']});
   await setFilter('any');
   await waitQuiet(page);
-  assert.deepEqual(await offered(), {hasFileSize: true, texts: ['Updated', 'A–Z', 'Length', 'File size']});
+  assert.deepEqual(await offered(), {hasFileSize: true, texts: ['Normal✓', 'Created', 'Updated', 'A–Z', 'Length', 'File size', 'Reverse']});
   await setFilter('none');
   await waitQuiet(page);
 }
@@ -1380,7 +1390,7 @@ async function signOutCase(page) {
     await page.waitForSelector('#phone-sheet', {visible: true});
     // Logging out reloads the page.
     const reloaded = page.waitForNavigation({waitUntil: 'load'});
-    await page.tap(`#phone-sheet [data-phone-choice="${choice}"]`);
+    await tapSheetRow(page, `[data-phone-choice="${choice}"]`);
     const sent = await Promise.race([loggedOut, new Promise(resolve => setTimeout(() => resolve(false), 5000))]);
     assert.equal(sent, true, `${choice} must log out`);
     await reloaded;

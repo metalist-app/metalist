@@ -797,6 +797,9 @@ function runOutlineMove(commandName, targetNoteId, moveFn) {
 
 // The note actions the phone's ☰ keeps from this menu, with this menu's words, offered when this
 // menu offers them (docs/design/phone-same-app.md §2), and run as this menu runs them.
+// The group of a row that is not in one: it shows on its own.
+export const NO_GROUP = '';
+
 export function phoneNoteMenuRows(noteId) {
     const noteElement = findNoteElement(noteId);
     if (!(noteElement instanceof HTMLElement)) {
@@ -804,24 +807,26 @@ export function phoneNoteMenuRows(noteId) {
     }
     const outline = describeOutlinePosition(noteElement);
     const isWindowsOwnNote = isEditedWindowsOwnNote(noteId);
-    // With this menu's icons (context-menu-registry.js), drawn beside each row (2026-12-05).
+    // With this menu's icons (context-menu-registry.js), drawn beside each row, and in this menu's
+    // order and groups: Add, Move and Outline (2026-12-05, the maintainer: "hierarchical the way
+    // they are on the desktop"). NO_GROUP: a row of its own.
     const rows = [
-        [!isWindowsOwnNote, 'add-sibling', 'Add Sibling Note', 'add_sibling'],
-        [true, 'add-child', 'Add Child Note', 'add_child'],
-        [true, 'copy', 'Copy Note', 'copy'],
-        [ModeContext.clipboardMode === 'note', 'paste', 'Paste Sibling Note', 'paste'],
-        [outline.canMoveToTop, 'move-top', 'Move to Top', 'arrow_top'],
-        [outline.canMoveUp, 'move-up', 'Move Up', 'arrow_up'],
-        [outline.canMoveDown, 'move-down', 'Move Down', 'arrow_down'],
-        [outline.canMoveToBottom, 'move-bottom', 'Move to Bottom', 'arrow_bottom'],
+        [true, 'copy', 'Copy Note', 'copy', NO_GROUP],
+        [ModeContext.clipboardMode === 'note', 'paste', 'Paste Sibling Note', 'paste', NO_GROUP],
+        [!isWindowsOwnNote, 'add-sibling', 'Add Sibling Note', 'add_sibling', 'add'],
+        [true, 'add-child', 'Add Child Note', 'add_child', 'add'],
+        [outline.canMoveToTop, 'move-top', 'Move to Top', 'arrow_top', 'move'],
+        [outline.canMoveUp, 'move-up', 'Move Up', 'arrow_up', 'move'],
+        [outline.canMoveDown, 'move-down', 'Move Down', 'arrow_down', 'move'],
+        [outline.canMoveToBottom, 'move-bottom', 'Move to Bottom', 'arrow_bottom', 'move'],
+        [outline.hasChildren, 'fully-expand', 'Fully Expand', 'expand_all', 'outline'],
+        [outline.hasChildren, 'fully-collapse', 'Fully Collapse', 'collapse_all', 'outline'],
         // Added 2026-12-04 (the maintainer): the phone has no Cmd+arrows to indent with.
-        [outline.canIndent, 'indent', 'Indent', 'indent'],
-        [outline.canOutdent, 'outdent', 'Outdent', 'outdent'],
-        [outline.hasChildren, 'fully-expand', 'Fully Expand', 'expand_all'],
-        [outline.hasChildren, 'fully-collapse', 'Fully Collapse', 'collapse_all'],
-        [!isWindowsOwnNote, 'delete', 'Delete Note', 'trash'],
+        [outline.canIndent, 'indent', 'Indent', 'indent', 'outline'],
+        [outline.canOutdent, 'outdent', 'Outdent', 'outdent', 'outline'],
+        [!isWindowsOwnNote, 'delete', 'Delete Note', 'trash', NO_GROUP],
     ];
-    return rows.filter(([isOffered]) => isOffered).map(([, action, label, icon]) => ({ action, label, icon }));
+    return rows.filter(([isOffered]) => isOffered).map(([, action, label, icon, group]) => ({ action, label, icon, group }));
 }
 
 function deleteNoteFromMenu(targetNoteId) {

@@ -29,7 +29,7 @@ import { hideSearchContextsOverlay } from '../mode-manager/services/search-conte
 import { PHONE_MEDIA_QUERY } from '../phone-screen.js';
 import { declarePhoneLayout } from '../session-auth.js';
 import { VAULT_ACCESS_CHANGED_EVENT, isVaultReadOnly } from '../deployment-profile.js';
-import { phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/context-menu-events.js';
+import { NO_GROUP, phoneNoteMenuRows, runNoteMenuAction } from '../mode-manager/events/context-menu-events.js';
 
 // The phone (docs/ui/phone.md; docs/design/phone-same-app.md): on a phone the body gets
 // .phone-layout and the page is the desktop app on a smaller screen. A tap edits a note as a click
@@ -236,15 +236,40 @@ function disclosureHtml(group, label, value, icon) {
         + `<span class="phone-sheet-label">${iconHtml(icon)}${escapeHtml(label)}</span><span class="phone-sheet-value">${escapeHtml(value)} ›</span></button>`;
 }
 
-// The note being edited: the desktop note menu's actions that the phone keeps (context-menu-events.js).
+// The note being edited: the desktop note menu's actions that the phone keeps (context-menu-events.js),
+// in its groups: a group opens in place with ›, as Date Range does; a group of one is a row of its own.
+const NOTE_ACTION_GROUPS = Object.freeze({ add: ['Add', 'add_sibling'], move: ['Move', 'arrow_up'], outline: ['Outline', 'outline'] });
+
+function noteActionRowHtml({ action, label, icon }) {
+    return `<button type="button" class="phone-sheet-row" data-phone-note-action="${escapeHtml(action)}"><span class="phone-sheet-label">${iconHtml(icon)}${escapeHtml(label)}</span></button>`;
+}
+
+function noteActionGroupHtml(group, rows) {
+    if (rows.length === 1) return noteActionRowHtml(rows[0]);
+    if (!Object.hasOwn(NOTE_ACTION_GROUPS, group)) throw new Error(`Unknown note action group: ${group}`);
+    const [label, icon] = NOTE_ACTION_GROUPS[group];
+    return `${disclosureHtml(`note-${group}`, label, '', icon)}`
+        + `<div class="phone-sheet-group" data-phone-group-items="note-${group}" hidden>${rows.map(noteActionRowHtml).join('')}</div>`;
+}
+
 function noteActionsHtml() {
     if (!ModeContext.isEditing) return '';
-    const rows = phoneNoteMenuRows(ModeContext.currentNoteId).map(({ action, label, icon }) =>
-        `<button type="button" class="phone-sheet-row" data-phone-note-action="${escapeHtml(action)}"><span class="phone-sheet-label">${iconHtml(icon)}${escapeHtml(label)}</span></button>`);
+    const parts = [];
+    for (const row of phoneNoteMenuRows(ModeContext.currentNoteId)) {
+        const last = parts[parts.length - 1];
+        if (row.group !== NO_GROUP && last !== undefined && last.group === row.group) {
+            last.rows.push(row);
+        } else {
+            parts.push({ group: row.group, rows: [row] });
+        }
+    }
+    const html = parts.map(({ group, rows }) => (group === NO_GROUP ? noteActionRowHtml(rows[0]) : noteActionGroupHtml(group, rows)));
     // A photo attaches as a file does on the desktop: the phone's picker offers the camera or the
-    // photo library (§3, step 7).
-    rows.push(`<button type="button" class="phone-sheet-row" data-phone-attach><span class="phone-sheet-label">${iconHtml('attachment')}Attach File…</span></button>`);
-    return `<div class="phone-sheet-note-actions">${rows.join('')}</div>`;
+    // photo library (§3, step 7). Before Delete Note, which stays last.
+    const attach = `<button type="button" class="phone-sheet-row" data-phone-attach><span class="phone-sheet-label">${iconHtml('attachment')}Attach File…</span></button>`;
+    const deleteAt = parts.findIndex(({ rows }) => rows[0].action === 'delete');
+    html.splice(deleteAt === -1 ? html.length : deleteAt, 0, attach);
+    return `<div class="phone-sheet-note-actions">${html.join('')}</div>`;
 }
 
 // The view's options: sort order, Reverse, Date Range, Notes with Files, Untagged Notes. Only
@@ -258,15 +283,17 @@ function viewOptionsHtml() {
     const fileKind = CommandPalette.getFileFilterKind();
     const hasFiles = fileKind !== FILE_FILTER_KINDS.NONE && !isLinkFilterKind(fileKind);
     const moreRows = hasFiles ? [...MORE_SORT_ROWS, FILE_SIZE_SORT_ROW] : MORE_SORT_ROWS;
-    const moreLabels = moreRows.map(([, label]) => label).join(' · ');
+    const sortRows = [...SORT_ROWS, ...moreRows];
+    // Named even when File size is not offered (its filter turned off after it was chosen).
+    const named = [...SORT_ROWS, ...MORE_SORT_ROWS, FILE_SIZE_SORT_ROW].find(([mode]) => mode === currentSort);
+    if (named === undefined) throw new Error(`No name for the sort order ${currentSort}`);
+    const currentSortLabel = named[1];
     return `
-        <p class="phone-sheet-heading">Sort order</p>
-        ${SORT_ROWS.map(([mode, label, icon]) => choiceHtml(`sort:${mode}`, label, mode === currentSort, icon)).join('')}
-        ${disclosureHtml('sort-more', moreLabels, '', 'sort')}
-        <div class="phone-sheet-group" data-phone-group-items="sort-more" hidden>
-            ${moreRows.map(([mode, label, icon]) => choiceHtml(`sort:${mode}`, label, mode === currentSort, icon)).join('')}
+        ${disclosureHtml('sort', 'Sort by', `${currentSortLabel}${isReversed ? ', reversed' : ''}`, 'sort')}
+        <div class="phone-sheet-group" data-phone-group-items="sort" hidden>
+            ${sortRows.map(([mode, label, icon]) => choiceHtml(`sort:${mode}`, label, mode === currentSort, icon)).join('')}
+            ${choiceHtml('sort:reverse', 'Reverse', isReversed, 'reverse_order')}
         </div>
-        ${choiceHtml('sort:reverse', 'Reverse', isReversed, 'reverse_order')}
         ${disclosureHtml('date', 'Date Range', valueLabel(DATE_VALUE_LABELS, dateKind), 'date_range')}
         <div class="phone-sheet-group" data-phone-group-items="date" hidden>
             ${choiceHtml(`date:${DATE_RANGE_KINDS.NONE}`, 'Any Date', dateKind === DATE_RANGE_KINDS.NONE, NO_ICON)}
