@@ -229,14 +229,22 @@ async function restartServer() {
 }
 let browser;
 const browserDiagnostics = [];  // shockharness: ignore[STATE001] reason="single-threaded Node: the page event callbacks and the run share one event loop"
+// Classic scrollbars in Firefox: 0 is Firefox's own value for them (ui.useOverlayScrollbars).
+const FIREFOX_CLASSIC_SCROLLBARS = Object.freeze({'ui.useOverlayScrollbars': 0, 'widget.gtk.overlay-scrollbars.enabled': false});
+
 try {
   assert(await waitUntilServerReady(), 'Server did not become ready');
   const browserName = process.env.BROWSER_TEST_BROWSER;
   assert(['chrome', 'firefox'].includes(browserName), 'BROWSER_TEST_BROWSER must be chrome or firefox');
   const browserDriver = process.env.BROWSER_TEST_DRIVER_MODULE
     ? (await import(process.env.BROWSER_TEST_DRIVER_MODULE)).default : puppeteer;
+  // Firefox draws classic scrollbars, a strip of their own, on every machine. On Linux it follows
+  // the desktop's GTK setting, and GitHub's runner moved to overlay scrollbars with Firefox 161
+  // (2026-12-05): right-edge found no strip, and file-size-sort's right-click at the window's edge
+  // met the scrollbar. The suites that need overlay scrollbars make them (right-edge's own style).
   browser = await browserDriver.launch({headless:true, browser:browserName,
-    executablePath:installedBrowserExecutable(browserName, process.env), timeout:BROWSER_LAUNCH_TIMEOUT_MS});
+    executablePath:installedBrowserExecutable(browserName, process.env), timeout:BROWSER_LAUNCH_TIMEOUT_MS,
+    extraPrefsFirefox:FIREFOX_CLASSIC_SCROLLBARS});
   const page = await browser.newPage();
   await installRequestMonitor(page);
   page.on('console', message => browserDiagnostics.push(`${new Date().toISOString()} ${message.type()} ${message.text()}`));
