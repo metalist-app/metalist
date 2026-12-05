@@ -97,6 +97,20 @@ export function isBrowserResizeObserverNote(event) {
   return (event.error === null || event.error === undefined) && RESIZE_OBSERVER_LOOP_NOTES.has(event.message);
 }
 
+// An error in a script that is not the page's own reaches the page muted: the words "Script
+// error." and nothing else (no error, file or line; the HTML standard's muted errors). Safari's
+// Share button runs Safari's script in the page for the share sheet's title and icon, and an error
+// there showed as fatal on an iPhone (2026-12-04). MetaList's scripts all come from its own origin
+// (the script policy allows nothing else, app/security/http_headers.py), and a browser never mutes
+// those, so a muted error is never MetaList's.
+const MUTED_ERROR_MESSAGE = 'Script error.';
+const NO_POSITION = 0;
+
+export function isMutedForeignScriptError(event) {
+  return (event.error === null || event.error === undefined) && event.message === MUTED_ERROR_MESSAGE
+    && event.filename === '' && event.lineno === NO_POSITION && event.colno === NO_POSITION;
+}
+
 // A request the server refused while the page waits to reload after restoring the open vault:
 // the restore ended the session, so every request is refused until the dialog is closed, and
 // the checks a tab runs when shown again (backup, trim, password audit, reminders) each showed
@@ -269,6 +283,10 @@ export function installGlobalErrorOverlay(showWarning) {
 
   window.addEventListener('error', (event) => {
     if (isBrowserResizeObserverNote(event)) return;
+    if (isMutedForeignScriptError(event)) {
+      console.info('[ErrorOverlay] An error in a script not the page\'s own (the browser\'s, or an extension\'s)');
+      return;
+    }
     let msg = null;
     if (event && event.error && typeof event.error.message === 'string') {
       msg = event.error.message;

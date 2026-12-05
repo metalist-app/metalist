@@ -917,6 +917,14 @@ async function chatTouchCase(page) {
   await waitForScreen(page, 'notes');
 }
 
+// Safari's Share button runs Safari's own script in the page, and an error there reaches the page
+// muted ("Script error.", nothing else): it showed the red fatal bar on an iPhone (2026-12-04).
+async function shareSheetErrorCase(page) {
+  await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', {message: 'Script error.', filename: '', lineno: 0, colno: 0, error: null})));
+  await settle(page);
+  assert.equal(await page.$('#fatal-error-overlay'), null, 'an error in a script not the page\'s own shows no fatal error');
+}
+
 // Reduce Motion: every switch is instant. The phone always opens on the notes.
 async function reduceMotionAndStartCase(page) {
   await page.emulateMediaFeatures([{name: 'prefers-reduced-motion', value: 'reduce'}]);
@@ -1125,7 +1133,7 @@ export async function checkPhone(browser, page, origin) {
       ['☰ acts on the note', sheetNoteActionsCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
-      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['touches in the chat', chatTouchCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
+      ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['touches in the chat', chatTouchCase], ['an error in the share sheet', shareSheetErrorCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],
       ['no long-press menu', noMenuCase],
       // Last: it reloads the page.
       ['lock and sign out', signOutCase],

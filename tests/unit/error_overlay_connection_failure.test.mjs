@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
     isBrowserResizeObserverNote,
+    isMutedForeignScriptError,
     rejectedInputWarning,
     shouldSuppressFatalOverlay,
 } from '../../app/static/js/modules/error-overlay.js';
@@ -93,4 +94,22 @@ test('a real error that mentions ResizeObserver still reaches the fatal error ov
     const thrown = new Error('ResizeObserver loop completed with undelivered notifications.');
     assert.equal(isBrowserResizeObserverNote({ message: thrown.message, error: thrown }), false);
     assert.equal(isBrowserResizeObserverNote({ message: 'Script error.', error: null }), false);
+});
+
+
+// Safari's Share button runs Safari's own script in the page (the share sheet's title and icon),
+// and an error there reaches the page muted: "Script error.", no error, no file, no line. It showed
+// as a fatal error on an iPhone (2026-12-04). MetaList's own scripts are all from its origin (the
+// script policy allows nothing else), and a browser never mutes those.
+test('a muted error from a script not the page\'s own is not a fatal error', () => {
+    assert.equal(isMutedForeignScriptError({ message: 'Script error.', error: null, filename: '', lineno: 0, colno: 0 }), true);
+    assert.equal(isMutedForeignScriptError({ message: 'Script error.', error: undefined, filename: '', lineno: 0, colno: 0 }), true);
+});
+
+
+test('an error MetaList can see still reaches the fatal error overlay', () => {
+    const thrown = new Error('Script error.');
+    assert.equal(isMutedForeignScriptError({ message: thrown.message, error: thrown, filename: '', lineno: 0, colno: 0 }), false);
+    assert.equal(isMutedForeignScriptError({ message: 'Script error.', error: null, filename: 'https://example.local/static/js/main.js', lineno: 3, colno: 7 }), false);
+    assert.equal(isMutedForeignScriptError({ message: 'Uncaught TypeError: x is undefined', error: null, filename: '', lineno: 0, colno: 0 }), false);
 });
