@@ -42,6 +42,11 @@ function initializeIdentityIn(storage) {
     sessionIdentity.tabId = tabId;
 }
 
+// Whether this page has its tab identity yet: the login page's own errors come before it.
+export function hasSessionIdentity() {
+    return sessionIdentity.tabId !== null;
+}
+
 export function getRequiredTabId() {
     if (sessionIdentity.tabId === null) {
         throw new Error('Browser session identity has not been initialized');

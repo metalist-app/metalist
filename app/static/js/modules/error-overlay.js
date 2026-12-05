@@ -6,6 +6,7 @@ import { isLoginOverPage, isPageFoundSignedOut } from './excalidraw/excalidraw-e
 import { CONFIG } from './config.js';
 import { HTTP_STATUS } from './http-status.js';
 import { settleResult } from './async-result.js';
+import { getRequiredTabId, hasSessionIdentity } from './session-auth.js';
 
 // The red overlay is drawn above every dialog (.modal, 15000), floating card (20000) and the
 // login cover (21000): under a dialog, an error there looked like a click doing nothing
@@ -279,6 +280,33 @@ export function showFatalError(message, details, className) {
   }
 }
 
+// Whether the server still counts this page signed in. Asked before a refused request is shown as
+// fatal: a page signed out (the server restarted, the session ended) has every request refused,
+// whatever code made it (the AI chat's own requests do not tell the sign-in code), and the status
+// check brings the login screen. Only a refusal while signed in is shown (2026-12-04, an iPhone:
+// "Authentication required" and "Reminder request failed: 401" over the login screen).
+async function isPageSignedIn() {
+  const response = await fetch(CONFIG.API.AUTH.STATUS, {
+    headers: { 'X-Metalist-Tab-Id': getRequiredTabId() },
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new HttpRequestError(`Sign-in check failed: ${response.status}`);
+  const status = await response.json();
+  if (typeof status.authenticated !== 'boolean') throw new Error('The sign-in check answered without authenticated');
+  return status.authenticated;
+}
+
+// Signed in (or the check failed), the refusal is thrown again as an uncaught error: shown red by
+// the error listener, and reported as any page error is.
+async function throwRefusalUnlessSignedOut(refusal) {
+  const asked = await settleResult(isPageSignedIn);
+  if (asked.ok && !asked.value) {
+    console.info('[ErrorOverlay] A request refused because this page is signed out; the login screen follows', refusal);
+    return;
+  }
+  window.setTimeout(() => { throw refusal; });
+}
+
 // The error's class for a report: its name if it is an Error, else nothing.
 function errorClassName(error) {
   return error instanceof Error ? error.name : '';
@@ -347,6 +375,11 @@ export function installGlobalErrorOverlay(showWarning) {
       msg = 'Unhandled promise rejection';
     }
     const stack = reason && reason.stack ? reason.stack : '';
+    if (reason instanceof HttpRequestError && hasSessionIdentity()) {
+      event.preventDefault();
+      void throwRefusalUnlessSignedOut(reason);
+      return;
+    }
     showFatalError(msg, stack, errorClassName(reason));
   });
 }

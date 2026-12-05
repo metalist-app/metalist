@@ -326,6 +326,16 @@ function askRemindersUnawaited(page) {
   });
 }
 
+// The same for a request that does not tell the sign-in code it was refused (the AI chat's own
+// requests, polled every 2 s on a phone): first after a restart, it must not show a red error
+// either (2026-12-04, the iPhone again after the reminder fix).
+function askAiChatUnawaited(page) {
+  return page.evaluate(async () => {
+    const {loadAiChatLive} = await import('/static/js/modules/ai-chat/ai-chat-api.js');
+    void loadAiChatLive();
+  });
+}
+
 function fatalErrorShows(page) {
   return page.evaluate(() => document.getElementById('fatal-error-overlay') !== null);
 }
@@ -335,7 +345,7 @@ async function restartWithoutPassword(page, ids, restartServer) {
   await editNote(page, ids.shopping, ' jam');
   const before = await attention(page);
   await restartServer();
-  await askRemindersUnawaited(page);
+  await askAiChatUnawaited(page);
   await waitUntilSent(page);
   assert.equal(await fatalErrorShows(page), false, 'restart: a request refused before the page noticed shows no red error');
   assert.equal(new URL(page.url()).pathname, '/', 'restart: the page stays');
