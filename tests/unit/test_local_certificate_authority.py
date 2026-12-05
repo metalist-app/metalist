@@ -184,3 +184,31 @@ def test_the_root_download_has_nothing_where_metalist_uses_no_certificate_of_its
     ensure_default_tls_pair(environ={"METALIST_LAN_IP": HOME_ADDRESS})
 
     assert default_root_certificate_der(environ=environ) is None
+
+
+# A certificate's name (its common name) holds at most 64 characters (RFC 5280, ub-common-name).
+# A computer with a long name (GitHub's macOS runners: 70 characters and more) made a first start
+# fail before it served anything (2026-12-05). The names a browser checks are the certificate's
+# alternative names, which keep the full .local name; the common name is a label, cut to fit.
+# 59 characters: as long as a real name gets (one DNS label holds at most 63).
+LONG_COMPUTER_NAME = "Mac-" + "a1b2c3d4e5f6" * 4 + "-runner"
+COMMON_NAME_MOST_CHARACTERS = 64
+
+
+def _common_name(certificate: x509.Certificate) -> str:
+    return certificate.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)[0].value
+
+
+def test_a_computer_with_a_long_name_gets_a_root_and_a_vault_certificate(certs, monkeypatch) -> None:
+    long_local_name = f"{LONG_COMPUTER_NAME.lower()}.local"
+    monkeypatch.setattr(server_runtime, "own_host_names", lambda: frozenset({LONG_COMPUTER_NAME, long_local_name}))
+    monkeypatch.setattr(server_runtime, "multicast_dns_name", lambda: f"{LONG_COMPUTER_NAME}.local")
+
+    ensure_default_tls_pair(environ={"METALIST_LAN_IP": HOME_ADDRESS})
+
+    root = _certificate(certs / authority.ROOT_CERT_FILE_NAME)
+    server = _certificate(certs / "metalist-cert.pem")
+    assert len(_common_name(root)) <= COMMON_NAME_MOST_CHARACTERS
+    assert _common_name(root).startswith("MetaList on Mac-")
+    assert len(_common_name(server)) <= COMMON_NAME_MOST_CHARACTERS
+    _handshake(folder=certs, server_hostname=long_local_name)

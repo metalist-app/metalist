@@ -37,6 +37,9 @@ _CLOCK_SKEW = timedelta(minutes=1)
 # The root signs server certificates only, never another authority.
 _ROOT_PATH_LENGTH = 0
 _ORGANIZATION = "MetaList"
+# A certificate's common name holds at most this many characters (RFC 5280, ub-common-name). It is
+# a label: browsers check the alternative names, which keep the full .local name.
+_COMMON_NAME_MOST_CHARACTERS = 64
 _LOCALHOST = "localhost"
 # Multicast DNS (RFC 6762): a name under it is answered on the local network only.
 _LOCAL_DOMAIN = "local"
@@ -157,6 +160,12 @@ def _is_issued_by(certificate: x509.Certificate, root: x509.Certificate) -> bool
     return authority_key.key_identifier == x509.SubjectKeyIdentifier.from_public_key(root.public_key()).digest
 
 
+def _common_name(label: str) -> x509.NameAttribute:
+    """A certificate's name, cut to fit (2026-12-05: a computer with a long name, as GitHub's macOS
+    runners have, made the first start fail)."""
+    return x509.NameAttribute(NameOID.COMMON_NAME, label[:_COMMON_NAME_MOST_CHARACTERS])
+
+
 def make_root(*, computer_name: str, now: datetime) -> IssuedPair:
     """A new root, named for the computer so a phone's settings say whose it is."""
     if computer_name.strip() == "":
@@ -164,7 +173,7 @@ def make_root(*, computer_name: str, now: datetime) -> IssuedPair:
     private_key = rsa.generate_private_key(public_exponent=_RSA_PUBLIC_EXPONENT, key_size=_RSA_KEY_SIZE_BITS)
     name = x509.Name([
         x509.NameAttribute(NameOID.ORGANIZATION_NAME, _ORGANIZATION),
-        x509.NameAttribute(NameOID.COMMON_NAME, f"MetaList on {computer_name}"),
+        _common_name(f"MetaList on {computer_name}"),
     ])
     not_valid_before = now - _CLOCK_SKEW
     permitted: list[x509.GeneralName] = [x509.DNSName(_LOCALHOST), x509.DNSName(_LOCAL_DOMAIN)]
@@ -205,7 +214,7 @@ def make_server_certificate(*, root: IssuedPair, names: frozenset[x509.GeneralNa
     not_valid_after = min(not_valid_before + timedelta(days=SERVER_VALID_DAYS), root.certificate.not_valid_after_utc)
     certificate = (
         x509.CertificateBuilder()
-        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, local_names[0])]))
+        .subject_name(x509.Name([_common_name(local_names[0])]))
         .issuer_name(root.certificate.subject)
         .public_key(private_key.public_key())
         .serial_number(x509.random_serial_number())
