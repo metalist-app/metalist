@@ -259,18 +259,42 @@ function idOf(selector) {
 
 // Step 1 (phone-same-app.md §2, cases agreed 2026-11-28): a tap edits the note, with its tags
 // showing, and nothing moves; a tap on another note switches to it; a tap outside the notes leaves.
+// iPhone Safari shows the keyboard only when focus moves to something typed in during the tap
+// itself; a note opens for editing after the server answers, so the tapped note took focus too late
+// and no keyboard came (the maintainer's iPhone, 2026-12-04). Watches where focus is when the tap's
+// last event (its click) has gone through the page, then where it is once the note is open.
+async function watchFocusAtTapEnd(page) {
+  await page.evaluate(() => {
+    window.__focusAtTapEnd = 'not tapped';
+    window.addEventListener('click', () => {
+      const focused = document.activeElement;
+      window.__focusAtTapEnd = focused.matches('input, textarea, [contenteditable="true"]') ? 'typed in' : focused.tagName;
+    }, {once: true});
+  });
+}
+
+async function assertKeyboardCame(page, selector, label) {
+  assert.equal(await page.evaluate(() => window.__focusAtTapEnd), 'typed in', `${label}: focus is in something typed in before the tap ends, so an iPhone shows the keyboard`);
+  assert.equal(await page.evaluate(wanted => document.activeElement === document.querySelector(wanted), `${selector} > .note-content`), true,
+    `${label}: once open, the note has the focus`);
+}
+
 async function tapEditsCase(page) {
   await search(page, 'phonetest');
   const noodle = await noteSelector(page, 'Phone noodle machine');
   const before = (await box(page, noodle)).top;
+  await watchFocusAtTapEnd(page);
   await tapNote(page, 'Phone noodle machine');
   assert.equal(await editedNoteId(page), idOf(noodle), 'a tap edits the note');
+  await assertKeyboardCame(page, noodle, 'a tap');
   assert.equal((await box(page, noodle)).top, before, 'the tapped note stays where it was');
   const tags = await page.$eval(`${noodle} .note-tag-bar-input`, input => input.value);
   assert.equal(tags.trim(), 'phonetest kitchen', "the note's tags show while it is edited");
   const ramen = await noteSelector(page, 'Phone ramen experiments');
+  await watchFocusAtTapEnd(page);
   await tapNote(page, 'Phone ramen experiments');
   assert.equal(await editedNoteId(page), idOf(ramen), 'a tap on another note edits that one');
+  await assertKeyboardCame(page, ramen, 'a tap on another note');
   const viewport = page.viewport();
   const bar = await box(page, '#phone-bar');
   await page.touchscreen.tap(viewport.width / 2, bar.top - OUTSIDE_TAP_ABOVE_BAR_PX);

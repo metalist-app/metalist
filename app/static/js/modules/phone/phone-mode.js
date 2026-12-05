@@ -114,6 +114,36 @@ function closeSearchContextsOnTapElsewhere(event) {
 
 // --- Tapping notes ---------------------------------------------------------------------
 
+// iPhone Safari shows the keyboard only when focus moves to something typed in during the tap
+// itself. A tapped note opens for editing after the server answers (selection-actions.js), so it
+// took focus too late and no keyboard came (the maintainer's iPhone, 2026-12-04). A tap that opens
+// a note focuses this hidden field at once, under the finger, so the keyboard comes up; the note
+// takes the focus from it once it is editable, and the keyboard stays. Keys typed meanwhile are kept
+// for the note (type-ahead-service.js). If no note took it by the end of the tap's command (a tap
+// that opened nothing), the field lets go and the keyboard goes.
+const KEYBOARD_HOLDER_ID = 'phone-keyboard-holder';
+// Taps on these do something of their own and open no note.
+const TAP_OPENS_NOTHING = 'a[href], button, input, textarea, select, label, .note-collapse-toggle';
+
+function holdKeyboardForTappedNote(event) {
+    if (!isPhone() || phoneState.screen !== SCREEN.NOTES || !(event.target instanceof Element)) return;
+    if (ModeContext.modalStack.length > 0 || !ModeContext.isConnected || isVaultReadOnly()) return;
+    const content = event.target.closest('#notes-container .note > .note-content');
+    if (content === null || content.closest('.note').classList.contains('editing')) return;
+    if (event.target.closest(TAP_OPENS_NOTHING) !== null) return;
+    const holder = requireElement(KEYBOARD_HOLDER_ID);
+    holder.style.left = `${event.clientX}px`;
+    holder.style.top = `${event.clientY}px`;
+    holder.focus({ preventScroll: true });
+    // After this tap's own handlers: the command its press started is still running then.
+    window.setTimeout(() => { void letKeyboardGoIfUnused(holder); }, 0);
+}
+
+async function letKeyboardGoIfUnused(holder) {
+    await CommandGate.whenFree();
+    if (document.activeElement === holder) holder.blur();
+}
+
 // No long-press menu on the phone: ☰ is the menu (phone-same-app.md §2).
 function onContextMenu(event) {
     if (!isPhone()) {
@@ -553,7 +583,9 @@ function installPhoneElements() {
             <button type="button" id="phone-ai-button" class="phone-bar-button phone-bar-screen" aria-label="AI Chat">${CHAT_ICON}</button>
         </nav>
         <div id="phone-sheet-backdrop" class="phone-sheet-backdrop" hidden></div>
-        <div id="phone-sheet" class="phone-sheet" role="menu" aria-label="View" hidden></div>`);
+        <div id="phone-sheet" class="phone-sheet" role="menu" aria-label="View" hidden></div>
+        <textarea id="${KEYBOARD_HOLDER_ID}" class="phone-keyboard-holder" tabindex="-1" aria-hidden="true"
+            autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>`);
     requireElement('phone-menu-button').addEventListener('click', openSheet);
     requireElement('phone-add-button').addEventListener('click', () => { void addNote(); });
     // A read-only vault takes no new note: ＋ stays in its place, dimmed (read-only-vault.js).
@@ -585,6 +617,8 @@ function installPhoneElements() {
     requireElement('phone-sheet').addEventListener('click', onSheetTap);
 
     window.addEventListener('contextmenu', onContextMenu, { capture: true });
+    // On the tap's click, its last event: the press's own default action moves focus to the page.
+    document.addEventListener('click', holdKeyboardForTappedNote, { capture: true });
     document.addEventListener('click', selectTappedTerm);
     document.addEventListener('pointerdown', closeSearchContextsOnTapElsewhere, { capture: true });
     phoneState.isInstalled = true;

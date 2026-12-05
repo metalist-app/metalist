@@ -12773,7 +12773,8 @@ iframe.print-frame {
    --------------------------------------------------------------------------------------- */
 .phone-bar,
 .phone-sheet,
-.phone-sheet-backdrop {
+.phone-sheet-backdrop,
+.phone-keyboard-holder {
     display: none;
 }
 
@@ -13007,6 +13008,24 @@ iframe.print-frame {
            would keep the children's box full width, shifted left, ending short on the right. */
         flex-basis: calc(100% - var(--phone-children-inset));
         width: calc(100% - var(--phone-children-inset));
+    }
+
+    /* Holds the keyboard while a tapped note opens (phone-mode.js, holdKeyboardForTappedNote):
+       unseen and untouchable, at the finger so focusing it scrolls nothing, 16px so Safari does not
+       zoom in on it. */
+    .phone-keyboard-holder {
+        position: fixed;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        border: 0;
+        margin: 0;
+        opacity: 0;
+        pointer-events: none;
+        resize: none;
+        font-size: 16px;
+        caret-color: transparent;
+        display: block;
     }
 
     /* A pinch on the notes changes the step (phone-mode.js), so it is not the browser's zoom; zoomed
