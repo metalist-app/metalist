@@ -420,6 +420,41 @@ async function undoRedoCase(page) {
   await waitForScreen(page, 'notes');
 }
 
+// With a note edited, ☰ puts the keyboard away so the whole menu shows, and offers Indent and
+// Outdent (the phone has no Cmd+arrows); picking one moves the note, keeps it edited and brings
+// the keyboard back (2026-12-04, the maintainer: the keyboard covered the menu, and indenting
+// needed it).
+async function indentFromSheetCase(page) {
+  await search(page, 'phonetest');
+  const pair = await page.evaluate(() => {
+    const note = [...document.querySelectorAll('#notes-container > .note')].find(element => element.previousElementSibling?.matches('.note'));
+    return {id: note.dataset.noteId, text: note.querySelector(':scope > .note-content').textContent.trim(), above: note.previousElementSibling.dataset.noteId};
+  });
+  const selector = `.note[data-note-id="${pair.id}"]`;
+  await tapNote(page, pair.text);
+  assert.equal(await editedNoteId(page), pair.id, 'the tapped note is edited');
+  await page.tap('#phone-menu-button');
+  await page.waitForSelector('#phone-sheet', {visible: true});
+  assert.equal(await page.evaluate(() => document.activeElement.closest('#notes-container') === null), true, '☰ puts the keyboard away');
+  assert.equal(await editedNoteId(page), pair.id, 'the note stays edited while ☰ is open');
+  const parentOf = () => page.$eval(selector, note => note.dataset.parentId);
+  for (const [action, label, parent] of [['indent', 'Indent', pair.above], ['outdent', 'Outdent', '']]) {
+    if (action === 'outdent') {
+      await page.tap('#phone-menu-button');
+      await page.waitForSelector('#phone-sheet', {visible: true});
+    }
+    assert.ok((await page.$$eval('#phone-sheet [data-phone-note-action]', rows => rows.map(row => row.textContent.trim()))).includes(label), `☰ offers ${label}`);
+    await watchFocusAtTapEnd(page);
+    await page.tap(`#phone-sheet [data-phone-note-action="${action}"]`);
+    await waitQuiet(page);
+    await page.waitForFunction((wanted, under) => document.querySelector(wanted)?.dataset.parentId === under, {}, selector, parent);
+    assert.equal(await editedNoteId(page), pair.id, `${label}: the note stays edited`);
+    await assertKeyboardCame(page, selector, `${label} from ☰`);
+  }
+  await page.keyboard.press('Escape');
+  await waitQuiet(page);
+}
+
 // What the phone is not offered, the server refuses it (phone_client.py).
 async function refusedRoutesCase(page) {
   const status = await page.evaluate(async () => {
@@ -1264,7 +1299,7 @@ export async function checkPhone(browser, page, origin) {
     const cases = [
       ['layout', layoutCase], ['fields and the search bar', fieldsAndSearchBarCase], ['search as text', searchTextCase], ['tag bar as text', tagBarTextCase],
       ['search contexts', searchContextsCase], ['tapping edits', tapEditsCase], ['a tap iOS takes as a hover', hoverOnlyTapCase],
-      ['☰ acts on the note', sheetNoteActionsCase], ['undo and redo', undoRedoCase], ['refused routes', refusedRoutesCase],
+      ['☰ acts on the note', sheetNoteActionsCase], ['indent from ☰', indentFromSheetCase], ['undo and redo', undoRedoCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],
       ['leaving the notes while editing', leaveWhileEditingCase], ['swipes', swipeCase], ['the step between levels', levelStepCase], ['the search bar stays at the top', searchBarPinnedCase], ['touches in the chat', chatTouchCase], ['an error in the share sheet', shareSheetErrorCase], ['answer menu', answerMenuCase], ['passwords', passwordCase], ['attach a photo', attachFileCase], ['Reduce Motion and start', reduceMotionAndStartCase],

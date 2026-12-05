@@ -344,3 +344,6 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 5. **One tap opens a note on the iPhone:** with no note edited, tap ten different notes once each, waiting for each.
 
    Expected: each opens for editing on the first tap, with the keyboard; scrolling by dragging a note opens nothing.
+6. **☰ while editing on the iPhone:** tap a note that has one above it, then ☰.
+
+   Expected: the keyboard goes down and the whole menu shows, with Indent; Indent moves the note under the one above, it stays edited and the keyboard comes back; ☰ → Outdent moves it back.

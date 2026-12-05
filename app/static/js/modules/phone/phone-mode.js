@@ -191,6 +191,17 @@ function holdKeyboardForTappedNote(event) {
     window.setTimeout(() => { void letKeyboardGoIfUnused(holder); }, 0);
 }
 
+// A note action picked in ☰ while editing (Indent, Add Child Note): the keyboard comes back with
+// it, held from this tap until the action puts the caret in a note; an action that leaves edit
+// mode (Delete Note) lets it go (decided 2026-12-04).
+function holdKeyboardForNoteAction(event) {
+    const holder = requireElement(KEYBOARD_HOLDER_ID);
+    holder.style.left = `${event.clientX}px`;
+    holder.style.top = `${event.clientY}px`;
+    holder.focus({ preventScroll: true });
+    window.setTimeout(() => { void letKeyboardGoIfUnused(holder); }, 0);
+}
+
 async function letKeyboardGoIfUnused(holder) {
     await CommandGate.whenFree();
     if (document.activeElement === holder) holder.blur();
@@ -286,6 +297,10 @@ function sheetHtml() {
 }
 
 function openSheet() {
+    // The keyboard goes down so the whole menu shows; the note stays edited (decided 2026-12-04:
+    // it covered the menu). Picking a note action brings it back (holdKeyboardForNoteAction).
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.closest('#notes-container') !== null) focused.blur();
     const sheet = requireElement('phone-sheet');
     sheet.innerHTML = sheetHtml();
     sheet.hidden = false;
@@ -344,6 +359,7 @@ function onSheetTap(event) {
     if (noteAction !== null) {
         const noteId = ModeContext.currentNoteId;
         closeSheet();
+        holdKeyboardForNoteAction(event);
         runNoteMenuAction(noteAction.dataset.phoneNoteAction, noteId);
         return;
     }

@@ -19,7 +19,7 @@ From `docs/ui/phone.md`: read-only; a tap on a note shows its own tags as blue p
 ## 2. Editing, like the desktop
 
 - **Tap a note to select it and enter edit mode,** with its tags showing, as on the desktop.
-- **The menu (☰, bottom left) acts on the selected note,** like the desktop's right-click note menu, **trimmed:** add sibling, add child, copy, paste, move (top, up, down, bottom), delete, plus checkboxes and expand/collapse (shared with the desktop, as collapse is saved on the note).
+- **The menu (☰, bottom left) acts on the selected note,** like the desktop's right-click note menu, **trimmed:** add sibling, add child, copy, paste, move (top, up, down, bottom), delete, plus checkboxes and expand/collapse (shared with the desktop, as collapse is saved on the note). **Indent and Outdent added 2026-12-04** (the maintainer: indenting from the phone needed them).
 - **Not on the phone:** editing tag relationships (the ontology editor), creating rules, creating or switching vaults, creating reminders, AI settings. The **server refuses these from phone clients** (by client type, not a different protocol; a guard against the phone app's own mistakes, not a security boundary, §10); today's client-only read-only rule goes.
 - **The menu always also shows the desktop's view options,** nothing new: sort (Normal, Created, Updated, A–Z, Size, Reverse), date range, notes with files, untagged notes; and Lock, Sign Out. They behave as on the desktop.
 - **No long-press menu.** The ☰ button is the menu.

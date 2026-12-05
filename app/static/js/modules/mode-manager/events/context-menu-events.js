@@ -813,6 +813,9 @@ export function phoneNoteMenuRows(noteId) {
         [outline.canMoveUp, 'move-up', 'Move Up'],
         [outline.canMoveDown, 'move-down', 'Move Down'],
         [outline.canMoveToBottom, 'move-bottom', 'Move to Bottom'],
+        // Added 2026-12-04 (the maintainer): the phone has no Cmd+arrows to indent with.
+        [outline.canIndent, 'indent', 'Indent'],
+        [outline.canOutdent, 'outdent', 'Outdent'],
         [outline.hasChildren, 'fully-expand', 'Fully Expand'],
         [outline.hasChildren, 'fully-collapse', 'Fully Collapse'],
         [!isWindowsOwnNote, 'delete', 'Delete Note'],
@@ -869,6 +872,8 @@ export function runNoteMenuAction(action, targetNoteId) {
         'move-up': () => runOutlineMove('move_up', targetNoteId, moveNoteUp),
         'move-down': () => runOutlineMove('move_down', targetNoteId, moveNoteDown),
         'move-bottom': () => runOutlineMove('move_to_bottom', targetNoteId, moveNoteToBottom),
+        indent: () => runOutlineMove('indent', targetNoteId, indentNote),
+        outdent: () => runOutlineMove('outdent', targetNoteId, outdentNote),
         'fully-expand': () => void CommandGate.run('contextMenu.note.fully_expand', async () => {
             await setNoteSubtreeCollapsedFromContextMenu(targetNoteId, false);
         }),
