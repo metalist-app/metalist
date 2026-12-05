@@ -258,6 +258,7 @@ def test_an_svg_s_own_references_are_drawn() -> None:
 # An emoji site icon: a fox drawn as SVG text, with the system's color emoji font. resvg draws it on
 # Windows, macOS and Linux x86-64, and draws nothing on Linux arm64, where the same font is installed
 # (2026-12-05, GitHub's arm64 runner): there the icon is refused as blank and none is shown.
+# If the arm64 test below fails, resvg draws it now: revisit docs/future-plans/emoji-site-icons-on-arm.md.
 EMOJI_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">\U0001F98A</text></svg>'
 DRAWS_NO_COLOR_EMOJI = sys.platform == "linux" and platform.machine() in {"aarch64", "arm64"}
 

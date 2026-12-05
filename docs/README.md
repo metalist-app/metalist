@@ -53,6 +53,7 @@
 - Future plan (jumping inside audio and video, left for later): `docs/future-plans/media-jump-playback.md`
 - Future plan (galleries: `@gallery` shows a note's and its descendants' pictures as a grid, PDF first pages): `docs/future-plans/gallery.md`
 - Future plan (scale testing, parts 4 to 7): `docs/future-plans/scale-testing.md`
+- Future plan, after the first release (emoji site icons, which Linux arm64 and so the hosted service do not draw): `docs/future-plans/emoji-site-icons-on-arm.md`
 - One owner for the search contexts and what followed, all six ideas built by 2026-11-25 (the server owns the contexts, simulation tests, checks before merging, turns, the suites' idle fact, click and key decisions in tested modules); still a proposal: more logic that could move to the server: `docs/future-plans/one-writer-refactoring.md`
 - Future option (several kept AI conversations to choose from, as chatbots' web versions have): `docs/future-plans/ai-conversations.md`
 - Future UI plan (toolbar): `docs/future-plans/PLAN.toolbar.md`
