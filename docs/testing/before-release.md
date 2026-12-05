@@ -341,3 +341,6 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 4. **☰ on the phone:** with no note edited, ☰ shows Undo and Redo, the sort order and the other view options; editing a note, it shows Undo and Redo, the note's actions, Lock and Sign Out. Delete a note with ☰, then ☰ → Undo.
 
    Expected: the note comes back; Redo deletes it again.
+5. **One tap opens a note on the iPhone:** with no note edited, tap ten different notes once each, waiting for each.
+
+   Expected: each opens for editing on the first tap, with the keyboard; scrolling by dragging a note opens nothing.

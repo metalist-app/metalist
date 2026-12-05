@@ -279,6 +279,49 @@ async function assertKeyboardCame(page, selector, label) {
     `${label}: once open, the note has the focus`);
 }
 
+// iOS Safari sometimes takes a tap as a hover: it sends the touch, then no mouse press and no
+// click, and only a second tap clicks (2026-12-04, the iPhone: about half the taps did nothing,
+// a double tap always worked). A tap on a note opens it from the touch itself. Sent here as iOS
+// sends such a tap: touchstart and touchend, nothing after.
+async function hoverOnlyTapCase(page) {
+  await search(page, 'phonetest');
+  const noodle = await noteSelector(page, 'Phone noodle machine');
+  assert.equal(await editedNoteId(page), null, 'no note is edited before the tap');
+  const opened = await page.evaluate(selector => {
+    const content = document.querySelector(`${selector} > .note-content`);
+    const box = content.getBoundingClientRect();
+    const spot = {x: box.left + box.width / 2, y: box.top + Math.min(10, box.height / 2)};
+    const target = document.elementFromPoint(spot.x, spot.y);
+    const touch = new Touch({identifier: 7, target, clientX: spot.x, clientY: spot.y});
+    target.dispatchEvent(new TouchEvent('touchstart', {bubbles: true, cancelable: true, touches: [touch], targetTouches: [touch], changedTouches: [touch]}));
+    const end = new TouchEvent('touchend', {bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [touch]});
+    target.dispatchEvent(end);
+    return end.defaultPrevented;
+  }, noodle);
+  await waitQuiet(page);
+  assert.equal(await editedNoteId(page), idOf(noodle), 'a tap that brings no click still edits the note');
+  assert.equal(opened, true, 'the tap is MetaList\'s: the browser sends no click after it');
+  await page.keyboard.press('Escape');
+  await waitQuiet(page);
+
+  // A finger that moves (a scroll) opens nothing.
+  const dragOpened = await page.evaluate(selector => {
+    const content = document.querySelector(`${selector} > .note-content`);
+    const box = content.getBoundingClientRect();
+    const from = {x: box.left + box.width / 2, y: box.top + Math.min(10, box.height / 2)};
+    const target = document.elementFromPoint(from.x, from.y);
+    const down = new Touch({identifier: 8, target, clientX: from.x, clientY: from.y});
+    const up = new Touch({identifier: 8, target, clientX: from.x, clientY: from.y + 40});
+    target.dispatchEvent(new TouchEvent('touchstart', {bubbles: true, cancelable: true, touches: [down], targetTouches: [down], changedTouches: [down]}));
+    const end = new TouchEvent('touchend', {bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [up]});
+    target.dispatchEvent(end);
+    return end.defaultPrevented;
+  }, noodle);
+  await waitQuiet(page);
+  assert.equal(dragOpened, false, 'a finger that moved is no tap');
+  assert.equal(await editedNoteId(page), null, 'a finger that moved opens no note');
+}
+
 async function tapEditsCase(page) {
   await search(page, 'phonetest');
   const noodle = await noteSelector(page, 'Phone noodle machine');
@@ -1220,7 +1263,7 @@ export async function checkPhone(browser, page, origin) {
     await waitQuiet(phone);
     const cases = [
       ['layout', layoutCase], ['fields and the search bar', fieldsAndSearchBarCase], ['search as text', searchTextCase], ['tag bar as text', tagBarTextCase],
-      ['search contexts', searchContextsCase], ['tapping edits', tapEditsCase],
+      ['search contexts', searchContextsCase], ['tapping edits', tapEditsCase], ['a tap iOS takes as a hover', hoverOnlyTapCase],
       ['☰ acts on the note', sheetNoteActionsCase], ['undo and redo', undoRedoCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],
       ['bar and screens', barAndScreensCase], ['a folder tapped', folderPickCase], ['＋ from the screens', addFromScreensCase],

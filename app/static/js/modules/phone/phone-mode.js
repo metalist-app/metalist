@@ -68,10 +68,61 @@ const phoneState = ApplicationState.createFields('phone-mode', {
     swipeStart: null,
     // A pinch changing the step between levels, or none.
     pinch: null,
+    // Where and when one finger touched the notes, while it may still be a tap; or none.
+    tapStart: null,
 });
 
 function isPhone() {
     return document.body.classList.contains(PHONE_CLASS);
+}
+
+// --- A tap on a note opens it --------------------------------------------------------------
+
+// iOS Safari sometimes takes a tap as a hover: it sends the touch, then no mouse press and no
+// click, and only a second tap clicks (2026-12-04, the iPhone: about half the taps on a note did
+// nothing, a double tap always worked). So a tap on a note is MetaList's from the touch itself:
+// one finger, lifted where it touched, soon, the page not scrolled meanwhile. Its touchend keeps
+// the browser's own mouse events and sends the same press, release and click to the same spot,
+// inside the tap, so the keyboard may come (holdKeyboardForTappedNote). Not for the note being
+// edited (the browser places the caret), nor for what opens nothing (a link, a button, a fold
+// arrow), nor with a dialog open.
+const TAP_SLOP_PX = 10;
+const TAP_LONGEST_MS = 500;
+const NOTE_TAPPED = '#notes-container .note';
+
+function onTapStart(event) {
+    if (!isPhone() || event.touches.length !== 1) {
+        if (phoneState.tapStart !== null) phoneState.tapStart = null;
+        return;
+    }
+    const touch = event.touches[0];
+    phoneState.tapStart = Object.freeze({ x: touch.clientX, y: touch.clientY, at: performance.now(), scrollY: window.scrollY });
+}
+
+function isNoteTap(event, start) {
+    if (phoneState.screen !== SCREEN.NOTES || event.touches.length !== 0 || event.changedTouches.length !== 1) return false;
+    if (!(event.target instanceof Element) || ModeContext.modalStack.length > 0) return false;
+    const touch = event.changedTouches[0];
+    const isStill = Math.abs(touch.clientX - start.x) <= TAP_SLOP_PX && Math.abs(touch.clientY - start.y) <= TAP_SLOP_PX;
+    if (!isStill || performance.now() - start.at > TAP_LONGEST_MS || window.scrollY !== start.scrollY) return false;
+    const note = event.target.closest(NOTE_TAPPED);
+    return note !== null && event.target.closest('.note.editing') === null && event.target.closest(TAP_OPENS_NOTHING) === null;
+}
+
+function onTapEnd(event) {
+    const start = phoneState.tapStart;
+    if (start === null) return;
+    phoneState.tapStart = null;
+    if (!isNoteTap(event, start)) return;
+    event.preventDefault();
+    const touch = event.changedTouches[0];
+    const spot = {
+        bubbles: true, cancelable: true, composed: true, view: window, detail: 1, button: 0,
+        clientX: touch.clientX, clientY: touch.clientY, screenX: touch.screenX, screenY: touch.screenY,
+    };
+    event.target.dispatchEvent(new MouseEvent('mousedown', { ...spot, buttons: 1 }));
+    event.target.dispatchEvent(new MouseEvent('mouseup', { ...spot, buttons: 0 }));
+    event.target.dispatchEvent(new MouseEvent('click', { ...spot, buttons: 0 }));
 }
 
 function requireElement(id) {
@@ -647,6 +698,8 @@ function installPhoneElements() {
     window.addEventListener('contextmenu', onContextMenu, { capture: true });
     // On the tap's click, its last event: the press's own default action moves focus to the page.
     document.addEventListener('click', holdKeyboardForTappedNote, { capture: true });
+    document.addEventListener('touchstart', onTapStart, { capture: true, passive: true });
+    document.addEventListener('touchend', onTapEnd, { capture: true, passive: false });
     document.addEventListener('click', selectTappedTerm);
     document.addEventListener('pointerdown', closeSearchContextsOnTapElsewhere, { capture: true });
     phoneState.isInstalled = true;
