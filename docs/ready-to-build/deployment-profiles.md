@@ -66,7 +66,7 @@
   - **What MetaList offers it is an interface between two repositories:** how a container starts a vault, the health route, the environment variables, lock and unlock, backups, and the timing of deploys and restarts. Keep it written down here and compatible from one release to the next.
   - Account IDs, state and secrets go in neither repository.
   - **Linux arm64 is a platform a release can fail on** (decided 2026-12-02, the maintainer; the hosted service's servers are arm64): the release checks run the Python unit suite and the installed-package and update checks there on both Python versions, and the JavaScript suite and sanity gates once (`docs/testing/compatibility-gates.md`).
-- **Self-hosting is community-only (agreed 2026-10-27):** one short page, no Docker image or installer; the §3 fixes still happen. The page: `self-hosting-page.md`.
+- **Self-hosting is community-only (agreed 2026-10-27):** one short page, no Docker image or installer; the §3 fixes still happen. **The page is written (2026-12-05): `docs/self-hosting.md`,** linked from `README.md` in one line. Why: every server setup is different, and supporting them would crowd out everything else; a misconfigured server that gets breached shouldn't read as "MetaList got hacked". Community-only means unsupported, not unsafe. Not to build: a Dockerfile, compose file, Helm chart or installer for self-hosting, or install steps in the README beyond the pointer. Left off the page until each exists: the public base URL setting (§3 item 8) and a place to ask (GitHub Discussions, which the maintainer turns on).
 
 Everything not marked *agreed* is proposed; adjust what reads badly.
 
