@@ -18,10 +18,10 @@ installInputRecorder();
 // from here on (restarting-answer.js); the trail above still records the proxy's 503.
 takeRestartingAnswerAsLostConnection();
 // The red error, from the login page on (error-reports.md §8): an error before login shows
-// it too, with Export Report…, made in memory only. Its warnings are passing info cards, as
-// ErrorHandler.showInfoBanner shows them once the workspace has loaded.
+// it too, with Export Report…, made in memory only. Its warnings (input the server refused,
+// saying why) are passing info cards with a ×, to close once read (the maintainer, 2026-12-05).
 installGlobalErrorOverlay((message) => FloatingMessages.show({
-    text: message, type: 'info', detail: '', isClosable: false, isLasting: false, key: null, action: null,
+    text: message, type: 'info', detail: '', isClosable: true, isLasting: false, key: null, action: null,
 }));
 
 // Brought back into view, an open page loads MetaList's code again when it changed since.

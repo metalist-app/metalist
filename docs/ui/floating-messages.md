@@ -14,6 +14,7 @@ News, errors and lasting conditions float above the page as cards; nothing on th
 
 - News leaves after 4 s, or longer for a long message (about 17 characters a second), at most 10 s.
 - An error is a red card with × and stays 10 s, until step 5 of the dialog conventions turns errors that need the user into dialogs.
+- Input the server refused (a paste the search leaves out, a search that doesn't parse: "That could not be used: …") is news with a ×, so it can be closed once read (the maintainer, 2026-12-05); it still leaves by itself.
 - Hovering a card pauses its timer; moving away resumes it where it paused.
 - A caller's own duration only says passing (any number above 0) or lasting (0); the time follows the rule above.
 - A card can offer one action, a small outlined button after its text (the spec's `action`, `{ label, onSelect }` or null). Pressing it closes the card and does the action; focus stays where it was. The first: **Undo** on "Moved to `Projects/`" after a note is dragged into a virtual folder, which closes as soon as the user does anything else (a key or a click), so it never undoes something else (`docs/design/virtual-folders.md §4`).

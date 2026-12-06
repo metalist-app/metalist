@@ -188,6 +188,12 @@ async function refusedTopPasteCase(page, modifier) {
   assert(!messages.some(text => text.includes('Failed to paste')), `${label}: no generic failure`);
   assert.deepEqual(await rootOrder(page), rootsBefore, `${label}: no note is added, not even an empty one`);
   assert.equal((await modeState(page)).editing, false, `${label}: nothing is being edited`);
+  // Read, it can be closed at once with its × (the maintainer, 2026-12-05).
+  const close = await page.$('#floating-messages .floating-message:has(.floating-message-text) .floating-message-close');
+  assert.notEqual(close, null, `${label}: the card has a ×`);
+  await close.click();
+  await page.waitForFunction(() => ![...document.querySelectorAll('#floating-messages .floating-message-text')]
+    .some(node => node.textContent.includes('which this search leaves out')), {timeout: 2000});
   await search(page, '');
   await deleteNotes(page, [sourceId]);
 }
