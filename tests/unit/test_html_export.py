@@ -589,6 +589,14 @@ def test_passwords_show_only_when_the_user_includes_them(monkeypatch: pytest.Mon
     )
 
 
+@pytest.mark.parametrize("purpose", ["download", "print"])
+def test_secrets_show_plainly_in_an_export_which_has_no_eye(monkeypatch: pytest.MonkeyPatch, purpose: str) -> None:
+    notes = {ROOT_ID: _Note(ROOT_ID, None, None, None, False, "<div>PIN 4821</div>", "@secret")}
+    exported = _export(monkeypatch, notes, {None: [ROOT_ID]}, purpose=purpose, title="", include_credentials=False, editing_note_id=None)
+    assert '<span class="meta-global meta-secret"><div>PIN 4821</div></span>' in exported
+    assert re.search(r"\.html-export-body \.meta-secret \{\s*filter: none;", exported), "MetaList's blur is lifted"
+
+
 def test_a_download_copies_like_metalist_and_a_print_has_no_script(monkeypatch: pytest.MonkeyPatch) -> None:
     notes, children = _passwords_tree()
     download = _export(monkeypatch, notes, children, purpose="download", title="", include_credentials=False, editing_note_id=None)

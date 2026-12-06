@@ -141,7 +141,7 @@ after changing the search or context re-investigates that current scope.
 
 Only true matching nodes become evidence. Ancestors needed to make the result tree
 readable appear only as contentless structural objects. Gray/redacted content is
-excluded. A protected `@password` or `@username` note hides itself and its complete
+excluded. A protected `@password`, `@username` or `@secret` note hides itself and its complete
 descendant subtree from every model.
 
 Before a cloud scope is frozen, MetaList also applies the namespace's shared cloud
@@ -324,7 +324,7 @@ Tagging batches use the same limit; there is no separate tagging window.
   tag as typed or "a phrase" in quotes; a pasted list becomes one chip per line; a
   chip's × removes it. The whitelist stays open while it has entries. They are
   stored as four lists (whitelisted tags and phrases, blacklisted tags and
-  phrases). The automatic `@password` and `@username` boundaries also apply, as the
+  phrases). The automatic `@password`, `@username` and `@secret` boundaries also apply, as the
   section's one line says. The policy is namespace-scoped and is encrypted with client preferences
   when the namespace is password-protected.
 - Hovering the AI chat column asks the server to preview that boundary over the

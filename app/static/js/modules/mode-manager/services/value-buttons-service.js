@@ -1,6 +1,6 @@
 // A password's eye (docs/ui/content-formatting.md, @password; the maintainer, 2026-11-03): it
 // shows the value until the next thing the user does: the eye again, a click anywhere else, any
-// key, leaving the window. Clicking a value copies it (mouse-events.js); copy buttons were tried
+// key, leaving the window. A secret's eye (@secret, 2026-12-06) does the same for its blurred text. Clicking a value copies it (mouse-events.js); copy buttons were tried
 // on every value and dropped (2026-11-04): clicking the value is what the maintainer wants.
 //
 // The eye is added here, in MetaList's page and its floating windows, never by the server:
@@ -14,6 +14,10 @@ export const CREDENTIAL_MASK = '•'.repeat(CREDENTIAL_MASK_LENGTH);
 const HIDDEN_PASSWORD_LABEL = 'Hidden password';
 
 const PASSWORD_VALUE_SELECTOR = '.meta-credential-password .meta-credential-value';
+// A secret: a note's whole text (.meta-global, a renderer's own box) or a region of it
+// (.meta-scope), blurred by main.css until shown.
+const SECRET_SELECTOR = '.meta-secret';
+const SECRET_SHOWN_CLASS = 'meta-secret-shown';
 export const VALUE_BUTTONS_SELECTOR = '.meta-value-buttons';
 const VALUE_BUTTON_SELECTOR = '.meta-value-button';
 const SHOWN_CLASS = 'meta-credential-shown';
@@ -67,22 +71,31 @@ function makeButton({ action, label, iconHtml }) {
     return button;
 }
 
-function makeEyeButtons() {
+function makeEyeButtons(label) {
     const buttons = document.createElement('span');
     buttons.className = 'meta-value-buttons';
     buttons.contentEditable = 'false';
-    const eye = makeButton({ action: 'show', label: 'Show password', iconHtml: EYE_ICON });
+    const eye = makeButton({ action: 'show', label, iconHtml: EYE_ICON });
     eye.setAttribute('aria-pressed', 'false');
     buttons.append(eye);
     return buttons;
 }
 
-function setPasswordShown(value, eye, shown) {
-    value.classList.toggle(SHOWN_CLASS, shown);
+function setEyePressed(eye, shown, kind) {
     eye.setAttribute('aria-pressed', String(shown));
-    const label = shown ? 'Hide password' : 'Show password';
+    const label = `${shown ? 'Hide' : 'Show'} ${kind}`;
     eye.setAttribute('aria-label', label);
     eye.title = label;
+}
+
+function setSecretShown(secret, eye, shown) {
+    secret.classList.toggle(SECRET_SHOWN_CLASS, shown);
+    setEyePressed(eye, shown, 'secret');
+}
+
+function setPasswordShown(value, eye, shown) {
+    value.classList.toggle(SHOWN_CLASS, shown);
+    setEyePressed(eye, shown, 'password');
     if (shown) {
         value.textContent = value.dataset.copyValue;
         value.removeAttribute('role');
@@ -101,7 +114,7 @@ function decoratePassword(value) {
     if (typeof value.dataset.copyValue !== 'string') {
         throw new Error('Credential value missing data-copy-value attribute');
     }
-    const buttons = makeEyeButtons();
+    const buttons = makeEyeButtons('Show password');
     value.classList.add(PASSWORD_VALUE_CLASS);
     value.closest('.meta-credential').classList.add(WITH_EYE_ROW_CLASS);
     value.after(buttons);
@@ -110,9 +123,31 @@ function decoratePassword(value) {
     }
 }
 
+// A secret's place: where its note is, and which of the secrets there it is (a note can hold
+// several `((@secret))` regions).
+function secretKey(secret) {
+    const place = rowKey(secret);
+    const samePlace = [...secret.getRootNode().querySelectorAll(SECRET_SELECTOR)].filter(other => rowKey(other) === place);
+    return `${place}#${samePlace.indexOf(secret)}`;
+}
+
+// The eye goes right after the secret, outside its blur.
+function decorateSecret(secret) {
+    if (secret.closest(EDITING_SELECTOR)) return;
+    const next = secret.nextElementSibling;
+    if (next && next.matches(VALUE_BUTTONS_SELECTOR)) return;
+    const buttons = makeEyeButtons('Show secret');
+    secret.after(buttons);
+    if (moduleState.shownRows.includes(secretKey(secret))) {
+        setSecretShown(secret, buttons.querySelector(EYE_SELECTOR), true);
+    }
+}
+
 export function decorateValueButtons(root) {
     if (root.matches?.(PASSWORD_VALUE_SELECTOR)) decoratePassword(root);
     for (const value of root.querySelectorAll(PASSWORD_VALUE_SELECTOR)) decoratePassword(value);
+    if (root.matches?.(SECRET_SELECTOR)) decorateSecret(root);
+    for (const secret of root.querySelectorAll(SECRET_SELECTOR)) decorateSecret(secret);
 }
 
 // Notes are drawn and redrawn all the time (views, embeds, saves): every drawn value is
@@ -135,6 +170,9 @@ function hideShownPasswords() {
     for (const root of [document, ...floatingTrees]) {
         for (const value of root.querySelectorAll(`.${SHOWN_CLASS}`)) {
             setPasswordShown(value, value.nextElementSibling.querySelector(EYE_SELECTOR), false);
+        }
+        for (const secret of root.querySelectorAll(`.${SECRET_SHOWN_CLASS}`)) {
+            setSecretShown(secret, secret.nextElementSibling.querySelector(EYE_SELECTOR), false);
         }
     }
 }
@@ -169,7 +207,7 @@ export function startValueButtons() {
     window.addEventListener('blur', hideShownPasswords);
 }
 
-// A click on a password's eye: true when it was one (the click is then used up). target: the
+// A click on a password's or a secret's eye: true when it was one (the click is then used up). target: the
 // element clicked, inside a floating window's own tree too.
 export function handleValueButtonClick(event, target) {
     if (!(target instanceof Element)) return false;
@@ -179,12 +217,14 @@ export function handleValueButtonClick(event, target) {
     event.stopPropagation();
     if (button.dataset.valueAction !== 'show') throw new Error(`Unknown value button: ${button.dataset.valueAction}`);
     const value = button.closest(VALUE_BUTTONS_SELECTOR).previousElementSibling;
-    if (!value?.matches(PASSWORD_VALUE_SELECTOR)) throw new Error('Show button without a password');
-    const key = rowKey(value);
+    const isPassword = value?.matches(PASSWORD_VALUE_SELECTOR);
+    if (!isPassword && !value?.matches(SECRET_SELECTOR)) throw new Error('Show button without a password or a secret');
+    const key = isPassword ? rowKey(value) : secretKey(value);
     const shown = !moduleState.shownRows.includes(key);
     // One shown at a time: an eye pressed by its key leaves no other shown either.
     hideShownPasswords();
     if (shown) moduleState.shownRows = Object.freeze([key]);
-    setPasswordShown(value, button, shown);
+    if (isPassword) setPasswordShown(value, button, shown);
+    else setSecretShown(value, button, shown);
     return true;
 }

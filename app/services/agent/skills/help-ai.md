@@ -109,7 +109,7 @@ request opening the proposal-management dialog.
 **Suggest Tags with AI** (🤖) is in the right-click menu of the note being
 edited, and in the menu of a right-click in its tag bar past the tags. It shows
 only when an AI is set up and the privacy settings let it see the note as edited
-(a blacklisted tag, or `@password` or `@username` just typed, hides it). It saves the note and asks
+(a blacklisted tag, or `@password`, `@username` or `@secret` just typed, hides it). It saves the note and asks
 for that note's tags: *Asking the AI…* floats above the tag bar while you keep
 typing, then the proposals appear under the tag bar for `+`/`−`, tags already in
 use first and new ones, marked **new**, on the right (at most two new per answer;
@@ -126,7 +126,7 @@ note menu, Export View as HTML / Print View, or the palette) asks the AI for the
 title (the file's heading and name, or the print's); only pressing it asks, and
 the field starts with MetaList's own default. It reads the notes going out that
 it may see, text and tags from the top: never notes the privacy settings hide
-(with everything under them), `@password` or `@username` notes, or the search. While it asks it
+(with everything under them), `@password`, `@username` or `@secret` notes, or the search. While it asks it
 reads Stop, with a spinner; typing in the field, Export/Print or Cancel stop it
 too. The answer replaces the title, selected, and Cmd/Ctrl+Z restores the one
 before; asking again gives another. If some of the notes are private the dialog

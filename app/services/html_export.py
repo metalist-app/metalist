@@ -77,6 +77,12 @@ body.html-export-body {
     transition: none;
 }
 
+/* @secret is blurred in MetaList, behind an eye the page adds; an export has no eye, so its
+   secrets show plainly (docs/ui/content-formatting.md, @secret). */
+.html-export-body .meta-secret {
+    filter: none;
+}
+
 .html-export-body .note:not(.editing):not(.locked):hover:not(:has(.note:hover)) {
     border-color: #e6e6e6;
 }

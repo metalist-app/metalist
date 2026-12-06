@@ -81,6 +81,7 @@ Examples (autocorrected while typing):
 - Credential meta tags:
   - `@username` renders a view-only user-icon row with its value; clicking it copies it.
   - `@password` renders a view-only lock-icon row: `••••••••` and an eye that shows the value until the next click or key; clicking the dots copies it (`docs/ui/content-formatting.md`).
+  - `@secret` blurs the note's text in view mode, with an eye that shows it until the next click or key; `((@secret))` blurs a region. The AI never sees the note or the notes under it.
 - Email meta tags:
   - `@email` renders a view-only envelope row with a mailto link.
 - Status meta tags:

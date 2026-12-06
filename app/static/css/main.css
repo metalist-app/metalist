@@ -9147,7 +9147,19 @@ html[data-theme="dark"] .meta-quote {
     align-items: flex-start;
 }
 
-/* A password's eye (value-buttons-service.js): always there, faint, darker on hover. */
+/* @secret: blurred until its eye shows it (value-buttons-service.js; docs/ui/content-formatting.md).
+   A box of its own, as @copyable's, so the blur has something to draw on; the eye right after it. */
+.meta-global.meta-secret,
+.meta-scope.meta-secret {
+    display: inline-block;
+    box-decoration-break: clone;
+}
+
+.meta-secret:not(.meta-secret-shown) {
+    filter: blur(5px);
+}
+
+/* A password's or a secret's eye (value-buttons-service.js): always there, faint, darker on hover. */
 .meta-value-buttons {
     display: inline-flex;
     align-items: center;

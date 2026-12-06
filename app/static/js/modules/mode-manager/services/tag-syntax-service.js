@@ -50,7 +50,7 @@ function isRendererTag(folded) {
 }
 const KNOWN_META_TAGS = new Set([
     '@footnote', '@monospace', '@heading', '@quote', '@red', '@green', '@blue', '@grey', '@gray',
-    '@highlight', '@bold', '@italic', '@strikethrough', '@serif', '@copyable',
+    '@highlight', '@bold', '@italic', '@strikethrough', '@serif', '@copyable', '@secret',
     '@bullets', '@numbered', '@username', '@password', '@email',
     '@todo', '@done', '@markdown', '@ai', '@latex', '@shell', '@json', '@csv', '@chess', '@diff', '@mermaid',
     '@stats', '@gallery',

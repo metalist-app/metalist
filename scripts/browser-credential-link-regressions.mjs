@@ -141,6 +141,81 @@ async function linkCases(page, ids) {
   assert.deepEqual(failures, []);
 }
 
+// @secret (docs/ui/content-formatting.md; the maintainer, 2026-12-06): blurred in view mode, an eye
+// right after it shows it until the next thing the user does, as a password's eye does.
+async function seedSecrets(page) {
+  return page.evaluate(async () => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const make = async (html, tags) => {
+      const note = await NotesAPI.createNote(null, '');
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, html, tags);
+      return note.id;
+    };
+    return {
+      whole: await make('<div>PIN 4821</div><div>Locker 1192</div>', '@secret'),
+      regions: await make('<div>Alarm ((7731)) and gate ((0420)).</div>', '((@secret))'),
+    };
+  });
+}
+
+function secretState(page, noteId) {
+  return page.$$eval(`#notes-container .note[data-note-id="${noteId}"] > .note-content .meta-secret`, secrets => secrets.map(secret => {
+    const eye = secret.nextElementSibling.querySelector('[data-value-action="show"]');
+    const box = secret.getBoundingClientRect();
+    return {text: secret.textContent, blurred: getComputedStyle(secret).filter.includes('blur'),
+      pressed: eye.getAttribute('aria-pressed'), label: eye.getAttribute('aria-label'), box: [box.left, box.top, box.width, box.height]};
+  }));
+}
+
+async function pressEye(page, noteId, index) {
+  const eyes = await page.$$(`#notes-container .note[data-note-id="${noteId}"] > .note-content .meta-secret + .meta-value-buttons [data-value-action="show"]`);
+  await eyes[index].click();
+  await idle(page);
+}
+
+async function secretCases(page, ids) {
+  const failures = [];
+  const attempt = async (label, run) => {
+    try {
+      await run();
+    } catch (error) {
+      if (!(error instanceof assert.AssertionError)) throw error;
+      failures.push(`${label}: ${error.message}`);
+    }
+  };
+  await attempt('a secret note is blurred, its eye right after it', async () => {
+    const [whole] = await secretState(page, ids.whole);
+    assert.deepEqual([whole.text, whole.blurred, whole.pressed, whole.label], ['PIN 4821Locker 1192', true, 'false', 'Show secret']);
+  });
+  await attempt('the eye shows it sharp, moving nothing, until any key', async () => {
+    const [before] = await secretState(page, ids.whole);
+    await pressEye(page, ids.whole, 0);
+    const [shown] = await secretState(page, ids.whole);
+    assert.deepEqual([shown.blurred, shown.pressed, shown.label], [false, 'true', 'Hide secret']);
+    assert.deepEqual(shown.box, before.box);
+    await page.keyboard.press('Shift');
+    await idle(page);
+    assert.equal((await secretState(page, ids.whole))[0].blurred, true);
+  });
+  await attempt("a region's eye shows only that region, until a click elsewhere", async () => {
+    await pressEye(page, ids.regions, 1);
+    assert.deepEqual((await secretState(page, ids.regions)).map(region => [region.text, region.blurred]), [['7731', true], ['0420', false]]);
+    await page.mouse.click(5, 5);
+    await idle(page);
+    assert.deepEqual((await secretState(page, ids.regions)).map(region => region.blurred), [true, true]);
+  });
+  await attempt('editing the note shows its text plainly, with no eye', async () => {
+    await page.click(`#notes-container .note[data-note-id="${ids.whole}"] > .note-content .meta-secret`);
+    await page.waitForSelector(`#notes-container .note.editing[data-note-id="${ids.whole}"]`);
+    const edited = await page.$eval(`#notes-container .note[data-note-id="${ids.whole}"] > .note-content`, content =>
+      [content.querySelectorAll('.meta-secret, .meta-value-buttons').length, content.innerText.includes('PIN 4821')]);
+    assert.deepEqual(edited, [0, true]);
+    await page.keyboard.press('Escape');
+    await idle(page);
+  });
+  assert.deepEqual(failures, []);
+}
+
 export async function checkCredentialLinks(page) {
   const ids = await seedNotes(page);
   await page.reload();
@@ -153,5 +228,17 @@ export async function checkCredentialLinks(page) {
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
       for (const id of [ids.holder, ids.username, ids.password, ids.open, ids.foldedChild, ids.folded]) await NotesAPI.deleteNote(id);
     }, ids);
+  });
+  const secretIds = await seedSecrets(page);
+  await page.reload();
+  await page.waitForSelector('[data-app-ready="true"]');
+  await idle(page);
+  await runThenCleanUp('secrets', () => secretCases(page, secretIds), async () => {
+    await page.reload();
+    await page.waitForSelector('[data-app-ready="true"]');
+    await page.evaluate(async ids => {
+      const {NotesAPI} = await import('/static/js/modules/api-client.js');
+      for (const id of Object.values(ids)) await NotesAPI.deleteNote(id);
+    }, secretIds);
   });
 }

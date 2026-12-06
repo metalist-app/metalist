@@ -834,9 +834,9 @@ Nothing else decides it, and nothing overrides it.
   notes matching configured blacklist tags/phrases and requires an OR whitelist
   match when a whitelist is present. Tag checks use inherited plus ontology-expanded
   search tags, blacklist wins, and a hidden ancestor removes its full subtree.
-  `@password` and `@username` always remove their full subtree for local and cloud
-  providers (reasons `password_protected`, `username_protected`; the model sees only
-  "private").
+  `@password`, `@username` and `@secret` always remove their full subtree for local and cloud
+  providers (reasons `password_protected`, `username_protected`, `secret_protected`; the
+  model sees only "private").
 - **File text** (2026-11-29, `docs/ready-to-build/ai-reads-whole-view.md` §2, §3): the text of
   the files a visible note shows or links to reaches the provider only when the user turns on
   **Send file text** on the AI Privacy tab (`pref.ai.send_file_text`, off until then). A hidden

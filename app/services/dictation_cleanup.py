@@ -52,7 +52,7 @@ FILLER_WORDS = frozenset({"a", "an", "and", "at", "the", "tag", "tags", "comma",
 # keeps the two lists equal).
 KNOWN_META_TAGS = (
     "@footnote", "@monospace", "@heading", "@quote", "@red", "@green", "@blue", "@grey", "@gray",
-    "@highlight", "@bold", "@italic", "@strikethrough", "@serif", "@copyable",
+    "@highlight", "@bold", "@italic", "@strikethrough", "@serif", "@copyable", "@secret",
     "@bullets", "@numbered", "@username", "@password", "@email",
     "@todo", "@done", "@markdown", "@ai", "@latex", "@shell", "@json", "@csv", "@chess", "@diff", "@mermaid",
     "@stats", "@gallery",

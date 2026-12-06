@@ -1225,3 +1225,21 @@ _HIGHLIGHT_OPEN = '<span class="meta-scope meta-box-inline meta-highlighter">'
 )
 def test_a_scoped_style_starting_inside_bold_text_goes_on_past_it(content_html: str, expected: str) -> None:
     assert format_note_content_for_view(content_html=content_html, tags="{@highlight}") == expected
+
+
+# @secret: blurred in MetaList (main.css) behind an eye the page adds (value-buttons-service.js).
+
+def test_secret_marks_the_whole_note_or_a_region_for_the_blur() -> None:
+    def view(content: str, tags: str) -> str:
+        return content_formatting_module.format_note_content_for_view(
+            content_html=content, tags=tags, credentials=CredentialDisplay.DOTS)
+
+    assert view("<div>PIN 4821</div>", "@secret") == '<span class="meta-global meta-secret"><div>PIN 4821</div></span>'
+    assert view("Gate ((0420)) here", "((@secret))") == 'Gate <span class="meta-scope meta-secret">0420</span> here'
+    assert 'class="meta-markdown meta-secret"' in view("<div># Plan</div>", "@secret @markdown")
+    assert "@secret" in list_known_meta_tag_terms()
+
+
+def test_removing_formatting_keeps_secret() -> None:
+    assert content_formatting_module.remove_added_style_tags("@bold @secret ((@secret @red))") == (
+        "@secret ((@secret))", frozenset())

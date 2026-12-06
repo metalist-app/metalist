@@ -385,3 +385,11 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 2. **Firefox, the same three lines in a child note (the note above it not edited):** edit the child, click 3–4 px left of the `a` of `abc`; then press there and drag right across `abc`.
 
    Expected: the click puts the caret at `|abc`; the drag selects `abc`, not the lines below.
+
+## @secret (2026-12-06)
+
+`docs/ui/content-formatting.md`, `@secret`.
+
+1. **A note `PIN 4821` / `Locker 1192` tagged `@secret`, and a note `Alarm ((7731)) and gate ((0420)).` tagged `((@secret))`:** look at both, press each eye, then press a key or click elsewhere; click into the first note.
+
+   Expected: the text is blurred, each with a faint eye right after it; an eye shows only its own text, sharp, without anything moving, until the key or click; editing shows the text plainly, with no eye. Ask the AI chat about the PIN: it cannot see either note.

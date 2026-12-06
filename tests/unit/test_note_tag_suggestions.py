@@ -221,6 +221,21 @@ def test_draft_privacy_follows_unsaved_tags_and_text_and_saved_ancestors(live_da
     assert _draft_reason("trip", tags="kyoto", content="<div>Kyoto</div>", boundary=hidden_parent) == "blacklisted"
 
 
+def test_secret_notes_and_the_notes_under_them_are_private_whatever_the_policy(live_database) -> None:
+    _note("vault", None, content="<div>PIN 4821</div>", tags="bank @secret")
+    _note("under", "vault", content="<div>Locker 1192</div>", tags="bank")
+    _note("region", None, content="<div>Gate ((0420))</div>", tags="home ((@secret))")
+    _note("plain", None, content="<div>Groceries</div>", tags="bank")
+    whitelisted = _boundary(blacklist_tags=(), whitelist_tags=("bank", "home"))
+
+    assert cloud_privacy_evaluator.exclusion_reason(note_id="vault", boundary=whitelisted) == "secret_protected"
+    assert cloud_privacy_evaluator.exclusion_reason(note_id="under", boundary=whitelisted) == "secret_protected"
+    assert cloud_privacy_evaluator.exclusion_reason(note_id="region", boundary=whitelisted) == "secret_protected"
+    assert cloud_privacy_evaluator.exclusion_reason(note_id="plain", boundary=whitelisted) == ""
+    # Before it is saved too: typing the tag hides the note at once.
+    assert _draft_reason("plain", tags="bank @secret", content="<div>Groceries</div>", boundary=whitelisted) == "secret_protected"
+
+
 def test_draft_privacy_sees_a_whitelisted_tag_before_it_is_saved(live_database) -> None:
     _note("trip", None, content="<div>Kyoto</div>", tags="kyoto")
     boundary = _boundary(blacklist_tags=(), whitelist_tags=("share",))
