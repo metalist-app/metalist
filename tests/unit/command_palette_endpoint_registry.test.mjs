@@ -37,7 +37,6 @@ test('buildCommandPaletteEndpoints includes utility action endpoints', async () 
             removeAllTagSuggestionsFromCurrentContext: () => { removeAllTagSuggestionsCalls += 1; },
             openOntologyEditor: noop,
             openFindBar: noop,
-            summarizeAiChat: noop,
             createBackup: noop,
             downloadOwnCopy: noop,
             openBackupRestore: noop,

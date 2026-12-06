@@ -75,15 +75,3 @@ export function conversationItems(messages, summaries) {
     }
     return items;
 }
-
-/** Whether "Summarize now" has anything to do: a turn the AI still sees directly. */
-export function hasTurnsToSummarize(messages) {
-    if (!Array.isArray(messages)) {
-        throw new TypeError('hasTurnsToSummarize requires messages');
-    }
-    return messages.some((message) => (
-        message.role === 'user'
-        && message.visibility === SUMMARY_VISIBILITY_SENT
-        && !message.id.startsWith(LOCAL_MESSAGE_ID_PREFIX)
-    ));
-}

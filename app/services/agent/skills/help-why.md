@@ -234,6 +234,9 @@ Most of what MetaList does on screen after an action follows from these.
   AI could tell "no notes" from "only private notes".
 - **Text the AI quoted earlier is not scrubbed from the chat when a note becomes private; Clear
   Chat does that.** Why: automatic scrubbing would miss rewordings and give false confidence.
+- **A long chat is summarized only at Send, by itself; there is no command for it.** Why: keeping
+  the conversation within what the AI can read is housekeeping the chat does in the background,
+  not a decision for you (a Summarize Now command was removed, 2026-12-06).
 
 ## Tried and removed
 

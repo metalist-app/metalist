@@ -277,7 +277,6 @@ export const CONFIG = {
             EXPORT_TITLE_AVAILABILITY: `${API_AI_BASE}/export-title/availability`,
             EXPORT_TITLE: `${API_AI_BASE}/export-title`,
             CHAT: `${API_AI_BASE}/chat`,
-            SUMMARIZE: `${API_AI_BASE}/chat/summarize`,
             HISTORY_METER: `${API_AI_BASE}/history-meter`,
             TEXT_COUNTS: `${API_AI_BASE}/chat/text-counts`,
             MENU_RESULT: `${API_AI_BASE}/menu-result`,

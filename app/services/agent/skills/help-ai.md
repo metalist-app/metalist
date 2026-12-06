@@ -167,9 +167,8 @@ replaced, collapsed to "Earlier conversation summarized"; clicking it shows the
 summary, and Copy Response works on it. Summarized turns stay on screen, grey and italic,
 but the AI never sees them again: it knows them only through the summary, which names
 notes by title instead of citing them. A missing detail is corrected by saying it in
-the next message; there is no summary editor. **Summarize Now** (right-click a completed
-answer, or the palette's "AI Chat: Summarize Now") summarizes every turn at once; while
-it works, Send waits. The AI cannot summarize the chat itself. The **History N%** bar above
+the next message; there is no summary editor. Summarizing happens only at Send, when the
+chat outgrows its budget: there is no command to summarize on request. The **History N%** bar above
 the message box shows how full the history is (100% means the next Send summarizes);
 hovering it shows the summary, turns, agent's records and free space, and what the last
 request sent to the model was made of: instructions, history, and the question with its

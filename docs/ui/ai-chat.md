@@ -451,14 +451,9 @@ the AI knows about them (built 2026-10-30, `app/services/agent/chat_compaction.p
   again. The chat shows it as an activity, "Summarizing earlier conversation", then
   "Earlier conversation summarized". There is only ever one summary in what the AI is sent,
   as the first message, and summarized turns are never sent again.
-- **Summarize Now** (right-click a completed answer, or the palette's
-  "AI Chat: Summarize Now") summarizes every turn the AI still sees directly. A working
-  line "Summarizing earlier conversation…" stands at the end of the chat; the entry
-  replaces it there, and the chat scrolls the minimum distance to show it. With no turn
-  since the last summary, the menu hides the item and the palette says
-  "Nothing to summarize yet" in a floating card. Enter meanwhile keeps the message and says
-  "Wait for the summary to finish"; the server refuses a Send during a summary (`409`).
-  Clear waits for the summary, then clears it with the rest.
+- **No summary on request.** Summarizing is the AI's, at Send; the user has no command for
+  it (the maintainer, 2026-12-06: Summarize Now, on an answer's right-click menu and in the
+  palette, was removed, with its server route).
 - **Length.** A summary is at most a third of the tokens it replaces (never under 60
   tokens) and never over a tenth of the budget (`summary_token_limit`); the prompt asks
   for half that many words. One that comes back empty or too long fails with a red
@@ -488,8 +483,10 @@ the AI knows about them (built 2026-10-30, `app/services/agent/chat_compaction.p
   pages (`app/services/agent/request_tokens.py`; only the total is exact, instructions is
   what the estimates of the other two leave). Its line is always kept, so it appearing
   or updating moves nothing.
-- Tests: `tests/unit/test_chat_compaction.py`, `tests/unit/ai_chat_history_meter.test.mjs`,
-  browser suite `ai-chat-summary`.
+- Tests: `tests/unit/test_chat_compaction.py` (summaries made through Send's step),
+  `tests/unit/ai_chat_history_meter.test.mjs`, browser suite `ai-chat-summary` (the meter, an
+  answer's and an entry's menu holding Copy Response only, the entry after its turns, opening
+  it in place).
 
 ## How much text a chat has sent
 
