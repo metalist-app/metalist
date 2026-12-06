@@ -50,6 +50,7 @@ STATIC_ROUTE = "/static/{path}"
 NONE_VALUE = "-"
 # A frame of code outside MetaList, its libraries and Python itself.
 EXTERNAL_FRAME = "external"
+WARNING_FRAME_FUNCTION = "<warning>"
 # A library logger whose package is not on the list below.
 OTHER_LIBRARY = "other"
 
@@ -348,6 +349,8 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
         "error_type": ERROR_TYPE, "frames": CODE_FRAMES,
     },
     "asyncio.error_without_exception": {"context_keys": CODE_NAMES},
+    # A Python warning (warnings.warn): its class and where it was raised, never its message.
+    "python.warning": {"category": ERROR_TYPE, "frames": CODE_FRAMES},
     "server": {"stage": _choice("server stage", SERVER_STAGES)},
     "diagnostics.enabled": {},
     "asyncio_diagnostics.enabled": {},
@@ -575,6 +578,12 @@ def _safe_frame(filename: str, line_number: int | None, function: str) -> str:
             return EXTERNAL_FRAME
         return frame
     return EXTERNAL_FRAME
+
+
+def safe_warning_frame(filename: str, line_number: int) -> str:
+    """Where a warning was raised, written as safe_code_frames writes a frame; the warnings
+    module names no function, so the frame's is `<warning>`."""
+    return _safe_frame(filename, line_number, WARNING_FRAME_FUNCTION)
 
 
 def safe_code_frames(exception_traceback: TracebackType | None) -> tuple[str, ...]:

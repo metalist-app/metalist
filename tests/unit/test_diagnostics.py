@@ -1,5 +1,6 @@
 import errno
 from io import StringIO
+import warnings
 
 import pytest
 from loguru import logger
@@ -73,6 +74,24 @@ def test_asyncio_error_uses_the_same_safe_loguru_boundary() -> None:
     assert len(records) == 1
     assert "error_type=RuntimeError" in str(records[0])
     assert "PRIVATE_NOTE_CONTENT" not in str(records[0])
+
+
+def test_a_python_warning_keeps_only_its_class_and_place_never_its_message(capsys) -> None:
+    # A library's warning (pydantic's names the value it was given) went to stderr as typed:
+    # plain text after login once the encrypted streams go (error-reports.md, question 6).
+    records = []
+    sink_id = logger.add(records.append, level="WARNING")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("always")
+            diagnostics.route_python_warnings_to_safe_log()
+            warnings.warn("PRIVATE_NOTE_CONTENT", UserWarning, stacklevel=1)
+    finally:
+        logger.remove(sink_id)
+    assert len(records) == 1
+    assert "PRIVATE_NOTE_CONTENT" not in str(records[0])
+    assert "python.warning category=UserWarning frames=[tests/unit/test_diagnostics.py:" in str(records[0])
+    assert "PRIVATE_NOTE_CONTENT" not in capsys.readouterr().err
 
 
 def test_recycle_direct_append_log_file_keeps_tail_for_oversized_log(

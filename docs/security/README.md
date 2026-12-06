@@ -416,6 +416,10 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   `other`), error type and code frames (`forward_standard_log_record`). uvicorn runs without its
   own handlers (`log_config=None`) and with its access log off. MetaList's own modules never
   log through the logging module: such a record throws.
+- Python's warnings (`warnings.warn`, a library's included) go to the log as `python.warning`:
+  the warning's class and where it was raised, never its message, which can name a value
+  (`route_python_warnings_to_safe_log`, `app/services/diagnostics.py`). Before this
+  (2026-12-05) they went to stderr as typed.
 - Every request is one line when answered: status, method, route template, handler, duration,
   size and request id. Successful static-file loads are not logged (21,110 of 21,990 lines of
   one log were); a failed or slow one (1 s or more) is. Polls and edit locks are not logged.

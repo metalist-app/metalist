@@ -348,3 +348,11 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 7. **The bar on the keyboard (iPhone):** tap a note high on the screen, then one near the bottom; type a few new lines at the end of a long note; then type in the search, and in the AI chat box.
 
    Expected: in a note and the search the bar sits right on top of the keyboard and the line typed on is just above it, never behind it; the note high on the screen does not move; in the AI chat box the bar stays behind the keyboard; when the keyboard goes, the bar is back at the bottom.
+
+## Problem reports name every command (2026-12-05)
+
+`docs/ready-to-build/error-reports.md`, question 7.
+
+1. **A report after the newer commands:** on the desktop, right-click a note that has one above it → Move → Move Up, open a floating window and close it, then ⌘/ → Collapse All Root Notes (Current View); then ⌘/ → Report a Problem… and open the file it makes.
+
+   Expected: the report's commands name `contextMenu.note.move_up`, the floating window's commands and `commandPalette.collapseAll`; none reads `unlisted`.

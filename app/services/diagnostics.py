@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import traceback
+import warnings
 from pathlib import Path
 
 from loguru import logger
@@ -316,6 +317,7 @@ def configure_process_diagnostics(*, namespace: str, enabled: bool) -> Path | No
 
     sys.excepthook = _log_unhandled_exception
     threading.excepthook = _log_unhandled_thread_exception
+    route_python_warnings_to_safe_log()
     _process_diagnostics_configured = True
 
     safe_log.log_event("INFO", "diagnostics.enabled")
@@ -381,6 +383,23 @@ def _direct_append_log_recycler_loop() -> None:
 
 def _log_unhandled_exception(exc_type, exc_value, exc_traceback) -> None:
     log_unexpected_exception(context="process", exception=exc_value, level="CRITICAL")
+
+
+def route_python_warnings_to_safe_log() -> None:
+    """Python's warnings (a library's included) go to the safe log, not to stderr as typed: a
+    warning's message can name a value from a note (error-reports.md, question 6)."""
+    warnings.showwarning = _log_python_warning
+
+
+def _log_python_warning(
+    message: Warning | str, category: type[Warning], filename: str, lineno: int, file: object, line: str | None,
+) -> None:
+    """warnings.showwarning's place: the warning's class and where it was raised, never its
+    message, its source line or the file it was meant for."""
+    safe_log.log_event(
+        "WARNING", "python.warning",
+        category=category.__name__, frames=(safe_log.safe_warning_frame(filename, lineno),),
+    )
 
 
 def _log_unhandled_thread_exception(args: threading.ExceptHookArgs) -> None:
