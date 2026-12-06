@@ -173,6 +173,12 @@
     "presentation": "palette"
   },
   {
+    "id": "pref.ai.show_developer_tools",
+    "label": "Show AI Developer Tools",
+    "selector": "#command-palette-modal",
+    "presentation": "palette"
+  },
+  {
     "id": "pref.show_ai_chat",
     "label": "Show AI Chat",
     "selector": "#command-palette-modal",

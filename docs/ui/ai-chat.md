@@ -366,8 +366,14 @@ preferences are saved (`RETIRED_PROMPT_PREFERENCE_KEYS` and
 - Chat starts at one third of the viewport and narrows the notes area. Dragging its
   separator persists width while retaining at least 280 px for chat and 480 px for
   notes. Composer height also persists.
-- The header contains a default-off developer eye toggle, Agent Debug, Clear,
-  settings, and close. Eye visibility is namespace-scoped and survives restart.
+- The header holds Clear, settings and close (the maintainer, 2026-12-06: too many
+  icons). The developer tools, a default-off eye toggle, $ (below, development only),
+  Export LLM history and Agent Debug, show only while **Show AI Developer Tools** (the
+  menu; `pref.ai.show_developer_tools`, off by default, per vault) is on: the body's
+  `pref-show-ai-developer-tools` hides them by CSS, and while it is off diagnostics show
+  nothing whatever the eye was left at, since no eye could turn them off. Turning it on or
+  off redraws the chat with what is being read kept still. Eye visibility is
+  namespace-scoped and survives restart.
 - With eye mode hidden, an active request still shows one compact Working indicator
   with phase and elapsed time. With eye mode visible, tinted panels report scope,
   model attempts/retries, selected action and reason, retained/omitted root counts,
@@ -568,7 +574,7 @@ See `docs/design/agent-harness.md` for service and invariant details.
 
 ## Export LLM history
 
-The chat header's **⇩ Export LLM history** button downloads the current session's
+With Show AI Developer Tools on, the chat header's **⇩ Export LLM history** button downloads the current session's
 chronological `[input, output]` pairs as JSON. Inputs include the exact provider
 request and original application invocation; outputs include responses or stream
 chunks and completed/running/error/cancelled status. Agent turns and tool

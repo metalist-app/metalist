@@ -264,6 +264,7 @@ export function buildCommandPaletteEndpoints(deps) {
     const defaults = {
         showSearchResultsCount: true,
         showAiChat: false,
+        showAiDeveloperTools: false,
         animatedTransitions: true,
         editPreviews: true,
         theme: 'system',
@@ -290,6 +291,16 @@ export function buildCommandPaletteEndpoints(deps) {
             persistenceKey: 'pref.show_search_results_count',
             defaultValue: defaults.showSearchResultsCount,
             apply: (next) => applyPreference('pref.show_search_results_count', next),
+        },
+        {
+            id: 'pref.ai.show_developer_tools',
+            kind: 'boolean',
+            get label() {
+                return visibilityLabel(preferencesStore, 'pref.ai.show_developer_tools', defaults.showAiDeveloperTools, 'AI Developer Tools');
+            },
+            persistenceKey: 'pref.ai.show_developer_tools',
+            defaultValue: defaults.showAiDeveloperTools,
+            apply: (next) => applyPreference('pref.ai.show_developer_tools', next),
         },
         {
             id: 'pref.show_ai_chat',

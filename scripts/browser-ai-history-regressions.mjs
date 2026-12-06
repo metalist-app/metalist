@@ -46,4 +46,34 @@ export async function checkAiHistoryExport(page) {
   assert.match(downloaded.filename, /^metalist-llm-history-\d+\.json$/);
   assert.deepEqual(downloaded.pairs, pairs);
   console.log('PASS session history endpoint and LLM input/output pair export button');
+  await checkHeaderShowsThreeButtons(page);
+}
+
+// The chat's header holds Clear, settings and close (the maintainer, 2026-12-06): the developer
+// tools (the diagnostics eye, $, the history export, Agent Debug) show only while Show AI
+// Developer Tools is on, off by default. The $ also needs development, and the suites run
+// MetaList as production, so it stays hidden here.
+async function checkHeaderShowsThreeButtons(page) {
+  const shown = await page.evaluate(async () => {
+    const {AiChatPanel} = await import('/static/js/modules/ai-chat/ai-chat-panel-controller.js');
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    const headerButtons = () => [...document.querySelectorAll('.ai-chat-header-actions button')]
+      .filter(button => button.getClientRects().length > 0).map(button => button.id);
+    const wasShown = document.body.classList.contains('pref-show-ai-chat');
+    if (!wasShown) await AiChatPanel._setVisible(true);
+    const byDefault = headerButtons();
+    await CommandPalette.applyPreference('pref.ai.show_developer_tools', true);
+    const withTools = headerButtons();
+    await CommandPalette.applyPreference('pref.ai.show_developer_tools', false);
+    const toolsOffAgain = headerButtons();
+    if (!wasShown) await AiChatPanel._setVisible(false);
+    return {byDefault, withTools, toolsOffAgain};
+  });
+  const three = ['ai-chat-clear', 'ai-chat-settings', 'ai-chat-close'];
+  assert.deepEqual(shown, {
+    byDefault: three,
+    withTools: ['ai-chat-diagnostics-toggle', 'ai-chat-export-history', 'ai-chat-debug', ...three],
+    toolsOffAgain: three,
+  });
+  console.log('PASS the AI chat header shows Clear, settings and close, and the developer tools while they are on');
 }

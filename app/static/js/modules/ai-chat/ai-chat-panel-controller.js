@@ -411,6 +411,7 @@ class AiChatPanelController {
         this._streamQuestionCard = null;
 
         this._handleVisibilityChanged = this._handleVisibilityChanged.bind(this);
+        this._handleDeveloperToolsChanged = this._handleDeveloperToolsChanged.bind(this);
         this._handleSettingsChanged = this._handleSettingsChanged.bind(this);
         this._handlePrivacyPointerEnter = this._handlePrivacyPointerEnter.bind(this);
         this._handlePrivacyPointerLeave = this._handlePrivacyPointerLeave.bind(this);
@@ -654,6 +655,7 @@ class AiChatPanelController {
         elements.panel.addEventListener('pointerleave', this._handlePrivacyPointerLeave);
         window.addEventListener('resize', this._handleWindowResize);
         document.addEventListener('metalist:ai-chat-visibility-changed', this._handleVisibilityChanged);
+        document.addEventListener('metalist:ai-developer-tools-changed', this._handleDeveloperToolsChanged);
         document.addEventListener('metalist:ai-settings-changed', this._handleSettingsChanged);
         document.addEventListener('metalist:ai-chat-summarize-requested', this._handleSummarizeRequested);
     }
@@ -751,6 +753,12 @@ class AiChatPanelController {
         } else {
             this._clearPrivacyPreview();
         }
+    }
+
+    // Show AI Developer Tools turned on or off: the diagnostics show or go, what is being read
+    // stays where it is (_render).
+    _handleDeveloperToolsChanged() {
+        this._render({ shouldScrollToBottom: false });
     }
 
     _handleSettingsChanged(event) {
@@ -1263,6 +1271,17 @@ class AiChatPanelController {
         return isOpenAi;
     }
 
+    // Show AI Developer Tools (the menu, off by default; command-palette-controller.js sets the
+    // body's class). While it is off the eye is hidden, so diagnostics show nothing whatever the
+    // eye was left at.
+    _showsDeveloperTools() {
+        return document.body.classList.contains('pref-show-ai-developer-tools');
+    }
+
+    _diagnosticsShown() {
+        return this._showDiagnosticActivities && this._showsDeveloperTools();
+    }
+
     _showsCostEstimate() {
         const offered = this._elements.panel.dataset.showsCostEstimate;
         if (offered !== 'true' && offered !== 'false') {
@@ -1739,7 +1758,7 @@ class AiChatPanelController {
         const settings = this._getSettings();
         const scope = captureActiveAgentScope();
         const selectedNoteId = ModeContext.isEditing ? ModeContext.currentNoteId : '';
-        const showDiagnostics = this._showDiagnosticActivities;
+        const showDiagnostics = this._diagnosticsShown();
         if (!this._isModelAvailable(settings)) {
             this._appendLocalErrorPanel('Select an available AI model first.');
             return;
@@ -2145,13 +2164,13 @@ class AiChatPanelController {
             article.classList.toggle('is-summarized', message.visibility === 'summarized');
 
             if (
-                this._showDiagnosticActivities
+                this._diagnosticsShown()
                 && message.role === 'assistant'
                 && message.activities.length > 0
             ) {
                 article.appendChild(this._renderActivities(message, 'diagnostic'));
             }
-            if (!this._showDiagnosticActivities && message.role === 'assistant') {
+            if (!this._diagnosticsShown() && message.role === 'assistant') {
                 const persistentActivities = selectPersistentNonDiagnosticActivities(
                     message.activities,
                 );
@@ -2164,7 +2183,7 @@ class AiChatPanelController {
                 }
             }
             if (
-                !this._showDiagnosticActivities
+                !this._diagnosticsShown()
                 && message.role === 'assistant'
                 && message.status === 'streaming'
                 && message.content === ''

@@ -2992,6 +2992,17 @@ body.ai-chat-resizing * {
     stroke-width: 1.8;
 }
 
+/* The header holds Clear, settings and close; the developer tools (diagnostics, $, the history
+   export, Agent Debug) show only while Show AI Developer Tools is on, off by default (the
+   maintainer, 2026-12-06: too many icons). The $ also needs development (ai-chat.md). */
+body:not(.pref-show-ai-developer-tools) #ai-chat-diagnostics-toggle,
+body:not(.pref-show-ai-developer-tools) #ai-chat-spend-toggle,
+body:not(.pref-show-ai-developer-tools) #ai-chat-openai-cost,
+body:not(.pref-show-ai-developer-tools) #ai-chat-export-history,
+body:not(.pref-show-ai-developer-tools) #ai-chat-debug {
+    display: none;
+}
+
 .ai-chat-header-actions #ai-chat-diagnostics-toggle[aria-pressed="true"],
 .ai-chat-header-actions #ai-chat-spend-toggle[aria-pressed="true"] {
     border-color: #93c5fd;

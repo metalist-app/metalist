@@ -5,6 +5,10 @@
       "tags": ["search", "result", "results", "count", "number", "total", "show", "hide", "toggle", "view"]
     },
     {
+      "id": "pref.ai.show_developer_tools",
+      "tags": ["ai", "chat", "developer", "tools", "debug", "diagnostics", "history", "export", "spend", "show", "hide", "toggle"]
+    },
+    {
       "id": "pref.show_ai_chat",
       "tags": ["ai", "chat", "assistant", "agent", "right", "panel", "view", "show", "hide", "toggle"]
     },

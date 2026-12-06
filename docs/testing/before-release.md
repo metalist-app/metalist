@@ -393,3 +393,11 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 1. **A note `PIN 4821` / `Locker 1192` tagged `@secret`, and a note `Alarm ((7731)) and gate ((0420)).` tagged `((@secret))`:** look at both, press each eye, then press a key or click elsewhere; click into the first note.
 
    Expected: the text is blurred, each with a faint eye right after it; an eye shows only its own text, sharp, without anything moving, until the key or click; editing shows the text plainly, with no eye. Ask the AI chat about the PIN: it cannot see either note.
+
+## AI chat header (2026-12-06)
+
+`docs/ui/ai-chat.md`, the header.
+
+1. **The AI chat open:** look at its header; then ≡ ▸ Show AI Developer Tools, and back with Hide AI Developer Tools.
+
+   Expected: only ↺ (Clear chat), ⚙ (AI settings) and × by default, and no diagnostic panels even if the eye was left on; with the tools on, the eye, ⇩ and ☷ appear before them (and $ in development), and the diagnostics come back if the eye is on; hidden again, the three only. What you were reading in the chat stays still.

@@ -382,7 +382,10 @@ judge criteria, propagation of current prompts/builders/catalogs/schemas, failur
 exit status, export-to-case drafts,
 comparison, and skill instruction lifetime without provider calls.
 `browser-ai-history-regressions.mjs` checks the authenticated empty-history endpoint
-and the export button's downloaded JSON for a simulated multi-turn history. It is
+and the export button's downloaded JSON for a simulated multi-turn history, and that
+the chat header shows only Clear, settings and close, the eye, ⇩ and ☷ too while Show AI
+Developer Tools is on, and only the three again once it is off (the suites run as
+production, so no $; 2026-12-06). It is
 included in full smoke and selectable via `BROWSER_TEST_SUITE=ai-history`.
 
 Web output coverage includes a 30-item Hacker News list-page fixture and a direct

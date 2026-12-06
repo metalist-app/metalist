@@ -131,6 +131,7 @@ _ALLOWED_CLIENT_PREFERENCES = {
     "pref.ai.thinking_level": {"off", "low", "medium", "high"},
     "pref.ai.show_diagnostics": {"true", "false"},
     "pref.ai.show_spend": {"true", "false"},
+    "pref.ai.show_developer_tools": {"true", "false"},
     WEB_ACCESS_MODE_PREFERENCE_KEY: WEB_ACCESS_MODES,
     CLOUD_PRIVACY_POLICY_PREFERENCE_KEY: "cloud_privacy_policy",
     AGENT_WINDOW_PERCENT_PREFERENCE_KEY: "agent_window_percent",

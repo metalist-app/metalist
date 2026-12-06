@@ -189,7 +189,9 @@ using the search of the tab or device that sent it. Stop (the Send button while 
 written) and Clear Chat work from any of them. While a question is being typed in one, the
 message box of the others shows it and cannot be typed in, until it is sent or the box is left.
 A question the AI asks while answering (confirm a change, which notes to tag) can be answered
-from any of them. Export LLM history (download arrow in the chat header)
+from any of them. The chat header holds Clear Chat (↺), AI settings (⚙) and close (×).
+The developer tools below (the eye, Export LLM history, Agent Debug, and the $ in development)
+show only while Show AI Developer Tools is on in the menu (off by default). Export LLM history (download arrow in the chat header)
 exports a list of input/output pairs, including actual provider requests,
 attempts/retries/errors and activated skills. It makes no additional model call.
 Agent Debug shows the latest run. When an AI step fails, the red message in the
@@ -213,7 +215,7 @@ hidden. It uses provider usage, tracks new/cached input, cache writes and output
 and is process-local. Resetting it does not affect billing.
 Clear Chat does not reset costs. Interrupted calls with no final usage may be
 absent. Stop cancels active work; Clear cancels and awaits it before clearing.
-The developer eye reveals diagnostic activities. Model prose is not proof that
+The developer eye (with Show AI Developer Tools on) reveals diagnostic activities. Model prose is not proof that
 an action happened: actual menu acknowledgments and operation results are the
 records. Past operation counts do not reveal exactly which tags were changed.
 Never reconstruct a past operation from the current notes/proposals.

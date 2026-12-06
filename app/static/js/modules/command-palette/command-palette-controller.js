@@ -769,6 +769,15 @@ class CommandPaletteController {
             }));
         }
 
+        // Show AI Developer Tools (off by default): the chat's eye, $, history export and Agent
+        // Debug (main.css), and diagnostics only while it is on (ai-chat-panel-controller.js).
+        const showAiDeveloperTools = this._getBoolean('pref.ai.show_developer_tools', false);
+        const wasShowingAiDeveloperTools = document.body.classList.contains('pref-show-ai-developer-tools');
+        document.body.classList.toggle('pref-show-ai-developer-tools', showAiDeveloperTools);
+        if (wasShowingAiDeveloperTools !== showAiDeveloperTools) {
+            document.dispatchEvent(new CustomEvent('metalist:ai-developer-tools-changed'));
+        }
+
         const animatedTransitions = this._getBoolean('pref.animated_transitions', true);
         document.body.classList.toggle('pref-animated-transitions', animatedTransitions);
 
