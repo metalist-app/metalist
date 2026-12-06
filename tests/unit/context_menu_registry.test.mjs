@@ -477,6 +477,9 @@ test('while editing, Add Style, Remove Formatting and Add Excalidraw Diagram fol
     assert.equal(addStyle.separated, true);
     assert.equal(addStyle.onSelect, undefined);
     assert.deepEqual(addStyle.submenu.map((item) => [item.id, item.label]), [['add-style-red', 'Red'], ['add-style-markdown', 'Markdown']]);
+    // A paintbrush on Add Style; no icon on its styles, where one shared picture said nothing.
+    assert.equal(addStyle.icon, 'style');
+    assert.deepEqual(addStyle.submenu.map((item) => item.icon), [undefined, undefined]);
     assert.equal(items[exportIndex + 2].shortcut, '⌘U');
     addStyle.submenu[0].onSelect();
     items[exportIndex + 2].onSelect();

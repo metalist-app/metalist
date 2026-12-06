@@ -407,3 +407,11 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 1. **A new vault:** drag a note; open ≡ ▸ Visual Cues…; open the AI chat.
 
    Expected: only the direction cursor while dragging (no ghost outline, no grey drop line), the window showing Direction cursor alone ticked; the chat header shows ↺ ⚙ × only.
+
+## Add Style icons (2026-12-06)
+
+`docs/ui/tag-bar.md`, Add Style Context Menu.
+
+1. **Editing a note:** right-click its text; hover Add Style, then Insert.
+
+   Expected: Add Style shows a paintbrush, and its styles have no icons, their names lined up at the left; Insert ▸ LaTeX shows a Σ.

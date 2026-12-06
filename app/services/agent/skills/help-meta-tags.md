@@ -100,7 +100,7 @@ If a wrapper is opened but not closed:
 - When you leave the tag bar, the incomplete token is removed from the input.
 
 ## Add Style Context Menu
-- Right-clicking the actively edited note adds **Add Style**. Hovering or selecting it opens a connected flyout submenu containing the supported visual and renderer meta tags.
+- Right-clicking the actively edited note adds **Add Style**. Hovering or selecting it opens a connected flyout submenu containing the supported visual and renderer meta tags. Add Style shows a paintbrush; the styles in its submenu have no icons.
 - **Remove Formatting** appears directly beneath Add Style and performs the same selection-aware operation as `Cmd/Ctrl+U`. For example, selecting `baz` in content `foo {{bar baz}}` with tag `{{@red}}` rewrites the content to `foo {{bar }}baz` and keeps `{{@red}}` for the remaining red range.
 - With no selected range, the chosen unwrapped meta tag is added to the tag bar and applies to the entire note. **Footnote** is selection-only and is hidden without a selection.
 - With a selected range, the text is wrapped and the matching scoped meta tag is added to the tag bar.

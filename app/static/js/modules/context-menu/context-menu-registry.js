@@ -676,7 +676,7 @@ function buildOutlineEntries(context, handlers, { commandKey }) {
 // password) where it was right-clicked (insert-format-service.js). Only the kinds the note is
 // not already.
 const INSERT_ITEM_LABELS = Object.freeze({ latex: 'LaTeX', csv: 'CSV', mermaid: 'Mermaid Diagram', password: 'Password' });
-const INSERT_ITEM_ICONS = Object.freeze({ latex: 'style', csv: 'view', mermaid: 'diagram', password: 'lock' });
+const INSERT_ITEM_ICONS = Object.freeze({ latex: 'latex', csv: 'view', mermaid: 'diagram', password: 'lock' });
 
 function buildInsertItem(insertKinds, noteId, onInsertFormat) {
     const submenu = insertKinds.map((kind) => {
@@ -710,10 +710,11 @@ function buildAddStyleItem(context, noteId, onAddStyle) {
         if (typeof tag !== 'string' || !tag.startsWith('@')) {
             throw new Error('Add Style option missing meta tag');
         }
+        // No icon: one picture per style would repeat the label, and the same picture on
+        // every style says nothing (2026-12-06).
         return {
             id: `add-style-${id}`,
             label,
-            icon: 'style',
             enabled: true,
             onSelect: () => onAddStyle(noteId, tag),
         };
