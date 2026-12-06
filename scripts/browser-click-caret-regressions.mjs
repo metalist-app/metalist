@@ -259,6 +259,164 @@ async function secondClickCase(page) {
   await deleteNotes(page, [noteId]);
 }
 
+// E1-E4: the edge of the note being edited (agreed with the maintainer 2026-12-05: a press a pixel
+// or two too far left, on the note's own edge, left the caret where it was). Its text box reaches
+// over the note's left padding and border with padding (main.css), so a press there is the
+// browser's own press in the text. Checked with both shapes typed lines take: Firefox wraps each
+// line in a div, Chrome leaves the first one bare.
+const TYPED_SHAPES = [['Firefox', '<div>abc</div><div>def</div><div>ghi</div>'], ['Chrome', 'abc<div>def</div><div>ghi</div>']];
+// Presses this far inside the note's left border (it is 1px, the note's padding 4px).
+const EDGE_INSETS_PX = [1, 4];
+// A hand wanders this far off the line while dragging.
+const WANDER_PX = 5;
+
+function typedLineBox(page, noteId, text) {
+  return page.evaluate(({noteId, text}) => {
+    const note = document.querySelector(`.note[data-note-id="${noteId}"]`);
+    const walker = document.createTreeWalker(note.querySelector(':scope > .note-content'), NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if (node.data !== text) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const box = range.getBoundingClientRect();
+      return {left: box.left, right: box.right, y: box.top + box.height / 2, border: note.getBoundingClientRect().left};
+    }
+    throw new Error(`No line ${text}`);
+  }, {noteId, text});
+}
+
+// The selection in the note's text: what it holds and where its moving end is, as the number of
+// characters before it (0: the start of "abc").
+function textSelection(page, noteId) {
+  return page.evaluate(id => {
+    const content = document.querySelector(`.note[data-note-id="${id}"] > .note-content`);
+    const selection = window.getSelection();
+    const before = document.createRange();
+    before.setStart(content, 0);
+    before.setEnd(selection.focusNode, selection.focusOffset);
+    return {text: selection.toString(), place: before.toString().length};
+  }, noteId);
+}
+
+async function createChildNote(page, parentId, html) {
+  return page.evaluate(async ({parentId, html}) => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const note = await NotesAPI.createChild(parentId, '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, html, '');
+    return note.id;
+  }, {parentId, html});
+}
+
+async function editingTypedNote(page, html) {
+  const noteId = await createNote(page, html, '');
+  await openTypedNote(page, noteId);
+  return noteId;
+}
+
+async function openTypedNote(page, noteId) {
+  await reloadApp(page);
+  await page.evaluate(id => document.querySelector(`.note[data-note-id="${id}"]`).scrollIntoView({block: 'center'}), noteId);
+  const viewed = await typedLineBox(page, noteId, 'abc');
+  await clickAt(page, {x: viewed.left + 2, y: viewed.y});
+  const edited = await typedLineBox(page, noteId, 'abc');
+  assert.equal(edited.left, viewed.left, 'editing: the text does not move when the note is edited');
+}
+
+// A child note: the note above it is not edited, and its text must not make the child's unselectable
+// (2026-12-06: Firefox then placed every press in the blank strip after the child's last line).
+async function childNoteCase(page) {
+  const parentId = await createNote(page, 'parent', '');
+  const childId = await createChildNote(page, parentId, TYPED_SHAPES[0][1]);
+  await openTypedNote(page, childId);
+  await beforeLetterCases(page, childId, 'child note, Firefox');
+  await deleteNotes(page, [childId, parentId]);
+}
+
+async function caretAfterGhi(page, noteId) {
+  const ghi = await typedLineBox(page, noteId, 'ghi');
+  await clickAt(page, {x: ghi.right + 1, y: ghi.y});
+}
+
+// Presses this far left of a line's first letter, in the blank strip before the text (as traced in
+// a user's Firefox 161, 2026-12-06: there the press hit the text box itself, and Firefox put the
+// caret after the last line).
+const BEFORE_LETTER_PX = [1, 4, 7, 12];
+
+// Where the caret is: the text it sits in and its place there; a caret on the note's text box
+// itself (between lines, not in one) names the box.
+function caretSpot(page) {
+  return page.evaluate(() => {
+    const selection = window.getSelection();
+    const node = selection.focusNode;
+    const text = node.nodeType === Node.TEXT_NODE ? node.data : `<${node.className}>`;
+    return {text, offset: selection.focusOffset, isCollapsed: selection.isCollapsed};
+  });
+}
+
+async function beforeLetterCases(page, noteId, shape) {
+  for (const line of ['abc', 'def', 'ghi']) {
+    for (const gap of BEFORE_LETTER_PX) {
+      const label = `editing, ${shape} lines: ${gap}px left of "${line}"`;
+      await caretAfterGhi(page, noteId);
+      const box = await typedLineBox(page, noteId, line);
+      await clickAt(page, {x: box.left - gap, y: box.y});
+      assert.deepEqual(await caretSpot(page), {text: line, offset: 0, isCollapsed: true}, `${label}, click: the caret is at |${line}`);
+      await page.mouse.move(box.left - gap, box.y);
+      await page.mouse.down();
+      await page.mouse.move(box.right + 1, box.y, {steps: 10});
+      await page.mouse.up();
+      await idle(page);
+      assert.equal((await textSelection(page, noteId)).text, line, `${label}, drag right: the line is selected`);
+    }
+  }
+}
+
+async function editingEdgeCases(page) {
+  for (const [shape, html] of TYPED_SHAPES) {
+    const noteId = await editingTypedNote(page, html);
+    await beforeLetterCases(page, noteId, shape);
+    // E1: a click inside the border, left of "abc", the caret after "ghi": the caret goes to |abc.
+    for (const inset of EDGE_INSETS_PX) {
+      const label = `editing, ${shape} lines: click ${inset}px inside the border left of "abc"`;
+      await caretAfterGhi(page, noteId);
+      const abc = await typedLineBox(page, noteId, 'abc');
+      await clickAt(page, {x: abc.border + inset, y: abc.y});
+      assert.deepEqual(await textSelection(page, noteId), {text: '', place: 0}, `${label}: the caret is at |abc`);
+    }
+    // E2: a drag left from the end of a line, let go inside the border a little low: the whole line.
+    for (const [line, place] of [['abc', 0], ['def', 3]]) {
+      for (const inset of EDGE_INSETS_PX) {
+        const label = `editing, ${shape} lines: drag left from ${line}| to ${inset}px inside the border`;
+        await caretAfterGhi(page, noteId);
+        await idle(page);
+        const box = await typedLineBox(page, noteId, line);
+        await page.mouse.move(box.right + 1, box.y);
+        await page.mouse.down();
+        await page.mouse.move(box.border + inset, box.y + WANDER_PX, {steps: 10});
+        await page.mouse.up();
+        await idle(page);
+        assert.deepEqual(await textSelection(page, noteId), {text: line, place}, `${label}: the line is selected`);
+      }
+    }
+    // E3: a drag from inside the border down across the lines selects from |def.
+    const label = `editing, ${shape} lines: drag from inside the border beside "def" to the end of "ghi"`;
+    await caretAfterGhi(page, noteId);
+    const def = await typedLineBox(page, noteId, 'def');
+    const ghi = await typedLineBox(page, noteId, 'ghi');
+    await page.mouse.move(def.border + EDGE_INSETS_PX[0], def.y);
+    await page.mouse.down();
+    await page.mouse.move(ghi.right + 4, ghi.y, {steps: 10});
+    await page.mouse.up();
+    await idle(page);
+    assert.equal((await textSelection(page, noteId)).text, 'def\nghi', `${label}: "def" and "ghi" are selected`);
+    // E4: a click just outside the border still leaves the note.
+    const abc = await typedLineBox(page, noteId, 'abc');
+    await clickAt(page, {x: abc.border - 6, y: def.y});
+    assert.equal((await caretState(page, noteId)).editing, false, `editing, ${shape} lines: a click outside the border leaves the note`);
+    await deleteNotes(page, [noteId]);
+  }
+}
+
 // C6: a pasted note is selected with no caret: nothing was clicked in it.
 async function pastedNoteCase(page) {
   const label = 'a note pasted with ⌘V';
@@ -475,5 +633,7 @@ export async function checkClickCaret(page) {
   await collapsedNoteCase(page);
   await robotCase(page);
   await referenceCases(page);
+  await childNoteCase(page);
+  await editingEdgeCases(page);
   await reloadApp(page);
 }

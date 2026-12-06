@@ -4824,7 +4824,9 @@ html[data-theme="dark"] .ai-chat-header-actions #ai-chat-spend-toggle[aria-press
     flex: 1;
     min-height: 1.5em;
     outline: none;
-    padding-left: 15px; /* Add left padding for better readability */
+    /* The blank space left of the text; a note being edited adds its own edge to it (below). */
+    --note-text-inset: 15px;
+    padding-left: var(--note-text-inset);
     padding-right: 15px; /* Matching right padding for symmetry */
     min-width: 0;
     /* Text never runs out of its note: a word too long for the line (a token,
@@ -4954,14 +4956,31 @@ body[data-note-corners="round"],
     cursor: var(--skin-cursor-default, default);
 }
 
-.note:not(.editing) .note-content,
-.note:not(.editing) .note-content * {
+/* Only the note's own text (`>`): a child note's text is its own, and an edited child under a
+   note not edited stays selectable (2026-12-06: Firefox then placed a press beside a line's first
+   letter after the last line, and a drag from there selected the lines below). */
+.note:not(.editing) > .note-content,
+.note:not(.editing) > .note-content * {
     -webkit-user-select: none;
     user-select: none;
 }
 
 .note.editing .note-content {
     cursor: var(--skin-cursor-text, text);
+}
+
+/* The blank space left of the text of the note being edited is the text's own, up to the note's
+   border (2026-12-05: a press there, on the note's own edge, left the caret where it was). The text
+   box reaches over the note's left padding and border with as much more padding, so its text stays
+   where it is. Padding, not a border: Firefox places the caret well for a press on padding. Not on
+   the phone (its notes' edges differ, phone.md) or in full screen. */
+@media not all and (max-width: 640px) and (pointer: coarse) {
+    .note.editing:not(.note-fullscreen-tree > .note) > .note-content {
+        /* The note's left padding (4px) and border (1px), from `.note`. */
+        --note-edge: 5px;
+        margin-left: calc(-1 * var(--note-edge));
+        padding-left: calc(var(--note-text-inset) + var(--note-edge));
+    }
 }
 
 .link-title {
@@ -7215,7 +7234,7 @@ body.pref-animated-transitions .note-tag-bar:focus-within::after {
 .note.list-bulleted > .note-children > .note:not(.search-redacted) > .note-content,
 .note.list-numbered > .note-children > .note:not(.search-redacted) > .note-content {
     position: relative;
-    padding-left: 28px;
+    --note-text-inset: 28px;
 }
 
 .note.list-bulleted > .note-children > .note:not(.search-redacted) > .note-content::before {

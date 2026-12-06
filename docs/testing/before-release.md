@@ -373,3 +373,15 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 2. **Excluded text refuses the paste:** copy a note whose text says "foo bar baz", search `-"foo"`, and paste it at the top.
 
    Expected: at once (no spinning), a card "That could not be used: the note matches -"foo", which this search leaves out. …"; no note is added, not even an empty one.
+
+## Selecting from the edge of an edited note (2026-12-05)
+
+`docs/ui/interaction-principles.md`, "Click into a note".
+
+1. **Firefox, a three-line note being edited (abc / def / ghi):** with the caret after `ghi`, click just inside the note's left border beside `abc`; then click at the end of `def` and drag left until just inside the border.
+
+   Expected: the first click puts the caret at `|abc`; the drag selects `def`. The text never moves when the note is edited.
+
+2. **Firefox, the same three lines in a child note (the note above it not edited):** edit the child, click 3–4 px left of the `a` of `abc`; then press there and drag right across `abc`.
+
+   Expected: the click puts the caret at `|abc`; the drag selects `abc`, not the lines below.
