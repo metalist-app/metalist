@@ -1085,7 +1085,8 @@ function renderMoveDragIndicators(context, pointerTarget) {
         return;
     }
     // The ghost, drop indicator and direction icon are separate preferences
-    // (all on by default; CSS hides whichever is off). Drags work the same either way.
+    // (the direction cursor alone on by default, visual-cues-modal.js; CSS hides whichever is
+    // off). Drags work the same either way.
     const bodyClasses = document.body.classList;
     if (!['pref-drag-ghost', 'pref-drop-indicator', 'pref-drag-direction-icon'].some((name) => bodyClasses.contains(name))) {
         return;

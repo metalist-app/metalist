@@ -135,6 +135,95 @@ async function doubleClickToggle(page) {
   await idle(page);
 }
 
+// A Show/Hide item names what choosing it does (the maintainer, 2026-12-06): "Hide …" while
+// it is on, "Show …" while it is off, also right after choosing it with the menu still open.
+// Before, the menu's copy of its items kept the label each had when the page loaded.
+function rowState(page, id) {
+  return page.$eval(`#command-palette-results [data-endpoint-id="${id}"]`, row => ({
+    label: row.querySelector('.command-palette-row-label').textContent.trim(),
+    value: row.querySelector('.command-palette-row-value')?.textContent.trim(),
+  }));
+}
+
+async function openPalette(page) {
+  await page.evaluate(async () => {
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    await CommandPalette.open();
+  });
+  await page.waitForSelector('#command-palette-input', {visible: true});
+}
+
+async function clickRow(page, id) {
+  await page.$eval(`#command-palette-results [data-endpoint-id="${id}"]`, row => row.scrollIntoView({block: 'center'}));
+  await page.click(`#command-palette-results [data-endpoint-id="${id}"]`);
+  await idle(page);
+}
+
+async function showHideLabelsFollowTheirState(page) {
+  const toggles = await page.evaluate(async () => {
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    return CommandPalette._endpoints.filter(entry => entry.kind === 'boolean').map(entry => entry.id);
+  });
+  assert.ok(toggles.length >= 5, `the menu's on/off items: ${toggles}`);
+  await openPalette(page);
+  const failures = [];
+  for (const id of toggles) {
+    const before = await rowState(page, id);
+    await clickRow(page, id);
+    const after = await rowState(page, id);
+    await clickRow(page, id);
+    const back = await rowState(page, id);
+    for (const [moment, state] of [['before', before], ['chosen', after], ['chosen again', back]]) {
+      const isOn = state.value === '[x]';
+      if (!state.label.startsWith(isOn ? 'Hide ' : 'Show ')) failures.push(`${id} ${moment}: "${state.label}" ${state.value}`);
+    }
+    if (after.value === before.value || back.value !== before.value) failures.push(`${id} did not toggle and come back`);
+  }
+  await page.keyboard.press('Escape');
+  await idle(page);
+  // Show/Hide Virtual Folders closes the menu: its label follows on the next opening.
+  for (let turn = 0; turn < 2; turn++) {
+    await openPalette(page);
+    const {label} = await rowState(page, 'action.toggle_virtual_folders');
+    const isShown = await page.evaluate(async () => {
+      const {isVirtualFoldersShown} = await import('/static/js/modules/mode-manager/services/virtual-folders-state.js');
+      return isVirtualFoldersShown();
+    });
+    if (label !== `${isShown ? 'Hide' : 'Show'} Virtual Folders`) failures.push(`virtual folders, turn ${turn}: "${label}" while shown is ${isShown}`);
+    await clickRow(page, 'action.toggle_virtual_folders');
+  }
+  assert.deepEqual(failures, []);
+}
+
+// A new vault's drag cues (the maintainer, 2026-12-06): the direction cursor on, the drag ghost
+// and the drop indicator off; the Visual Cues… window shows the same. Checked for each cue
+// nothing has saved yet (the suites share one test vault).
+const NEW_VAULT_DRAG_CUES = {
+  'pref.drag_ghost': ['pref-drag-ghost', 'visual-cues-drag-ghost', false],
+  'pref.drop_indicator': ['pref-drop-indicator', 'visual-cues-drop-indicator', false],
+  'pref.drag_direction_icon': ['pref-drag-direction-icon', 'visual-cues-drag-direction-icon', true],
+};
+
+async function newVaultDragCues(page) {
+  const unsaved = await page.evaluate(async keys => {
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    return keys.filter(key => CommandPalette._preferences.getRaw(key) === null);
+  }, Object.keys(NEW_VAULT_DRAG_CUES));
+  assert.ok(unsaved.includes('pref.drag_direction_icon'), `a cue nothing has saved yet: ${unsaved}`);
+  await page.evaluate(async () => {
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    await CommandPalette.openVisualCues();
+  });
+  await page.waitForSelector('#visual-cues-modal', {visible: true});
+  const shown = await page.evaluate(cues => Object.fromEntries(Object.entries(cues).map(([key, [bodyClass, checkboxId]]) =>
+    [key, [document.body.classList.contains(bodyClass), document.getElementById(checkboxId).checked]])), NEW_VAULT_DRAG_CUES);
+  await closeDialog(page);
+  for (const key of unsaved) {
+    const isOn = NEW_VAULT_DRAG_CUES[key][2];
+    assert.deepEqual(shown[key], [isOn, isOn], `${key}: ${isOn ? 'on' : 'off'} in a new vault, page and window alike`);
+  }
+}
+
 async function twoItemsInTurn(page) {
   await openPaletteAt(page, DIALOG_QUERY, DIALOG_ITEM);
   await page.keyboard.press('Enter');
@@ -157,7 +246,8 @@ export async function checkPaletteActivation(page) {
     for (const [label, run] of [['double-click a dialog item', doubleClickDialogItem], ['Enter twice', enterTwice],
       ['query typed twice', queryTypedTwice],
       ['click then Enter', clickThenEnter], ['double-click a setting', doubleClickToggle],
-      ['two items in turn', twoItemsInTurn]]) {
+      ['two items in turn', twoItemsInTurn], ['Show/Hide labels follow their state', showHideLabelsFollowTheirState],
+      ['a new vault\'s drag cues', newVaultDragCues]]) {
       try {
         await run(page);
       } catch (error) {

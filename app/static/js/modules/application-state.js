@@ -24,9 +24,16 @@ export function immutableSnapshot(value) {
     if (value !== null && typeof value === 'object'
         && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
         const copy = {};
-        for (const [key, entry] of Object.entries(value)) {
+        for (const key of Object.keys(value)) {
+            const descriptor = Object.getOwnPropertyDescriptor(value, key);
+            // A getter stays a getter, as in ownedCopy: the snapshot cannot be written, and
+            // the getter still answers from what it reads now.
+            if (typeof descriptor.get === 'function') {
+                Object.defineProperty(copy, key, { get: descriptor.get, enumerable: true });
+                continue;
+            }
             Object.defineProperty(copy, key, {
-                value: immutableSnapshot(entry), enumerable: true,
+                value: immutableSnapshot(descriptor.value), enumerable: true,
             });
         }
         return Object.freeze(copy);
@@ -58,8 +65,15 @@ function ownedCopy(value) {
     if (value !== null && typeof value === 'object'
         && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
         const copy = {};
-        for (const [key, entry] of Object.entries(value)) {
-            Object.defineProperty(copy, key, { value: ownedCopy(entry), enumerable: true, writable: true, configurable: true });
+        for (const key of Object.keys(value)) {
+            const descriptor = Object.getOwnPropertyDescriptor(value, key);
+            // A getter stays a getter: it answers from what it reads now (a menu label
+            // "Show/Hide …"), so copying its value once would freeze it (2026-12-06).
+            if (typeof descriptor.get === 'function') {
+                Object.defineProperty(copy, key, { get: descriptor.get, enumerable: true, configurable: true });
+                continue;
+            }
+            Object.defineProperty(copy, key, { value: ownedCopy(descriptor.value), enumerable: true, writable: true, configurable: true });
         }
         return copy;
     }

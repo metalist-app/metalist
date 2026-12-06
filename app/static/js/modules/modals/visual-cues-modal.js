@@ -3,23 +3,30 @@ import { BaseModal } from './base-modal.js';
 
 // One window for MetaList's visual cues: drag-and-drop feedback. Each checkbox saves and applies as soon as it
 // changes (the window closes like the others, with Escape or an outside click).
-// They only change what is shown; dragging works the same either way.
+// They only change what is shown; dragging works the same either way. A new vault starts with the
+// direction cursor only (the maintainer, 2026-12-06); isOnByDefault is read wherever a cue is.
 export const VISUAL_CUE_SECTIONS = [
     {
         title: 'Drag and drop',
         options: [
             {
                 key: 'pref.drag_ghost',
+                bodyClass: 'pref-drag-ghost',
+                isOnByDefault: false,
                 label: 'Drag ghost',
                 description: 'A dashed outline of the note and its visible children follows the pointer.',
             },
             {
                 key: 'pref.drop_indicator',
+                bodyClass: 'pref-drop-indicator',
+                isOnByDefault: false,
                 label: 'Drop indicator',
                 description: 'A grey line shows where the note will land, with a faint outline on the note beside or above it.',
             },
             {
                 key: 'pref.drag_direction_icon',
+                bodyClass: 'pref-drag-direction-icon',
+                isOnByDefault: true,
                 label: 'Direction cursor',
                 description: 'The cursor becomes an up, down, indent or outdent icon for the move a release would make.',
             },

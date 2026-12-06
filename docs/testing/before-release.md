@@ -401,3 +401,9 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 1. **The AI chat open:** look at its header; then ≡ ▸ Show AI Developer Tools, and back with Hide AI Developer Tools.
 
    Expected: only ↺ (Clear chat), ⚙ (AI settings) and × by default, and no diagnostic panels even if the eye was left on; with the tools on, the eye, ⇩ and ☷ appear before them (and $ in development), and the diagnostics come back if the eye is on; hidden again, the three only. What you were reading in the chat stays still.
+
+## New vault defaults (2026-12-06)
+
+1. **A new vault:** drag a note; open ≡ ▸ Visual Cues…; open the AI chat.
+
+   Expected: only the direction cursor while dragging (no ghost outline, no grey drop line), the window showing Direction cursor alone ticked; the chat header shows ↺ ⚙ × only.

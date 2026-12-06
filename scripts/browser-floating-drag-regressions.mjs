@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { showDragGhostAndDropLine } from './browser-drag-cues.mjs';
 
 // Dragging notes inside a floating window (agreed with the maintainer 2026-11-22, cases 1 to 6;
 // docs/ui/state-handling.md, "Dragging in a floating window"). The window is on "Trip plan",
@@ -210,6 +211,7 @@ export async function checkFloatingDrag(page) {
     await page.reload();
     await page.waitForSelector('[data-app-ready="true"]');
     await idle(page);
+    await showDragGhostAndDropLine(page, true);
     await openWindow(page, ids.trip);
     await reorderLandsInTheWindowAndTheList(page, ids);
     await sidewaysDragsIndentAndOutdent(page, ids);
@@ -226,6 +228,7 @@ export async function checkFloatingDrag(page) {
       closeAllFloatingNotes();
       await NotesAPI.deleteNote(tripId);
     }, ids.trip);
+    await showDragGhostAndDropLine(page, false);
     await idle(page);
   });
 }

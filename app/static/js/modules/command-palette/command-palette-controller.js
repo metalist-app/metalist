@@ -784,14 +784,10 @@ class CommandPaletteController {
         const editPreviews = this._getBoolean('pref.edit_previews', true);
         document.body.classList.toggle('pref-edit-previews', editPreviews);
 
-        const dragGhost = this._getBoolean('pref.drag_ghost', true);
-        document.body.classList.toggle('pref-drag-ghost', dragGhost);
-
-        const dropIndicator = this._getBoolean('pref.drop_indicator', true);
-        document.body.classList.toggle('pref-drop-indicator', dropIndicator);
-
-        const dragDirectionIcon = this._getBoolean('pref.drag_direction_icon', true);
-        document.body.classList.toggle('pref-drag-direction-icon', dragDirectionIcon);
+        // The drag cues (Visual Cues…), each with its own default (visual-cues-modal.js).
+        for (const cue of VISUAL_CUE_OPTIONS) {
+            document.body.classList.toggle(cue.bodyClass, this._getBoolean(cue.key, cue.isOnByDefault));
+        }
 
         receiveDictationPhrases(this._dictationPhrases());
 
@@ -3410,7 +3406,7 @@ class CommandPaletteController {
         }
         if (this._visualCuesModal === null) {
             this._visualCuesModal = new VisualCuesModal(
-                () => Object.fromEntries(VISUAL_CUE_OPTIONS.map((option) => [option.key, this._getBoolean(option.key, true)])),
+                () => Object.fromEntries(VISUAL_CUE_OPTIONS.map((option) => [option.key, this._getBoolean(option.key, option.isOnByDefault)])),
                 (key, enabled) => this.applyPreference(key, enabled),
             );
         }
