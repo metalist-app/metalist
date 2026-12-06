@@ -275,8 +275,8 @@ test('migrateLegacyClientState persists merged legacy localStorage data and clea
     });
 
     assert.deepEqual(migrated, {
+        // The tag column's switch was removed (2026-12-05): its old value is cleared, not kept.
         preferences: {
-            'pref.show_note_tags': 'true',
             'pref.theme': 'dark',
         },
         command_palette_usage: {

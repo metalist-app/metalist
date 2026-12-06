@@ -86,6 +86,7 @@ from app.api.note_requests import (
     ResetUpdatedAtToCreatedAtEndpointRequest,
     DeleteNoteRequest,
     CopyNoteEndpointRequest,
+    PasteAtTopCheckRequest,
     PasteSiblingEndpointRequest,
     PasteChildEndpointRequest,
 )
@@ -158,7 +159,7 @@ from app.usecases.toggle_todo_done import CmdToggleTodoDone
 from app.usecases.toggle_markdown_task import CmdToggleMarkdownCallout, CmdToggleMarkdownFold, CmdToggleMarkdownTask
 from app.usecases.run_shell import CmdRunShellStart
 from app.usecases.run_shell import CmdRunShellStatus
-from app.usecases.paste_sibling import CmdPasteSibling
+from app.usecases.paste_sibling import CmdPasteSibling, require_paste_at_top_shows_in_search
 from app.usecases.paste_child import CmdPasteChild
 from app.usecases.split_note import CmdSplitNote
 from app.usecases.unformat_content import CmdUnformatContent
@@ -1003,7 +1004,7 @@ def find_in_list(payload: FindInListRequest) -> Dict[str, object]:
         "matches": [
             {
                 "noteId": match.note_id, "rootId": match.root_id, "rootIndex": match.root_index,
-                "contentCount": match.content_count, "commentCount": match.comment_count,
+                "contentCount": match.content_count,
                 "previewCount": match.preview_count, "isUnderFoldedNote": match.is_under_folded_note,
                 "fileIds": list(match.file_ids),
             }
@@ -2450,6 +2451,15 @@ def paste_sibling_endpoint(request: Request, target_note_id: str, body: PasteSib
         viewport=viewport,
     )
     return cmd.execute()
+
+
+@router.post("/notes/paste-check-top")
+@transactional_route
+def paste_check_top_endpoint(body: PasteAtTopCheckRequest) -> Dict[str, str]:
+    """Paste Note at Top makes an empty note at the top, then pastes into it: a paste the
+    search would leave out is refused here first, so no empty note is left behind."""
+    require_paste_at_top_shows_in_search(client_id=body["clientId"], search_query=body["search_query"])
+    return {"status": "ok"}
 
 
 @router.post("/notes/paste-child/{target_note_id}")

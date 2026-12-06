@@ -25,7 +25,7 @@ def _draft(*, search: str, note_ids: tuple[str, ...], typed: str, error_message:
         made_by="overlay", description="", error_class="TypeError", error_message=error_message,
         error_frames=("modules/api-client.js:205 _apiCall",), window_width=1200, window_height=800,
         notes_in_list=240, notes_on_screen=18, scroll_y=1350.0,
-        theme="dark", skin="fathom", preferences=("pref-show-note-tags",), editing_note="",
+        theme="dark", skin="fathom", preferences=("pref-animated-transitions",), editing_note="",
         search=search, note_ids=note_ids,
         inputs=(DraftInput(t=0.0, kind="type", note="n1", part="content", control="", command="",
                            code="", mods=(), typed=typed),),

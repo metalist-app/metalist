@@ -115,9 +115,9 @@ test('proposal presentation shows editable chips and one rolled-up robot count',
     const content = new FakeElement('div');
     content.classList.add('note-content');
     note.appendChild(content);
-    const tags = new FakeElement('div');
-    tags.classList.add('note-tags');
-    note.appendChild(tags);
+    const children = new FakeElement('div');
+    children.classList.add('note-children');
+    note.appendChild(children);
 
     syncTagProposalPresentation(note, {
         proposedTags: 'robot-one robot-two',
@@ -128,7 +128,7 @@ test('proposal presentation shows editable chips and one rolled-up robot count',
 
     const row = directChild(note, 'note-tag-proposals');
     assert.ok(row);
-    assert.ok(note.children.indexOf(row) > note.children.indexOf(tags));
+    assert.ok(note.children.indexOf(row) > note.children.indexOf(content));
     assert.equal(row.children.length, 2);
     assert.equal(row.children[0].children[0].textContent, 'robot-one');
     assert.equal(row.children[0].children[1].dataset.proposalAction, 'accept');

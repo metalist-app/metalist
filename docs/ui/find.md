@@ -38,7 +38,7 @@ marking each place the text occurs.
   ("fat " does not find "father"), as quoted search text does
   ([search semantics](search-semantics.md)).
 - What notes show: their text, including the text of expanded embedded notes, the
-  names of files they show (a PDF's or other file's name on its card), and tag-bar comments. Not tag names (search finds those), not link addresses or fetched
+  names of files they show (a PDF's or other file's name on its card). Not tag names or tag-bar comments (search finds those; a comment shows only while its note is edited, since the tag column in the list was removed 2026-12-05), not link addresses or fetched
   link titles the note does not show, and not the grey placeholder lines a search leaves
   for branches outside it.
 - Only the notes of the current search context, search and sort order, in list order: each note,
@@ -51,7 +51,7 @@ keep their text: `docs/ui/search-semantics.md`), agreed 2026-11-01:
 
 | Case | Result |
 |---|---|
-| Typing | A file whose text holds the words is one stop of its note, after its own text and comments, however often they occur in it. Nothing on the page changes while typing. |
+| Typing | A file whose text holds the words is one stop of its note, after its own text, however often they occur in it. Nothing on the page changes while typing. |
 | Stopping on a file | A snippet of its text shows under its card, from the first place the words are, the words marked as the current match (`POST /api2/notes/find/file-snippet`). Only what is below the card moves down. |
 | The card is out of view | Placed as any match, the card and its snippet whole. |
 | The card is in a folded note | The note opens for this view only, as for any match folded away. |

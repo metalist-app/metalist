@@ -94,7 +94,7 @@ On macOS, `⌘ + Y` normally opens Safari History rather than performing native 
 
 ### Find in the List
 - `⌘ + F` (`Ctrl + F` on Windows and Linux) opens MetaList's find bar, under the search controls at the right. Unlike the browser's own find, it also finds text far below the loaded notes and inside folded notes.
-- It finds what notes show (their text, the text of expanded embeds, tag-bar comments), in any case and inside words, in the current search context's notes in list order. It does not find tag names (search does) or the grey placeholder lines a search leaves. A PDF whose text holds the words is one match, showing a line of its text under its card; a Mermaid diagram whose code holds them is one match too, its labels marked, or the diagram outlined when only its code has the words.
+- It finds what notes show (their text, the text of expanded embeds), in any case and inside words, in the current search context's notes in list order. It does not find tag names or tag-bar comments (search does) or the grey placeholder lines a search leaves. A PDF whose text holds the words is one match, showing a line of its text under its card; a Mermaid diagram whose code holds them is one match too, its labels marked, or the diagram outlined when only its code has the words.
 - The count reads like `3 of 12`; `3 of 50+` means more may lie beyond what has been read, since find reads 50 matching notes at a time. `No matches` dims the arrows.
 - `Enter` / `⌘ + G`: next match; `⇧ + Enter` / `⇧ + ⌘ + G`: previous; both wrap. A match in view does not scroll; one out of view moves just into view. A match inside a folded note opens that note for the moment only (its saved collapse stays) and folds back when find moves on or closes.
 - `Esc`, the `×`, or clicking into a note closes find and clears its marks. The palette command `Find in List` opens it too.
@@ -134,7 +134,7 @@ One editor per root note: while a note (or any note under it) is being edited in
 - Keyboard Shortcuts
 - Version info… (also found by typing `update`, `upgrade`, or `release`; checks PyPI and offers an update for supported uv installations when behind)
 - Memory usage… (also found by typing `memory`, `ram` or `mb`; the vault server's memory and the notes it holds decrypted)
-- Note Layout & Appearance… (top-level size, child indentation, vertical spacing, note corners, and tag style)
+- Note Layout & Appearance… (top-level size, child indentation, vertical spacing and note corners)
 - Report a Problem… (when MetaList is slow or does something unexpected: type a sentence or two, Export saves a report of the last 10 minutes to send to whoever helps you; every word of notes, tags and searches is replaced by x's or random letters, only the sentence typed stays readable. The red error box has Export Report… for the same)
 - Export Problem Reports… (shown once a report is kept; MetaList keeps the last 20, encrypted in a vault with a password; pick some, saved as one file)
 
@@ -142,7 +142,7 @@ One editor per root note: while a note (or any note under it) is being edited in
 
 App menus close with `Escape` (only the menu: a note being edited stays in edit mode) or an outside click. The right-click menu also closes once the pointer moves about 28px away from it and any open submenu, like the search-context overlay; small movements just past its edge keep it open. Every modal has a standard upper-right circular `×` matching full-screen note view and also closes with `Escape` or an outside click. Dismiss-only footer `Close`/`OK` buttons are omitted; `Enter` still submits a modal's declared primary workflow action.
 
-When `Show Tags in List` is enabled, the grey right-aligned tag column wraps and is capped at 25% of its note row so note content retains the majority of the available width.
+A note's tags show in its tag bar while it is edited; the list shows none. There is no setting to show tags in the list (the grey tag column was removed in December 2026: with many tags it cluttered every note).
 
 ## Tag Bar Syntax
 - See `docs/ui/tag-bar.md` for the full grammar (tokens, wrappers, and `/* ... */` comments).

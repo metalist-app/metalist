@@ -65,7 +65,6 @@ _ALLOWED_CLIENT_PREFERENCES = {
     "pref.ai.send_file_text": {"true", "false"},
     # Warn before sending more than this many MB of text (0: never), §4.
     "pref.ai.warn_above_mb": "whole_number",
-    "pref.show_note_tags": {"true", "false"},
     "pref.show_tab_ui": {"true", "false"},
     "pref.show_search_results_count": {"true", "false"},
     "pref.show_ai_chat": {"true", "false"},
@@ -113,7 +112,6 @@ _ALLOWED_CLIENT_PREFERENCES = {
     "pref.note_layout.child_indentation": {"compact", "standard", "wide"},
     "pref.note_layout.vertical_spacing": {"compact", "comfortable", "spacious"},
     "pref.note_layout.note_corners": {"subtle", "rounded", "round"},
-    "pref.note_layout.tag_style": {"pills", "text"},
     "pref.theme": {"system", "light", "dark", "illuminated", "fathom", "phosphor", "vellum"},
     # How @stats and @sum=… totals look (subtree_stats.STATS_STYLES).
     "pref.stats_style": {"strip", "tiles", "ledger"},
@@ -177,6 +175,10 @@ _OBSOLETE_CLIENT_PREFERENCES = frozenset(
         "pref.sound_effects_action.drop",
         "pref.sound_effects_action.insert",
         "pref.sound_effects_action.delete",
+        # The grey tag column in the list and its Tag style (Pills / Plain text), removed
+        # 2026-12-05: the column cluttered a note with many tags.
+        "pref.show_note_tags",
+        "pref.note_layout.tag_style",
         "pref.ai.ollama_base_url",
         "pref.ai.ollama_model",
         "pref.ai.retrieval.max_page_approximate_tokens",

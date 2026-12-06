@@ -44,17 +44,7 @@
     --search-shell-surface: #000000;
     --search-shell-ink: rgba(255, 255, 255, 0.9);
     --search-shell-warning: #ffb4b4;
-    --note-tag-border: rgba(0, 0, 0, 0.2);
-    --note-tag-text: #555555;
     --note-tag-muted: #8a8a8a;
-    --note-tags-display: flex;
-    --note-tags-gap: 5px;
-    --note-tag-padding: 0 8px;
-    --note-tag-border-width: 1.5px;
-    --note-tag-radius: 999px;
-    --note-tag-color: var(--note-tag-text);
-    --note-tag-muted-color: var(--note-tag-muted);
-    --note-tag-comment-style: italic;
 }
 
 html {
@@ -918,15 +908,6 @@ html[data-theme="dark"] .visual-cues-description {
 
 .note-layout-preview-root {
     border-radius: var(--note-corner-radius);
-}
-
-.note-layout-preview-tags {
-    display: var(--note-tags-display);
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--note-tags-gap);
-    font-size: 12px;
-    text-align: right;
 }
 
 .note-layout-preview-root {
@@ -4557,8 +4538,7 @@ html[data-theme="dark"] .ai-chat-header-actions #ai-chat-spend-toggle[aria-press
 
 /* Blur excluded content without compounding the blur on nested notes. */
 .note.cloud-ai-private-preview > .note-content,
-.note.cloud-ai-private-preview > .note-tag-bar,
-.note.cloud-ai-private-preview > .note-tags {
+.note.cloud-ai-private-preview > .note-tag-bar {
     filter: blur(4px) !important;
 }
 
@@ -4965,54 +4945,6 @@ body[data-note-corners="round"],
     border-radius: var(--note-corner-radius-nested);
 }
 
-body[data-tag-style="pills"],
-.note-layout-preview[data-tag-style="pills"] {
-    --note-tags-display: flex;
-    --note-tags-gap: 5px;
-    --note-tag-padding: 0 8px;
-    --note-tag-border-width: 1.5px;
-    --note-tag-radius: 999px;
-    --note-tag-color: var(--note-tag-text);
-    --note-tag-muted-color: var(--note-tag-muted);
-    --note-tag-comment-style: italic;
-}
-
-body[data-tag-style="text"],
-.note-layout-preview[data-tag-style="text"] {
-    --note-tags-display: block;
-    --note-tags-gap: 0;
-    --note-tag-padding: 0;
-    --note-tag-border-width: 0;
-    --note-tag-radius: 0;
-    --note-tag-color: currentColor;
-    --note-tag-muted-color: currentColor;
-    --note-tag-comment-style: normal;
-}
-
-/* One span per tag, scope and comment (see differential-view-service.js). With
-   plain text the spans read exactly like the saved tag string. */
-.note-tag {
-    max-width: 100%;
-    padding: var(--note-tag-padding);
-    border: var(--note-tag-border-width) solid var(--note-tag-border);
-    border-radius: var(--note-tag-radius);
-    line-height: 18px;
-    color: var(--note-tag-color);
-    overflow-wrap: anywhere;
-}
-
-.note-tag--meta,
-.note-tag--scope {
-    border-style: dashed;
-    color: var(--note-tag-muted-color);
-}
-
-.note-tag--comment {
-    padding: 0;
-    border-width: 0;
-    font-style: var(--note-tag-comment-style);
-    color: var(--note-tag-muted-color);
-}
 
 .note-content.caret-hidden {
     caret-color: transparent;
@@ -10644,30 +10576,6 @@ html[data-theme="dark"] body {
     background: radial-gradient(ellipse 70% 60% at 50% 35%, #151515 0%, #080808 60%, #000000 100%) fixed;
 }
 
-body.pref-show-note-tags .note-tags {
-    display: var(--note-tags-display);
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    align-items: center;
-    gap: var(--note-tags-gap);
-    flex: 0 1 auto;
-    max-width: 25%;
-    min-width: 0;
-    box-sizing: border-box;
-    margin-left: auto;
-    text-align: right;
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-
-.note-tags {
-    display: none;
-    font-size: 12px;
-    color: #666;
-    padding: 0 8px;
-    opacity: 0.9;
-}
-
 /* Dark theme overrides for the primary app chrome. */
 html[data-theme="dark"] .note {
     background-color: var(--app-surface-1) !important;
@@ -10725,7 +10633,6 @@ html[data-theme="dark"] .note-collapse-toggle:focus-visible {
 
 html[data-theme="dark"] .drag-handle,
 html[data-theme="dark"] .note-content:empty::before,
-html[data-theme="dark"] .note-tags,
 html[data-theme="dark"] .note-meta {
     color: var(--app-text-subtle);
 }
@@ -11022,8 +10929,7 @@ html[data-theme="dark"] .help-keys {
 
 html[data-theme="dark"] .namespace-modal-status,
 html[data-theme="dark"] .help-description,
-html[data-theme="dark"] .form-help,
-html[data-theme="dark"] .note-tags {
+html[data-theme="dark"] .form-help {
     color: var(--app-text-muted);
 }
 
@@ -12930,8 +12836,7 @@ iframe.print-frame {
     }
 
     .global-controls,
-    #tab-indicator,
-    .note-tags {
+    #tab-indicator {
         display: none !important;
     }
 

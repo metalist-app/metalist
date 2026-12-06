@@ -4,7 +4,7 @@ import { MS_PER_SECOND } from '../../time-units.js';
 import { escapeHtml } from '../../html-escape.js';
 import { tabContextActionsHtml } from '../services/tab-context-actions.js';
 import { ApplicationState } from '../../application-state.js';
-import { HttpRequestError, rethrowUnexpectedError } from '../../expected-errors.js';
+import { HttpRequestError, ServerInputRejectedError, rethrowUnexpectedError } from '../../expected-errors.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import {
@@ -3231,6 +3231,7 @@ export async function pasteCopiedNoteIntoNewTopNote() {
         return false;
     }
     return await CommandGate.run('paste_event.note_new_top_note', async () => {
+        await NotesAPI.checkPasteAtTop();
         requireCreatedNoteId(await createNoteAtTop(), 'pasteNoteNewTopNote');
         await actionPasteNoteSibling();
         return true;
@@ -3443,6 +3444,11 @@ function pasteCopiedNoteAsNewTopNote({ event }) {
         })
         .catch((error) => {
             rethrowUnexpectedError(error);
+            // A paste the server refused says why (a search that leaves the note out): the page's
+            // card for refused input shows its reason, as for every other paste (2026-12-05).
+            if (error instanceof ServerInputRejectedError) {
+                throw error;
+            }
             const message = error instanceof Error ? error.message : String(error);
             Logger.logDebug('Copied note paste into new top note failed', {
                 error: message,

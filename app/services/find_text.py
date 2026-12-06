@@ -140,15 +140,6 @@ def _read(html: str) -> _VisibleTextReader:
     return reader
 
 
-def read_comment_text(comment: str) -> str:
-    """A tag-bar comment's text as its element reads: whitespace runs are one space."""
-    if not isinstance(comment, str):
-        raise TypeError(f"comment must be a string, got {type(comment)}")
-    reader = _VisibleTextReader()
-    reader.handle_data(comment)
-    return "".join(reader.parts)
-
-
 def _lowercase_in_place(text: str) -> str:
     """Lowercase, one character for one, so a position in the result is the same
     position in the text (a letter whose lowercase is longer, such as İ, stays)."""

@@ -13,7 +13,7 @@ from typing import Callable, Dict, FrozenSet, List, Optional, Tuple, Set
 from app.services import safe_log
 from app.services.edit_locks import edit_locks
 
-from app.services.content_formatting import COMMENT_CLOSE, COMMENT_OPEN, find_list_style
+from app.services.content_formatting import find_list_style
 from app.services.content_formatting import recording_link_title_fetches
 from app.services.content_formatting import replay_link_title_fetches
 from app.services.content_formatting import showing_sites_above
@@ -27,7 +27,7 @@ from app.services.file_kinds import FILE_KIND_IMAGE, is_link_filter_kind
 from app.services.link_filters import link_filter_note_ids
 from app.services.file_registry import file_registry
 from app.services.file_storage import get_file_reference_record
-from app.services.find_text import count_find_stops, count_occurrences, read_comment_text
+from app.services.find_text import count_find_stops
 from app.services.link_titles import link_title_store
 from app.services.note_store import NoteRecord, store as note_store
 from app.services.ontology_rules_store import get_ontology_if_ready
@@ -1539,17 +1539,16 @@ FIND_DIRECTIONS = ("forward", "backward")
 @dataclass(frozen=True, slots=True)
 class FindMatch:
     """A note the find's text occurs in. Its occurrences, in page order, are those of its
-    content (content_count), then of its tag-bar comments (comment_count), then one per file
-    it shows whose text holds the find text (file_ids, in the note's order: one stop each
-    however often the text occurs in it, docs/ui/find.md). Shown without opening anything are
-    the first preview_count of the content's (all of them unless the note is folded) and the
-    comments', unless a note above it is folded."""
+    content (content_count), then one per file it shows whose text holds the find text
+    (file_ids, in the note's order: one stop each however often the text occurs in it,
+    docs/ui/find.md). Shown without opening anything are the first preview_count of the
+    content's (all of them unless the note is folded), unless a note above it is folded. Tag-bar
+    comments show only while the note is edited, so find does not stop on them."""
 
     note_id: str
     root_id: str
     root_index: int
     content_count: int
-    comment_count: int
     preview_count: int
     is_under_folded_note: bool
     file_ids: Tuple[str, ...]
@@ -1563,23 +1562,6 @@ class FindWindow:
     first_root_index: int
     end_root_index: int
     root_count: int
-
-
-def _tag_bar_comments(tags: str) -> List[str]:
-    """The tag bar's comments as it shows them, markers included (an unclosed one runs
-    to the end), as tag-syntax-service.js splits them."""
-    comments: List[str] = []
-    index = 0
-    while True:
-        start = tags.find(COMMENT_OPEN, index)
-        if start == -1:
-            return comments
-        end = tags.find(COMMENT_CLOSE, start + len(COMMENT_OPEN))
-        if end == -1:
-            comments.append(tags[start:])
-            return comments
-        comments.append(tags[start:end + len(COMMENT_CLOSE)])
-        index = end + len(COMMENT_CLOSE)
 
 
 def _find_candidates(find_text: str, traversal_cache: _SnapshotTraversalCache) -> Set[str]:
@@ -1610,18 +1592,15 @@ def _count_find_match(
     context: EmbedRenderContext,
 ) -> FindMatch | None:
     content_count = count_find_stops(_render_note_content_html(rec, is_collapsed=False, context=context), find_text)
-    comment_count = sum(
-        count_occurrences(read_comment_text(comment), find_text) for comment in _tag_bar_comments(rec.tags)
-    )
     file_ids = _files_holding_find_text(rec, find_text)
-    if content_count == 0 and comment_count == 0 and not file_ids:
+    if content_count == 0 and not file_ids:
         return None
     preview_count = content_count
     if content_count > 0 and _is_shown_collapsed(rec, context):
         preview_count = count_find_stops(_render_note_content_html(rec, is_collapsed=True, context=context), find_text)
     return FindMatch(
         note_id=rec.id, root_id=root_id, root_index=root_index, content_count=content_count,
-        comment_count=comment_count, preview_count=min(preview_count, content_count),
+        preview_count=min(preview_count, content_count),
         is_under_folded_note=is_under_folded_note, file_ids=file_ids,
     )
 

@@ -167,12 +167,6 @@
     "presentation": "dialog"
   },
   {
-    "id": "pref.show_note_tags",
-    "label": "Show Tags in List",
-    "selector": "#command-palette-modal",
-    "presentation": "palette"
-  },
-  {
     "id": "pref.show_search_results_count",
     "label": "Hide Search Result Count",
     "selector": "#command-palette-modal",

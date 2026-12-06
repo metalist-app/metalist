@@ -82,6 +82,7 @@ export const CONFIG = {
             EXPORT_MARKDOWN_PREVIEW: `${API_NOTES_BASE}/export-markdown-preview`,
             PASTE_SIBLING: (targetNoteId) => `${API_NOTES_BASE}/paste-sibling/${targetNoteId}`,
             PASTE_CHILD: (targetNoteId) => `${API_NOTES_BASE}/paste-child/${targetNoteId}`,
+            PASTE_CHECK_TOP: `${API_NOTES_BASE}/paste-check-top`,
             UNDO: `${API_NOTES_BASE}/undo`,
             REDO: `${API_NOTES_BASE}/redo`,
             VIEW: `${API_NOTES_BASE}/view`,

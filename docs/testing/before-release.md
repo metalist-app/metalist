@@ -356,3 +356,20 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 1. **A report after the newer commands:** on the desktop, right-click a note that has one above it → Move → Move Up, open a floating window and close it, then ⌘/ → Collapse All Root Notes (Current View); then ⌘/ → Report a Problem… and open the file it makes.
 
    Expected: the report's commands name `contextMenu.note.move_up`, the floating window's commands and `commandPalette.collapseAll`; none reads `unlisted`.
+
+## The tag column in the list is gone (2026-12-05)
+
+1. **A vault that had it on:** update a vault where Show Tags in List was on (Dad's), and open it.
+
+   Expected: it opens with no error; notes show no grey tags on the right, in every theme and skin; ⌘/ offers no Tags in List, and Note Layout & Appearance has no Tag style. Editing a note still shows its tags in the tag bar.
+
+## Pasting under a search that leaves the note out (2026-12-05)
+
+`docs/ui/search-semantics.md`, Pasting Under a Search.
+
+1. **An excluded tag comes off:** copy a note tagged `foo`, search `-foo`, and paste it at the top (⌘V with no note edited).
+
+   Expected: the note shows at the top, being edited, without `foo`; its other tags stay.
+2. **Excluded text refuses the paste:** copy a note whose text says "foo bar baz", search `-"foo"`, and paste it at the top.
+
+   Expected: at once (no spinning), a card "That could not be used: the note matches -"foo", which this search leaves out. …"; no note is added, not even an empty one.

@@ -13,7 +13,8 @@ from app.services.sync import get_clipboard, generate_new_uuid
 from app.usecases.create_note import apply_insert_note
 from app.usecases.collapse import write_note_collapse
 from app.usecases.delete_subtree import _collect_subtree_ids
-from app.usecases.search_context_tags import ensure_tags_match_search_query
+from app.usecases.search_comment_autofill import compute_initial_tags_for_new_note
+from app.usecases.search_context_tags import ensure_tags_match_search_query, tags_shown_in_search
 from app.usecases.update_content import apply_update_note_sources
 from app.services.content_formatting import _tokenize_tag_bar
 from app.services.undo_state import record_paste, record_paste_into
@@ -56,6 +57,83 @@ def _should_force_root_match(parent_id: Optional[str], search_query: str | None)
         return False
     positive_matches = set(search_index.query_note_ids(search_query))
     return not _note_has_positive_matching_ancestor(parent_id, positive_matches)
+
+
+def pasted_root_sources(
+    *, parent_id: Optional[str], content: str, tags: str, proposed_tags: str, search_query: str | None,
+) -> tuple[str, str]:
+    """The pasted note's tags and proposals under the search: where nothing above it matches,
+    the tags the search requires are added; the tags it excludes come off, and a note it would
+    still leave out is refused (search_context_tags.tags_shown_in_search)."""
+    if search_query is None:
+        return tags, proposed_tags
+    if _should_force_root_match(parent_id, search_query):
+        tags = ensure_tags_match_search_query(
+            parent_id=parent_id, content=content, tags=tags, search_query=search_query,
+        )
+    return tags_shown_in_search(
+        parent_id=parent_id, content=content, tags=tags, proposed_tags=proposed_tags, search_query=search_query,
+    )
+
+
+def _filled_target_sources(target: NodeRecord, root_snapshot: dict) -> tuple[str, str, str]:
+    """An empty target filled by the paste: the copied root's content, with the target's tags
+    and proposals kept before the copied ones."""
+    if not isinstance(root_snapshot, dict):
+        raise ValueError("Clipboard root entry must be an object")
+    for key in ("content", "tags", "proposed_tags"):
+        if key not in root_snapshot:
+            raise ValueError(f"Clipboard root missing required key: {key}")
+        if not isinstance(root_snapshot[key], str):
+            raise ValueError(f"Clipboard root {key} must be a string")
+    tags = root_snapshot["tags"]
+    proposed_tags = root_snapshot["proposed_tags"]
+    if target.tags.strip() != "":
+        tags = _merge_note_tags(target.tags, tags)
+    if target.proposed_tags.strip() != "":
+        proposed_tags = _merge_note_tags(target.proposed_tags, proposed_tags)
+    return root_snapshot["content"], tags, proposed_tags
+
+
+def require_paste_shows_in_search(
+    snapshot: List[dict], target_note_id: str, *, as_child: bool, search_query: str | None,
+) -> None:
+    """Refuse, before anything is made, a paste the search would leave out: the same check
+    the paste itself runs on its first note (pasted_root_sources)."""
+    if search_query is None:
+        return
+    root_snapshot = snapshot[0]
+    target = store.get(target_note_id)
+    if as_child:
+        parent_id: Optional[str] = target.id
+        content, tags, proposed_tags = root_snapshot["content"], root_snapshot["tags"], root_snapshot["proposed_tags"]
+    elif _is_empty_target_note(target):
+        parent_id = target.parent_id
+        content, tags, proposed_tags = _filled_target_sources(target, root_snapshot)
+    else:
+        parent_id = target.parent_id
+        content, tags, proposed_tags = root_snapshot["content"], root_snapshot["tags"], root_snapshot["proposed_tags"]
+    pasted_root_sources(
+        parent_id=parent_id, content=content, tags=tags, proposed_tags=proposed_tags, search_query=search_query,
+    )
+
+
+def require_paste_at_top_shows_in_search(*, client_id: str, search_query: str | None) -> None:
+    """The check Paste Note at Top asks for before it makes the empty top note the paste
+    fills: that note gets the search's tags (create_note), then the copied root's."""
+    snapshot = get_clipboard(client_id)
+    # No copy: the paste itself says so (status clipboard_empty).
+    if not snapshot or search_query is None:
+        return
+    root_snapshot = snapshot[0]
+    new_note_tags = compute_initial_tags_for_new_note(parent_id=None, search_query=search_query)
+    tags = root_snapshot["tags"]
+    if new_note_tags.strip() != "":
+        tags = _merge_note_tags(new_note_tags, tags)
+    pasted_root_sources(
+        parent_id=None, content=root_snapshot["content"], tags=tags,
+        proposed_tags=root_snapshot["proposed_tags"], search_query=search_query,
+    )
 
 
 def _is_empty_target_note(target: NodeRecord) -> bool:
@@ -102,15 +180,8 @@ def _insert_cloned_subtree_at(
     # The pasted notes that were collapsed when copied: they come back collapsed.
     collapsed_new_ids: List[str] = []
     snapshot_ids: set[str] = set()
-    positive_matches: set[str] = set()
-    should_force_root_match = False
-    if search_query is not None:
-        if not isinstance(search_query, str):
-            raise TypeError(f"search_query must be a string or None, got {type(search_query)}")
-        if search_query.strip() != "":
-            positive_matches = set(search_index.query_note_ids(search_query))
-            if not _note_has_positive_matching_ancestor(dest_parent, positive_matches):
-                should_force_root_match = True
+    if search_query is not None and not isinstance(search_query, str):
+        raise TypeError(f"search_query must be a string or None, got {type(search_query)}")
 
     for rec in snapshot:
         if "id" not in rec:
@@ -175,11 +246,9 @@ def _insert_cloned_subtree_at(
             raise ValueError("Clipboard snapshot is_collapsed must be a bool")
 
         is_new_root = new_root_id is None and new_parent == dest_parent
-        if is_new_root and should_force_root_match:
-            tags = ensure_tags_match_search_query(
-                parent_id=dest_parent,
-                content=content,
-                tags=tags,
+        if is_new_root:
+            tags, proposed_tags = pasted_root_sources(
+                parent_id=dest_parent, content=content, tags=tags, proposed_tags=proposed_tags,
                 search_query=search_query,
             )
 
@@ -225,6 +294,7 @@ class CmdPasteSibling(QueryCommand):
             return {"status": "clipboard_empty"}
         # Before the copy's diagrams are made: a paste that doesn't fit leaves nothing behind.
         require_room_to_paste_below(snapshot, self.target_note_id)
+        require_paste_shows_in_search(snapshot, self.target_note_id, as_child=False, search_query=self.search_query)
         # A copy's diagrams are its own (diagram_copies.py).
         snapshot = snapshot_with_own_diagrams(snapshot, token=self.token)
         return paste_snapshot_as_sibling(
@@ -263,42 +333,13 @@ def paste_snapshot_as_sibling(
     target = store.get(target_note_id)
     if _is_empty_target_note(target):
         root_snapshot = snapshot[0]
-        if not isinstance(root_snapshot, dict):
-            raise ValueError("Clipboard root entry must be an object")
-        if "content" not in root_snapshot:
-            raise ValueError("Clipboard root missing required key: content")
-        if "tags" not in root_snapshot:
-            raise ValueError("Clipboard root missing required key: tags")
-        if "proposed_tags" not in root_snapshot:
-            raise ValueError("Clipboard root missing required key: proposed_tags")
+        content, tags, proposed_tags = _filled_target_sources(target, root_snapshot)
         if "is_collapsed" not in root_snapshot or not isinstance(root_snapshot["is_collapsed"], bool):
             raise ValueError("Clipboard root missing a bool is_collapsed")
-
-        content = root_snapshot["content"]
-        if not isinstance(content, str):
-            raise ValueError("Clipboard root content must be a string")
-        tags = root_snapshot["tags"]
-        if not isinstance(tags, str):
-            raise ValueError("Clipboard root tags must be a string")
-        proposed_tags = root_snapshot["proposed_tags"]
-        if not isinstance(proposed_tags, str):
-            raise ValueError("Clipboard root proposed_tags must be a string")
-        if target.tags.strip() != "":
-            tags = _merge_note_tags(target.tags, tags)
-        if target.proposed_tags.strip() != "":
-            proposed_tags = _merge_note_tags(target.proposed_tags, proposed_tags)
-
-        if _should_force_root_match(target.parent_id, search_query):
-            if not isinstance(search_query, str):
-                raise TypeError(
-                    f"search_query must be a string when forcing root match, got {type(search_query)}"
-                )
-            tags = ensure_tags_match_search_query(
-                parent_id=target.parent_id,
-                content=content,
-                tags=tags,
-                search_query=search_query,
-            )
+        tags, proposed_tags = pasted_root_sources(
+            parent_id=target.parent_id, content=content, tags=tags, proposed_tags=proposed_tags,
+            search_query=search_query,
+        )
 
         before_content = target.content
         before_tags = target.tags

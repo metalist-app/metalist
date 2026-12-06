@@ -745,9 +745,6 @@ class CommandPaletteController {
     }
 
     _applyPreferenceEffectsFromStorage() {
-        const showTags = this._getBoolean('pref.show_note_tags', false);
-        document.body.classList.toggle('pref-show-note-tags', showTags);
-
         // Search contexts always show (the maintainer, 2026-11-02: too useful to hide). The stored
         // pref.show_tab_ui stays a known preference that nothing reads, so a vault holding it
         // still loads in an older MetaList.
@@ -903,11 +900,6 @@ class CommandPaletteController {
                 allowedValues('noteCorners'),
                 DEFAULT_NOTE_LAYOUT_SETTINGS.noteCorners,
             ),
-            tagStyle: this._getSelect(
-                NOTE_LAYOUT_PREFERENCE_KEYS.tagStyle,
-                allowedValues('tagStyle'),
-                DEFAULT_NOTE_LAYOUT_SETTINGS.tagStyle,
-            ),
         });
     }
 
@@ -931,7 +923,6 @@ class CommandPaletteController {
             [NOTE_LAYOUT_PREFERENCE_KEYS.childIndentation]: validated.childIndentation,
             [NOTE_LAYOUT_PREFERENCE_KEYS.verticalSpacing]: validated.verticalSpacing,
             [NOTE_LAYOUT_PREFERENCE_KEYS.noteCorners]: validated.noteCorners,
-            [NOTE_LAYOUT_PREFERENCE_KEYS.tagStyle]: validated.tagStyle,
         });
         if (didChange) this._applyPreferenceEffectsFromStorage();
     }

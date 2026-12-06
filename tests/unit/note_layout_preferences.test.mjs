@@ -15,31 +15,22 @@ test('note layout defaults preserve the existing indentation and spacing while e
         childIndentation: 'standard',
         verticalSpacing: 'comfortable',
         noteCorners: 'round',
-        tagStyle: 'pills',
     });
 });
 
 
-test('corner and tag style presets use clear labels', () => {
+test('corner presets use clear labels', () => {
     assert.deepEqual(
         NOTE_LAYOUT_OPTIONS.noteCorners.map((option) => [option.value, option.label]),
         [['subtle', 'Subtle'], ['rounded', 'Rounded'], ['round', 'Round']],
     );
-    assert.deepEqual(
-        NOTE_LAYOUT_OPTIONS.tagStyle.map((option) => [option.value, option.label]),
-        [['pills', 'Pills'], ['text', 'Plain text']],
-    );
 });
 
 
-test('validateNoteLayoutSettings rejects an unknown tag style', () => {
-    assert.throws(
-        () => validateNoteLayoutSettings({
-            ...DEFAULT_NOTE_LAYOUT_SETTINGS,
-            tagStyle: 'bubbles',
-        }),
-        /tagStyle/,
-    );
+// The tag column in the list, which Tag style styled, was removed 2026-12-05.
+test('the layout has no tag style any more', () => {
+    assert.equal(Object.hasOwn(NOTE_LAYOUT_OPTIONS, 'tagStyle'), false);
+    assert.equal(Object.hasOwn(DEFAULT_NOTE_LAYOUT_SETTINGS, 'tagStyle'), false);
 });
 
 
@@ -73,7 +64,6 @@ test('applyNoteLayoutSettings exposes every preset to CSS', () => {
         childIndentation: 'wide',
         verticalSpacing: 'spacious',
         noteCorners: 'subtle',
-        tagStyle: 'text',
     };
 
     applyNoteLayoutSettings(body, settings);
@@ -82,5 +72,4 @@ test('applyNoteLayoutSettings exposes every preset to CSS', () => {
     assert.equal(attributes.get('data-child-indentation'), 'wide');
     assert.equal(attributes.get('data-note-vertical-spacing'), 'spacious');
     assert.equal(attributes.get('data-note-corners'), 'subtle');
-    assert.equal(attributes.get('data-tag-style'), 'text');
 });

@@ -660,6 +660,12 @@ class PasteSiblingEndpointRequest(TypedDict):
     undoContext: UndoContext
     viewport: Viewport
 
+# Paste Note at Top asks first, before it makes the note the paste fills.
+@with_config(ConfigDict(strict=True))
+class PasteAtTopCheckRequest(TypedDict):
+    search_query: Text | None
+    clientId: Identifier
+
 @with_config(ConfigDict(strict=True))
 class PasteChildEndpointRequest(TypedDict):
     search_query: Text | None

@@ -8,8 +8,8 @@ Four built-in `@` tags were renamed 2026-10-28, converted once in every vault (`
 - When leaving the tag bar (Tab toggle or click-away) the input is **sanitized**: incomplete/broken items are removed.
 - A lone `@` or unknown meta tag such as `@cvs` is removed on sanitization, including inside a closed wrapper. An unfinished wrapper such as `{{@ ` is also removed. If multiple renderer meta tags target the same note or wrapper (for example `@json @csv` or `{@json @csv}`), the first renderer is kept and later conflicting renderers are removed. Other valid tags remain.
 - Previously saved tags with these forms do not block note rendering; editing and saving the tag bar applies the cleanup without changing note content.
-- When tags are shown in the note list, one line of tags shares the note's existing row height; the row grows only when its tags wrap onto additional lines.
-- The note list renders each saved tag, bracketed scope (kept whole, e.g. `{{@red @monospace}}`) and comment as its own element, separated by spaces, using `splitTagsForDisplay()` in `tag-syntax-service.js`. The text reads exactly as saved; the `Pills` tag style (Note Layout & Appearance) outlines each piece, and `Plain text` leaves them as ordinary text.
+- A note's tags show only in its tag bar, while it is edited. The note list showed them in a grey column on the right (`Show Tags in List`, styled as `Pills` or `Plain text`) until 2026-12-05, when it was removed: with many tags it cluttered every note. A vault that saved either setting still opens; the server drops both when it reads them (`_OBSOLETE_CLIENT_PREFERENCES`, `client_state_service.py`).
+- `splitTagsForDisplay()` in `tag-syntax-service.js` splits saved tag text into tags, bracketed scopes (kept whole, e.g. `{{@red @monospace}}`) and comments; `tests/unit/tag_rules_agree.test.mjs` uses it to check the browser and the server read tags alike.
 
 ## Whitespace + Tokens
 - Outside of `/* ... */` comments, tags are separated by whitespace.

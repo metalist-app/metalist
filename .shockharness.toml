@@ -133,6 +133,12 @@ exception = "app.services.input_errors.InputRejected"
 reason = "the simulation plays stale requests, which the tab store may calmly refuse; a refusal is recorded as no answer and every other exception fails the run"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/api/transactions.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "a change refused as rejected input is marked refused and re-raised, so a request that changed nothing reloads nothing (the maintainer, 2026-12-05: a refusal must never reload the vault)"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/api/streaming_upload.py"
 language = "python"
 exception = "starlette.requests.ClientDisconnect"

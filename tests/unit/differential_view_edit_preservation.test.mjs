@@ -443,10 +443,6 @@ test('diff refresh preserves current editor content after edit-session changes',
     contentElement.innerHTML = 'server content plus typed edit';
     noteElement.appendChild(contentElement);
 
-    const tagsElement = env.createElement('div');
-    tagsElement.classList.add('note-tags');
-    noteElement.appendChild(tagsElement);
-
     env.notesContainer.appendChild(noteElement);
     env.elementByNoteId.set('parent-note', noteElement);
 
@@ -515,9 +511,6 @@ test('editing payload renders direct proposals without requiring a lock entry', 
     const contentElement = env.createElement('div');
     contentElement.classList.add('note-content');
     noteElement.appendChild(contentElement);
-    const tagsElement = env.createElement('div');
-    tagsElement.classList.add('note-tags');
-    noteElement.appendChild(tagsElement);
 
     env.notesContainer.appendChild(noteElement);
     env.elementByNoteId.set('proposal-note', noteElement);
@@ -581,10 +574,6 @@ test('diff refresh animates note collapse from pre-diff height', async (t) => {
     parentContent.classList.add('note-content');
     parentContent.innerHTML = 'expanded parent';
     parentElement.appendChild(parentContent);
-
-    const parentTags = env.createElement('div');
-    parentTags.classList.add('note-tags');
-    parentElement.appendChild(parentTags);
 
     const childContainer = env.createElement('div');
     childContainer.classList.add('note-children');
@@ -683,10 +672,6 @@ test('diff refresh removes collapsed descendants immediately when note animation
     parentContent.classList.add('note-content');
     parentContent.innerHTML = 'expanded parent';
     parentElement.appendChild(parentContent);
-
-    const parentTags = env.createElement('div');
-    parentTags.classList.add('note-tags');
-    parentElement.appendChild(parentTags);
 
     const childContainer = env.createElement('div');
     childContainer.classList.add('note-children');

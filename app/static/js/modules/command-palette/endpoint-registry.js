@@ -262,7 +262,6 @@ export function buildCommandPaletteEndpoints(deps) {
     );
 
     const defaults = {
-        showNoteTags: false,
         showSearchResultsCount: true,
         showAiChat: false,
         animatedTransitions: true,
@@ -277,16 +276,6 @@ export function buildCommandPaletteEndpoints(deps) {
     );
 
     return [
-        {
-            id: 'pref.show_note_tags',
-            kind: 'boolean',
-            get label() {
-                return visibilityLabel(preferencesStore, 'pref.show_note_tags', defaults.showNoteTags, 'Tags in List');
-            },
-            persistenceKey: 'pref.show_note_tags',
-            defaultValue: defaults.showNoteTags,
-            apply: (next) => applyPreference('pref.show_note_tags', next),
-        },
         {
             id: 'pref.show_search_results_count',
             kind: 'boolean',

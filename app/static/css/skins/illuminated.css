@@ -169,20 +169,6 @@ html[data-skin="illuminated"] #notes-container > .note[data-opening]:not(.editin
     background-clip: padding-box;
 }
 
-/* Tags as rubrics: red small capitals, no pill. */
-html[data-skin="illuminated"] body[data-tag-style] {
-    --note-tag-border-width: 0;
-    --note-tag-padding: 0 4px;
-    --note-tag-color: var(--skin-vermilion);
-    --note-tag-muted-color: #8a5a4a;
-}
-
-html[data-skin="illuminated"] .note-tag {
-    font-family: var(--skin-script);
-    font-variant: small-caps;
-    letter-spacing: 0.04em;
-}
-
 /* --- Fold marks: an ivy leaf in the rubricator's ink, red and blue by turns down the
    page. It points down over an open note and to the right at a folded one, and keeps its
    colour under the pointer. --- */
@@ -248,10 +234,6 @@ html[data-skin="illuminated"] .note-content a {
 html[data-skin="illuminated"] .note-backlinks-badge {
     background: rgba(168, 50, 28, 0.12);
     color: var(--skin-vermilion);
-}
-
-html[data-skin="illuminated"] .note-tags {
-    font-size: 14px;
 }
 
 /* --- Painted initials: one tile per letter. The letter stays real text (it can be

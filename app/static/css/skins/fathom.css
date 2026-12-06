@@ -49,8 +49,6 @@ html[data-skin="fathom"][data-theme] {
     --search-shell-surface: var(--fathom-deep);
     --search-shell-ink: var(--fathom-ink);
     --search-shell-warning: var(--fathom-red);
-    --note-tag-border: rgba(198, 149, 198, 0.45);
-    --note-tag-text: var(--fathom-purple);
     --note-tag-muted: var(--fathom-comment);
     --embed-tint-1: var(--fathom-panel);
     --embed-tint-2: var(--fathom-deep);

@@ -45,8 +45,6 @@ html[data-skin="phosphor"][data-theme] {
     --search-shell-surface: var(--phosphor-glass);
     --search-shell-ink: var(--phosphor-ink);
     --search-shell-warning: var(--phosphor-red);
-    --note-tag-border: rgba(166, 255, 188, 0.45);
-    --note-tag-text: var(--phosphor-bright);
     --note-tag-muted: var(--phosphor-dim);
     --embed-tint-1: var(--phosphor-raised);
     --embed-tint-2: var(--phosphor-line);

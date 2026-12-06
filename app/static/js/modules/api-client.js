@@ -1857,6 +1857,15 @@ export const NotesAPI = {
         });
     },
 
+    // Paste Note at Top asks before making the note it pastes into: a paste the search would
+    // leave out is refused (ServerInputRejectedError) with nothing made.
+    async checkPasteAtTop() {
+        return this._apiCall(CONFIG.API.NOTES.PASTE_CHECK_TOP, {
+            method: 'POST',
+            body: JSON.stringify({ search_query: ModeContext.searchQuery, clientId: ModeContext.clientId }),
+        });
+    },
+
     async pasteNoteChild(targetNoteId) {
         const body = {
             search_query: ModeContext.searchQuery,

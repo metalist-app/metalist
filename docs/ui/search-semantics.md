@@ -81,6 +81,14 @@ Ontology rules also add **inferred tags** before search matching:
 - A property term with a named tag and an exact value is copied whole: `jogging:miles=3` and `book:author="Le Guin"` give the new note those tokens (before 2026-10-31 the main add-note path dropped them, and the note left its own search at once).
 - **A search no new note can match refuses new notes at the top** (decided 2026-10-31), as a sorted view does: a property term in the first clause other than a named tag with an exact value (`jogging:miles>3`, `:foo="ba"`, `jogging:miles?`, bare `jogging:miles`, `=MAX`/`=MIN`, a stats term such as `@sum:calories>2000`). Enter, pasting or dropping files at the top and the command palette show the banner "New notes cannot be added in this search: a new note would not match jogging:miles>3.", and Add Note at Top is hidden in the view and note menus. Excluded terms (`-jogging:miles>3`) and later `OR` clauses never refuse. Children and siblings of nested notes are still added. Code: `findUnfillableSearchTerm` (`search-syntax-service.js`), `rootNoteCreationBlockReason` (`root-note-creation-service.js`).
 
+### Pasting Under a Search
+Built 2026-12-05 (the maintainer: a copied note tagged `foo`, pasted where the search says `-foo`, vanished at once). A pasted note shows where it is pasted (interaction principle 4: the user's work stays visible). Its first note, wherever it lands (at the top, below a note, filling an empty note, or under a note that matches), follows the first `OR` clause, as the tags a paste adds already do:
+- The tags the search excludes come off it and its proposals: the tag itself, its family (`foo=high` under `-foo`), a folder below an excluded one (`Projects/Client-A/` under `-Projects/`), a tag an excluded wildcard stands for (`cheeseburger` under `-*burger*`), and a tag a rule says is an excluded one (`ramen` with `ramen => food` under `-food`).
+- Anything else the search leaves out refuses the paste before anything is written, with the card "That could not be used: the note matches -"foo", which this search leaves out. Paste it under a search without it.": excluded text in the note (`-"foo"`, also in a link's title or a file it shows), an excluded comment (`-/*draft*/`), its own value meeting an excluded property term (`jogging:miles=5` under `-jogging:miles>3`), a tag a rule infers from its text, and a tag it would inherit where it lands. Paste Note at Top asks first (`POST /api2/notes/paste-check-top`), so no empty note is left behind.
+- The pasted note's children keep their tags: one the search excludes shows as a grey line, as any excluded child does.
+- Not checked (a known limit): a value it would inherit, and stats terms (`-@sum:calories>2000`), which read the subtree.
+- Code: `tags_shown_in_search` (`app/usecases/search_context_tags.py`), `pasted_root_sources` and `require_paste_shows_in_search` (`paste_sibling.py`), `NoteStore.placed_effective_tag_terms`, `SearchIndex.draft_text_term_matches` and `draft_meets_property`. Tests: `tests/unit/test_paste_keeps_search.py`, a case each.
+
 ### Moving Notes During Search
 - A note outdented while a search is active never leaves the results, wherever it lands (under a grandparent or as a root note). If the note matched before the move and would not match at its new place, it gets, as its own tags, the tags it misses for the part of the search (`OR` clause) it matched; it gets nothing when it still matches there, through inherited tags or another clause.
 - A note shown only as context above a match (it did not match itself) keeps its tags.
@@ -161,8 +169,8 @@ Text matching is:
 ### Highlighted Phrases
 The required quoted phrases of the search, from every `OR` clause, are marked in soft
 yellow (a dark gold in the dark theme) wherever they occur in the notes list: in each
-note's text, in embedded notes, in a matching note's children shown with it, and in
-tag-bar comments. A mark follows the matching rules above (any case, also inside words,
+note's text, in embedded notes, and in a matching note's children shown with it (not in
+tag-bar comments, which show only while their note is edited). A mark follows the matching rules above (any case, also inside words,
 edge spaces for word edges); a phrase running through formatting or across a line
 break is one mark. Excluded phrases and tags are never marked.
 

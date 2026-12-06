@@ -207,8 +207,9 @@ def request_changed_rows() -> bool:
 
 
 def note_change_refused() -> None:
-    """The request's change was refused because another view edits the note's root: when it
-    changed nothing else, its failure needs no reload (request_recovery.py)."""
+    """The request's change was refused (rejected input, such as a note another view edits or a
+    paste the search leaves out): when it changed nothing, its failure needs no reload
+    (request_recovery.py)."""
     request_state = _request_transaction_state.get()
     if request_state is not None:
         request_state.was_change_refused = True

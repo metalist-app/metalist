@@ -13,8 +13,9 @@ from fastapi import FastAPI, HTTPException
 from app.services.bulk_operation import bulk_operation_guard
 from fastapi.routing import APIRoute, iter_route_contexts
 
-from app.db.session import begin_request_transaction, request_changed_rows
+from app.db.session import begin_request_transaction, note_change_refused, request_changed_rows
 from app.services import applied_changes
+from app.services.input_errors import InputRejected
 from app.services.request_recovery import register_runtime_recovery
 from app.services.maintenance_mode import maintenance_service
 from app.services.request_history import add_wait
@@ -99,6 +100,13 @@ def transactional_route(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitabl
 def transactional_route(func: Callable[P, R]) -> Callable[P, R]: ...
 
 
+def _mark_refused() -> None:
+    """A change refused as rejected input (a paste the search leaves out, a note another view
+    edits): when it changed nothing, its failure reloads nothing (request_recovery.py). The
+    maintainer, 2026-12-05: a refusal must never reload the whole vault."""
+    note_change_refused()
+
+
 def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
     resolved_signature = _resolved_signature(func)
     works_read_only = _is_marked(func, _WORKS_IN_READ_ONLY_VAULT_MARKER)
@@ -117,7 +125,11 @@ def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
                     # A change sent again after its answer was lost applies once (applied_changes.py).
                     if applied_changes.has_been_applied():
                         return applied_changes.already_applied_answer()
-                    result = await async_func(*args, **kwargs)
+                    try:
+                        result = await async_func(*args, **kwargs)
+                    except InputRejected:
+                        _mark_refused()
+                        raise
                     # Only a request that changed something is a change to apply once.
                     if request_changed_rows():
                         applied_changes.record_applied(now=datetime.now(timezone.utc))
@@ -150,7 +162,11 @@ def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
                         # A change sent again after its answer was lost applies once (applied_changes.py).
                         if applied_changes.has_been_applied():
                             return applied_changes.already_applied_answer()
-                        result = sync_func(*args, **kwargs)
+                        try:
+                            result = sync_func(*args, **kwargs)
+                        except InputRejected:
+                            _mark_refused()
+                            raise
                         # Only a request that changed something is a change to apply once.
                         if request_changed_rows():
                             applied_changes.record_applied(now=datetime.now(timezone.utc))

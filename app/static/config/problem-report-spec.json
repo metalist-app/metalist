@@ -294,7 +294,6 @@
   "noteParts": [
     "content",
     "fold-arrow",
-    "tags",
     "tag-bar",
     "badge",
     "embed",

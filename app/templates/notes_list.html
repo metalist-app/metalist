@@ -34,7 +34,6 @@
         % endif
         <button class="note-collapse-toggle" type="button" aria-label="${'Expand note' if note['flags'].get('isCollapsed') else 'Collapse note'}" title="${'Expand' if note['flags'].get('isCollapsed') else 'Collapse'}"></button>
         <div class="note-content" contenteditable="${'true' if is_editing_by_me else 'false'}">${note['content'] | n}</div>
-        <div class="note-tags" aria-hidden="true">${note['tags'] | h}</div>
         % if note.get('children'):
             <div class="note-children">
                 % for child in note['children']:

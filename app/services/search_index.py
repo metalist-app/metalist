@@ -193,6 +193,30 @@ def _most_anchors_cooccurrence(shared_by_anchor: Mapping[str, Set[int]]) -> TagC
     raise AssertionError("every anchor shares a note, so the single anchors do")
 
 
+def _comments_casefold(tags: str) -> Tuple[str, ...]:
+    """A tag bar's comments as comment terms read them."""
+    return tuple(normalize_text(comment).casefold() for comment in tag_bar_comments(tags))
+
+
+def _searchable_file_ids(content_text: str) -> Tuple[str, ...]:
+    """The files a note shows whose kept text a quoted search reads."""
+    return tuple(
+        file_id for file_id, name in file_registry.referenced_file_names(content_text)
+        if is_searchable_file_name(name)
+    )
+
+
+def carries_search_tag(tag_terms_casefold: FrozenSet[str], term: str) -> bool:
+    """Whether a note with these tags (casefolded, with what they imply) is found by a search's
+    tag term, as _search_term_posting_locked finds it: a wildcard by any tag it stands for,
+    another term by its tag's family (a folder term finds the folders below it, which imply
+    it)."""
+    term_casefold = term.casefold()
+    if is_wildcard_term(term_casefold):
+        return any(wildcard_matches(term_casefold, tag) for tag in tag_terms_casefold)
+    return _carries_tag_family(tag_terms_casefold, term_casefold)
+
+
 def _carries_tag_family(tag_terms_casefold: FrozenSet[str], tag_casefold: str) -> bool:
     """Whether a note's tags include the tag or, for a tag without a value, any tag=value."""
     if tag_casefold in tag_terms_casefold:
@@ -2115,19 +2139,45 @@ class SearchIndex:
         elif note_int_id in self._note_base_text_casefold:
             del self._note_base_text_casefold[note_int_id]
         self._note_text_casefold[note_int_id] = append_link_titles_casefold(base_text_casefold, link_title_urls)
-        comments_casefold = tuple(normalize_text(comment).casefold() for comment in tag_bar_comments(tags))
+        comments_casefold = _comments_casefold(tags)
         if comments_casefold:
             self._note_comments_casefold[note_int_id] = comments_casefold
         elif note_int_id in self._note_comments_casefold:
             del self._note_comments_casefold[note_int_id]
-        text_file_ids = tuple(
-            file_id for file_id, _name in file_registry.referenced_file_names(content_text)
-            if is_searchable_file_name(_name)
-        )
+        text_file_ids = _searchable_file_ids(content_text)
         if text_file_ids:
             self._note_text_file_ids[note_int_id] = text_file_ids
         elif note_int_id in self._note_text_file_ids:
             del self._note_text_file_ids[note_int_id]
+
+    def draft_text_term_matches(self, term: str, *, content_text: str, tags: str) -> bool:
+        """_text_term_matches_locked for a note not yet written, read as upsert would index it:
+        content_text is the text search sees (the visible text and the URLs links hide)."""
+        if not isinstance(term, str) or not isinstance(content_text, str) or not isinstance(tags, str):
+            raise TypeError("term, content_text and tags must be strings")
+        if is_comment_term(term):
+            return comment_term_matches(comment_term_words(term), _comments_casefold(tags))
+        text_casefold = append_link_titles_casefold(
+            build_searchable_base_text_casefold(content_text, tags), list_link_title_urls(content_text),
+        )
+        if text_term_matches(term, text_casefold):
+            return True
+        return any(file_texts.term_matches(file_id, term) for file_id in _searchable_file_ids(content_text))
+
+    def draft_meets_property(self, condition: PropertyCondition, *, tags: str) -> bool:
+        """_note_satisfies_property_locked for a note not yet written: whether its own values
+        meet the property term."""
+        if not isinstance(condition, PropertyCondition) or not isinstance(tags, str):
+            raise TypeError("draft_meets_property requires a PropertyCondition and a tag string")
+        values: Dict[Tuple[str, str], PropertyValue] = {}
+        if PROPERTY_ASSIGNMENT in tags:
+            _own_tag_names, values = tag_bar_values(tags)
+        own_tag_names = frozenset(
+            term.casefold().split(PROPERTY_ASSIGNMENT, 1)[0] for term in extract_tags_for_search(tags)
+        )
+        with self._lock:
+            tag_names = self._property_tags_locked(*condition.key)
+        return condition_holds(condition, values=values, own_tag_names=own_tag_names, tag_names=tag_names)
 
     def file_texts_changed(self) -> None:
         """Files' text became searchable: results kept from before are worked out again (a view

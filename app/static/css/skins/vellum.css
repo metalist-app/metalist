@@ -78,8 +78,6 @@ html[data-skin="vellum"][data-theme] {
     --search-shell-surface: var(--vellum-page);
     --search-shell-ink: var(--vellum-ink);
     --search-shell-warning: var(--vellum-red);
-    --note-tag-border: rgba(106, 74, 117, 0.35);
-    --note-tag-text: var(--vellum-tag);
     --note-tag-muted: var(--vellum-muted);
     --embed-tint-1: var(--vellum-sheet);
     --embed-tint-2: var(--vellum-page);

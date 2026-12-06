@@ -123,8 +123,6 @@ async function layoutCase(page) {
   }
   const row = await box(page, '.search-input-row');
   assert(row.left >= 0 && row.right <= viewport.width, 'the search bar must fit the screen');
-  const hasRowChips = await page.$$eval('.note-tags', elements => elements.some(element => element.getClientRects().length > 0));
-  assert.equal(hasRowChips, false, 'rows must show no tag chips');
   const toggle = await box(page, `${await noteSelector(page, 'Phone ramen experiments')} > .note-collapse-toggle`);
   assert(toggle.left >= 0, 'the expand arrow must be on screen');
   const lastNoteBottom = await page.evaluate(() => {

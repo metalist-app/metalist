@@ -28,7 +28,6 @@ import {
 } from './note-timestamp-hover-service.js';
 import { syncTagProposalPresentation } from './tag-proposal-service.js';
 import { applyEditingImageSizes } from './editing-image-size-service.js';
-import { splitTagsForDisplay } from './tag-syntax-service.js';
 import { serverRenderedHtml } from '../../server-rendered-html.js';
 import { sanitizeNoteHtmlForStorage } from '../../note-html-sanitizer.js';
 
@@ -61,7 +60,6 @@ function hydrateRemoteImagesForCurrentMode(notesContainer) {
     });
 }
 const LOCK_ICON_CACHE = ApplicationState.createWeakCollection('LOCK_ICON_CACHE', 'map');
-const TAGS_ELEMENT_CACHE = ApplicationState.createWeakCollection('TAGS_ELEMENT_CACHE', 'map');
 // A copied AI answer's References: its open state lives only on the page, not in the note.
 const UNSAVED_FOLD_SELECTOR = 'details.ai-chat-references-disclosure';
 
@@ -532,13 +530,6 @@ function createNoteElement(noteId) {
     noteElement.appendChild(contentElement);
     CONTENT_ELEMENT_CACHE.set(noteElement, contentElement);
 
-    const tagsElement = document.createElement('div');
-    tagsElement.classList.add('note-tags');
-    tagsElement.setAttribute('aria-hidden', 'true');
-    tagsElement.textContent = '';
-    noteElement.appendChild(tagsElement);
-    TAGS_ELEMENT_CACHE.set(noteElement, tagsElement);
-
     return noteElement;
 }
 
@@ -564,42 +555,6 @@ function getContentElement(noteElement) {
     }
     CONTENT_ELEMENT_CACHE.set(noteElement, contentElement);
     return contentElement;
-}
-
-function getTagsElement(noteElement) {
-    if (TAGS_ELEMENT_CACHE.has(noteElement)) {
-        return TAGS_ELEMENT_CACHE.get(noteElement);
-    }
-    const tagsElement = getDirectChildByClass(noteElement, 'note-tags');
-    if (!tagsElement) {
-        throw new Error(`Note ${JSON.stringify(noteElement.dataset.noteId)} missing tags element`);
-    }
-    TAGS_ELEMENT_CACHE.set(noteElement, tagsElement);
-    return tagsElement;
-}
-
-function syncTagsElement(noteElement) {
-    const tagsElement = getTagsElement(noteElement);
-    const tags = typeof noteElement.dataset.noteTags === 'string' ? noteElement.dataset.noteTags : '';
-    if (tagsElement.dataset.renderedTags === tags) {
-        return;
-    }
-    // One span per tag, scope or comment, separated by spaces so the text reads
-    // exactly as saved; the dark theme styles each span as a pill.
-    tagsElement.textContent = '';
-    splitTagsForDisplay(tags).forEach((piece, index) => {
-        if (index > 0) {
-            tagsElement.appendChild(document.createTextNode(' '));
-        }
-        const pieceElement = document.createElement('span');
-        pieceElement.classList.add('note-tag');
-        if (piece.kind !== 'tag') {
-            pieceElement.classList.add(`note-tag--${piece.kind}`);
-        }
-        pieceElement.textContent = piece.text;
-        tagsElement.appendChild(pieceElement);
-    });
-    tagsElement.dataset.renderedTags = tags;
 }
 
 function getChildContainer(noteElement) {
@@ -951,7 +906,6 @@ export function applyDifferentialView(payload, options) {
                     formatBrowserNoteTimestamp,
                 );
             }
-            syncTagsElement(noteElement);
             syncTagProposalPresentation(noteElement, {
                 proposedTags: noteData.proposedTags,
                 newProposedTags: noteData.flags.newProposedTags,
@@ -1197,7 +1151,6 @@ function applyNoteDataFromPayload(noteElement, noteId, noteData, noteLocks, curr
             formatBrowserNoteTimestamp,
         );
     }
-    syncTagsElement(noteElement);
     let flags = noteData.flags;
     if (!flags || typeof flags !== 'object') {
         flags = {};

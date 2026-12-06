@@ -11,7 +11,6 @@ import { findPhraseMatches } from './search-highlight-matching.js';
 
 const HIGHLIGHT_NAME = 'metalist-search';
 const NOTES_CONTAINER_ID = 'notes-container';
-const TAG_COMMENT_CLASS = 'note-tag--comment';
 // Elements whose start and end break the text the way the search reads it: one space.
 const TEXT_BREAKING_ELEMENTS = new Set([
     'ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'BR', 'DD', 'DETAILS', 'DIV', 'DL', 'DT',
@@ -144,13 +143,12 @@ function isInEditedNote(element) {
     return note.classList.contains(CONFIG.CLASSES.EDITING);
 }
 
-// Each note's own content (an embed is read with the note it is in) and each tag-bar
-// comment, outside the note being edited.
+// Each note's own content (an embed is read with the note it is in), outside the note being
+// edited.
 function highlightedElements(container) {
-    const contents = Array.from(container.querySelectorAll(`.${CONFIG.CLASSES.NOTE_CONTENT}`))
-        .filter(content => content.parentElement.closest(`.${CONFIG.CLASSES.NOTE_CONTENT}`) === null);
-    const comments = Array.from(container.querySelectorAll(`.${TAG_COMMENT_CLASS}`));
-    return [...contents, ...comments].filter(element => !isInEditedNote(element));
+    return Array.from(container.querySelectorAll(`.${CONFIG.CLASSES.NOTE_CONTENT}`))
+        .filter(content => content.parentElement.closest(`.${CONFIG.CLASSES.NOTE_CONTENT}`) === null)
+        .filter(element => !isInEditedNote(element));
 }
 
 function notesContainer() {
