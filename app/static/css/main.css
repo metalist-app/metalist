@@ -1313,6 +1313,8 @@ body.ontology-modal-open #ontology-modal {
     z-index: 20;
     border-radius: 8px;
     pointer-events: auto;
+    /* It holds the dialog while a change is saved: the busy pointer. */
+    cursor: wait;
 }
 
 .ontology-busy.is-visible {
@@ -8522,6 +8524,21 @@ body.restore-reconnect-loading {
 }
 
 body.restore-reconnect-loading * {
+    cursor: wait !important;
+}
+
+/* Wherever MetaList holds the window while it works, the pointer is the busy one (the maintainer,
+   2026-12-07: "it should always change the mouse cursor"; docs/ui/controls.md, Busy pointer). The
+   root element too: below a short list, or beside the page, the pointer is over <html>. */
+html:has(> body.loading),
+html:has(> body.restore-reconnect-loading) {
+    cursor: wait !important;
+}
+
+/* The vault opening after its password: the loading view holds the whole login screen, until an
+   error stops it. */
+.login-page:has(#login-loading:not([hidden])):not(:has(#login-loading-message[data-state="error"])),
+.login-page:has(#login-loading:not([hidden])):not(:has(#login-loading-message[data-state="error"])) * {
     cursor: wait !important;
 }
 

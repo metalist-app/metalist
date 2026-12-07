@@ -443,3 +443,11 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 2. **Press ⌘Z, then ⇧⌘Z.**
 
    Expected: all three notes go back at once, then change again at once.
+
+## Busy pointer (2026-12-07)
+
+`docs/ui/controls.md`, Busy pointer.
+
+1. **Back Up Now…, then Back Up Now; keep the pointer still over the list, then move it below the last note or beside the notes.**
+
+   Expected: once the page dims, the pointer is the busy one wherever it is, and the arrow again once the backup's result shows.

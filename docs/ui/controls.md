@@ -212,6 +212,22 @@ On macOS, `⌘ + Y` normally opens Safari History rather than performing native 
 > Visual cues are controlled in the command palette's `Visual Cues…` window: under Drag and drop, three independent checkboxes (`Drag ghost`, `Drop indicator`, `Direction cursor`). A new vault has only `Direction cursor` on (the maintainer, 2026-12-06); each default is in `visual-cues-modal.js` (`isOnByDefault`), read by the page and the window alike.
 > Selecting a collapsed note for editing shows that note's full editable content but keeps its child subtree hidden until the note is explicitly expanded. If the collapsed note has hidden children, an inline `⋮` affordance appears under the tag bar and expands the note. Leaving edit mode after changing the note keeps it expanded (its children then show too); leaving without a change collapses it again.
 
+### Busy pointer
+
+Wherever MetaList holds the window while it works, the pointer is the busy one (wait), wherever it is: over a note, beside the notes, or below a short list (the maintainer, 2026-12-07: "it should always change the mouse cursor to reflect that"). It changes with what shows the hold and changes back when the work is done:
+
+| Hold | Shown by | Pointer |
+|---|---|---|
+| A command past the spinner delay (Back Up Now, Delete Notes, an import, Replace Text) | the page dims (`body.loading`, [command gate](command-gate.md)) | wait everywhere, the root element included |
+| Reconnecting after a restore | `body.restore-reconnect-loading` | wait everywhere |
+| Edit Tag Relationships saving a change | its busy cover (`.ontology-busy`) | wait over the dialog |
+| The vault opening after its password | the login screen's loading view | wait over the login screen, until an error stops it |
+| Installing an update | the version dialog's log | wait over the dialog |
+| Logging in | the Log In button, disabled | wait over the button |
+| Suggest with AI (Export, Print) | the button reads Stop | busy (progress) over the button |
+
+A command quicker than the spinner delay (1 s) changes neither the page nor the pointer, so quick ones don't flash. Before 2026-12-07 the root element, the tag relationships' cover and the vault's loading view kept the arrow. Tests: `scripts/browser-busy-pointer-regressions.mjs` (`BROWSER_TEST_SUITE=busy-pointer`), the version dialog in `browser-update-regressions.mjs`.
+
 ### Command Palette Utility Entries
 - Show/Hide AI Chat (label reflects current visibility)
 - Show/Hide AI Developer Tools (off by default; the chat header's eye, ⇩, ☷ and $)
