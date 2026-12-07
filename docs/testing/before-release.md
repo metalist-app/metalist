@@ -463,3 +463,15 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 2. **Editing a note with children, from the tag bar past the tags:** Suggest Tags with AI, then New Tags Only, with Children; type in the tag bar while it asks.
 
    Expected: six choices, a line between the two groups; what you type stays in the tag bar; the children get robot counts.
+
+## No AI set up (2026-12-07)
+
+`docs/ui/ai-chat.md`, No AI set up.
+
+1. **A vault without an AI key (a new one, or remove the key in AI Agent Settings):** open the AI chat.
+
+   Expected: "No AI is set up." and Set Up AI… just above the message box; Set Up AI… opens AI Agent Settings on Keys.
+
+2. **Save a key there and close the dialog.**
+
+   Expected: the line is gone and the chat is ready.

@@ -4,7 +4,10 @@ Explain MetaList from this reference, without pretending to inspect the user's
 saved settings or notes. Defaults below do not establish their current values.
 
 MetaList's AI runs on the user's own key from OpenAI, Anthropic (Claude models) or
-Google (Gemini models); Ollama/local model support has been removed. AI agent settings (also found
+Google (Gemini models); Ollama/local model support has been removed. Until a key is
+saved, the AI chat shows "No AI is set up." above its message box with **Set Up AI…**,
+which opens AI agent settings on Keys; it goes once a key is saved, and nothing else
+reminds about it. AI agent settings (also found
 by searching AI, LLM, or OpenAI in the menu) has four tabs, Keys, Privacy, Reading and Tagging,
 and one Save. Keys has a switch per provider holding its
 API key and a link to the provider's usage and billing page; the Google tab warns that on Gemini's free tier what is

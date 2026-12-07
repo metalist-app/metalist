@@ -49,6 +49,7 @@ import {checkFindInDiagrams} from './browser-find-in-diagram-regressions.mjs';
 import {checkEdgeTabs} from './browser-edge-tab-regressions.mjs';
 import {checkImageMenu} from './browser-image-menu-regressions.mjs';
 import {checkBusyPointer} from './browser-busy-pointer-regressions.mjs';
+import {checkAiSetup} from './browser-ai-setup-regressions.mjs';
 import {checkTagSuggestionMenu} from './browser-tag-suggestion-menu-regressions.mjs';
 import {checkPasteFormats} from './browser-paste-format-regressions.mjs';
 import {checkAiNoteTagSuggestions} from './browser-ai-note-tag-regressions.mjs';
@@ -376,6 +377,10 @@ try {
     await checkFileDropPreviews(page);
     assert.deepEqual(errors, []);
     console.log(`PASS file drop preview regressions in ${await browser.version()}`);
+  } else if (process.env.BROWSER_TEST_SUITE === 'ai-setup') {
+    await checkAiSetup(page);
+    assert.deepEqual(errors, []);
+    console.log(`PASS AI setup regressions in ${await browser.version()}`);
   } else if (process.env.BROWSER_TEST_SUITE === 'busy-pointer') {
     await checkBusyPointer(page);
     assert.deepEqual(errors, []);

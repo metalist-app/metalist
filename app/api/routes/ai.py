@@ -152,6 +152,8 @@ class AiModelChoiceGroup(BaseModel):
 class AiModelChoicesResponse(BaseModel):
     # One group per provider with a key, in the registry's order.
     groups: list[AiModelChoiceGroup]
+    # Whether any AI is set up: without one the chat offers Set Up AI… (docs/ui/ai-chat.md).
+    is_ai_set_up: bool
 
 
 class AiCredentialRequest(BaseModel):
@@ -455,7 +457,7 @@ async def list_ai_model_choices(
             models=list(entry.models),
         ))
     assert groups, "the current provider is always listed"
-    return AiModelChoicesResponse(groups=groups)
+    return AiModelChoicesResponse(groups=groups, is_ai_set_up=len(setup.ready_providers) > 0)
 
 
 def _credential_status_response(status: AiCredentialStatus) -> AiCredentialStatusResponse:

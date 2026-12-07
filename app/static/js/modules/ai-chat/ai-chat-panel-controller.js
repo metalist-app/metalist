@@ -37,7 +37,7 @@ import {
     streamAiChat,
 } from './ai-chat-api.js';
 import { followAiChatLive, showScopeQuestionCard } from './ai-chat-live.js';
-import { modelChoiceValue, parseModelChoiceValue, validateModelGroups } from './ai-model-names.js';
+import { modelChoiceValue, parseModelChoiceValue, validateIsAiSetUp, validateModelGroups } from './ai-model-names.js';
 import { AgentDebugView } from './ai-agent-debug-view.js';
 import {
     calculateAiChatMaximumWidth,
@@ -120,6 +120,11 @@ function chatItemId(element) {
 }
 
 // Multi-view editing step 5: a question another view sent shows, waiting its turn, under this id.
+// Whether an AI is set up, as the model list said: not yet known, set up, or not (Set Up AI…).
+const AI_SETUP_UNKNOWN = 'unknown';
+const AI_SETUP_DONE = 'set-up';
+const AI_SETUP_MISSING = 'missing';
+const AI_SETUP_STATES = new Set([AI_SETUP_UNKNOWN, AI_SETUP_DONE, AI_SETUP_MISSING]);
 const WAITING_MESSAGE_ID_PREFIX = 'waiting-';
 // A question being typed is shared with the other views this long after the last keystroke.
 const QUESTION_TYPED_SHARE_MS = 300;
@@ -360,6 +365,9 @@ class AiChatPanelController {
         this._thinkingTimerId = 0;
         // One group per provider with a key: { provider, label, models } (GET /ai/model-choices).
         this._modelGroups = [];
+        // Whether an AI is set up, as the model list last said: Set Up AI… shows when it is not.
+        // Unknown until the list loads (or when it fails), and the card stays hidden.
+        this._aiSetup = AI_SETUP_UNKNOWN;
         this._localTurnCount = 0;
         this._isLoadingModels = false;
         this._activeChatAbortController = null;
@@ -523,6 +531,8 @@ class AiChatPanelController {
             form: requireElement('ai-chat-form', HTMLFormElement),
             input: requireElement('ai-chat-input', HTMLTextAreaElement),
             historyMeter: requireElement('ai-chat-history-meter', HTMLDivElement),
+            setup: requireElement('ai-chat-setup', HTMLDivElement),
+            setupButton: requireElement('ai-chat-setup-button', HTMLButtonElement),
             textSent: requireElement('ai-chat-text-sent', HTMLDivElement),
             send: requireElement('ai-chat-send', HTMLButtonElement),
             model: requireElement('ai-chat-model', HTMLSelectElement),
@@ -623,6 +633,7 @@ class AiChatPanelController {
             void this._setVisible(!isVisible);
         });
         elements.settings.addEventListener('click', () => void this._openSettings());
+        elements.setupButton.addEventListener('click', () => void this._openSettings());
         elements.diagnosticsToggle.addEventListener(
             'click',
             () => void this._toggleDiagnosticActivities(),
@@ -1310,6 +1321,15 @@ class AiChatPanelController {
         this._elements.send.disabled = isSendDisabled;
     }
 
+    // Set Up AI… under the messages while no AI is set up (docs/ui/ai-chat.md, "No AI set up").
+    _showAiSetup(aiSetup) {
+        if (!AI_SETUP_STATES.has(aiSetup)) {
+            throw new Error(`Unknown AI setup state: ${aiSetup}`);
+        }
+        if (this._aiSetup !== aiSetup) this._aiSetup = aiSetup;
+        this._elements.setup.hidden = aiSetup !== AI_SETUP_MISSING;
+    }
+
     async _loadModels() {
         if (this._isLoadingModels || this._isBusy) {
             return;
@@ -1318,8 +1338,10 @@ class AiChatPanelController {
         this._syncComposerControlsDisabled();
         const settings = this._getSettings();
         try {
-            const groups = validateModelGroups(await listAiModelChoices(settings.provider));
+            const choices = await listAiModelChoices(settings.provider);
+            const groups = validateModelGroups(choices);
             if (!stateValuesEqual(this._modelGroups, groups)) this._modelGroups = groups;
+            this._showAiSetup(validateIsAiSetUp(choices) ? AI_SETUP_DONE : AI_SETUP_MISSING);
             if (this._isModelAvailable(settings)) {
                 const thinkingLevel = normalizeThinkingLevelForModel({
                     model: settings.model,
@@ -1339,6 +1361,7 @@ class AiChatPanelController {
                 throw error;
             }
             if (this._modelGroups.length > 0) this._modelGroups = [];
+            this._showAiSetup(AI_SETUP_UNKNOWN);
             this._appendLocalErrorPanel(error.message);
         } finally {
             this._isLoadingModels = false;
@@ -1853,6 +1876,9 @@ class AiChatPanelController {
                 assistantMessage.error = error.message;
                 if (error instanceof AiChatRefusedError) {
                     this._refusedTurns.push({ afterMessageId, messages: [userMessage, assistantMessage] });
+                    // Refused because no AI is set up (its key removed in another view, say): the
+                    // model list says so again, and Set Up AI… shows under the message.
+                    void this._loadModels();
                 }
                 this._render({ shouldScrollToBottom: true });
             } else {

@@ -3703,6 +3703,23 @@ details.ai-chat-thinking > .ai-chat-thinking-heading {
     background: #ffffff;
 }
 
+/* No AI set up (docs/ui/ai-chat.md): the way to set one up, just above the message box. */
+.ai-chat-setup {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-top: 1px solid #dbe2ea;
+    background: #ffffff;
+    font-size: 13px;
+}
+
+.ai-chat-setup[hidden] {
+    display: none;
+}
+
 /* The history meter (docs/ui/ai-chat.md, Long chats): a thin grey bar along the top of
    the message box; hovering or focusing it shows the breakdown above it. */
 .ai-chat-history-meter {
@@ -3866,7 +3883,8 @@ details.ai-chat-thinking > .ai-chat-thinking-heading {
     opacity: 0.5;
 }
 
-.ai-chat-composer-footer button {
+.ai-chat-composer-footer button,
+.ai-chat-setup button {
     margin: 0;
     padding: 7px 14px;
     border: 0;
@@ -4242,6 +4260,7 @@ html[data-theme="dark"] .ai-chat-panel,
 html[data-theme="dark"] .virtual-folders,
 html[data-theme="dark"] .ai-chat-header,
 html[data-theme="dark"] .ai-chat-composer,
+html[data-theme="dark"] .ai-chat-setup,
 html[data-theme="dark"] .ai-chat-message,
 html[data-theme="dark"] .ai-agent-debug-dialog,
 html[data-theme="dark"] .ai-agent-debug-header,

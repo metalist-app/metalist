@@ -361,6 +361,20 @@ preferences are saved (`RETIRED_PROMPT_PREFERENCE_KEYS` and
 
 ## Panel and Cancellation
 
+- **No AI set up** (built 2026-12-07; the maintainer's note: "first time open AI tab, ask to
+  setup API key, or have a prominent button or link to bring you to that menu; remember
+  decision? a reminder for later?"). While no AI is set up, a line right above the message box
+  says "No AI is set up." with **Set Up AI…**, styled as Send, which opens AI Agent Settings on
+  Keys. It shows each time the chat opens without one and goes once a key is saved (when the
+  dialog closes); it never pops up, so there is nothing to remember and no reminder: the chat is
+  where an AI is wanted, and closed, nothing mentions it (interaction principles: only the
+  user's action changes the screen). A Send refused because no AI is set up keeps its reason
+  just above the line, so the button is under it. Whether an AI is set up comes with the model
+  list (`GET /ai/model-choices`, `is_ai_set_up`: any provider, never one key; `ai_setup.py`), loaded when the
+  chat opens, when AI settings change and after a refused Send. Before, the chat opened ready to
+  type and said nothing until a Send was refused, without a way to the settings. Tests:
+  `tests/unit/test_ai_models.py`, `tests/unit/ai_model_choices.test.mjs`,
+  `scripts/browser-ai-setup-regressions.mjs` (`BROWSER_TEST_SUITE=ai-setup`).
 - `Show/Hide AI Chat` is available in the command palette and notes-view context
   menu.
 - Chat starts at one third of the viewport and narrows the notes area. Dragging its

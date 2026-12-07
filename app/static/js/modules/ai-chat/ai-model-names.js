@@ -27,6 +27,14 @@ export function parseModelChoiceValue(value) {
     return { provider, model };
 }
 
+// Whether any AI is set up (GET /ai/model-choices): without one the chat offers Set Up AI….
+export function validateIsAiSetUp(payload) {
+    if (!payload || typeof payload !== 'object' || typeof payload.is_ai_set_up !== 'boolean') {
+        throw new Error('AI model choices must say whether an AI is set up');
+    }
+    return payload.is_ai_set_up;
+}
+
 export function validateModelGroups(payload) {
     if (!payload || typeof payload !== 'object' || !Array.isArray(payload.groups) || payload.groups.length === 0) {
         throw new Error('AI model choices must list at least one provider');
