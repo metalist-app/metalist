@@ -480,6 +480,29 @@ def build_direct_edge_rule_map() -> Mapping[tuple[str, str], int]:
         return out
 
 
+def tags_named_in_rule_line(line: str) -> frozenset[str]:
+    """The tags a rule line names: on its left (as tags or super tag terms) and the one it gives."""
+    names: set[str] = set()
+    for rule in parse_rules_text(text=f"{line}\n", filename="rule line"):
+        names.add(rule.rhs)
+        for atom in rule.lhs:
+            if isinstance(atom, TagAtom):
+                names.add(atom.tag)
+            elif isinstance(atom, PropertyAtom):
+                names.add(atom.condition.tag)
+    return frozenset(names)
+
+
+def rename_tags_in_rule_line(line: str, renamed: Mapping[str, str]) -> str:
+    """A rule line with each tag it names renamed (renamed: old name to new), quoted text and
+    regular expressions left as written. An import's prefix or suffix (metalist-html-exchange.md)."""
+    result = line
+    for old_tag in sorted(tags_named_in_rule_line(line), key=len, reverse=True):
+        if old_tag in renamed and renamed[old_tag] != old_tag:
+            result = _replace_tag_tokens_in_line(line=result, old=old_tag, new=renamed[old_tag])
+    return result
+
+
 def rename_tag_everywhere(*, old: str, new: str, token: str) -> None:
     if not isinstance(old, str) or old.strip() == "":
         raise TypeError("old must be a non-empty string")

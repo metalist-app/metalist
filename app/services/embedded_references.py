@@ -1422,7 +1422,7 @@ def _render_file_link_thumbnail(*, record: object, file_id: str, thumbnail_kind:
             return ""
         return (
             f'<span class="note-reference-link-thumbnail {kind_class}">'
-            f'<img class="note-reference-link-thumbnail-static" src="{html.escape(export_data_url, quote=True)}" alt="" />'
+            f'<img class="note-reference-link-thumbnail-static" src="{html.escape(export_data_url, quote=True)}" alt=""{_picture_place_attribute(record)} />'
             "</span>"
         )
     escaped_file_id = html.escape(file_id, quote=True)
@@ -1746,6 +1746,17 @@ def _render_excalidraw_embed(*, record: object, escaped_note_id: str, escaped_ti
     )
 
 
+def _picture_place_attribute(record: object) -> str:
+    """A picture drawn in an export that carries MetaList data names its place there, where the
+    import finds its bytes (exchange_export.py, metalist-html-exchange.md §1). '' elsewhere."""
+    export_image_id = getattr(record, "export_image_id")
+    if not isinstance(export_image_id, str):
+        raise TypeError("static export file must provide an export_image_id string")
+    if export_image_id == "":
+        return ""
+    return f' data-export-image="{html.escape(export_image_id, quote=True)}"'
+
+
 def _carried_file_attributes(record: object) -> str:
     """An export that carries its files inside the page names the file where it is drawn:
     pressing that saves it (html_export.py, notes_export_chunks). '' everywhere else."""
@@ -1777,7 +1788,7 @@ def _render_static_file_body(
             return (
                 '<div class="note-file-image-embed note-file-image-static" data-preview-state="loaded">'
                 '<div class="note-file-image-preview-frame">'
-                f'<img class="note-file-image-preview" src="{escaped_data_url}" alt="{escaped_title_attribute}" loading="lazy" decoding="async" />'
+                f'<img class="note-file-image-preview" src="{escaped_data_url}" alt="{escaped_title_attribute}" loading="lazy" decoding="async"{_picture_place_attribute(record)} />'
                 "</div>"
                 "</div>"
             )

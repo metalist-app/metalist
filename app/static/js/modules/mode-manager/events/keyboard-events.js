@@ -163,8 +163,9 @@ import {
     updateSearchContextsOverlayPlacement,
 } from '../services/search-contexts-overlay-service.js';
 import { CommandPalette } from '../../command-palette/command-palette-controller.js';
-import { hasWebPageName, isBookmarksExportFile } from '../../wizard/bookmarks-file.js';
-import { IMPORT_BOOKMARKS, promptForBookmarksDropChoice } from '../services/bookmarks-drop-choice-modal-service.js';
+import { hasWebPageName } from '../../wizard/bookmarks-file.js';
+import { exportKindOf, FILE_KINDS } from '../../wizard/export-file.js';
+import { IMPORT_BOOKMARKS, promptForExportDropChoice } from '../services/bookmarks-drop-choice-modal-service.js';
 import { AS_FILE, promptForTextDropChoice } from '../services/text-drop-choice-modal-service.js';
 import { tagsAfterTextDrop } from '../services/dropped-markdown-tag.js';
 import { CommandGate } from '../services/command-gate-service.js';
@@ -2920,15 +2921,23 @@ function dropFilesThere(event, droppedFiles, intoFolder) {
     void dropFilesIntoFolder(droppedFiles, intoFolder);
 }
 
+// What the drop's question says of each kind of export.
+const EXPORT_DROP_WORDS = Object.freeze({
+    [FILE_KINDS.BOOKMARKS]: { title: 'Bookmarks file', importLabel: 'Import Bookmarks' },
+    [FILE_KINDS.METALIST]: { title: 'MetaList export', importLabel: 'Import Notes' },
+});
+
+// A lone web page that is a bookmarks or MetaList export (read from its first line) asks first.
 async function dropPossibleBookmarksFile(event, droppedFiles, intoFolder) {
     const file = droppedFiles[0];
-    if (await isBookmarksExportFile(file)) {
-        const choice = await promptForBookmarksDropChoice(file.name);
+    const kind = await exportKindOf(file);
+    if (kind !== FILE_KINDS.NONE) {
+        const choice = await promptForExportDropChoice({ fileName: file.name, ...EXPORT_DROP_WORDS[kind] });
         if (choice === null) {
             return;
         }
         if (choice === IMPORT_BOOKMARKS) {
-            await CommandPalette.openImportWizardWithBookmarksFile(file, importFolderOf(intoFolder));
+            await CommandPalette.openImportWizardWithExportFile(file, importFolderOf(intoFolder));
             return;
         }
     }

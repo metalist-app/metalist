@@ -1254,8 +1254,8 @@ def search_tag_details(request: Request, payload: SearchTagDetailsRequest) -> Di
 def export_summary(request: Request) -> Dict[str, object]:
     """What an export or print of a note (with its children) or of the view holds,
     for its dialog: the title it starts with, how many passwords and usernames it shows, the files
-    a download would carry, whether a note going out has a tag of its own, and how many notes its
-    links go to that are not in it. `with_linked_notes` says the same of the page with those notes
+    a download would carry, how many tag rules are about its notes (metalist-html-exchange.md §1),
+    and how many notes its links go to that are not in it. `with_linked_notes` says the same of the page with those notes
     included (docs/ui/controls.md, "Linked notes in an HTML export")."""
     token = _require_bearer_token(request)
     search_query = _required_query_param(request, "search_query")
@@ -1275,11 +1275,11 @@ def export_summary(request: Request) -> Dict[str, object]:
         "is_untagged_view": is_untagged_view == "true", "root_note_id": note_id,
     }
     choices = exported_choices(**scope)
-    held = _export_holdings(scope=scope, token=token, include_linked_notes=False, has_own_tags=choices.has_own_tags)
+    held = _export_holdings(scope=scope, token=token, include_linked_notes=False, rules=choices.rules)
     with_linked_notes = held
     if choices.linked_note_count > 0:
         with_linked_notes = _export_holdings(
-            scope=scope, token=token, include_linked_notes=True, has_own_tags=choices.has_own_tags_with_linked_notes,
+            scope=scope, token=token, include_linked_notes=True, rules=choices.rules_with_linked_notes,
         )
     return {
         "title": default_export_title(
@@ -1302,9 +1302,9 @@ class _ExportScope(TypedDict):
     root_note_id: str | None
 
 
-def _export_holdings(*, scope: _ExportScope, token: str, include_linked_notes: bool, has_own_tags: bool) -> Dict[str, object]:
+def _export_holdings(*, scope: _ExportScope, token: str, include_linked_notes: bool, rules: tuple[str, ...]) -> Dict[str, object]:
     """What an export holds that its dialog offers a choice about: its passwords and usernames,
-    the files a download would carry inside its page, and whether a note has a tag of its own."""
+    the files a download would carry inside its page, and the tag rules about its notes."""
     counts = exported_credential_counts(**scope, include_linked_notes=include_linked_notes)
     files = exported_file_facts(**scope, token=token, include_linked_notes=include_linked_notes)
     return {
@@ -1312,7 +1312,7 @@ def _export_holdings(*, scope: _ExportScope, token: str, include_linked_notes: b
         "username_count": counts.usernames,
         "file_count": files.file_count,
         "file_bytes": files.file_bytes,
-        "has_own_tags": has_own_tags,
+        "rules": list(rules),
     }
 
 
@@ -1371,13 +1371,20 @@ def export_notes_html(request: Request) -> Response:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="include_files query parameter must be 'true' or 'false'")
     if include_files == "true" and purpose != "download":
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="include_files is for a download: a print carries no files")
-    # Each note's own tags after its first line; the notes its links go to, at the end.
-    include_tags = _required_query_param(request, "include_tags")
+    # MetaList's own data out of sight, and the tag rules with it (metalist-html-exchange.md §1);
+    # the notes its links go to, at the end.
+    include_data = _required_query_param(request, "include_data")
+    include_rules = _required_query_param(request, "include_rules")
     include_linked_notes = _required_query_param(request, "include_linked_notes")
-    if include_tags not in {"true", "false"} or include_linked_notes not in {"true", "false"}:
+    if any(flag not in {"true", "false"} for flag in (include_data, include_rules, include_linked_notes)):
         raise HTTPException(
-            status_code=HTTPStatus.BAD_REQUEST, detail="include_tags and include_linked_notes query parameters must be 'true' or 'false'",
+            status_code=HTTPStatus.BAD_REQUEST,
+            detail="include_data, include_rules and include_linked_notes query parameters must be 'true' or 'false'",
         )
+    if (include_data == "true" or include_rules == "true") and purpose != "download":
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="include_data is for a download: a print carries none")
+    if include_rules == "true" and include_data != "true":
+        raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="include_rules goes with include_data")
     filename = build_notes_export_filename(title)
     headers = {
         "Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(filename)}",
@@ -1400,7 +1407,8 @@ def export_notes_html(request: Request) -> Response:
             include_credentials=include_credentials == "true",
             editing_note_id=editing_note_id,
             include_files=True,
-            include_tags=include_tags == "true",
+            include_data=include_data == "true",
+            include_rules=include_rules == "true",
             include_linked_notes=include_linked_notes == "true",
         )
         return StreamingResponse(chunks, media_type="text/html", headers={**headers, "Cache-Control": "no-store"})
@@ -1418,7 +1426,8 @@ def export_notes_html(request: Request) -> Response:
         title=title,
         include_credentials=include_credentials == "true",
         editing_note_id=editing_note_id,
-        include_tags=include_tags == "true",
+        include_data=include_data == "true",
+        include_rules=include_rules == "true",
         include_linked_notes=include_linked_notes == "true",
     )
     return Response(content=document, media_type="text/html", headers=headers)

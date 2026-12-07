@@ -1,6 +1,6 @@
 # Sharing Notes as HTML (future feature idea)
 
-Status: idea only, brainstormed 2026-10-19. **2026-11-29 (the maintainer): to be built with the launch's HTML export** (`docs/ready-to-build/import-export-launch.md` §6.7), so an HTML export can carry the notes' tags and possibly the ontology. Nothing here is built.
+Status: idea only, brainstormed 2026-10-19. **2026-12-07: the exchange data, its import and ontology fragments are agreed and built: `docs/design/metalist-html-exchange.md`,** which settles this document's open points for them (no visible tags, two export boxes, the import's choices, importing again). Recipes, packs and QR sharing stay future. **2026-11-29 (the maintainer): to be built with the launch's HTML export** (`docs/ready-to-build/import-export-launch.md` §6.7), so an HTML export can carry the notes' tags and possibly the ontology. Nothing here is built.
 
 ## The idea
 

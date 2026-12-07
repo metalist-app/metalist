@@ -21,6 +21,9 @@ export class ImportWizard extends WizardModal {
         // The step it opens on: null for the first; dropped text files open at the Markdown
         // screen, the steps before it done when they were dropped (files-shown-not-copied.md §5).
         this._startStep = null;
+        // Whether closing keeps the MetaList export held on the server: Back Up First closes the
+        // walkthrough for Back Up Now and opens it again where it was, with the same file.
+        this._keepsHeldExport = false;
         ApplicationState.own(this, 'ImportWizard', new.target === ImportWizard);
     }
 
@@ -60,6 +63,18 @@ export class ImportWizard extends WizardModal {
         super.onClose();
         const uploadId = this.choices.uploadId;
         if (uploadId !== '') void NotesAPI.discardImportUpload(uploadId);
+        const exportId = this.choices.metalistUploadId;
+        if (exportId !== '' && !this._keepsHeldExport) void NotesAPI.discardImportUpload(exportId);
+        if (this._keepsHeldExport) this._keepsHeldExport = false;
+    }
+
+    /** Closed for Back Up First: the MetaList export stays held for when it opens again. */
+    closeKeepingHeldExport() {
+        if (this.choices.metalistUploadId === '') {
+            throw new Error('closeKeepingHeldExport requires a held MetaList export');
+        }
+        this._keepsHeldExport = true;
+        this.close();
     }
 }
 

@@ -14107,6 +14107,16 @@ html[data-theme="dark"] .wizard-left-out summary:hover .wizard-kind-arrow {
     margin-top: 28px;
 }
 
+/* Back Up First, beside "Replacing can't be undone." on a MetaList export's Summary. */
+.wizard-back-up-first {
+    margin-left: 8px;
+}
+
+/* The prefix or suffix of a MetaList export's incoming tags, under its cards. */
+.wizard-naming-field {
+    margin-top: 14px;
+}
+
 /* A typed name the step can't use (the import's folder): said as the wizard's warnings are. */
 .wizard-note.is-problem {
     color: var(--modal-warning);

@@ -89,8 +89,8 @@ import { exportKeptReports, exportUserReport, exportedReportsFileName, keptRepor
 import { VersionInfoModal } from '../modals/version-info-modal.js';
 import { ImportWizard, MarkdownExportWizard, NewVaultWizard } from '../wizard/setup-wizards.js';
 import { validateExportFacts } from '../wizard/markdown-export-choices.js';
-import { bookmarksFileChoices } from '../wizard/bookmarks-file.js';
-import { droppedFilesChoices, droppedFilesStartStep, droppedFolderChoices } from '../wizard/import-wizard-steps.js';
+import { exportFileChoices, FILE_KINDS } from '../wizard/export-file.js';
+import { chosenFileChoices, droppedFilesChoices, droppedFilesStartStep, droppedFolderChoices } from '../wizard/import-wizard-steps.js';
 import { holdDroppedFolder } from '../mode-manager/services/dropped-folders.js';
 import { MemoryUsageModal } from '../modals/memory-usage-modal.js';
 import { StorageModal } from '../modals/storage-modal.js';
@@ -229,6 +229,10 @@ const ERROR_BANNER_SECONDS = 10;
 const LONG_COMMAND_TIMEOUT_SECONDS = 120;
 
 
+// A dropped MetaList export opens on its choices; Back Up First comes back to the Summary
+// (import-wizard-steps.js's step keys).
+const METALIST_START_STEP = 'metalistWhat';
+const SUMMARY_STEP = 'summary';
 const COPYING_DROPPED_FILES_KEY = 'copyingDroppedFiles';
 const COPYING_DROPPED_FILES_TEXT = 'Copying your files…';
 
@@ -3321,8 +3325,14 @@ class CommandPaletteController {
     // File step filled in; Next, Next, Import (docs/design/bookmark-import.md §5).
     // intoFolder: the virtual folder it was dropped on ('Projects/'), '' for none: the import's
     // folder starts there (docs/design/desktop-drops-into-folders.md).
-    async openImportWizardWithBookmarksFile(file, intoFolder) {
-        const choices = await bookmarksFileChoices(file);
+    /** A MetaList or bookmarks export dropped on the page: Exported file chosen, the file in,
+     * read (metalist-html-exchange.md §2; bookmark-import.md §5). A MetaList export opens on its choices. */
+    async openImportWizardWithExportFile(file, intoFolder) {
+        const choices = chosenFileChoices(await exportFileChoices(file));
+        if (choices.fileKind === FILE_KINDS.METALIST) {
+            await this._openImportWizardWith({ ...choices, ...droppedHere() }, METALIST_START_STEP);
+            return;
+        }
         await this._openImportWizardWith({ ...choices, prefixText: `${intoFolder}${choices.prefixText}`, ...droppedHere() }, null);
     }
 
@@ -3384,6 +3394,14 @@ class CommandPaletteController {
             // which stays as it is (the maintainer, 2026-11-03), after its last note (2026-11-07).
             // The view brings the import's first note into sight, moving the
             // least distance (docs/ui/interaction-principles.md, principle 3).
+            // Replace can't be undone (metalist-html-exchange.md §2.5): Back Up Now first, then the
+            // walkthrough again on its Summary, its file still held there.
+            backUpFirst: async (wizard) => {
+                const choices = { ...wizard.choices };
+                wizard.closeKeepingHeldExport();
+                await this.createBackup();
+                await this._openImportWizardWith(choices, SUMMARY_STEP);
+            },
             showDroppedImport: async (firstRootId) => {
                 if (typeof firstRootId !== 'string' || firstRootId === '') {
                     throw new Error('showDroppedImport requires the import\'s first note');

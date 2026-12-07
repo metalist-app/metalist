@@ -208,6 +208,10 @@ export const CONFIG = {
             IMAGES: `${API_BASE}/import/images`,
             BOOKMARKS_PREVIEW: `${API_BASE}/import/bookmarks/preview`,
             BOOKMARKS: `${API_BASE}/import/bookmarks`,
+            // A MetaList export (docs/design/metalist-html-exchange.md §2).
+            METALIST_PREVIEW: `${API_BASE}/import/metalist/preview`,
+            METALIST_NAMING: `${API_BASE}/import/metalist/naming`,
+            METALIST: `${API_BASE}/import/metalist`,
         },
         // Virtual folders, an experiment (app/api/routes/virtual_folders.py).
         // Problem reports (app/api/routes/problem_reports.py; docs/ready-to-build/error-reports.md).

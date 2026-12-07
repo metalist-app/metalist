@@ -473,6 +473,7 @@
     "floatingNote.play",
     "floatingNote.reference",
     "importWizard.import",
+    "importWizard.importMetalist",
     "keyboard.copy_note",
     "keyboard.create_after_parent",
     "keyboard.create_child",

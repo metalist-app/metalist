@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from datetime import datetime
 from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
@@ -24,9 +25,10 @@ from app.services.embedded_references import extract_collapsed_preview_source_ht
 from app.services.embedded_references import render_collapsed_note_content_with_embeds
 from app.services.embedded_references import render_note_content_with_embeds
 from app.services.embedded_references import resolve_held_source
-from app.services.export_tags import own_tags_markup
-from app.services.export_tags import own_tags_of
-from app.services.export_tags import with_tags_after_first_line
+from app.services.exchange_export import (
+    CARRIED_PLACE_PREFIX, EXPORT_MARK, PICTURE_PLACE_PREFIX, ExchangeFile, build_exchange_data, exchange_data_script,
+    exchange_note_ids, rules_about,
+)
 from app.services.markdown_rendering import strip_latex_source_attributes
 from app.services.file_registry import file_registry
 from app.upload_limits import MAX_IN_MEMORY_FILE_BYTES
@@ -167,25 +169,6 @@ html[data-theme="dark"] .html-export-body .note:not(.editing):not(.locked):hover
     font-weight: 600;
 }
 
-/* A note's own tags, after its first line (export_tags.py): small and muted whatever the line
-   is (a heading, bold, a folded note's line, which sets its own size on all it holds). */
-body.html-export-body .note .note-content span.note-own-tags {
-    margin-left: 0.5em;
-    color: #666;
-    font-family: system-ui, -apple-system, sans-serif;
-    font-size: 12px !important;
-    font-weight: 400;
-    font-style: normal;
-    letter-spacing: normal;
-    text-decoration: none;
-    text-transform: none;
-    white-space: normal;
-}
-
-html[data-theme="dark"] body.html-export-body .note .note-content span.note-own-tags {
-    color: var(--app-text-subtle);
-}
-
 /* The notes the page's links go to that were not exported themselves follow the rest, under a rule. */
 .html-export-body .html-export-linked-rule {
     margin: 24px 0 16px;
@@ -257,6 +240,10 @@ class _ExportFileRecord:
     # The block of the page that holds this file's bytes, for its cards to save from; '' in a
     # page that carries no files.
     export_block_id: str
+    # A picture drawn in a page that carries MetaList data: its place there (image-N), named on the
+    # picture, and its bytes' checksum, for the import (exchange_export.py); '' otherwise.
+    export_image_id: str
+    sha256: str
 
 
 def _indent_block(text: str, spaces: int) -> str:
@@ -279,7 +266,7 @@ _ARROW_STATES = {True: ("false", "Expand note"), False: ("true", "Collapse note"
 _DEFAULT_TITLE = "MetaList"
 _LINE_END = "\n"
 # The blocks of a page that carries its files: file-1, file-2, ... as its cards name them.
-_CARRIED_BLOCK_PREFIX = "file-"
+_CARRIED_BLOCK_PREFIX = CARRIED_PLACE_PREFIX
 _CARRIED_CARD_RE = re.compile(r' data-export-file="([^"]+)"')
 # A carried file's base64 goes in lines of this many bytes: whole groups of three, so each line
 # decodes by itself.
@@ -478,7 +465,8 @@ def build_notes_export_document(
     title: str,
     include_credentials: bool,
     editing_note_id: str | None,
-    include_tags: bool,
+    include_data: bool,
+    include_rules: bool,
     include_linked_notes: bool,
 ) -> str:
     """The page with no file carried inside it: a print, or a download whose files were left
@@ -487,10 +475,11 @@ def build_notes_export_document(
         search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter,
         is_untagged_view=is_untagged_view, theme=theme, stats_style=stats_style, token=token, root_note_id=root_note_id,
         purpose=purpose, title=title, include_credentials=include_credentials, editing_note_id=editing_note_id,
-        include_files=False, include_tags=include_tags, include_linked_notes=include_linked_notes,
+        include_files=False, include_data=include_data, include_rules=include_rules,
+        include_linked_notes=include_linked_notes,
     )
     assert not page.carried
-    return page.before + _LINE_END + page.after
+    return page.before + _LINE_END + _finished_data_block(page, carried_checksums={}) + page.after
 
 
 def notes_export_chunks(
@@ -508,7 +497,8 @@ def notes_export_chunks(
     include_credentials: bool,
     editing_note_id: str | None,
     include_files: bool,
-    include_tags: bool,
+    include_data: bool,
+    include_rules: bool,
     include_linked_notes: bool,
 ) -> Iterator[bytes]:
     """The page as it is sent. With its files included (the maintainer, 2026-11-29: an export
@@ -519,9 +509,12 @@ def notes_export_chunks(
         search=search, sort_mode=sort_mode, date_filter=date_filter, file_filter=file_filter,
         is_untagged_view=is_untagged_view, theme=theme, stats_style=stats_style, token=token, root_note_id=root_note_id,
         purpose=purpose, title=title, include_credentials=include_credentials, editing_note_id=editing_note_id,
-        include_files=include_files, include_tags=include_tags, include_linked_notes=include_linked_notes,
+        include_files=include_files, include_data=include_data, include_rules=include_rules,
+        include_linked_notes=include_linked_notes,
     )
     yield (page.before + _LINE_END).encode("utf-8")
+    # The data block names each carried file's checksum: worked out as its bytes go out.
+    carried_checksums: dict[str, str] = {}
     for record in page.carried:
         yield (
             f'<script type="application/octet-stream" data-export-file-data="{html.escape(record.export_block_id, quote=True)}" '
@@ -529,9 +522,45 @@ def notes_export_chunks(
             f'data-type="{html.escape(record.mime_type, quote=True)}">{_LINE_END}'
         ).encode("utf-8")
         stored = open_file_range(file_id=record.id, token=token, start=0, length=record.size_bytes)
-        yield from _base64_lines(stored.pieces)
+        checksum = hashlib.sha256()
+        yield from _base64_lines(_hashed(stored.pieces, checksum))
+        carried_checksums[record.id] = checksum.hexdigest()
         yield f"</script>{_LINE_END}".encode("utf-8")
+    yield _finished_data_block(page, carried_checksums=carried_checksums).encode("utf-8")
     yield page.after.encode("utf-8")
+
+
+def _hashed(pieces: Iterator[bytes], checksum: "hashlib._Hash") -> Iterator[bytes]:
+    for piece in pieces:
+        checksum.update(piece)
+        yield piece
+
+
+def _finished_data_block(page: "_ExportPage", *, carried_checksums: dict[str, str]) -> str:
+    """The MetaList data block, after the files it names (their checksums are known then), or ''
+    for a page without it (Include MetaList Data unticked, or a print)."""
+    pending = page.exchange
+    if pending is None:
+        return ""
+    files = []
+    for record in pending.files:
+        place = ""
+        sha256 = ""
+        if record.id in carried_checksums:
+            place = record.export_block_id
+            sha256 = carried_checksums[record.id]
+        elif record.export_image_id != "":
+            place = record.export_image_id
+            sha256 = record.sha256
+        files.append(ExchangeFile(
+            file_id=record.id, name=record.original_filename, mime_type=record.mime_type,
+            size_bytes=record.size_bytes, sha256=sha256, place=place,
+        ))
+    data = build_exchange_data(
+        title=pending.title, exported_at=pending.exported_at, note_ids=pending.note_ids, files=files,
+        include_rules=pending.include_rules, shows_credentials=pending.shows_credentials,
+    )
+    return exchange_data_script(data) + _LINE_END
 
 
 def _base64_lines(pieces: Iterator[bytes]) -> Iterator[bytes]:
@@ -548,12 +577,27 @@ def _base64_lines(pieces: Iterator[bytes]) -> Iterator[bytes]:
 
 
 @dataclass(frozen=True, slots=True)
+class _PendingExchange:
+    """What the MetaList data block will hold, finished once the carried files have gone out."""
+
+    title: str
+    exported_at: datetime
+    note_ids: tuple[str, ...]
+    # Every file the data's notes show, as the page met them (or looked up when it did not).
+    files: tuple[_ExportFileRecord, ...]
+    include_rules: bool
+    shows_credentials: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _ExportPage:
-    """The page in two parts, and the files that go between them."""
+    """The page in two parts, the files that go between them, and the MetaList data that follows
+    them (None without it)."""
 
     before: str
     carried: tuple[_ExportFileRecord, ...]
     after: str
+    exchange: _PendingExchange | None
 
 
 def _export_page(
@@ -571,7 +615,8 @@ def _export_page(
     include_credentials: bool,
     editing_note_id: str | None,
     include_files: bool,
-    include_tags: bool,
+    include_data: bool,
+    include_rules: bool,
     include_linked_notes: bool,
 ) -> _ExportPage:
     """A note with its children, or the view as it is shown (its search, sort order
@@ -579,9 +624,10 @@ def _export_page(
     heading, and "MetaList"). A download has collapse arrows and starts collapsed
     and expanded as MetaList shows it (the note being edited open, with its
     ancestors); a print has no arrows and shows every note expanded. Passwords
-    and usernames show only when the user chose to include them. With its tags included, each
-    note's own follow its first line (export_tags.py); with its linked notes included, the notes
-    its links go to that are not in it follow the rest under a rule, each with the notes under it."""
+    and usernames show only when the user chose to include them. No tag shows on the page
+    (docs/design/metalist-html-exchange.md §1); with MetaList data included, the notes as
+    stored follow out of sight (exchange_export.py). With its linked notes included, the notes its
+    links go to that are not in it follow the rest under a rule, each with the notes under it."""
     if purpose not in EXPORT_PURPOSES:
         raise ValueError(f"Unknown export purpose: {purpose}")
     if not isinstance(title, str):
@@ -592,10 +638,16 @@ def _export_page(
         raise TypeError("sort_mode must be a string and is_untagged_view a bool")
     if not isinstance(include_credentials, bool) or not isinstance(include_files, bool):
         raise TypeError("include_credentials and include_files must be bools")
-    if not isinstance(include_tags, bool) or not isinstance(include_linked_notes, bool):
-        raise TypeError("include_tags and include_linked_notes must be bools")
+    if not isinstance(include_data, bool) or not isinstance(include_rules, bool):
+        raise TypeError("include_data and include_rules must be bools")
+    if not isinstance(include_linked_notes, bool):
+        raise TypeError("include_linked_notes must be a bool")
     if include_files and purpose != "download":
         raise ValueError("A print carries no files: paper holds none")
+    if (include_data or include_rules) and purpose != "download":
+        raise ValueError("A print carries no MetaList data: paper is read, not imported")
+    if include_rules and not include_data:
+        raise ValueError("Tag rules go with the MetaList data")
     if not isinstance(theme, str):
         raise TypeError("theme must be a string")
     if stats_style not in STATS_STYLES:
@@ -619,16 +671,16 @@ def _export_page(
     linked_note_ids: list[str] = []
     if include_linked_notes:
         linked_note_ids = _linked_notes_outside(root_ids, allowed_note_ids)
-    notes_markup, carried = _render_exported_notes_markup(
+    notes_markup, carried, met_files = _render_exported_notes_markup(
         root_ids=root_ids,
         allowed_note_ids=allowed_note_ids,
         linked_note_ids=linked_note_ids,
-        shows_tags=include_tags,
         token=token,
         collapsible=is_download,
         open_note_ids=_open_while_editing(editing_note_id),
         credentials=_export_credentials(include_credentials),
         carries_files=include_files,
+        carries_data=include_data,
     )
     stylesheet = _load_export_stylesheet()
     document_title = title.strip()
@@ -640,6 +692,8 @@ def _export_page(
     if is_download:
         script_source = f"'sha256-{base64.b64encode(hashlib.sha256(script_text.encode('utf-8')).digest()).decode('ascii')}'"
     lines = [
+        # The mark another MetaList recognises the file by (metalist-html-exchange.md §2).
+        EXPORT_MARK,
         "<!DOCTYPE html>",
         # The Stats Style the user chose (subtree_stats.py; main.css), as MetaList shows it.
         f'<html lang="en" data-theme="{normalized_theme}" data-stats-style="{stats_style}">',
@@ -665,7 +719,39 @@ def _export_page(
     closing = ["</body>", "</html>"]
     if is_download:
         closing.insert(0, f"  <script>{script_text}</script>")
-    return _ExportPage(before=_LINE_END.join(lines), carried=carried, after=_LINE_END.join(closing))
+    exchange = None
+    if include_data:
+        data_note_ids = tuple(exchange_note_ids(
+            root_ids=root_ids, allowed_note_ids=allowed_note_ids, linked_note_ids=linked_note_ids,
+            drawn_whole=_notes_drawn_whole(root_ids, allowed_note_ids, linked_note_ids=linked_note_ids),
+        ))
+        exchange = _PendingExchange(
+            title=document_title, exported_at=viewer_now(), note_ids=data_note_ids,
+            files=_files_shown_by(data_note_ids, met_files=met_files, token=token),
+            include_rules=include_rules, shows_credentials=include_credentials,
+        )
+    return _ExportPage(before=_LINE_END.join(lines), carried=carried, after=_LINE_END.join(closing), exchange=exchange)
+
+
+def _files_shown_by(note_ids: tuple[str, ...], *, met_files: dict[str, _ExportFileRecord], token: str) -> tuple[_ExportFileRecord, ...]:
+    """Every file the notes show, each once: as the page met it, or looked up (named in the data,
+    its bytes not in the page) when the page did not draw it."""
+    files: dict[str, _ExportFileRecord] = {}
+    for note_id in note_ids:
+        for reference in collect_active_reference_tokens(note_store.get_note(note_id).content):
+            file_id = reference.note_id
+            if file_id in files or not file_registry.has_file(file_id):
+                continue
+            if file_id in met_files:
+                files[file_id] = met_files[file_id]
+                continue
+            record = get_file_reference_record(file_id, token=token)
+            files[file_id] = _ExportFileRecord(
+                id=record.id, title=record.title, original_filename=record.original_filename, mime_type=record.mime_type,
+                size_bytes=record.size_bytes, thumbnail_kind=record.thumbnail_kind, export_data_url="",
+                first_page_revision=record.first_page_revision, export_block_id="", export_image_id="", sha256="",
+            )
+    return tuple(files.values())
 
 
 def _first_line_title(note_id: str) -> str:
@@ -900,9 +986,10 @@ class ExportChoices:
 
     # The notes its links go to that are not in it: what "Include N Referenced Notes" would add.
     linked_note_count: int
-    # Whether a note going out has a tag of its own, without those notes and with them.
-    has_own_tags: bool
-    has_own_tags_with_linked_notes: bool
+    # The tag rules about the notes going out: what "Include N Tag Rules" would add, without the
+    # linked notes and with them (metalist-html-exchange.md §1).
+    rules: tuple[str, ...]
+    rules_with_linked_notes: tuple[str, ...]
 
 
 def exported_choices(
@@ -914,18 +1001,14 @@ def exported_choices(
         root_note_id=root_note_id,
     )
     linked_note_ids = _linked_notes_outside(root_ids, allowed_note_ids)
-    has_own_tags = any(
-        own_tags_of(note_store.get_note(note_id).tags) for note_id in _exported_note_ids(root_ids, allowed_note_ids)
-    )
-    has_own_tags_with_linked_notes = has_own_tags
-    if not has_own_tags:
-        has_own_tags_with_linked_notes = any(
-            own_tags_of(note_store.get_note(note_id).tags) for note_id in _exported_note_ids(linked_note_ids, None)
+    rules = []
+    for linked in ([], linked_note_ids):
+        data_note_ids = exchange_note_ids(
+            root_ids=root_ids, allowed_note_ids=allowed_note_ids, linked_note_ids=linked,
+            drawn_whole=_notes_drawn_whole(root_ids, allowed_note_ids, linked_note_ids=linked),
         )
-    return ExportChoices(
-        linked_note_count=len(linked_note_ids), has_own_tags=has_own_tags,
-        has_own_tags_with_linked_notes=has_own_tags_with_linked_notes,
-    )
+        rules.append(rules_about(data_note_ids))
+    return ExportChoices(linked_note_count=len(linked_note_ids), rules=rules[0], rules_with_linked_notes=rules[1])
 
 
 def _is_whole_in_the_page(*, is_embed: bool, thumbnail_kind: str, size_bytes: int) -> bool:
@@ -987,9 +1070,10 @@ def _export_credentials(include_credentials: bool) -> CredentialDisplay:
 
 
 def _render_exported_notes_markup(
-    *, root_ids: list[str], allowed_note_ids: set[str] | None, linked_note_ids: list[str], shows_tags: bool, token: str,
+    *, root_ids: list[str], allowed_note_ids: set[str] | None, linked_note_ids: list[str], token: str,
     collapsible: bool, open_note_ids: frozenset[str], credentials: CredentialDisplay, carries_files: bool,
-) -> tuple[str, tuple[_ExportFileRecord, ...]]:
+    carries_data: bool,
+) -> tuple[str, tuple[_ExportFileRecord, ...], dict[str, _ExportFileRecord]]:
     """The notes as the page draws them, and the files its cards name (none unless files are
     carried): every file drawn as a card, each once, in the order first met. The linked notes it
     includes follow the rest under a rule, each with all the notes under it."""
@@ -1006,6 +1090,8 @@ def _render_exported_notes_markup(
                 raise TypeError("file thumbnail_kind must be a non-empty string")
 
             export_data_url = ""
+            export_image_id = ""
+            sha256 = ""
             # An image too large to hold in memory exports as a file card.
             if thumbnail_kind == "image" and record.size_bytes <= MAX_IN_MEMORY_FILE_BYTES:
                 downloaded = download_file(file_id, token)
@@ -1013,6 +1099,10 @@ def _render_exported_notes_markup(
                     mime_type=downloaded.record.mime_type,
                     content_bytes=downloaded.content_bytes,
                 )
+                if carries_data:
+                    # The picture's bytes are in the page once: the data names where and checks them.
+                    export_image_id = f"{PICTURE_PLACE_PREFIX}{len(file_record_cache) + 1}"
+                    sha256 = hashlib.sha256(downloaded.content_bytes).hexdigest()
             if thumbnail_kind == "excalidraw":
                 # Exports show the light rendering; a diagram never rendered exports as a file card.
                 preview = find_file_preview(file_id=file_id, variant="light", token=token)
@@ -1035,6 +1125,8 @@ def _render_exported_notes_markup(
                 export_data_url=export_data_url,
                 first_page_revision=record.first_page_revision,
                 export_block_id=export_block_id,
+                export_image_id=export_image_id,
+                sha256=sha256,
             )
         return file_record_cache[file_id]
 
@@ -1060,7 +1152,6 @@ def _render_exported_notes_markup(
                 collapsible=collapsible,
                 open_note_ids=open_note_ids,
                 credentials=credentials,
-                shows_tags=shows_tags,
                 drawn_above=frozenset(),
             )
         )
@@ -1072,7 +1163,7 @@ def _render_exported_notes_markup(
         parts.extend(
             _render_exported_note(
                 note_id=linked_id, allowed_note_ids=None, embed_render_context=embed_render_context, collapsible=collapsible,
-                open_note_ids=open_note_ids, credentials=credentials, shows_tags=shows_tags, drawn_above=drawn_above,
+                open_note_ids=open_note_ids, credentials=credentials, drawn_above=drawn_above,
             )
             for linked_id in linked_note_ids
         )
@@ -1081,7 +1172,7 @@ def _render_exported_notes_markup(
     # (the cards' and the diagrams') are carried.
     named = set(_CARRIED_CARD_RE.findall(markup))
     carried = tuple(record for record in file_record_cache.values() if record.export_block_id in named)
-    return markup, carried
+    return markup, carried, dict(file_record_cache)
 
 
 def _build_file_data_url(*, mime_type: str, content_bytes: bytes) -> str:
@@ -1094,7 +1185,7 @@ def _build_file_data_url(*, mime_type: str, content_bytes: bytes) -> str:
     return f"data:{mime_type};base64,{encoded}"
 
 
-def _render_exported_note(*, note_id, allowed_note_ids, embed_render_context, collapsible, open_note_ids, credentials, shows_tags, drawn_above):
+def _render_exported_note(*, note_id, allowed_note_ids, embed_render_context, collapsible, open_note_ids, credentials, drawn_above):
     pending = [(note_id, False)]
     visiting = set()
     rendered = {}
@@ -1116,7 +1207,7 @@ def _render_exported_note(*, note_id, allowed_note_ids, embed_render_context, co
             continue
         visiting.remove(current)
         with showing_sites_above(sites_above.pop(current)):
-            rendered[current] = _render_exported_note_node(note_id=current, allowed_note_ids=allowed_note_ids, embed_render_context=embed_render_context, children_html_parts=[rendered.pop(child) for child in children], collapsible=collapsible, open_note_ids=open_note_ids, credentials=credentials, shows_tags=shows_tags, is_drawn_above=current in drawn_above)
+            rendered[current] = _render_exported_note_node(note_id=current, allowed_note_ids=allowed_note_ids, embed_render_context=embed_render_context, children_html_parts=[rendered.pop(child) for child in children], collapsible=collapsible, open_note_ids=open_note_ids, credentials=credentials, is_drawn_above=current in drawn_above)
     return rendered[note_id]
 
 
@@ -1129,7 +1220,6 @@ def _render_exported_note_node(
     collapsible: bool,
     open_note_ids: frozenset[str],
     credentials: CredentialDisplay,
-    shows_tags: bool,
     is_drawn_above: bool,
 ) -> str:
     record = note_store.get_note(note_id)
@@ -1140,10 +1230,7 @@ def _render_exported_note_node(
     if not isinstance(record_tags, str):
         raise TypeError("note tags must be a string")
 
-    tags_markup = ""
-    if shows_tags:
-        tags_markup = own_tags_markup(record_tags)
-    rendered_content = _as_drawn_in_metalist(note_id=note_id, record=record, context=embed_render_context, tags_markup=tags_markup, rendered_content=strip_latex_source_attributes(render_note_content_with_embeds(
+    rendered_content = _as_drawn_in_metalist(note_id=note_id, record=record, context=embed_render_context, rendered_content=strip_latex_source_attributes(render_note_content_with_embeds(
         note_id=note_id,
         content_html=record_content,
         tags=record_tags,
@@ -1187,7 +1274,7 @@ def _render_exported_note_node(
             "  </div>",
         ]
     else:
-        collapsed_content = _as_drawn_in_metalist(note_id=note_id, record=record, context=embed_render_context, tags_markup=tags_markup, rendered_content=strip_latex_source_attributes(render_collapsed_note_content_with_embeds(
+        collapsed_content = _as_drawn_in_metalist(note_id=note_id, record=record, context=embed_render_context, rendered_content=strip_latex_source_attributes(render_collapsed_note_content_with_embeds(
             note_id=note_id,
             content_html=record_content,
             tags=record_tags,
@@ -1223,15 +1310,14 @@ def _render_exported_note_node(
     return "\n".join(lines)
 
 
-def _as_drawn_in_metalist(*, note_id: str, record, context: EmbedRenderContext, rendered_content: str, tags_markup: str) -> str:
+def _as_drawn_in_metalist(*, note_id: str, record, context: EmbedRenderContext, rendered_content: str) -> str:
     """A note's content with the wrapper MetaList's view gives it: a holder (a note
     that is only a reference) is tinted and its embed has no panel of its own.
-    There is no Referenced by badge: a file has no Referenced by view to open. The note's own
-    tags, when the page shows them, follow its first line (tags_markup; '' for none). Like the
+    There is no Referenced by badge: a file has no Referenced by view to open. Like the
     view, it is sanitized last (rendered_html.py), allowing the file's inline images."""
     return sanitize_exported_html(decorate_note_references(
         note_id=note_id, content_html=record.content, tags=record.tags,
-        rendered_content=with_tags_after_first_line(rendered_content, tags_markup), context=context, referrer_count=0,
+        rendered_content=rendered_content, context=context, referrer_count=0,
     ))
 
 

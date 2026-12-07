@@ -15,9 +15,11 @@ const MAX_PREVIOUS_TITLES = 10;
 // an export's file name, the name Save as PDF suggests), from a smart default
 // selected so typing replaces it. When what goes out includes @password or
 // @username notes, the same dialog offers to include them (unchecked: hidden).
-// When a note going out has a tag of its own, it offers Include Tags (ticked); an export whose
-// notes link to notes that are not in it offers Include N Referenced Notes (unticked), and ticking
-// that changes what the boxes under it count (decided 2026-12-02).
+// A download offers Include MetaList Data (ticked): the notes as stored, their tags and dates, out
+// of sight, for another MetaList to import; with rules about its tags, Include N Tag Rules under it
+// (ticked, dimmed while the data is unticked; metalist-html-exchange.md §1). No tag shows on the
+// page. An export whose notes link to notes that are not in it offers Include N Referenced Notes
+// (unticked), and ticking that changes what the boxes under it count (decided 2026-12-02).
 // Enter confirms; Escape or Cancel does nothing. Nothing is remembered.
 //
 // With an AI set up, "Suggest with AI" asks it for a title; only
@@ -69,11 +71,17 @@ function includeLinkedNotesLabel(linkedNoteCount) {
 }
 
 const LINKED_NOTES_DETAIL = 'The notes these link to, added at the end with the notes under them.';
-const TAGS_DETAIL = "Each note's own tags, after its first line.";
+const DATA_DETAIL = 'The notes as stored, with their tags, dates and AI-proposed tags, out of sight in the file, for importing into MetaList.';
+
+// The rules about the exported tags: how many in the label, each of them in its tooltip.
+function includeRulesLabel(rules) {
+    return `Include ${rules.length} Tag ${rules.length === 1 ? 'Rule' : 'Rules'}`;
+}
 // The boxes, each with its id and how it starts.
 const CHOICES = Object.freeze({
     linkedNotes: Object.freeze({ id: 'export-linked-notes-include', startsTicked: false }),
-    tags: Object.freeze({ id: 'export-tags-include', startsTicked: true }),
+    data: Object.freeze({ id: 'export-data-include', startsTicked: true }),
+    rules: Object.freeze({ id: 'export-rules-include', startsTicked: true }),
     files: Object.freeze({ id: 'export-files-include', startsTicked: true }),
     credentials: Object.freeze({ id: 'export-passwords-include', startsTicked: false }),
 });
@@ -92,9 +100,11 @@ function holdingsOf(state, ticks) {
 function dependentChoicesHtml(state, ticks) {
     const purpose = PURPOSES[state.purpose];
     const holdings = holdingsOf(state, ticks);
-    const tagsChoice = !holdings.hasOwnTags ? '' : `
-                <fieldset class="export-password-choice export-tags-choice">
-                    <label class="export-password-toggle" title="${escapeHtml(TAGS_DETAIL)}"><input type="checkbox" id="${CHOICES.tags.id}"${tickedAttribute(ticks.tags)}><span>Include Tags</span></label>
+    const rulesChoice = holdings.rules.length === 0 ? '' : `
+                    <label class="export-password-toggle export-rules-toggle" title="${escapeHtml(holdings.rules.join('\n'))}"><input type="checkbox" id="${CHOICES.rules.id}"${tickedAttribute(ticks.rules)}${ticks.data ? '' : ' disabled'}><span>${escapeHtml(includeRulesLabel(holdings.rules))}</span></label>`;
+    const dataChoice = state.purpose !== 'download' ? '' : `
+                <fieldset class="export-password-choice export-data-choice">
+                    <label class="export-password-toggle" title="${escapeHtml(DATA_DETAIL)}"><input type="checkbox" id="${CHOICES.data.id}"${tickedAttribute(ticks.data)}><span>Include MetaList Data</span></label>${rulesChoice}
                 </fieldset>`;
     const filesChoice = state.purpose !== 'download' || holdings.fileCount === 0 ? '' : `
                 <fieldset class="export-password-choice export-files-choice">
@@ -105,7 +115,7 @@ function dependentChoicesHtml(state, ticks) {
                     <label class="export-password-toggle"><input type="checkbox" id="${CHOICES.credentials.id}"${tickedAttribute(ticks.credentials)}><span>${includeCredentialsLabel(holdings)}</span></label>
                     <p class="export-password-warning">${escapeHtml(purpose.includedWarning)}</p>
                 </fieldset>`;
-    return `${tagsChoice}${filesChoice}${passwordChoice}`;
+    return `${dataChoice}${filesChoice}${passwordChoice}`;
 }
 
 const moduleState = ApplicationState.createFields('export-options-modal', {
@@ -377,15 +387,28 @@ class ExportOptionsModal extends BaseModal {
                     throw new Error('Export options choices missing');
                 }
                 dependent.innerHTML = dependentChoicesHtml(state, this._ticks);
+                wireDataBox();
             };
         }
+        // The rules go with the data: unticking it dims their box, ticking it brings it back.
+        const wireDataBox = () => {
+            const dataBox = document.getElementById(CHOICES.data.id);
+            if (!(dataBox instanceof HTMLInputElement)) return;
+            dataBox.onchange = () => {
+                const rulesBox = document.getElementById(CHOICES.rules.id);
+                if (rulesBox instanceof HTMLInputElement) rulesBox.disabled = !dataBox.checked;
+            };
+        };
+        wireDataBox();
         submitButton.onclick = () => {
             this._decision.result = {
                 title: titleInput.value,
                 includeCredentials: this._choiceMade('credentials'),
                 // No box: nothing to carry (no files, or a print).
                 includeFiles: this._choiceMade('files'),
-                includeTags: this._choiceMade('tags'),
+                includeData: this._choiceMade('data'),
+                // The rules go with the data, never without it.
+                includeRules: this._choiceMade('data') && this._choiceMade('rules'),
                 includeLinkedNotes: this._choiceMade('linkedNotes'),
             };
             this.close();
@@ -397,21 +420,21 @@ function requireHoldings(holdings) {
     if (holdings === null || typeof holdings !== 'object') {
         throw new Error('askExportOptions requires what goes out, without its linked notes and with them');
     }
-    const { passwordCount, usernameCount, fileCount, fileBytes, hasOwnTags } = holdings;
+    const { passwordCount, usernameCount, fileCount, fileBytes, rules } = holdings;
     if (!Number.isInteger(passwordCount) || passwordCount < 0 || !Number.isInteger(usernameCount) || usernameCount < 0) {
         throw new Error('askExportOptions requires password and username counts');
     }
     if (!Number.isInteger(fileCount) || fileCount < 0 || !Number.isInteger(fileBytes) || fileBytes < 0) {
         throw new Error('askExportOptions requires the count and size of the files a download would carry');
     }
-    if (typeof hasOwnTags !== 'boolean') {
-        throw new Error('askExportOptions requires whether a note going out has a tag of its own');
+    if (!Array.isArray(rules) || !rules.every((rule) => typeof rule === 'string')) {
+        throw new Error('askExportOptions requires the tag rules about what goes out');
     }
 }
 
-// Resolves to {title, includeCredentials, includeFiles, includeTags, includeLinkedNotes}, or null
-// when cancelled. holdings is what goes out ({ passwordCount, usernameCount, fileCount, fileBytes,
-// hasOwnTags }) and holdingsWithLinkedNotes the same with the linkedNoteCount notes its links go
+// Resolves to {title, includeCredentials, includeFiles, includeData, includeRules, includeLinkedNotes},
+// or null when cancelled. holdings is what goes out ({ passwordCount, usernameCount, fileCount,
+// fileBytes, rules }) and holdingsWithLinkedNotes the same with the linkedNoteCount notes its links go
 // to. aiTitle is { availability, suggest }: whether Suggest with AI can ask (see
 // loadExportTitleAvailability), and how (prepareExportDialog).
 export function askExportOptions({ purpose, defaultTitle, holdings, linkedNoteCount, holdingsWithLinkedNotes, aiTitle }) {

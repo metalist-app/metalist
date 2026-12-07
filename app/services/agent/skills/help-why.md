@@ -253,3 +253,12 @@ Most of what MetaList does on screen after an action follows from these.
   "similar" meant little, and it was slow.
 - **Dragging a note to another level of the outline** was tried and dropped. Why: it needs a
   different way of dragging than moving among siblings. Indent and outdent do it instead.
+- **An HTML export shows no tags; it carries them out of sight for another MetaList.** Why: tags
+  are how you organise, not what a reader needs, so the page stays clean, while the hidden data
+  lets another MetaList bring every note back exactly. Choosing to include the data means
+  choosing to share the tags: anyone who opens the file can read them.
+- **Importing a MetaList export asks how much to bring in, and what to call its tags.** Why: the
+  person importing may want the notes without someone else's tags or rules, and someone else's
+  `travel` may not mean theirs; a prefix or suffix keeps them apart.
+- **Importing a MetaList export can't be undone with Undo; Replace offers Back Up First.** Why: a
+  large import is far over what Undo keeps, and replacing changes notes already there.

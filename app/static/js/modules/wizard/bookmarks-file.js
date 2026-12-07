@@ -11,6 +11,8 @@ const LEADING_RE = /^[﻿\s]*/;
 const HEAD_BYTES = 256;
 // Only a web page's name can hold an export; every other dropped file is never read for it.
 const WEB_PAGE_NAME_RE = /\.html?$/i;
+// The import's Exported file source (export-file.js tells a MetaList export from a bookmarks one).
+export const EXPORTED_FILE_SOURCE = 'exported-file';
 // The folder the bookmarks go into, at first (§4).
 export const BOOKMARKS_FOLDER = 'Bookmarks';
 
@@ -46,11 +48,11 @@ export async function bookmarksFileChoices(file) {
     }
     const text = await file.text();
     const chosen = {
-        source: 'bookmarks', bookmarksFileName: file.name, prefixText: BOOKMARKS_FOLDER,
-        bookmarksText: '', bookmarkCount: 0, bookmarkFolderCount: 0, bookmarksProblem: '',
+        source: EXPORTED_FILE_SOURCE, fileKind: 'bookmarks', exportFileName: file.name, prefixText: BOOKMARKS_FOLDER,
+        bookmarksText: '', bookmarkCount: 0, bookmarkFolderCount: 0, exportFileProblem: '',
     };
     if (!isBookmarksExportText(text)) {
-        return { ...chosen, bookmarksProblem: 'That file isn\'t a bookmarks export. Export your bookmarks from the browser and choose that file.' };
+        return { ...chosen, exportFileProblem: 'That file isn\'t a bookmarks export. Export your bookmarks from the browser and choose that file.' };
     }
     const preview = await NotesAPI.previewBookmarkImport({ fileText: text, prefixFolder: BOOKMARKS_FOLDER });
     if (!Number.isInteger(preview.bookmarkCount) || !Number.isInteger(preview.folderCount)) {

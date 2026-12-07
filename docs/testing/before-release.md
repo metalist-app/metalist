@@ -487,3 +487,27 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 2. **While editing a note, press Reload.**
 
    Expected: no "Leave site?" question; after the reload the note has what you typed.
+
+## MetaList to MetaList through the HTML export (2026-12-07)
+
+`docs/design/metalist-html-exchange.md`. Use a second vault (Create Vault) as the one imported into.
+
+1. **In your vault, search a tag you use, then ⌘/ → Export View as HTML…;** hover Include N Tag Rules; export; open the file in the browser, then in a text editor.
+
+   Expected: the dialog has Include MetaList Data and Include N Tag Rules, both ticked, the rules listed in the tooltip, and unticking the data dims the rules. The page shows no tags. The file's first line is `<!-- MetaList export, format 1 -->`.
+
+2. **In the second vault, ⌘/ → Import… → Exported file → Choose File…,** the file from step 1; Next.
+
+   Expected: the card shows the file's name and how many notes and files; Choices offers Notes only, Notes and tags, and Notes, tags and rules (the last chosen).
+
+3. **Choose With a prefix and type `alex.`;** then Next, and Import.
+
+   Expected: the example reads `<a tag> → alex.<a tag>` as you type, and which tags the vault already has follows it. "Imported N notes, added N tag rules." floats; a new search context shows them, folded and dated as in your vault, their files there, tags with `alex.` except the `@` ones, and ⌘/ → Edit Tag Relationships… has the rules with `alex.`.
+
+4. **Drop the same file on the second vault's list;** Import Notes, Next, choose Replace the old notes on the Summary.
+
+   Expected: the dialog is titled MetaList export. The Summary says the notes are already in your vault and the file has them as they are; Replace leaves nothing to import (Import dims). Keep both brings them in again as copies.
+
+5. **Edit one imported note in the second vault, drop the file again,** Replace the old notes, tick Also replace, press Back Up First and cancel Back Up Now.
+
+   Expected: "1 of them is different in the file. 1 of those may have been edited here."; "Replacing can't be undone." beside Back Up First only once something will be replaced; after Back Up Now closes, the Summary is back as you left it. Import puts the note back as the file has it.

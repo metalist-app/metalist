@@ -59,6 +59,9 @@ RENDERER_ATTRIBUTES: dict[str, frozenset[str]] = {
     "img": frozenset({
         "class", "data-file-kind", "data-file-ref-id", "data-inline-image-occurrence", "data-preview-variant",
         "data-remote-image-proxy-src", "decoding", "draggable", "hidden", "loading",
+        # A picture in an export carrying MetaList data: its place, where the import finds its
+        # bytes (embedded_references._picture_place_attribute).
+        "data-export-image",
     }),
     "li": frozenset({"class", "data-footnote-reference", "tabindex"}),
     "section": frozenset({"aria-label", "class"}),
@@ -145,6 +148,7 @@ def _sanitize_renderer_style(tag_name: str, value: str) -> str | None:
 
 # The block a carried file's card names: file-1, file-2, ... (html_export._CARRIED_BLOCK_PREFIX).
 _EXPORT_FILE_BLOCK_RE = re.compile(r"file-[0-9]+")
+_EXPORT_PICTURE_RE = re.compile(r"image-[0-9]+")
 
 
 def _sanitize_rendered_attribute(tag_name: str, attribute_name: str, value: str) -> str | None:
@@ -162,6 +166,8 @@ def _sanitize_rendered_attribute(tag_name: str, attribute_name: str, value: str)
     if attribute_name == "data-remote-image-proxy-src" and not value.startswith(_REMOTE_IMAGE_PROXY_PATH_PREFIX):
         return None
     if attribute_name == "data-export-file" and _EXPORT_FILE_BLOCK_RE.fullmatch(value) is None:
+        return None
+    if attribute_name == "data-export-image" and _EXPORT_PICTURE_RE.fullmatch(value) is None:
         return None
     # Identifiers, labels and titles: plain text, escaped when the cleaner writes it out.
     return value

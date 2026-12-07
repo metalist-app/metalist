@@ -38,6 +38,9 @@ from app.usecases.import_again import (
     NEVER_IMPORTED, changed_since_day, is_changed_since, last_imported_at, nothing_changed_since,
 )
 from app.usecases.import_bookmarks import CmdImportBookmarks, CmdPreviewBookmarkImport
+from app.usecases.import_metalist_export import (
+    CmdImportMetalistExport, ImportChoices, Naming, overlapping_after_naming, read_held_export, summarize,
+)
 from app.usecases.import_obsidian_vault import (
     CmdEstimateImportImages,
     CmdImportFolderOfFiles,
@@ -115,6 +118,29 @@ class ListedFile(TypedDict):
 class ScanImportListingRequest(TypedDict):
     # A dropped folder's files as the browser listed them.
     files: List[ListedFile]
+
+
+# A MetaList export (metalist-html-exchange.md §2): the file is sent first, as a held upload
+# (`/uploads`, then `/uploads/{id}/file` at the path `export.html`), however large it is.
+@with_config(ConfigDict(strict=True))
+class MetalistExportRequest(TypedDict):
+    uploadId: Annotated[str, Field(min_length=1, max_length=_MAX_FOLDER_PATH_LENGTH)]
+
+
+@with_config(ConfigDict(strict=True))
+class MetalistNamingRequest(TypedDict):
+    uploadId: Annotated[str, Field(min_length=1, max_length=_MAX_FOLDER_PATH_LENGTH)]
+    naming: Literal["as-is", "prefix", "suffix"]
+    namingText: Annotated[str, Field(max_length=_MAX_FOLDER_PATH_LENGTH)]
+
+
+@with_config(ConfigDict(strict=True))
+class MetalistImportRequest(TypedDict):
+    uploadId: Annotated[str, Field(min_length=1, max_length=_MAX_FOLDER_PATH_LENGTH)]
+    level: Literal["notes", "tags", "rules"]
+    naming: Literal["as-is", "prefix", "suffix"]
+    namingText: Annotated[str, Field(max_length=_MAX_FOLDER_PATH_LENGTH)]
+    again: Literal["keep", "replace", "replace-edited"]
 
 
 @with_config(ConfigDict(strict=True))
@@ -375,6 +401,36 @@ def import_bookmarks(request: Request, body: BookmarksImportRequest) -> dict[str
     token = require_request_auth_token(request)
     result = CmdImportBookmarks(
         file_text=body["fileText"], folder_prefix=body["prefixFolder"],
+        token=token, imported_at=datetime.now(timezone.utc),
+    ).execute()
+    build_catalog_in_background()
+    return result
+
+
+@router.post("/metalist/preview")
+@transactional_route
+def preview_metalist_import(request: Request, body: MetalistExportRequest) -> dict[str, object]:
+    """What a MetaList export holds and what its import offers; writes nothing. A file that isn't
+    one, or is damaged, is refused with a sentence saying so."""
+    require_request_auth_token(request)
+    return summarize(read_held_export(body["uploadId"]))
+
+
+@router.post("/metalist/naming")
+@transactional_route
+def metalist_import_naming(request: Request, body: MetalistNamingRequest) -> dict[str, object]:
+    """Which incoming tags the vault already has once they are named as chosen."""
+    require_request_auth_token(request)
+    return overlapping_after_naming(read_held_export(body["uploadId"]), Naming(kind=body["naming"], text=body["namingText"]))
+
+
+@router.post("/metalist")
+@transactional_route
+def import_metalist_export(request: Request, body: MetalistImportRequest) -> dict[str, object]:
+    token = require_request_auth_token(request)
+    result = CmdImportMetalistExport(
+        upload_id=body["uploadId"],
+        choices=ImportChoices(level=body["level"], naming=Naming(kind=body["naming"], text=body["namingText"]), again=body["again"]),
         token=token, imported_at=datetime.now(timezone.utc),
     ).execute()
     build_catalog_in_background()

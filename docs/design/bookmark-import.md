@@ -2,6 +2,8 @@
 
 **Status:** Agreed with the maintainer 2026-11-02. **Built 2026-11-02** (the maintainer tried it with their Firefox export: all checks pass; `docs/ui/command-palette.md`, Import…). Not checked with a real Chrome or Safari export, nor Firefox's Other Bookmarks and tags (filed as built anyway, the maintainer, 2026-11-27); a report from either browser is a bug to fix. Moved from `docs/ready-to-build/` on 2026-11-27. A new import source beside Obsidian vault, Markdown folder and Any folder. Builds on folder tags ending in `/` (`virtual-folders`), and the import's prefix folder (`import-prefix-folder`). Importing the file again adds everything again (§3).
 
+**2026-12-07:** the **Browser bookmarks** card is now **Exported file**, whose File step ("Choose the file") also takes a MetaList export, telling the two apart by the first line (`docs/design/metalist-html-exchange.md` §3); the bookmarks' steps are as below. A dropped bookmarks file opens the walkthrough on Exported file.
+
 Written from a read-only look at the repo; filed from `docs/inbox/` on 2026-11-02, with the references checked (§9).
 
 ---
