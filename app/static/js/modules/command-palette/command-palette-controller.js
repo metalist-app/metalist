@@ -72,6 +72,7 @@ import {
 import { DeleteNamespaceModal } from '../modals/delete-namespace-modal.js';
 import { PrioritizeModal } from '../modals/prioritize-modal.js';
 import { TAG_ADD, TagInViewModal } from '../modals/tag-in-view-modal.js';
+import { ReplaceTextModal } from '../modals/replace-text-modal.js';
 import { AlphabetizeRootNotesModal } from '../modals/alphabetize-root-notes-modal.js';
 import { ResetUpdatedAtModal } from '../modals/reset-updated-at-modal.js';
 import { ReminderModal } from '../modals/reminder-modal.js';
@@ -143,7 +144,7 @@ import {
 import { isViewingReferenceSource } from '../mode-manager/services/reference-source-navigation-service.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
 import { FloatingMessages } from '../floating-messages.js';
-import { openFindBar } from '../mode-manager/services/find-in-list-service.js';
+import { findBarText, openFindBar } from '../mode-manager/services/find-in-list-service.js';
 import { cancelDebouncedSearchExecution } from '../mode-manager/services/search-debounce-service.js';
 import { attachPickedFileToCurrentNote, pickFileForAttachment } from '../mode-manager/services/file-reference-service.js';
 import { isRootReorderLocked, normalizeRootSortMode } from '../mode-manager/services/root-sort-service.js';
@@ -502,6 +503,7 @@ class CommandPaletteController {
         this._deleteNamespaceModal = null;
         this._prioritizeModal = null;
         this._tagInViewModal = null;
+        this._replaceTextModal = null;
         this._alphabetizeRootNotesModal = null;
         this._dateRangeModal = null;
         this._resetUpdatedAtModal = null;
@@ -624,6 +626,7 @@ class CommandPaletteController {
                 resetUpdatedAtToCreatedAt: this.resetUpdatedAtToCreatedAt.bind(this),
                 deleteNotesInView: this.deleteNotesInView.bind(this),
                 tagNotesInView: this.tagNotesInView.bind(this),
+                replaceText: this.replaceText.bind(this),
                 openReminders: this.openReminders.bind(this),
 
                 openVersionInfo: this.openVersionInfo.bind(this),
@@ -2452,6 +2455,36 @@ class CommandPaletteController {
             const text = choice.action === TAG_ADD ? `Added ${choice.tag} to ${notes}.` : `Removed ${choice.tag} from ${notes}.`;
             FloatingMessages.show({
                 text, type: 'success', detail: '', isClosable: false, isLasting: false, key: null, action: null,
+            });
+        });
+    }
+
+    // Replace Text (Global)… (docs/ui/command-palette.md): every match in the text of every note
+    // in the vault, whatever the search, starting from what the find bar looks for; one ⌘Z
+    // undoes it.
+    async replaceText() {
+        const findText = findBarText();
+        const isReady = await this._prepareForModalOpen('commandPalette.replaceText');
+        if (!isReady) {
+            return;
+        }
+        if (this._replaceTextModal === null) {
+            this._replaceTextModal = new ReplaceTextModal();
+        }
+        const choice = await this._replaceTextModal.openForView(findText);
+        if (choice === null) {
+            return;
+        }
+        await CommandGate.run('commandPalette.replaceText', async () => {
+            const result = await NotesAPI.replaceText(choice.findText, choice.replaceWith, choice.noteCount);
+            if (!Number.isInteger(result.changedCount) || !Number.isInteger(result.matchCount)) {
+                throw new Error('Replace text response malformed');
+            }
+            await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'replaceText' });
+            const notes = result.changedCount === 1 ? '1 note' : `${result.changedCount} notes`;
+            FloatingMessages.show({
+                text: `Replaced ${choice.findText.trim()} in ${notes}.`, type: 'success', detail: '',
+                isClosable: false, isLasting: false, key: null, action: null,
             });
         });
     }

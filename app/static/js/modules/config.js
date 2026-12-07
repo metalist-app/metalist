@@ -49,6 +49,8 @@ export const CONFIG = {
             TAG_IN_VIEW_SUGGESTIONS: `${API_NOTES_BASE}/view/tag-suggestions`,
             TAG_IN_VIEW_COUNT: `${API_NOTES_BASE}/view/tag-count`,
             TAG_IN_VIEW: `${API_NOTES_BASE}/view/tag`,
+            REPLACE_TEXT_COUNT: `${API_NOTES_BASE}/replace-text-count`,
+            REPLACE_TEXT: `${API_NOTES_BASE}/replace-text`,
             PASSWORD_AUDIT: `${API_NOTES_BASE}/password-audit`,
             PASSWORD_COUNT: `${API_NOTES_BASE}/password-count`,
             PASSWORD_REPLACE: (noteId) => `${API_NOTES_BASE}/${encodeURIComponent(noteId)}/password-replace`,

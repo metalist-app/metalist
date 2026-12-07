@@ -99,7 +99,7 @@ STARTUP_STEPS = frozenset({
 })
 UNDO_DIRECTIONS = frozenset({"undo", "redo"})
 UNDO_OP_TYPES = frozenset({
-    "update_content", "tag_sources", "tag_sources_batch", "move", "collapse", "collapse_batch",
+    "update_content", "tag_sources", "tag_sources_batch", "content_batch", "move", "collapse", "collapse_batch",
     "paste_into", "split_note", "file_content", "create_note", "delete_subtree", "paste_subtree",
 })
 LOOP_STALL_STATES = frozenset({"held", "over"})

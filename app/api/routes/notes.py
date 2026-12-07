@@ -15,9 +15,11 @@ from pydantic import BaseModel
 
 from app.api.note_requests import (
     CountNotesInViewRequest,
+    CountReplaceTextRequest,
     CountTagNotesInViewRequest,
     PasswordAuditRequest,
     ReplacePasswordRequest,
+    ReplaceTextRequest,
     TagNotesInViewRequest,
     TagNotesInViewSuggestionsRequest,
     DeleteNotesInViewRequest,
@@ -113,6 +115,7 @@ from app.services.snapshot import resolve_search_scope
 from app.services.snapshot import ResolvedViewScope, resolve_view_scope_membership
 from app.usecases.delete_notes_in_view import CmdDeleteNotesInView, notes_to_delete
 from app.services.files_of_deleted_notes import files_of_notes_to_delete
+from app.usecases.replace_text import CmdReplaceText, count_replacements, counted_changes, replacement_from_input
 from app.usecases.tag_notes_in_view import ADD, CmdTagNotesInView, require_plain_tag, tag_changes_in_view, tags_to_remove_in_view
 from app.usecases.password_audit import CmdReplacePassword, audit_passwords, count_passwords
 from app.services.note_store import store as note_store
@@ -1864,6 +1867,27 @@ def count_tag_notes_in_view(body: CountTagNotesInViewRequest) -> dict[str, objec
 def tag_notes_in_view(request: Request, body: TagNotesInViewRequest) -> dict[str, object]:
     return CmdTagNotesInView(
         scope=_resolved_view(body), action=body["action"], tag=body["tag"],
+        expected_note_count=body["expectedNoteCount"], token=_require_bearer_token(request),
+        client_id=body["clientId"], undo_context=body["undoContext"], viewport=_require_viewport(body),
+    ).execute()
+
+
+# Replace Text (Global)… (app/usecases/replace_text.py): the count reads every note's text, one
+# at a time with the writes.
+@router.post("/notes/replace-text-count")
+@read_only_route
+@serialized_read_route
+def count_replace_text(body: CountReplaceTextRequest) -> dict[str, object]:
+    replacement = replacement_from_input(find_text=body["findText"], replace_with=body["replaceWith"])
+    count = count_replacements(counted_changes(replacement))
+    return {"noteCount": count.note_count, "matchCount": count.match_count}
+
+
+@router.post("/notes/replace-text")
+@transactional_route
+def replace_text(request: Request, body: ReplaceTextRequest) -> dict[str, object]:
+    return CmdReplaceText(
+        replacement=replacement_from_input(find_text=body["findText"], replace_with=body["replaceWith"]),
         expected_note_count=body["expectedNoteCount"], token=_require_bearer_token(request),
         client_id=body["clientId"], undo_context=body["undoContext"], viewport=_require_viewport(body),
     ).execute()

@@ -99,6 +99,13 @@ On macOS, `⌘ + Y` normally opens Safari History rather than performing native 
 - `Enter` / `⌘ + G`: next match; `⇧ + Enter` / `⇧ + ⌘ + G`: previous; both wrap. A match in view does not scroll; one out of view moves just into view. A match inside a folded note opens that note for the moment only (its saved collapse stays) and folds back when find moves on or closes.
 - `Esc`, the `×`, or clicking into a note closes find and clears its marks. The palette command `Find in List` opens it too.
 
+### Replace Text
+- `Replace Text (Global)…` in the menu, also `Replace Text Everywhere…` on the right-click menu of the space around the notes, replaces text in every note of the vault, whatever the search (fixing a misspelling everywhere: `cappucino` → `cappuccino`). With the find bar open, Find starts with its text; its count can be larger than find's, which counts only the current search.
+- It matches as find does: in any case and inside words; a space at an edge of what you type limits it to a whole-word edge on that side. Each match keeps its case: `Cappucino` at a sentence start becomes `Cappuccino`, `CAPPUCINO` becomes `CAPPUCCINO`. Type capitals in Replace with only to change the case itself (`iphone` → `iPhone`).
+- Before you press it, the button says how many replacements it will make in how many notes ("Replace 14 in 9 Notes"), or `No Matches`, dimmed. Replace with may be empty, which removes the matches.
+- Only the notes' own words change: never tags, web addresses, links to notes or files, file names, or a word split by formatting. Notes that hold a password are left alone.
+- One `⌘ + Z` undoes the whole replace.
+
 ### Tag Suggestions
 - Suggestions appear only when the tag bar is focused.
 - Prefix behavior mirrors search suggestions (segment-aware while typing, co-occurrence after a space).

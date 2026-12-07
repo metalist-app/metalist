@@ -13,7 +13,9 @@ still where it had been, the band went back there, and find failed ("Find could 
 occurrence 0 of note …: the note is not on the page", 2026-11-03).
 
 Search filters which notes the list shows; find moves through the notes it shows,
-marking each place the text occurs.
+marking each place the text occurs. To change what find finds, in every note of the vault,
+`Replace Text (Global)…` starts from the find bar's text and matches the same way
+([command palette](command-palette.md)).
 
 ## Using it
 

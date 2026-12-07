@@ -2743,6 +2743,12 @@ body.ontology-modal-open #ontology-modal {
     margin-bottom: 14px;
 }
 
+/* Replace Text (Global)…: ordinary words, in the page's font rather than a tag's. */
+.prioritize-modal-content input.prioritize-modal-tag-input.replace-text-input {
+    font-family: inherit;
+    font-size: 0.85rem;
+}
+
 .prioritize-modal-actions {
     margin-top: 18px;
 }

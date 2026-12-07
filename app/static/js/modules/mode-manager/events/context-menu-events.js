@@ -1603,6 +1603,9 @@ async function showViewContextMenu(event) {
         onTagNotesInView: () => {
             void CommandPalette.tagNotesInView();
         },
+        onReplaceText: () => {
+            void CommandPalette.replaceText();
+        },
     });
 
     if (!Array.isArray(items) || items.length === 0) {

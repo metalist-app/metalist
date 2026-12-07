@@ -431,3 +431,15 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 1. **Drop a PDF on a note; drop the same PDF, renamed, on another note;** rename one card with Rename File….
 
    Expected: the second card shows the first name; renaming one renames both. ~/MetaList/logs has a `files.stored_copies` line after the next start, with how many older copies the vault holds.
+
+## Replace Text (2026-12-07)
+
+`docs/ui/command-palette.md`, Replace Text (Current View)….
+
+1. **Notes reading `Cappucino at the café`, `one cappucino`, `CAPPUCINO beans, see https://cappucino.example`, the last tagged `beans`:** search `beans`; press ⌘F and type `cappucino`; right-click the space beside the notes, Replace Text Everywhere…; type `cappuccino`; press Enter; clear the search.
+
+   Expected: Find already holds `cappucino`; the button says Replace 3 in 3 Notes although the search shows one; the notes read `Cappuccino`, `cappuccino`, `CAPPUCCINO`, the address unchanged; "Replaced cappucino in 3 notes." floats.
+
+2. **Press ⌘Z, then ⇧⌘Z.**
+
+   Expected: all three notes go back at once, then change again at once.

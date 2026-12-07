@@ -110,7 +110,8 @@ const CHANGING_COMMANDS = new Set([
     'action.add_excalidraw_diagram', 'action.trim_unused_files', 'pref.trim_reminder',
     'action.prioritize_tag_front', 'action.prioritize_tag_back',
     'action.alphabetize_root_notes_asc', 'action.alphabetize_root_notes_desc',
-    'action.reset_updated_at_to_created_at', 'action.tag_notes_in_view', 'action.delete_notes_in_view',
+    'action.reset_updated_at_to_created_at', 'action.tag_notes_in_view', 'action.replace_text',
+    'action.delete_notes_in_view',
     'action.remove_all_tag_suggestions_current_context', 'form.proposals',
 ]);
 const ROOT_REORDER_COMMANDS = new Set([
@@ -230,6 +231,7 @@ export function buildCommandPaletteEndpoints(deps) {
     const resetUpdatedAtToCreatedAt = requireAction(actions, 'resetUpdatedAtToCreatedAt');
     const deleteNotesInView = requireAction(actions, 'deleteNotesInView');
     const tagNotesInView = requireAction(actions, 'tagNotesInView');
+    const replaceText = requireAction(actions, 'replaceText');
     const openReminders = requireAction(actions, 'openReminders');
 
     const openVersionInfo = requireAction(actions, 'openVersionInfo');
@@ -895,6 +897,13 @@ export function buildCommandPaletteEndpoints(deps) {
             label: 'Add or Remove Tag (Current View)…',
             closeOnExecute: true,
             execute: async () => tagNotesInView(),
+        },
+        {
+            id: 'action.replace_text',
+            kind: 'action',
+            label: 'Replace Text (Global)…',
+            closeOnExecute: true,
+            execute: async () => replaceText(),
         },
         {
             id: 'action.delete_notes_in_view',

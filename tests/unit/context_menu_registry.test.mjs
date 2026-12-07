@@ -588,7 +588,7 @@ const VIEW_HANDLER_NAMES = [
     'onAddNoteAtTop', 'onPasteNoteAtTop', 'onUndo', 'onRedo', 'onGoToTop', 'onGoToBottom', 'onExpandAll', 'onCollapseAll', 'onFullyExpandAll',
     'onFullyCollapseAll', 'onSetUntaggedView', 'onSetSortMode', 'onSetDateRangeField', 'onSetDateRangePreset',
     'onOpenCustomDateRange', 'onSetFileFilter', 'onSetTheme', 'onNewTab', 'onOpenNamespace', 'onOpenReminders',
-    'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut', 'onTagNotesInView',
+    'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut', 'onTagNotesInView', 'onReplaceText',
 ];
 
 function buildViewHandlers(calls) {
@@ -617,6 +617,7 @@ test('the background menu groups adding, going, the outline, the view, opening a
         '— Go to',
         'Outline',
         'Add or Remove Tag…',
+        'Replace Text Everywhere…',
         '— View',
         'Sort by',
         'Date Range',
@@ -699,7 +700,7 @@ test('background actions call their handlers', () => {
     }
     assert.deepEqual(calls.map((call) => call[0]), [
         'onAddNoteAtTop', 'onPasteNoteAtTop', 'onUndo', 'onRedo', 'onGoToTop', 'onGoToBottom',
-        'onExpandAll', 'onCollapseAll', 'onFullyExpandAll', 'onFullyCollapseAll', 'onTagNotesInView', 'onNewTab', 'onOpenNamespace', 'onOpenReminders', 'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut',
+        'onExpandAll', 'onCollapseAll', 'onFullyExpandAll', 'onFullyCollapseAll', 'onTagNotesInView', 'onReplaceText', 'onNewTab', 'onOpenNamespace', 'onOpenReminders', 'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut',
     ]);
 });
 

@@ -369,6 +369,10 @@
       "tags": ["add", "remove", "tag", "tags", "untag", "retag", "label", "notes", "all", "current", "view", "search", "results", "bulk"]
     },
     {
+      "id": "action.replace_text",
+      "tags": ["find", "search", "and", "substitute", "rename", "change", "spelling", "typo", "correct", "fix", "word", "words", "all", "everywhere", "global", "bulk", "results"]
+    },
+    {
       "id": "action.delete_notes_in_view",
       "tags": ["delete", "remove", "clear", "erase", "wipe", "notes", "all", "everything", "current", "view", "search", "results", "bulk"]
     },

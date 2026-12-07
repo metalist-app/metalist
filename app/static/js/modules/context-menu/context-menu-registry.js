@@ -1065,11 +1065,16 @@ function buildViewContextItems(context, handlers) {
         { id: 'fully-collapse-all', label: 'Fully Collapse All', icon: 'collapse_all', enabled: true, onSelect: () => onFullyCollapseAll() },
     ]);
     // The notes the view shows, as the palette's Add or Remove Tag (Current View)… (command-palette.md);
-    // this menu is the view's own, so its label leaves the view out and fits the menu.
+    // this menu is the view's own, so its label leaves the view out and fits the menu. Replace
+    // Text (Global)… is the one beside it that reaches past the view, and its label says so.
     const onTagNotesInView = requireViewHandler(handlers, 'onTagNotesInView');
+    const onReplaceText = requireViewHandler(handlers, 'onReplaceText');
     items.push({
         id: 'tag-notes-in-view', label: 'Add or Remove Tag…', icon: 'tag', enabled: true,
         onSelect: () => onTagNotesInView(),
+    }, {
+        id: 'replace-text', label: 'Replace Text Everywhere…', icon: 'replace', enabled: true,
+        onSelect: () => onReplaceText(),
     });
 
     const onSetUntaggedView = requireViewHandler(handlers, 'onSetUntaggedView');

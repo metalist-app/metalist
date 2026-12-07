@@ -377,6 +377,8 @@
     "commandPalette.prioritize.front",
     "commandPalette.prioritize.front.exitEditing",
     "commandPalette.removeAllTagSuggestionsFromCurrentContext.confirm.exitEditing",
+    "commandPalette.replaceText",
+    "commandPalette.replaceText.exitEditing",
     "commandPalette.reportProblem.exitEditing",
     "commandPalette.reportProblem.export",
     "commandPalette.resetUpdatedAtToCreatedAt",

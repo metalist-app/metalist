@@ -81,6 +81,12 @@ export function isFindBarOpen() {
     return moduleState.isOpen;
 }
 
+// What the open find bar looks for, '' when it is closed: Replace Text starts from it.
+export function findBarText() {
+    if (!moduleState.isOpen) return '';
+    return inputElement().value;
+}
+
 export function isFindInput(element) {
     return element instanceof HTMLElement && element.id === INPUT_ID;
 }

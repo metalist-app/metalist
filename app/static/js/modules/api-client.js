@@ -544,6 +544,27 @@ export const NotesAPI = {
         });
     },
 
+    // Replace Text (Global)…: how many notes in the vault and matches replacing changes, then
+    // the change, which the server refuses if that count of notes no longer holds.
+    async countReplaceText(findText, replaceWith) {
+        if (typeof findText !== 'string' || findText.trim() === '' || typeof replaceWith !== 'string') {
+            throw new Error('NotesAPI.countReplaceText requires the text to replace and its replacement');
+        }
+        return this._apiCall(CONFIG.API.NOTES.REPLACE_TEXT_COUNT, {
+            method: 'POST', body: JSON.stringify({ findText, replaceWith }),
+        });
+    },
+
+    async replaceText(findText, replaceWith, expectedNoteCount) {
+        if (typeof findText !== 'string' || findText.trim() === '' || typeof replaceWith !== 'string'
+            || !Number.isInteger(expectedNoteCount) || expectedNoteCount < 1) {
+            throw new Error('NotesAPI.replaceText requires the text, its replacement and the confirmed count');
+        }
+        return this._apiCall(CONFIG.API.NOTES.REPLACE_TEXT, {
+            method: 'POST', isUserChange: true, body: JSON.stringify({ findText, replaceWith, expectedNoteCount }),
+        });
+    },
+
     // Password Audit (docs/ui/password-audit.md): every password checked; the answer
     // names notes, never a password.
     // fresh: the panel opening, everything checked again; else an update while it is open, which

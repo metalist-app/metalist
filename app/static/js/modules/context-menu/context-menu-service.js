@@ -220,6 +220,13 @@ const CONTEXT_MENU_ICONS = {
         'M10 19h8',
         'M14 15v8',
     ],
+    // Two arrows the opposite way: Replace Text, one word for another.
+    replace: [
+        'M4 8h15',
+        'M15 4l4 4-4 4',
+        'M20 16H5',
+        'M9 12l-4 4 4 4',
+    ],
     tag: [
         'M4 4h7l9 9-7 7-9-9z',
         'M8 8h.01',

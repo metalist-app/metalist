@@ -108,6 +108,12 @@ Most of what MetaList does on screen after an action follows from these.
   two devices at once is rare, so losing undo then is the smaller harm.
 - **Undo history ends when you switch search context or change the search.** Why: undo belongs
   to the list you were working in.
+- **Replace Text changes every note, whatever the search.** Why: a misspelling is fixed
+  everywhere; a forgotten search would leave the notes outside it unfixed without saying so.
+- **Replace Text is one undo step, however many notes it changed.** Why: a wrong replace across
+  the vault must be as easy to take back as a wrong edit.
+- **Replace Text leaves web addresses, links, tags and passwords alone.** Why: changing a word
+  inside an address or a password would break it without showing it.
 
 ## Search and search contexts
 

@@ -563,6 +563,12 @@
     "presentation": "palette"
   },
   {
+    "id": "action.replace_text",
+    "label": "Replace Text (Global)…",
+    "selector": "#command-palette-modal",
+    "presentation": "palette"
+  },
+  {
     "id": "action.reset_updated_at_to_created_at",
     "label": "Repair: Reset Updated Time to Created Time (Current View)…",
     "selector": "#command-palette-modal",
