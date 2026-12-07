@@ -113,6 +113,12 @@ def _index(notes: dict[str, str]) -> SearchIndex:
     return index
 
 
+def _signed_by(name: str) -> list[str]:
+    """The lease, with a last page of its own: files of the same contents are one file
+    (docs/design/file-storage.md, "The same file twice"), and these tests need several."""
+    return [*LEASE, f"Signed copy {name}"]
+
+
 def _pdf_note(name: str, pages: list[str]) -> str:
     record = create_file(original_filename=name, mime_type="application/pdf", content_bytes=_pdf(pages), token=TOKEN)
     return record.id
@@ -377,7 +383,7 @@ def test_a_lone_half_of_a_character_reads_as_a_replacement_and_a_split_pair_as_i
 def test_a_file_with_broken_characters_doesnt_stop_the_files_after_it_being_read(
     files, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ids = [_pdf_note(name, LEASE) for name in ("One.pdf", "Two.pdf", "Three.pdf")]
+    ids = [_pdf_note(name, _signed_by(name)) for name in ("One.pdf", "Two.pdf", "Three.pdf")]
     real_pages = file_text_search_module._file_pages
     reads: list[str] = []
 
@@ -409,7 +415,7 @@ def test_pdfs_are_read_in_a_process_of_their_own(files, monkeypatch: pytest.Monk
 def test_reading_pdfs_is_listed_with_how_many_are_read(files, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[list[dict[str, object]]] = []
     for name in ("One.pdf", "Two.pdf", "Three.pdf"):
-        _pdf_note(name, LEASE)
+        _pdf_note(name, _signed_by(name))
     real_store = file_texts._require_storage().store_text
     storage = file_texts._require_storage()
     file_texts.install_storage(replace(storage, store_text=lambda *args: (seen.append(background_work.snapshot()), real_store(*args))))
@@ -424,7 +430,7 @@ def test_reading_pdfs_is_listed_with_how_many_are_read(files, monkeypatch: pytes
 
 
 def test_reading_stopped_halfway_goes_on_with_the_pdfs_not_read_yet(files, monkeypatch: pytest.MonkeyPatch) -> None:
-    ids = [_pdf_note(name, LEASE) for name in ("One.pdf", "Two.pdf", "Three.pdf")]
+    ids = [_pdf_note(name, _signed_by(name)) for name in ("One.pdf", "Two.pdf", "Three.pdf")]
     real_extract = file_text_search_module.extract_file_text
     read: list[str] = []
 
@@ -532,7 +538,7 @@ def test_kept_text_records_the_reader_and_filter_that_made_it(files) -> None:
 
 
 def test_a_newer_reader_reads_every_file_of_its_kind_again_and_no_other(files, monkeypatch: pytest.MonkeyPatch) -> None:
-    pdfs = [_pdf_note(name, LEASE) for name in ("One.pdf", "Two.pdf")]
+    pdfs = [_pdf_note(name, _signed_by(name)) for name in ("One.pdf", "Two.pdf")]
     rtf = create_file(original_filename="Story.rtf", mime_type="text/rtf", content_bytes=RTF, token=TOKEN).id
     file_texts.refresh()
     read = _counting_reads(monkeypatch)
@@ -586,7 +592,7 @@ def test_until_its_filter_is_built_again_a_file_is_found_by_its_text(files, monk
 
 def test_newer_versions_are_shown_as_reading_document_text(files, monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("One.pdf", "Two.pdf"):
-        _pdf_note(name, LEASE)
+        _pdf_note(name, _signed_by(name))
     file_texts.refresh()
     seen: list[list[dict[str, object]]] = []
     storage = file_texts._require_storage()
@@ -605,7 +611,7 @@ def test_newer_versions_are_shown_as_reading_document_text(files, monkeypatch: p
 # filters (a sensitive cache) while the reading runs, and the files read already looked unread.
 def test_a_cache_cleared_while_reading_reads_no_file_twice(files, monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("One.pdf", "Two.pdf", "Three.pdf"):
-        _pdf_note(name, LEASE)
+        _pdf_note(name, _signed_by(name))
     read = _counting_reads(monkeypatch)
     real_keep = file_texts._keep
 

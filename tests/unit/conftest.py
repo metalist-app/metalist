@@ -16,8 +16,11 @@ from html.parser import HTMLParser
 import nh3
 import pytest
 
+from app.db.file_session import begin_file_writer
+from app.models.database import SafeSession
 from app.security import rendered_html
 from app.services import auth_cache_state
+from app.services import file_storage
 from app.services import link_titles
 from app.services.agent import provider_limits
 from app.services.agent import runtime as agent_runtime_module
@@ -206,6 +209,27 @@ def _no_background_file_texts(monkeypatch):
     file_texts.clear()
 
 
+_START_IN_MEMORY = SafeSession.use_memory_db.__func__
+
+
+def _in_memory_with_no_files(cls):
+    """A fresh in-memory notes database comes with an empty file catalog, as a new vault does."""
+    started = _START_IN_MEMORY(cls)
+    with begin_file_writer() as connection:
+        connection.execute("DELETE FROM files")
+    return started
+
+
+@pytest.fixture(autouse=True)
+def _no_files_from_earlier_tests(monkeypatch):
+    """The in-memory file catalog lives for the whole test process, and since a file whose contents
+    are already stored is that file (docs/design/file-storage.md, "The same file twice"), storing
+    one reads the other files' seals: a file an earlier test sealed with its own key can't be read
+    with this test's (2026-12-07). So a test that starts an in-memory notes database finds no files
+    from earlier tests. Only the in-memory catalog is emptied, never a vault's file on disk."""
+    monkeypatch.setattr(SafeSession, "use_memory_db", classmethod(_in_memory_with_no_files))
+
+
 @pytest.fixture(autouse=True)
 def _no_background_first_pages(monkeypatch):
     """A PDF stored in a unit test draws no first page in the background (pdf_first_pages.py), for
@@ -215,13 +239,14 @@ def _no_background_first_pages(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _page_ready_starts_no_file_jobs(monkeypatch):
-    """page_is_ready() in a unit test starts neither file job above. The listeners registered when
+    """page_is_ready() in a unit test starts neither file job above, nor the count of stored copies. The listeners registered when
     the modules were imported hold the real methods, which the two fixtures above do not replace:
     a first-pages job started by a reference-suggestions test ran on into later tests and found
     their database locked (Windows, CI, 2026-11-15)."""
     file_jobs = (file_texts, pdf_first_pages)
     kept = [listener for listener in auth_cache_state._ready_listeners
-            if getattr(listener, "__self__", None) not in file_jobs]
+            if getattr(listener, "__self__", None) not in file_jobs
+            and listener is not file_storage._log_stored_copies_once_loaded]
     assert len(kept) < len(auth_cache_state._ready_listeners), "the file jobs register themselves for page ready"
     monkeypatch.setattr(auth_cache_state, "_ready_listeners", kept)
 

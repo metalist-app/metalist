@@ -98,6 +98,7 @@ Sources: docs/ui/references.md
 ## Failure / Safety Cases
 - Missing or deleted UUID: render a "missing reference" marker (subtly red-tinted).
 - Circular chain (A -> B -> A): render a "circular reference" marker and stop recursion at that point.
+- The same file added again (dropped, attached, saved as a file, imported) is the file already stored: the new card shows it under its first name, and no second copy is stored. Diagrams are always their own; a picture pasted into the text is its own copy.
 - Removing every note reference to a file does not delete the file automatically.
 - `Trim Unused Files…` is the explicit cleanup path for unreferenced file rows.
 

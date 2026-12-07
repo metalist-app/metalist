@@ -277,6 +277,17 @@ class FileRegistry:
         with self._lock:
             return set(self._ids)
 
+    def ids_by_size(self) -> dict[int, set[str]]:
+        """Every file's id under its real size in bytes: only files of one size can hold the same
+        contents (file_storage, "The same file twice")."""
+        with self._lock:
+            self._ensure_details_locked()
+            assert self._sizes_by_id is not None
+            by_size: dict[int, set[str]] = {}
+            for file_id in self._ids:
+                by_size.setdefault(self._sizes_by_id[file_id], set()).add(file_id)
+            return by_size
+
     def has_resizable_file(self, file_id: str) -> bool:
         """Embedded files whose rendered size can be changed with a size wrapper: images and diagrams."""
         if not isinstance(file_id, str) or file_id == "":

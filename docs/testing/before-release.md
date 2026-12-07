@@ -423,3 +423,11 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 1. **A picture almost as wide as the note:** point at it and press ⌘+ twice; click into the note; press ⌘+ again with the pointer on it; press Escape.
 
    Expected: it stops at the note's width, and is the same width editing as outside edit mode at every step.
+
+## The same file twice (2026-12-07)
+
+`docs/design/file-storage.md` §15.
+
+1. **Drop a PDF on a note; drop the same PDF, renamed, on another note;** rename one card with Rename File….
+
+   Expected: the second card shows the first name; renaming one renames both. ~/MetaList/logs has a `files.stored_copies` line after the next start, with how many older copies the vault holds.

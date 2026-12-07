@@ -382,6 +382,9 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "own_copy.stored_files_missing": {"count": COUNT},
     # A backup made without stored files that were gone (backup_service): the vault lost them.
     "backup.stored_files_missing": {"count": COUNT},
+    # Files stored more than once before the same file was stored once (file_storage.py), counted
+    # once a vault is unlocked; they are left as they are (the maintainer, 2026-12-07).
+    "files.stored_copies": {"files": COUNT, "copies": COUNT, "copy_bytes": COUNT},
     # Start-up and the note cache
     "startup.step": {"step": _choice("startup step", STARTUP_STEPS), "seconds": SECONDS},
     "startup.waiting_for_login": {},

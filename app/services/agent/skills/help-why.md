@@ -172,6 +172,9 @@ Most of what MetaList does on screen after an action follows from these.
 - **A file is shown as a card with Open and Download, not copied into the note as text**; its
   text is kept for search only. Why: an editable copy drifts from its file, and previews for
   only some kinds of file looked arbitrary.
+- **A file added a second time is the file already stored, under its first name.** Why: one
+  file is in one place and has one name, however many notes show it; a second copy only took
+  space and could be renamed apart. Diagrams stay separate, since each is edited on its own.
 - **A file's badge shows its real extension** (.CSS, .RTF). Why: labels such as TXT or FILE
   said too little.
 - **A picture is never drawn larger than its own size.** Why: a small icon should not be blown

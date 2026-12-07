@@ -164,6 +164,7 @@ Typing `[[` in the note being edited opens a list of notes to reference (agreed 
 ## Failure / Safety Cases
 - Missing or deleted UUID: render a "missing reference" marker (subtly red-tinted). A file lost by the hosted service before an own copy was made shows this way after that copy is restored (`docs/future-plans/hosted-own-copy.md`, "A copy that lacks a lost file").
 - Circular chain (A -> B -> A): render a "circular reference" marker and stop recursion at that point.
+- The same file added again (dropped, attached, saved as a file, imported) is the file already stored: its card shows that file under its first name, and nothing more is stored. Diagrams are always their own; pictures pasted into the text are their own copies (`docs/design/file-storage.md` §15).
 - Removing every note reference to a file does not delete the file automatically.
 - `Trim Unused Files…` is the explicit cleanup path for unreferenced file rows (the `Trim Reminder` card offers it once unused files add up to 10 MB; it keeps files undo or a paste could bring back: `docs/ui/command-palette.md`).
 

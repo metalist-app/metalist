@@ -153,3 +153,16 @@ Agreed with the maintainer 2026-11-03 and 2026-11-06, because streaming a segmen
 - **A folder dropped on the page is held encrypted** (`app/services/import_uploads.py`): each file under a random name, its key and real path only in the server's memory, so nothing about it is readable on disk and a restart or a lock ends the upload. Every vault's uploads are encrypted this way, with or without a password. Imports read through `ImportFolder` (`app/services/obsidian_import/import_folder.py`), which is either a folder on disk or this held one.
 - **Multi-gigabyte uploads over HTTPS** can pass the proxy's 30-minute deadline (`app/https_proxy.py`, `MAX_REQUEST_SECONDS`) and then fail with a plain message. Resumable uploads are `docs/future-plans/resumable-uploads.md`.
 - **Invariants:** no file is held wholly in memory to store, read, back up or restore, apart from the uses above; no per-file size limit in any deployment; a file too large to read for text is still kept and found by name.
+
+## 15. The same file twice (built 2026-12-07)
+
+Decided with the maintainer 2026-12-07: a file is stored once, however many times and ways it is added.
+
+- **A file whose contents are already stored is that file.** Dropped, attached, pasted with Save as File or imported again: the new card shows the file already stored, and nothing more is stored. `FileUpload.finish` compares the new file's SHA-256 (from `BlobWriter.sha256`, before the blob is published) with each stored file of the same real size (`file_registry.ids_by_size`), reading their seals only, never their contents. The new blob is never published; the writer removes it.
+- **The first name stays.** The second arrival's name is not used; renaming the file renames every card showing it, as for any file shown in several notes.
+- **Diagrams stay their own** (`is_editable_file_kind`): each is edited in place, so a new diagram never becomes another, nor a file with a diagram's contents that diagram (`docs/ui/excalidraw.md`, Copies).
+- **Pictures pasted into the text are left as they are**: each is its own compressed copy in its note. The maintainer: pasting the same picture several times is rare.
+- **Copies stored before this are left as they are.** Once a vault's page has started after it is unlocked, MetaList counts them and writes one line to its log, numbers only: `files.stored_copies files=… copies=… copy_bytes=…` (`log_stored_copies`).
+- **Deleting stays safe:** every way of deleting a file (Trim Unused Files, the files of notes deleted in bulk) goes by whether any note still shows it, so a shared file goes only when no card is left.
+- Nothing about the matching is stored: names stay random, and two vaults holding the same file still can't be matched (§2). Tests: `tests/unit/test_same_file_once.py` (with and without a password).
+
