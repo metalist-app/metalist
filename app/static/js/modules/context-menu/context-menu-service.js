@@ -281,6 +281,9 @@ const moduleState = ApplicationState.createFields('context-menu-service', {
 });
 
 
+// A click's detail counts the pointer's presses; a button pressed by Enter or Space has none.
+const KEYBOARD_CLICK_DETAIL = 0;
+
 // Pressing a menu item keeps focus (the note's caret, the tag bar's) where it
 // was: choosing an item does not move what the user was working in.
 function keepFocusWhereItWas(event) {
@@ -364,7 +367,10 @@ function handleMenuClick(event) {
         }
         event.preventDefault();
         event.stopPropagation();
-        showSubmenuForButton(button, item.submenu, true);
+        // A click opens the submenu and leaves focus where it was (the tag bar's caret), as
+        // hovering does; Enter or Space (a click with no pointer, detail 0) moves into it.
+        // Moving focus on a click left typing outside the tag bar after the choice (2026-12-07).
+        showSubmenuForButton(button, item.submenu, event.detail === KEYBOARD_CLICK_DETAIL);
         return;
     }
     if (typeof item.onSelect !== 'function') {

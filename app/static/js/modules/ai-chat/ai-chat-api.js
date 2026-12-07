@@ -212,19 +212,23 @@ function validateProposalMap(proposals) {
 }
 
 // Ask the AI for the saved note's tags, alone or with the notes below it the
-// view shows (scope: { search, tabId, isUntaggedView }). onProgress(completed,
+// view shows (scope: { search, tabId, isUntaggedView }); focus is which tags, as chosen in the
+// menu: 'existing', 'new' or 'both'. onProgress(completed,
 // total) follows its batches. Resolves to { noteId: [tags] } (possibly empty);
 // rejects with an AiApiError saying why the AI could not answer.
-export async function requestNoteTagSuggestions({ noteId, includeChildren, scope, provider, model, thinkingLevel, onProgress }) {
+export async function requestNoteTagSuggestions({ noteId, includeChildren, focus, scope, provider, model, thinkingLevel, onProgress }) {
     if (typeof noteId !== 'string' || noteId === '' || typeof includeChildren !== 'boolean') {
         throw new Error('requestNoteTagSuggestions requires noteId and includeChildren');
+    }
+    if (focus !== 'existing' && focus !== 'new' && focus !== 'both') {
+        throw new Error(`requestNoteTagSuggestions requires which tags, got ${focus}`);
     }
     validateTagSuggestionRequest({ scope, provider, model, thinkingLevel, onProgress });
     const response = await fetchAi(CONFIG.API.AI.NOTE_TAG_SUGGESTIONS(noteId), {
         method: 'POST',
         headers: buildSessionHeaders(true),
         body: JSON.stringify({
-            provider, model, thinking_level: thinkingLevel, include_children: includeChildren,
+            provider, model, thinking_level: thinkingLevel, include_children: includeChildren, focus,
             search: scope.search, tab_id: scope.tabId, is_untagged_view: scope.isUntaggedView,
         }),
     });

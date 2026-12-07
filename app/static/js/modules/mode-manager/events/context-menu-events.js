@@ -933,9 +933,12 @@ function batchProgress(completed, total) {
 // Suggest Tags with AI (docs/ui/tag-bar.md): save, ask the AI outside the
 // command gate (typing and other commands go on meanwhile), then add what it
 // proposes as undoable proposals. "Asking the AI…" holds the row's place.
-async function suggestTagsWithAi(noteId, includeChildren) {
+async function suggestTagsWithAi(noteId, includeChildren, focus) {
     if (typeof includeChildren !== 'boolean') {
         throw new Error('suggestTagsWithAi requires includeChildren boolean');
+    }
+    if (focus !== 'existing' && focus !== 'new' && focus !== 'both') {
+        throw new Error(`suggestTagsWithAi requires which tags, got ${focus}`);
     }
     await CommandGate.runWhenFree('contextMenu.suggestTagsWithAi.save', async () => {
         // Text and tags typed so far (it skips when nothing changed): the AI sees them.
@@ -944,7 +947,7 @@ async function suggestTagsWithAi(noteId, includeChildren) {
     });
     const settings = CommandPalette.getAiSettings();
     const request = {
-        noteId, includeChildren, scope: NotesAPI.viewScope(),
+        noteId, includeChildren, focus, scope: NotesAPI.viewScope(),
         provider: settings.provider, model: settings.model, thinkingLevel: settings.thinkingLevel,
         onProgress: (completed, total) => showAiTagStatus(noteId, 'asking', batchProgress(completed, total)),
     };
@@ -1009,8 +1012,8 @@ function showTagBarContextMenu(event, input) {
             return;
         }
         const items = buildContextMenuItems({ kind: 'tag-bar', noteId, hasChildren: noteElement.dataset.hasChildren === 'true' }, {
-            onSuggestTagsWithAi: (targetNoteId, includeChildren) => {
-                void suggestTagsWithAi(targetNoteId, includeChildren);
+            onSuggestTagsWithAi: (targetNoteId, includeChildren, focus) => {
+                void suggestTagsWithAi(targetNoteId, includeChildren, focus);
             },
         });
         showContextMenu({ items, position, onClose: null });
@@ -1275,8 +1278,8 @@ function showNoteContextMenu(event, noteId, imageContext, selectedTextRange, ref
             onAddDiagram: (targetNoteId) => {
                 void addDiagramToNote(targetNoteId);
             },
-            onSuggestTagsWithAi: (targetNoteId, includeChildren) => {
-                void suggestTagsWithAi(targetNoteId, includeChildren);
+            onSuggestTagsWithAi: (targetNoteId, includeChildren, focus) => {
+                void suggestTagsWithAi(targetNoteId, includeChildren, focus);
             },
             onEditDiagram: (targetImageContext) => {
                 void openDiagramEditor(targetImageContext.fileId, targetImageContext.hostNoteId);

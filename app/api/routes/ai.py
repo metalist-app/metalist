@@ -251,6 +251,8 @@ class NoteTagSuggestionRequest(BaseModel):
     thinking_level: Literal["off", "low", "medium", "high"]
     # The note alone, or it and the notes below it the view shows.
     include_children: bool
+    # Which tags, as chosen in the menu: existing only, new only, or both.
+    focus: Literal["existing", "new", "both"]
     # The view the note is in ('' for no search).
     search: str = Field(..., max_length=MIB)
     tab_id: str = Field(..., min_length=1, max_length=MAX_TAB_ID_LENGTH)
@@ -623,7 +625,7 @@ def suggest_tags_for_note_with_ai(
     if note_id not in scope.allowed_note_ids:
         raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="The note is not in this view any more")
     request = build_note_tag_request(
-        note_id=note_id, include_children=payload.include_children, boundary=boundary,
+        note_id=note_id, include_children=payload.include_children, focus=payload.focus, boundary=boundary,
         tag_skill=DEFAULT_AGENT_SKILLS.for_action("tag_proposals"), scope_note_ids=scope.allowed_note_ids,
         batch_tokens=resolve_tagging_batch_tokens(
             preferences, context_tokens=_model_context_tokens(connection=connection, model=payload.model),

@@ -451,3 +451,15 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 1. **Back Up Now…, then Back Up Now; keep the pointer still over the list, then move it below the last note or beside the notes.**
 
    Expected: once the page dims, the pointer is the busy one wherever it is, and the arrow again once the backup's result shows.
+
+## Suggest Tags with AI: which tags (2026-12-07)
+
+`docs/ui/tag-bar.md`, Suggest Tags with AI (one note).
+
+1. **Editing a note with no children:** right-click its text, Suggest Tags with AI.
+
+   Expected: Existing Tags Only, New Tags Only, Existing and New Tags. Existing Tags Only proposes only tags you already use; New Tags Only only new ones (marked new).
+
+2. **Editing a note with children, from the tag bar past the tags:** Suggest Tags with AI, then New Tags Only, with Children; type in the tag bar while it asks.
+
+   Expected: six choices, a line between the two groups; what you type stays in the tag bar; the children get robot counts.

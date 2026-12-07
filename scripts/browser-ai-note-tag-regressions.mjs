@@ -217,7 +217,13 @@ async function closeMenu(page) {
   assert.equal(await page.$('.context-menu.is-visible'), null, 'Escape closes the menu');
 }
 
-// Suggest Tags with AI; for a note with children, then the submenu's entry `choice`.
+// Which tags, as the menu offers them (the maintainer, 2026-12-07: it asks, as the bulk card does);
+// for a note with children, the same three for it and its children after a separator.
+const WHICH_TAGS = ['Existing Tags Only', 'New Tags Only', 'Existing and New Tags'];
+const WITH_CHILDREN = WHICH_TAGS.map(label => `${label}, with Children`);
+const EXISTING_AND_NEW = 'Existing and New Tags';
+
+// Suggest Tags with AI, then the submenu's entry `choice`.
 async function chooseItem(page, choice) {
   const items = await page.$$('.context-menu.is-visible:not(.context-menu-submenu) .context-menu-item');
   for (const item of items) {
@@ -225,14 +231,13 @@ async function chooseItem(page, choice) {
       assert.equal(await item.$eval('.context-menu-item-icon', icon => icon.textContent), '🤖', 'the robot icon');
       await item.click();
       await waitForAppFinished(page);
-      if (choice !== undefined) {
-        const entries = await page.$$('.context-menu-submenu.is-visible .context-menu-item');
-        const labels = [];
-        for (const entry of entries) labels.push(await entry.$eval('.context-menu-item-label', label => label.textContent));
-        assert.deepEqual(labels, ['This Note', 'This Note and Its Children'], 'a note with children: a submenu');
-        await entries[labels.indexOf(choice)].click();
-        await waitForAppFinished(page);
-      }
+      const entries = await page.$$('.context-menu-submenu.is-visible .context-menu-item');
+      const labels = [];
+      for (const entry of entries) labels.push(await entry.$eval('.context-menu-item-label', node => node.textContent));
+      const expected = WITH_CHILDREN.includes(choice) ? [...WHICH_TAGS, ...WITH_CHILDREN] : WHICH_TAGS;
+      assert.deepEqual(labels, expected, 'which tags, and with children for a note that has them');
+      await entries[labels.indexOf(choice)].click();
+      await waitForAppFinished(page);
       return;
     }
   }
@@ -312,7 +317,7 @@ async function suggestCase(page, ids) {
   await openNoteMenu(page, ids.trip);
   const before = await screenState(page, ids.trip);
   assert.equal(before.row, null, 'the note has no proposals yet');
-  await chooseItem(page);
+  await chooseItem(page, 'Existing Tags Only');
 
   const asking = await screenState(page, ids.trip);
   assert.equal(asking.card, 'Asking the AI…', 'the status floats on a card');
@@ -327,8 +332,9 @@ async function suggestCase(page, ids) {
   const [request] = await page.evaluate(() => window.aiNoteTagTest.requests);
   assert.equal(request.path, `/api2/ai/notes/${ids.trip}/tag-suggestions`);
   assert.deepEqual(Object.keys(request.body).sort(),
-    ['include_children', 'is_untagged_view', 'model', 'provider', 'search', 'tab_id', 'thinking_level']);
+    ['focus', 'include_children', 'is_untagged_view', 'model', 'provider', 'search', 'tab_id', 'thinking_level']);
   assert.equal(request.body.include_children, false);
+  assert.equal(request.body.focus, 'existing', 'the tags chosen in the menu');
 
   // While it asks: the item is hidden, and typing goes on.
   assert(!(await openNoteMenu(page, ids.trip)).includes(ITEM), 'hidden while a request for the note runs');
@@ -356,7 +362,7 @@ async function nothingNewCase(page, ids) {
   await startEditing(page, ids.tagged);
   await openNoteMenu(page, ids.tagged);
   const before = await screenState(page, ids.tagged);
-  await chooseItem(page);
+  await chooseItem(page, EXISTING_AND_NEW);
   await answerSuggestionRequest(page, {type: 'tags', tags: ['Kyoto']});
   const after = await screenState(page, ids.tagged);
   assert.equal(after.card, 'No new tags to suggest', 'says it had nothing new');
@@ -375,7 +381,7 @@ async function failureCase(page, ids) {
   await startEditing(page, ids.failing);
   await openNoteMenu(page, ids.failing);
   const before = await screenState(page, ids.failing);
-  await chooseItem(page);
+  await chooseItem(page, EXISTING_AND_NEW);
   await answerSuggestionRequest(page, {type: 'failed', message: 'OpenAI API request failed: connection reset'});
   const after = await screenState(page, ids.failing);
   assert.equal(after.banner, "The AI couldn't suggest tags: OpenAI API request failed: connection reset", 'a banner says why');
@@ -389,7 +395,7 @@ async function failureCase(page, ids) {
 async function leaveWhileAskingCase(page, ids) {
   await startEditing(page, ids.leaving);
   await openNoteMenu(page, ids.leaving);
-  await chooseItem(page);
+  await chooseItem(page, EXISTING_AND_NEW);
   await leaveEditing(page);
   const left = await screenState(page, ids.leaving);
   assert.equal(left.card, null, 'the card goes with the tag bar');
@@ -411,7 +417,7 @@ function savedTags(page, noteId) {
 async function acceptFromNoteMenuCase(page, ids) {
   await startEditing(page, ids.acceptFromMenu);
   await openNoteMenu(page, ids.acceptFromMenu);
-  await chooseItem(page);
+  await chooseItem(page, EXISTING_AND_NEW);
   await answerSuggestionRequest(page, {type: 'tags', tags: ['kyoto', 'menu-accepted']});
   assert.deepEqual((await screenState(page, ids.acceptFromMenu)).row, ['kyoto', 'menu-accepted [new]']);
   // Typed in the text first: + saves it (this once failed: the save was never imported).
@@ -447,7 +453,7 @@ async function acceptFromTagBarCase(page, ids) {
   await page.click(inputSelector);
   await waitForAppFinished(page);
   await rightClickTagBarEnd(page, ids.acceptFromTagBar);
-  await chooseItem(page);
+  await chooseItem(page, EXISTING_AND_NEW);
   // While the AI works: tags typed in the tag bar, wider than the bar.
   await page.keyboard.press('End');
   await page.keyboard.type(TYPED_TAGS);
@@ -492,9 +498,10 @@ async function withChildrenCase(page) {
   await startEditing(page, family.parent);
   await openNoteMenu(page, family.parent);
   const before = await screenState(page, family.parent);
-  await chooseItem(page, 'This Note and Its Children');
+  await chooseItem(page, 'Existing and New Tags, with Children');
   const [request] = (await page.evaluate(() => window.aiNoteTagTest.requests)).slice(-1);
   assert.equal(request.body.include_children, true);
+  assert.equal(request.body.focus, 'both', 'the tags chosen in the menu');
 
   await sendSuggestionLine(page, {type: 'progress', completed: 0, total: 2});
   assert.equal((await screenState(page, family.parent)).card, 'Asking the AI… 1 of 2');
@@ -561,7 +568,7 @@ async function tagBarCase(page, ids) {
   assert.equal(closed.editingNoteId, ids.fromTagBar);
 
   await rightClickTagBarEnd(page, ids.fromTagBar);
-  await chooseItem(page);
+  await chooseItem(page, EXISTING_AND_NEW);
   const asking = await screenState(page, ids.fromTagBar);
   assert.equal(asking.card, 'Asking the AI…');
   assert.deepEqual(asking.tagBar, ready.tagBar, 'choosing it keeps the tag bar as it was');
@@ -595,7 +602,7 @@ async function floatingCase(page, ids) {
   assert(aloneGap > 0 && aloneGap < 40, `the tag bar floats at the window's bottom (${aloneGap}px up)`);
 
   await openNoteMenu(page, ids.long);
-  await chooseItem(page);
+  await chooseItem(page, EXISTING_AND_NEW);
   const asking = await screenState(page, ids.long);
   assert.equal(asking.card, 'Asking the AI…');
   assert.equal(asking.tagBar.bottom, alone.tagBar.bottom, 'the card does not move the floating tag bar');

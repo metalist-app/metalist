@@ -8,6 +8,7 @@ import asyncio
 import json
 
 import pytest
+from pydantic import ValidationError
 from fastapi import HTTPException, Response
 
 import app.api.routes.ai as ai_routes
@@ -31,7 +32,7 @@ from app.services.agent.inference import InferenceAttempt
 from app.services.agent.inference import InferenceContextWindow
 from app.services.agent.inference import InferenceProviderError
 from app.services.agent.inference import InferenceResponse
-from app.services.agent.note_tag_suggestions import MAX_NEW_TAGS
+from app.services.agent.note_tag_suggestions import EXISTING_AND_NEW_TAGS, EXISTING_TAGS, MAX_NEW_TAGS, NEW_TAGS
 from app.services.agent.note_tag_suggestions import build_note_tag_request
 from app.services.agent.note_tag_suggestions import request_messages
 from app.services.agent.note_tag_suggestions import ranked_vocabulary
@@ -157,9 +158,9 @@ class _TreeFakeInference(_FakeInference):
                                               messages=messages, response_model=response_model, on_progress=on_progress)
 
 
-def _request(note_id: str, *, include_children: bool, boundary: CloudPrivacyBoundary, batch_tokens: int):
+def _request(note_id: str, *, include_children: bool, boundary: CloudPrivacyBoundary, batch_tokens: int, focus: str):
     return build_note_tag_request(
-        note_id=note_id, include_children=include_children, boundary=boundary, tag_skill=TAG_SKILL,
+        note_id=note_id, include_children=include_children, focus=focus, boundary=boundary, tag_skill=TAG_SKILL,
         scope_note_ids=frozenset(store.list_note_ids()), batch_tokens=batch_tokens,
     )
 
@@ -278,7 +279,7 @@ def test_request_uses_the_production_tagging_instructions_with_one_note_rules(li
     _note("other", None, content="<div>Gion</div>", tags="kyoto")
     boundary = _boundary(blacklist_tags=(), whitelist_tags=())
 
-    request = _request("trip", include_children=False, boundary=boundary, batch_tokens=100_000)
+    request = _request("trip", include_children=False, boundary=boundary, batch_tokens=100_000, focus=EXISTING_AND_NEW_TAGS)
     messages = request_messages(request, 0, ())
 
     payload = json.loads(messages[-1]["content"])
@@ -301,7 +302,7 @@ def test_request_uses_the_production_tagging_instructions_with_one_note_rules(li
 def test_suggestions_keep_existing_tags_case_and_at_most_two_new_tags(live_database) -> None:
     _note("trip", None, content="<div>Temples in Kyoto</div>", tags="")
     _note("other", None, content="<div>Gion</div>", tags="Kyoto japan")
-    request = _request("trip", include_children=False, boundary=_boundary(blacklist_tags=(), whitelist_tags=()), batch_tokens=100_000)
+    request = _request("trip", include_children=False, boundary=_boundary(blacklist_tags=(), whitelist_tags=()), batch_tokens=100_000, focus=EXISTING_AND_NEW_TAGS)
     inference = _FakeInference([{"proposals": [{"note_id": "trip", "tags": [
         "kyoto", "temples", "shrines", "japan", "zen-gardens",
     ]}]}])
@@ -310,10 +311,66 @@ def test_suggestions_keep_existing_tags_case_and_at_most_two_new_tags(live_datab
     assert _suggest(request, inference) == ("Kyoto", "temples", "shrines", "japan")
 
 
+# Which tags (the maintainer, 2026-12-07): the menu asks, as the bulk card does.
+
+@pytest.mark.parametrize(("focus", "pass_mode", "tagging_mode", "rule"), [
+    (EXISTING_TAGS, "PASS MODE: EXISTING TAGS ONLY", "existing", "Use only tags from accepted_vocabulary."),
+    (NEW_TAGS, "PASS MODE: NEW TAGS ONLY", "new_only", "Propose only new tags, at most 2 per note."),
+    (EXISTING_AND_NEW_TAGS, "PASS MODE: EXISTING AND NEW TAGS", "new", "Strongly prefer existing tags."),
+])
+def test_the_request_asks_for_the_tags_chosen_in_the_menu(live_database, focus: str, pass_mode: str, tagging_mode: str, rule: str) -> None:
+    _note("trip", None, content="<div>Temples in Kyoto</div>", tags="")
+    _note("other", None, content="<div>Gion</div>", tags="kyoto")
+    request = _request("trip", include_children=False, boundary=_boundary(blacklist_tags=(), whitelist_tags=()),
+                       batch_tokens=100_000, focus=focus)
+
+    messages = request_messages(request, 0, ())
+
+    assert pass_mode in "\n".join(message["content"] for message in messages)
+    assert rule in messages[2]["content"]
+    assert json.loads(messages[-1]["content"])["tagging_mode"] == tagging_mode
+
+
+def test_existing_tags_only_sends_a_new_tag_back_for_correction(live_database) -> None:
+    _note("trip", None, content="<div>Temples in Kyoto</div>", tags="")
+    _note("other", None, content="<div>Gion</div>", tags="kyoto")
+    request = _request("trip", include_children=False, boundary=_boundary(blacklist_tags=(), whitelist_tags=()),
+                       batch_tokens=100_000, focus=EXISTING_TAGS)
+    inference = _FakeInference([
+        {"proposals": [{"note_id": "trip", "tags": ["kyoto", "temples"]}]},
+        {"proposals": [{"note_id": "trip", "tags": ["kyoto"]}]},
+    ])
+
+    assert _suggest(request, inference) == ("kyoto",)
+    assert "Tag does not exist in the vault: 'temples'" in inference.requests[1][-1]["content"]
+
+
+def test_new_tags_only_sends_an_existing_tag_back_for_correction(live_database) -> None:
+    _note("trip", None, content="<div>Temples in Kyoto</div>", tags="")
+    _note("other", None, content="<div>Gion</div>", tags="kyoto")
+    request = _request("trip", include_children=False, boundary=_boundary(blacklist_tags=(), whitelist_tags=()),
+                       batch_tokens=100_000, focus=NEW_TAGS)
+    inference = _FakeInference([
+        {"proposals": [{"note_id": "trip", "tags": ["kyoto", "temples"]}]},
+        {"proposals": [{"note_id": "trip", "tags": ["temples"]}]},
+    ])
+
+    assert _suggest(request, inference) == ("temples",)
+    assert "existing tag during a new-tags-only pass: 'kyoto'" in inference.requests[1][-1]["content"]
+
+
+def test_the_route_requires_the_choice(live_database) -> None:
+    with pytest.raises(ValidationError):
+        ai_routes.NoteTagSuggestionRequest(
+            provider="openai", model="gpt-5.6-luna", thinking_level="low", include_children=False,
+            search="", tab_id="tab-1", is_untagged_view=False,
+        )
+
+
 def test_an_answer_about_another_note_is_sent_back_for_correction(live_database) -> None:
     _note("parent", None, content="<div>Japan</div>", tags="")
     _note("trip", "parent", content="<div>Kyoto</div>", tags="")
-    request = _request("trip", include_children=False, boundary=_boundary(blacklist_tags=(), whitelist_tags=()), batch_tokens=100_000)
+    request = _request("trip", include_children=False, boundary=_boundary(blacklist_tags=(), whitelist_tags=()), batch_tokens=100_000, focus=EXISTING_AND_NEW_TAGS)
     inference = _FakeInference([
         {"proposals": [{"note_id": "parent", "tags": ["japan"]}]},
         {"proposals": [{"note_id": "trip", "tags": ["kyoto"]}]},
@@ -383,7 +440,7 @@ def _suggestion_lines(note_id: str, *, include_children: bool) -> list[dict[str,
         note_id=note_id,
         payload=ai_routes.NoteTagSuggestionRequest(
             provider="openai", model="gpt-5.6-luna", thinking_level="low", include_children=include_children,
-            search="", tab_id="tab-1", is_untagged_view=False,
+            focus="both", search="", tab_id="tab-1", is_untagged_view=False,
         ),
         token="token",
     )
@@ -562,7 +619,7 @@ def _family() -> CloudPrivacyBoundary:
 
 def test_with_children_the_subtree_goes_as_one_tree_without_hidden_notes(live_database) -> None:
     boundary = _family()
-    request = _request("trip", include_children=True, boundary=boundary, batch_tokens=100_000)
+    request = _request("trip", include_children=True, boundary=boundary, batch_tokens=100_000, focus=EXISTING_AND_NEW_TAGS)
 
     assert request.note_ids == frozenset({"trip", "days", "day1", "food"}), "the private note and its child are skipped"
     assert len(request.batches) == 1
@@ -575,7 +632,7 @@ def test_with_children_the_subtree_goes_as_one_tree_without_hidden_notes(live_da
 
 def test_a_subtree_too_big_for_one_batch_is_split_by_child_with_the_note_as_context(live_database) -> None:
     boundary = _family()
-    request = _request("trip", include_children=True, boundary=boundary, batch_tokens=1)
+    request = _request("trip", include_children=True, boundary=boundary, batch_tokens=1, focus=EXISTING_AND_NEW_TAGS)
 
     assert [sorted(batch.note_ids) for batch in request.batches] == [["trip"], ["day1", "days"], ["food"]]
     assert request.ancestors_by_batch[0] == ()

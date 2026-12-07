@@ -113,9 +113,10 @@ only when an AI is set up and the privacy settings let it see the note as edited
 for that note's tags: *Asking the AI…* floats above the tag bar while you keep
 typing, then the proposals appear under the tag bar for `+`/`−`, tags already in
 use first and new ones, marked **new**, on the right (at most two new per answer;
-pressing `+` creates the tag). Tags the note has, or already proposes, are left out, also
-as their singular or plural (no `eggs` beside `egg`). For a note with children it is a submenu: **This
-Note** or **This Note and Its Children** (every note below it the view shows; notes
+pressing `+` creates the tag). Its submenu asks which tags: **Existing Tags Only**,
+**New Tags Only** or **Existing and New Tags**, as the bulk tagging card does. Tags the note has, or already proposes, are left out, also
+as their singular or plural (no `eggs` beside `egg`). For a note with children the same three follow,
+**…, with Children** (every note below it the view shows; notes
 hidden from the AI are skipped); the floating card shows progress, and children's
 suggestions show as their robot counts. It always allows new tags, whatever AI tagging
 vocabulary says. Nothing new: a floating note says so until your next key or

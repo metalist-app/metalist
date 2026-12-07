@@ -1125,8 +1125,17 @@ function buildViewContextItems(context, handlers) {
     return items;
 }
 
-// Suggest Tags with AI: for a note with children, a submenu choosing the note
-// alone or with the notes below it; otherwise the item itself.
+// Which tags Suggest Tags with AI asks for, as the bulk card's choices (bulk-scope-question.js),
+// in the same order (the maintainer, 2026-12-07: it asks, as the bulk card does).
+const SUGGEST_TAG_FOCUSES = Object.freeze([
+    Object.freeze({ focus: 'existing', id: 'suggest-existing-tags', label: 'Existing Tags Only' }),
+    Object.freeze({ focus: 'new', id: 'suggest-new-tags', label: 'New Tags Only' }),
+    Object.freeze({ focus: 'both', id: 'suggest-existing-and-new-tags', label: 'Existing and New Tags' }),
+]);
+
+// Suggest Tags with AI: a submenu choosing which tags for this note; for a note with children,
+// then the same three for the note and its children, after a separator (menus go one submenu
+// deep; the maintainer chose one submenu in two groups, 2026-12-07).
 function buildSuggestTagsWithAiItem(noteId, hasChildren, handlers) {
     if (typeof handlers.onSuggestTagsWithAi !== 'function') {
         throw new Error('Suggest Tags with AI missing onSuggestTagsWithAi handler');
@@ -1134,16 +1143,16 @@ function buildSuggestTagsWithAiItem(noteId, hasChildren, handlers) {
     if (typeof hasChildren !== 'boolean') {
         throw new Error('Suggest Tags with AI requires hasChildren boolean');
     }
-    const item = { id: 'suggest-tags-with-ai', label: 'Suggest Tags with AI', icon: 'robot', enabled: true };
-    if (!hasChildren) {
-        return { ...item, onSelect: () => handlers.onSuggestTagsWithAi(noteId, false) };
+    const choices = SUGGEST_TAG_FOCUSES.map(({ focus, id, label }) => (
+        { id, label, enabled: true, onSelect: () => handlers.onSuggestTagsWithAi(noteId, false, focus) }
+    ));
+    if (hasChildren) {
+        choices.push(...SUGGEST_TAG_FOCUSES.map(({ focus, id, label }, index) => ({
+            id: `${id}-with-children`, label: `${label}, with Children`, enabled: true, separated: index === 0,
+            onSelect: () => handlers.onSuggestTagsWithAi(noteId, true, focus),
+        })));
     }
-    return { ...item, submenu: [
-        { id: 'suggest-tags-this-note', label: 'This Note', enabled: true,
-            onSelect: () => handlers.onSuggestTagsWithAi(noteId, false) },
-        { id: 'suggest-tags-with-children', label: 'This Note and Its Children', enabled: true,
-            onSelect: () => handlers.onSuggestTagsWithAi(noteId, true) },
-    ] };
+    return { id: 'suggest-tags-with-ai', label: 'Suggest Tags with AI', icon: 'robot', enabled: true, submenu: choices };
 }
 
 // Right-click past the tags in the edited note's tag bar (docs/ui/tag-bar.md):
