@@ -475,3 +475,15 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 2. **Save a key there and close the dialog.**
 
    Expected: the line is gone and the chat is ready.
+
+## Something went wrong (2026-12-07)
+
+`docs/ui/floating-messages.md`, Something went wrong. An unexpected error can't be made on purpose from the menu; check it the next time one happens, or ask for a throwaway that raises one.
+
+1. **When an unexpected error happens:** read the card in the upper right.
+
+   Expected: "Something went wrong." and "Reloading MetaList usually fixes it.", Reload, Report…, Details ▸ and ×; no code showing until Details ▸; nothing on the page moved.
+
+2. **While editing a note, press Reload.**
+
+   Expected: no "Leave site?" question; after the reload the note has what you typed.

@@ -249,7 +249,7 @@ async function exportShownError(page) {
 
 async function checkRedErrorReport(page) {
   await failUnhandled(page, 'TypeError');
-  assert.equal(await page.$eval('#fatal-error-export-report', button => button.textContent.trim()), 'Export Report…');
+  assert.equal(await page.$eval('#fatal-error-export-report', button => button.textContent.trim()), 'Report…');
   const report = await exportShownError(page);
   assert.equal(report.madeBy, 'overlay');
   assert.equal(report.description, '');
@@ -310,6 +310,8 @@ async function checkReportAfterSessionEnded(page) {
       configurable: true, value: {writeText: async text => { window.problemReportCopied.push(text); }},
     });
   });
+  // The text is folded under Details (2026-12-07); Copy is beside it.
+  await page.click('#fatal-error-details-toggle');
   await page.click('#fatal-error-copy');
   await page.waitForFunction(() => document.getElementById('fatal-error-copy').textContent === 'Copied');
   assert.deepEqual(await page.evaluate(() => window.problemReportCopied), [shown]);

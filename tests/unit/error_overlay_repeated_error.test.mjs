@@ -12,9 +12,16 @@ import { showFatalError } from '../../app/static/js/modules/error-overlay.js';
 class FakeElement {
     constructor() {
         this.id = '';
+        this.className = '';
+        this.hidden = false;
         this.style = {};
         this.textContent = '';
         this.children = [];
+        this.attributes = new Map();
+    }
+
+    setAttribute(name, value) {
+        this.attributes.set(name, value);
     }
 
     append(...children) {
@@ -29,9 +36,15 @@ class FakeElement {
 
     addEventListener() {}
 
+    // The card nests its parts (the text sits under Details): searched at any depth.
     querySelector(selector) {
         const id = selector.replace(/^#/, '');
-        return this.children.find((child) => child.id === id);
+        for (const child of this.children) {
+            if (child.id === id) return child;
+            const found = child.querySelector(selector);
+            if (found !== undefined) return found;
+        }
+        return undefined;
     }
 }
 

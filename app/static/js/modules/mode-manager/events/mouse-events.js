@@ -377,6 +377,9 @@ function isMouseDownOutsideEditExclusion(target) {
             '#reminder-surface',
             // So do the floating messages (their ×) and the image zoom (its × and backdrop).
             '#floating-messages',
+            // And the error card: its Reload saves the note being edited itself; × and Details leave
+            // it be (2026-12-07: a press on Reload left edit mode, and the page never reloaded).
+            '#fatal-error-overlay',
             // And the Password Audit panel: its Go to and Replace… act through their own commands.
             '#password-audit-panel',
             '.image-zoom-overlay',
@@ -1671,7 +1674,7 @@ function handleClick(event) {
     if (event.target instanceof Element && event.target.closest('.paste-format-offer')) return;
     // App notices (a new release, the backup reminder), the Reminders popup and the Password Audit
     // panel handle their own clicks too: the list taking one swallowed a second Go to (2026-11-12).
-    if (event.target instanceof Element && event.target.closest('.app-notice-stack, #reminder-surface, #floating-messages, .image-zoom-overlay, #password-audit-panel')) return;
+    if (event.target instanceof Element && event.target.closest('.app-notice-stack, #reminder-surface, #floating-messages, #fatal-error-overlay, .image-zoom-overlay, #password-audit-panel')) return;
 
     if (isViewModeNoteDisclosureToggle(event.target)) {
         handleMarkdownCalloutTitleClick(event);

@@ -32,6 +32,20 @@ function saveEditedNoteNow(noteId) {
     }).then(() => TypeAhead.finish(saving));
 }
 
+// Reload on the error card (error-overlay.js): the note being edited is saved first, and this
+// settles once it is (at once when nothing is unsaved, or while disconnected, when reloading asks).
+export async function saveEditedNoteBeforeLeaving() {
+    const noteId = noteWithUnsavedWork();
+    if (noteId === NOBODY || !ModeContext.isConnected) return;
+    let saving = TypeAhead.NONE;
+    await CommandGate.runWhenFree('save before reloading', async () => {
+        if (!ModeContext.isEditingNote(noteId)) return;
+        saving = TypeAhead.begin(noteId);
+        await actionSaveNote(noteId);
+    });
+    TypeAhead.finish(saving);
+}
+
 function saveUnsavedWork() {
     const noteId = noteWithUnsavedWork();
     if (noteId === NOBODY) return;

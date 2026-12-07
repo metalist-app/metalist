@@ -142,7 +142,7 @@ One editor per root note: while a note (or any note under it) is being edited in
 - Version info… (also found by typing `update`, `upgrade`, or `release`; checks PyPI and offers an update for supported uv installations when behind)
 - Memory usage… (also found by typing `memory`, `ram` or `mb`; the vault server's memory and the notes it holds decrypted)
 - Note Layout & Appearance… (top-level size, child indentation, vertical spacing and note corners)
-- Report a Problem… (when MetaList is slow or does something unexpected: type a sentence or two, Export saves a report of the last 10 minutes to send to whoever helps you; every word of notes, tags and searches is replaced by x's or random letters, only the sentence typed stays readable. The red error box has Export Report… for the same)
+- Report a Problem… (when MetaList is slow or does something unexpected: type a sentence or two, Export saves a report of the last 10 minutes to send to whoever helps you; every word of notes, tags and searches is replaced by x's or random letters, only the sentence typed stays readable. When something goes wrong, a card says "Something went wrong." with Reload (saves the note being edited first), Report… for the same report, Details ▸ for the technical text, and × to keep working)
 - Export Problem Reports… (shown once a report is kept; MetaList keeps the last 20, encrypted in a vault with a password; pick some, saved as one file)
 
 > Note: On Windows/Linux, use `Ctrl` instead of `⌘` (Command)

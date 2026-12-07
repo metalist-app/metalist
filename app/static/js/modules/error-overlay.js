@@ -29,10 +29,27 @@ const OVERLAY_TEXT_ID = 'fatal-error-text';
 const EXPORT_REPORT_ID = 'fatal-error-export-report';
 const COPY_ERROR_ID = 'fatal-error-copy';
 const CLOSE_ERROR_ID = 'fatal-error-close';
-// Messages float at the top again once the red error is closed.
+const RELOAD_ID = 'fatal-error-reload';
+const DETAILS_TOGGLE_ID = 'fatal-error-details-toggle';
+const DETAILS_ID = 'fatal-error-details';
+const LINE_ID = 'fatal-error-line';
+// What the card says (the maintainer, 2026-12-07: the red bar's "ugly programming-looking output"
+// goes behind Details; docs/ui/floating-messages.md, "Something went wrong").
+const TITLE = 'Something went wrong.';
+const RELOAD_LINE = 'Reloading MetaList usually fixes it.';
+// The page is newer than its server: reloading does not help, restarting MetaList does.
+export const UPDATED_LINE = 'MetaList was updated. Restart it to finish.';
+const DETAILS_FOLDED = 'Details ▸';
+const DETAILS_OPEN = 'Details ▾';
+// Reload saves the note being edited first, waiting at most this long: after an unexpected error
+// a command may never finish, and the browser's own "Leave?" still guards unsaved typing.
+const SAVE_BEFORE_RELOAD_MS = 3000;
+// Messages float at the top again once the error card is closed.
 const NO_OVERLAY_HEIGHT = '0px';
 // How tall the red error is, for what floats below it (main.css, .floating-messages).
 const OVERLAY_HEIGHT_PROPERTY = '--fatal-overlay-height';
+// The floating messages sit this far below the card, as they sit apart from each other (main.css).
+const CARD_GAP_PX = 8;
 const COPY_LABEL = 'Copy';
 const COPIED_LABEL = 'Copied';
 const COPIED_SHOWN_MS = 2000;
@@ -141,21 +158,12 @@ export function shouldSuppressFatalOverlay(reason) {
     reason instanceof NoteChangedElsewhereError].includes(true);
 }
 
-function overlayButton(id, label) {
+function overlayButton(id, label, className) {
   const button = document.createElement('button');
   button.id = id;
   button.type = 'button';
+  button.className = className;
   button.textContent = label;
-  Object.assign(button.style, {
-    marginTop: '8px',
-    font: 'inherit',
-    color: '#fff',
-    background: 'transparent',
-    border: '1px solid rgba(255, 255, 255, 0.7)',
-    borderRadius: '4px',
-    padding: '3px 10px',
-    cursor: 'pointer',
-  });
   return button;
 }
 
@@ -188,52 +196,88 @@ async function copyShownError(copyButton) {
   window.setTimeout(() => { copyButton.textContent = COPY_LABEL; }, COPIED_SHOWN_MS);
 }
 
+function element(tag, id, className, text) {
+  const made = document.createElement(tag);
+  if (id !== '') made.id = id;
+  made.className = className;
+  made.textContent = text;
+  return made;
+}
+
+// The card (main.css, .fatal-error-card): what happened in plain words, Reload, Report…, the
+// technical text folded under Details, and × to keep working (decided 2026-12-07).
 function ensureOverlay() {
   let overlay = document.getElementById('fatal-error-overlay');
   if (!overlay) {
-    overlay = document.createElement('div');
-    overlay.id = 'fatal-error-overlay';
-    Object.assign(overlay.style, {
-      position: 'fixed',
-      top: '0',
-      left: '0',
-      right: '0',
-      background: '#8b0000',
-      color: '#fff',
-      padding: '10px 14px',
-      fontFamily: 'monospace',
-      fontSize: '13px',
-      zIndex: String(FATAL_OVERLAY_Z_INDEX),
-      whiteSpace: 'pre-wrap',
-      borderBottom: '2px solid #550000',
-      maxHeight: '40vh',
-      overflowY: 'auto',
-    });
-    const text = document.createElement('div');
-    text.id = OVERLAY_TEXT_ID;
+    overlay = element('div', 'fatal-error-overlay', 'fatal-error-card', '');
+    overlay.setAttribute('role', 'alert');
+    overlay.style.zIndex = String(FATAL_OVERLAY_Z_INDEX);
+    // Read, it can go (2026-12-04); the next error shows it again. The report stays saved.
+    const closeButton = overlayButton(CLOSE_ERROR_ID, '×', 'fatal-error-close');
+    closeButton.setAttribute('aria-label', 'Close');
+    closeButton.addEventListener('click', closeFatalError);
+    const reloadButton = overlayButton(RELOAD_ID, 'Reload', 'fatal-error-reload');
+    reloadButton.addEventListener('click', () => { void reloadAfterSaving(); });
     // A report of what led up to the error, redacted, saved as a file to send.
-    const exportButton = overlayButton(EXPORT_REPORT_ID, 'Export Report…');
+    const exportButton = overlayButton(EXPORT_REPORT_ID, 'Report…', 'fatal-error-secondary');
     exportButton.addEventListener('click', () => {
-      if (moduleState.shownError === null) throw new Error('Export Report… pressed with no error shown');
+      if (moduleState.shownError === null) throw new Error('Report… pressed with no error shown');
       void exportShownError(moduleState.shownError);
     });
+    const detailsToggle = overlayButton(DETAILS_TOGGLE_ID, DETAILS_FOLDED, 'fatal-error-details-toggle');
+    detailsToggle.setAttribute('aria-expanded', 'false');
+    detailsToggle.setAttribute('aria-controls', DETAILS_ID);
+    detailsToggle.addEventListener('click', toggleDetails);
+    const actions = element('div', '', 'fatal-error-actions', '');
+    actions.append(reloadButton, exportButton, detailsToggle);
+    const text = element('div', OVERLAY_TEXT_ID, 'fatal-error-text', '');
     // MetaList shows no browser menu on a right-click, so the text has its own Copy.
-    const copyButton = overlayButton(COPY_ERROR_ID, COPY_LABEL);
-    copyButton.style.marginLeft = '8px';
+    const copyButton = overlayButton(COPY_ERROR_ID, COPY_LABEL, 'fatal-error-secondary');
     copyButton.addEventListener('click', () => { void copyShownError(copyButton); });
-    // Read, it can go (2026-12-04); the next error shows it again. The report stays saved.
-    const closeButton = overlayButton(CLOSE_ERROR_ID, 'Close');
-    closeButton.style.marginLeft = '8px';
-    closeButton.addEventListener('click', closeFatalError);
-    overlay.append(text, exportButton, copyButton, closeButton);
+    const details = element('div', DETAILS_ID, 'fatal-error-details', '');
+    details.hidden = true;
+    details.append(text, copyButton);
+    overlay.append(
+      closeButton, element('div', '', 'fatal-error-title', TITLE), element('div', LINE_ID, 'fatal-error-line', RELOAD_LINE),
+      actions, details,
+    );
     document.body.appendChild(overlay);
-    // Messages float below the red error, never under it: one shown under it could not be read
+    // Messages float below the card, never under it: one shown under it could not be read
     // (the maintainer's dad, 2026-11-18: "MetaList can't reach its server" was half covered).
+    // Firefox reports a closed card's size once more, after Close set it to none: a card no
+    // longer on the page leaves it (2026-12-07, the error-card suite in Firefox).
     new ResizeObserver(() => {
-      document.documentElement.style.setProperty(OVERLAY_HEIGHT_PROPERTY, `${overlay.offsetHeight}px`);
+      if (!overlay.isConnected) return;
+      document.documentElement.style.setProperty(OVERLAY_HEIGHT_PROPERTY, `${overlay.offsetHeight + CARD_GAP_PX}px`);
     }).observe(overlay);
   }
   return overlay;
+}
+
+function overlayPart(id) {
+  const part = ensureOverlay().querySelector(`#${id}`);
+  if (!(part instanceof HTMLElement)) throw new Error(`The error card has no #${id}`);
+  return part;
+}
+
+function toggleDetails() {
+  const details = overlayPart(DETAILS_ID);
+  const toggle = overlayPart(DETAILS_TOGGLE_ID);
+  details.hidden = !details.hidden;
+  toggle.textContent = details.hidden ? DETAILS_FOLDED : DETAILS_OPEN;
+  toggle.setAttribute('aria-expanded', String(!details.hidden));
+}
+
+// Reload, after saving the note being edited (leaving-events.js, as when the page is left). The
+// save is loaded when pressed: the card stands alone, before the app it reports on has loaded.
+async function reloadAfterSaving() {
+  const waited = new Promise((resolve) => { window.setTimeout(resolve, SAVE_BEFORE_RELOAD_MS); });
+  const saved = settleResult(async () => {
+    const { saveEditedNoteBeforeLeaving } = await import('./mode-manager/events/leaving-events.js');
+    await saveEditedNoteBeforeLeaving();
+  });
+  await Promise.race([saved, waited]);
+  window.location.reload();
 }
 
 function closeFatalError() {
@@ -245,9 +289,7 @@ function closeFatalError() {
 }
 
 function overlayText() {
-  const text = ensureOverlay().querySelector(`#${OVERLAY_TEXT_ID}`);
-  if (!(text instanceof HTMLElement)) throw new Error('The fatal overlay has no text');
-  return text;
+  return overlayPart(OVERLAY_TEXT_ID);
 }
 
 function isShownError(error) {
@@ -268,13 +310,12 @@ export function showFatalError(message, details, className) {
   ].filter(Boolean);
   overlayText().textContent = lines.join('\n');
   // Only the first error waits for the answer: a check that fails itself reaches this
-  // overlay once, not again.
+  // overlay once, not again. An older server is the known cause: the card says so in plain words.
   if (!moduleState.hasExplainedFatal) {
     moduleState.hasExplainedFatal = true;
     void checkServerCodeIsStale().then((isStale) => {
       if (isStale) {
-        const shown = overlayText();
-        shown.textContent = `${STALE_SERVER_MESSAGE}\n${shown.textContent}`;
+        overlayPart(LINE_ID).textContent = UPDATED_LINE;
       }
     });
   }

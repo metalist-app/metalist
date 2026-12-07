@@ -10217,12 +10217,123 @@ html[data-theme="dark"] .note-embed-node .meta-markdown-task-toggle:hover {
 }
 
 
+/* Something went wrong (error-overlay.js; the maintainer, 2026-12-07, in place of the red bar):
+   the first card in the upper-right column the floating messages use, above them; they float
+   below it (--fatal-overlay-height). The technical text is folded under Details. */
+.fatal-error-card {
+    position: fixed;
+    top: var(--global-controls-top);
+    right: calc(var(--global-controls-right) + var(--floating-button-size) + 8px);
+    box-sizing: border-box;
+    width: min(420px, calc(100vw - var(--global-controls-right) - var(--floating-button-size) - 24px));
+    padding: 12px 40px 12px 14px;
+    border: 1px solid var(--modal-border);
+    border-left: 4px solid var(--error-color);
+    border-radius: 8px;
+    background: var(--modal-surface);
+    color: var(--modal-text);
+    box-shadow: var(--modal-shadow);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.fatal-error-title {
+    font-weight: 600;
+}
+
+.fatal-error-line {
+    margin-top: 2px;
+}
+
+.fatal-error-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.fatal-error-card button {
+    font: inherit;
+    font-size: 13px;
+    cursor: var(--skin-cursor-pointer, pointer);
+}
+
+.fatal-error-reload {
+    padding: 5px 14px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--primary-color);
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.fatal-error-secondary {
+    padding: 4px 12px;
+    border: 1px solid var(--modal-border);
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+}
+
+.fatal-error-details-toggle {
+    padding: 4px 2px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 0.75;
+}
+
+.fatal-error-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 18px;
+    line-height: 1;
+    opacity: 0.7;
+}
+
+.fatal-error-close:hover {
+    opacity: 1;
+    background: rgba(127, 127, 127, 0.15);
+}
+
+.fatal-error-details {
+    margin-top: 10px;
+}
+
+.fatal-error-details[hidden] {
+    display: none;
+}
+
+/* The technical text, as the red bar showed it: for a report or a developer. */
+.fatal-error-text {
+    max-height: 30vh;
+    overflow: auto;
+    margin-bottom: 8px;
+    padding: 8px;
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.12);
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 /* Floating messages (floating-messages.js): cards in the upper-right corner, just left of
    the floating buttons, each new one below the others. They float above the page and move
    nothing; they fade rather than slide, so a card stands where it will stay. */
 .floating-messages {
     position: fixed;
-    /* Below the red fatal error when it shows (error-overlay.js sets its height). */
+    /* Below the error card when it shows (error-overlay.js sets its height and the gap). */
     top: calc(var(--global-controls-top) + var(--fatal-overlay-height, 0px));
     right: calc(var(--global-controls-right) + var(--floating-button-size) + 8px);
     z-index: 20000; /* above tab overlays and dialogs */

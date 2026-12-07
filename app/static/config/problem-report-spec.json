@@ -568,6 +568,7 @@
     "proposalManager.exitEditing",
     "readOnlyVault.leaveEditing",
     "rootSortIndicator.clear",
+    "save before reloading",
     "save on leaving",
     "save on reconnecting",
     "scrollToBottom.list",
