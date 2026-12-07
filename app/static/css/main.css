@@ -4854,9 +4854,11 @@ html[data-theme="dark"] .ai-chat-header-actions #ai-chat-spend-toggle[aria-press
 
 /* While a note is edited its text is raw, so the editor gives each image its
    size directly (a display-only property, never saved), with the same rule as
-   .meta-size: a fraction of the size that fits. */
+   .meta-size: a fraction of the size that fits. A size above full stops at the
+   note's width, as outside edit mode (min(…, 1): the cap is scaled with the
+   image, so without it an image ran past its note while edited, 2026-12-06). */
 .note.editing .note-content img {
-    max-width: calc(100% * var(--editing-image-size, 1));
+    max-width: calc(100% * min(var(--editing-image-size, 1), 1));
     zoom: var(--editing-image-size, 1);
 }
 

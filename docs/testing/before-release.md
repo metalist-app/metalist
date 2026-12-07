@@ -415,3 +415,11 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 1. **Editing a note:** right-click its text; hover Add Style, then Insert.
 
    Expected: Add Style shows a paintbrush, and its styles have no icons, their names lined up at the left; Insert ▸ LaTeX shows a Σ.
+
+## Enlarged pictures while editing (2026-12-06)
+
+`docs/ui/content-formatting.md`, image sizes.
+
+1. **A picture almost as wide as the note:** point at it and press ⌘+ twice; click into the note; press ⌘+ again with the pointer on it; press Escape.
+
+   Expected: it stops at the note's width, and is the same width editing as outside edit mode at every step.
