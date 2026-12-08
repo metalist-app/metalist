@@ -14954,6 +14954,14 @@ html[data-theme="dark"] .note > .note-edited-in-window {
         overscroll-behavior-x: none;
     }
 
+    /* A swipe that starts in something scrolling sideways (a wide table) is its own: at its edge
+       it stops there. Without this, Chrome sometimes took the swipe on past the edge as Back and
+       left MetaList (GitHub's repeated phone runs, 2 in 10, 2026-12-08); the page's own setting
+       above does not reach a swipe that began in an element that scrolls. */
+    body * {
+        overscroll-behavior-x: contain;
+    }
+
     /* A sideways drag is MetaList's swipe between its screens, not the browser's: left to the
        browser, Chrome on Linux, Windows and ChromeOS takes it as Back and leaves MetaList. Said
        on the page and on each screen's own scroller (a scroller takes sideways drags back for

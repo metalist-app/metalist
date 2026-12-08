@@ -11,7 +11,7 @@
 // can't be found stops it, so a suite is never left out unnoticed.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, normalize, relative } from 'node:path';
+import { join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { FOCUSED_SUITES } from './browser-suite-names.mjs';
@@ -36,7 +36,8 @@ function read(path) {
 function importsOf(path) {
   const names = new Map();
   for (const match of read(path).matchAll(IMPORT_RE)) {
-    const target = normalize(join(dirname(path), match.groups.from));
+    // Repository paths with forward slashes on every system (Windows' own separator would not match).
+    const target = posix.normalize(posix.join(posix.dirname(path), match.groups.from));
     let listed = [match.groups.only];
     if (match.groups.listed !== undefined) listed = match.groups.listed.split(',');
     for (const entry of listed) {
@@ -135,7 +136,7 @@ export function suiteDependencies() {
 }
 
 export function suitesTouchedBy(changedPaths) {
-  const changed = new Set(changedPaths.map(path => normalize(path)));
+  const changed = new Set(changedPaths.map(path => posix.normalize(path)));
   return [...suiteDependencies()]
     .filter(([, files]) => [...files].some(file => changed.has(file)))
     .map(([suite]) => suite);
