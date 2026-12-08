@@ -141,6 +141,13 @@ async function clickNext(page) {
     const title = document.querySelector(selector);
     return title !== null && title.textContent.trim() !== before;
   }, {}, WIZARD_TITLE, before);
+  // The new screen slides in after its title is there: a click before the slide ends lands
+  // where its button was a moment ago (GitHub, Linux, 2026-12-08: Choose Folder… never ran).
+  await page.waitForFunction(wizard => {
+    const viewport = document.querySelector(`${wizard} .wizard-viewport`);
+    return document.querySelector(`${wizard} .wizard-screen.is-leaving`) === null
+      && viewport.getAnimations({subtree: true}).length === 0;
+  }, {}, WIZARD);
 }
 
 // The list shows the search `text`: it has run, nothing is loading, and its roots are on
