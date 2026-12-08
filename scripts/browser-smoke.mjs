@@ -4,6 +4,7 @@ import {checkAiSelectedNote} from './browser-ai-selected-note-regressions.mjs';
 import {checkAiResponseMenu} from './browser-ai-response-menu-regressions.mjs';
 /** A small real-browser smoke test. Every server run owns a fresh temporary namespace. */
 import {setFirstPasswordAndOpenLogin} from './browser-set-password.mjs';
+import {cpuSlowdownFor, slowEveryPage} from './browser-cpu-slowdown.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
@@ -251,6 +252,7 @@ try {
     executablePath:installedBrowserExecutable(browserName, process.env), timeout:BROWSER_LAUNCH_TIMEOUT_MS,
     extraPrefsFirefox:FIREFOX_CLASSIC_SCROLLBARS});
   const page = await browser.newPage();
+  await slowEveryPage(browser, page, cpuSlowdownFor(process.env, browserName, process.env.BROWSER_TEST_SUITE));
   await installRequestMonitor(page);
   page.on('console', message => browserDiagnostics.push(`${new Date().toISOString()} ${message.type()} ${message.text()}`));
   page.on('framenavigated', frame => {

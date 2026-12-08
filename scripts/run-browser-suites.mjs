@@ -10,6 +10,10 @@
 // browser-suites CI workflow). The suites are dealt out in turn, slowest first, so each
 // slice gets its share of the long ones.
 //
+// --suites a,b runs only those (the branch check's repeated runs of the suites a branch
+// touched, scripts/changed-browser-suites.mjs):
+//   node scripts/run-browser-suites.mjs --browser chrome --workers 2 --suites skin,phone
+//
 // Every output line is prefixed with the seconds since its run started, so slow steps show.
 // Exits non-zero when any run failed, after all runs have finished, and prints each failed
 // run's log path and last lines. The logs' folder is removed when every run passed and kept
@@ -54,7 +58,7 @@ const RUN_FOLDER_PREFIX = 'metalist-browser-suites-';
 const EXIT_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const SIGNAL_EXIT_BASE = 128;
 
-const {values: options} = parseArgs({options: {browser: {type: 'string'}, workers: {type: 'string'}, shard: {type: 'string'}}});
+const {values: options} = parseArgs({options: {browser: {type: 'string'}, workers: {type: 'string'}, shard: {type: 'string'}, suites: {type: 'string'}}});
 if (!BROWSERS.includes(options.browser)) throw new Error(`--browser must be one of ${BROWSERS.join(', ')}`);
 if (options.workers === undefined || !/^[1-9][0-9]*$/.test(options.workers)) {
   throw new Error('--workers must be a positive whole number (6 suits an 8-core machine)');
@@ -148,13 +152,20 @@ async function runAll(suites, workers, running) {
   return finished;
 }
 
-const allSuites = [CORE, ...FOCUSED_SUITES];
+const knownSuites = [CORE, ...FOCUSED_SUITES];
+// All of them, or the ones --suites names (each must be one of them).
+let allSuites = knownSuites;
+if (options.suites !== undefined) {
+  allSuites = options.suites.split(',').filter(suite => suite !== '');
+  const unknown = allSuites.filter(suite => !knownSuites.includes(suite));
+  if (allSuites.length === 0 || unknown.length > 0) throw new Error(`--suites names no suite or an unknown one: ${options.suites}`);
+}
 for (const suite of [...SLOWEST_FIRST, ...RUN_ALONE]) {
-  if (!allSuites.includes(suite)) throw new Error(`SLOWEST_FIRST or RUN_ALONE names an unknown suite: ${suite}`);
+  if (!knownSuites.includes(suite)) throw new Error(`SLOWEST_FIRST or RUN_ALONE names an unknown suite: ${suite}`);
 }
 // Dealt out in turn from the slowest, so every slice gets its share of the long runs.
 const inShard = (_suite, position) => position % shard.count === shard.index - 1;
-const ordered = [...SLOWEST_FIRST, ...allSuites.filter(suite => !SLOWEST_FIRST.includes(suite))];
+const ordered = [...SLOWEST_FIRST.filter(suite => allSuites.includes(suite)), ...allSuites.filter(suite => !SLOWEST_FIRST.includes(suite))];
 const shardSuites = ordered.filter(inShard);
 const parallelSuites = shardSuites.filter(suite => !RUN_ALONE.includes(suite));
 const aloneSuites = shardSuites.filter(suite => RUN_ALONE.includes(suite));

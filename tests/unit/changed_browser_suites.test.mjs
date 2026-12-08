@@ -1,0 +1,34 @@
+// Which suites a change touches (scripts/changed-browser-suites.mjs): the branch check runs those
+// five times in each browser before a merge (AGENTS.md, decided 2026-12-08).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { suiteDependencies, suitesTouchedBy } from '../../scripts/changed-browser-suites.mjs';
+import { FOCUSED_SUITES } from '../../scripts/browser-suite-names.mjs';
+
+const EVERY_SUITE = ['core', ...FOCUSED_SUITES];
+
+test('every suite, core included, is found in browser-smoke.mjs', () => {
+  assert.deepEqual([...suiteDependencies().keys()].sort(), [...EVERY_SUITE].sort());
+});
+
+test("a suite's own file touches that suite alone", () => {
+  assert.deepEqual(suitesTouchedBy(['scripts/browser-skin-regressions.mjs']), ['skin']);
+  assert.deepEqual(suitesTouchedBy(['scripts/browser-shared-ai-chat-regressions.mjs']), ['shared-ai-chat']);
+});
+
+test('a helper touches the suites that import it, directly or not', () => {
+  const touched = suitesTouchedBy(['scripts/browser-select-field.mjs']);
+  assert.ok(touched.includes('live-changes') && touched.includes('find-in-list'), touched.join(','));
+  assert.ok(!touched.includes('skin'), 'skin does not use it');
+});
+
+test('what every run goes through touches every suite', () => {
+  for (const shared of ['scripts/browser-smoke.mjs', 'scripts/browser-app-idle.mjs', 'scripts/browser-waits.mjs', 'scripts/run-browser-suites.mjs']) {
+    assert.deepEqual(suitesTouchedBy([shared]).sort(), [...EVERY_SUITE].sort(), shared);
+  }
+});
+
+test("the app's own code touches no suite: every merge runs each suite once anyway", () => {
+  assert.deepEqual(suitesTouchedBy(['app/static/js/main.js', 'app/main.py']), []);
+});
