@@ -2,6 +2,42 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.36.0
+
+- **One MetaList to another through the HTML export.** An HTML export now carries its notes, tags, tag rules and files inside the page. Drop it on MetaList, or choose it under Import… › Exported file, and the notes come back with their nesting, tags and files, folded as they were. Tags can come in as they are or with a prefix or suffix you choose. Importing the same export again leaves unchanged notes alone, and can replace the ones that changed, keeping any you edited here unless you tick them.
+- **Markdown export.** Export… writes standard Markdown, with a walkthrough of every choice: one file or one per root note, tags, hidden dates and tags, embeds, children and password notes. The tag rules about its tags go with it.
+- **The HTML export is one file**, its pictures and files inside it. A link to a note in the page goes to it, and the export can include tags and the notes its notes reference.
+- **Logseq import.** A Logseq graph has its own screen in Import…: pages, blocks and their nesting, properties, journals and assets come in, and `TODO` and `DONE` become `@todo` and `@done`.
+- An Obsidian import tags each note with the `#tags` written in its text.
+- A folder of `.txt` files is asked how to split and write them.
+- A second bookmarks import skips the bookmarks already there, and says so.
+- A link dragged from a browser becomes a note.
+- **Convert to Note.** A Markdown or text file's card (its right-click menu, or its viewer) becomes the file's text in the note; a Markdown file alone in its note makes it a Markdown note. Rename File works anywhere on the card.
+- A file added again is the file already stored, under its first name.
+- **Replace Text (Global)** replaces a word in every note, counting first.
+- **`@secret`**, a built-in tag, blurs a note until its eye shows it.
+- **Suggest Tags with AI** asks which tags to suggest: existing ones, new ones or both. Tag suggestions as you type are about four times faster in a large vault, and one word of a tag's name in the note, or a number, offers the tag.
+- The AI reads the whole view, never part of it; a note's file text goes with it when you ask, with a warning before a large send; the chat says how much text it has sent and received. Its header shows Clear, settings and close, and with no AI set up it offers Set Up AI…. Summarize Now is gone: a long chat is summarized when you send.
+- **Your typing survives a lost connection or a restart.** The note being edited is kept and saved once MetaList is back; a change sent again after its answer was lost applies once; a save from an older copy of the note is refused rather than overwriting a newer one. "Saving…" shows only when a save is slow, and one editing pass is one undo step. Hiding the page saves the note being edited, and closing it with unsaved typing asks first.
+- **On a phone:** tap a note to edit it, with ☰ on the note for its commands (grouped as the desktop menu, with icons, Undo, Redo, Indent and Outdent); ＋ adds a note; a four-button bar with the folders and the AI; the search bar stays at the top; the bar rides on top of the keyboard; Safari no longer zooms into fields; a pinch zooms.
+- **A phone trusts MetaList once:** MetaList's own root signs each shared vault's certificate, and the startup lists a shared vault at the computer's `.local` name.
+- Dates follow your device's time zone.
+- **Running MetaList on a server** (`METALIST_DEPLOYMENT=self-hosted`): a vault without a password serves only the form that creates it, which asks for the one-time setup code printed at the start; an import reads only what your browser sends; a vault's idle timeout starts at 24 hours.
+- MetaList says when this install can't use post-quantum key exchange (at the start, in Version Info and in AI Agent Settings), and how to fix it.
+- **"Something went wrong."** An unexpected error shows a short message instead of the red bar, and a card about input MetaList can't take has a × to close it. No error shows after a server restart, when the page is signed out, or after Safari's Share button.
+- An open page loads MetaList's new code when it is shown again, or after the server restarts.
+- The busy pointer shows wherever MetaList holds the window.
+- The grey tags in list rows are gone.
+- Pasting under a search that would leave the note out keeps it in the search.
+- Menu items that show or hide something say which; Add Style shows a paintbrush and Insert LaTeX a sigma; a new vault's drag cues are the direction cursor alone.
+- A picture enlarged past the note stops at the note's width while editing too.
+- Linux on arm64 is a supported platform.
+- Fixed: a drawing over 1 MiB was written unencrypted to the temporary folder while it was saved.
+- Fixed: a failed install blocked later updates.
+- Fixed: on Windows, a vault's server didn't start again after a restore.
+- Fixed: a long computer name failed MetaList's first start.
+- Fixed: text dictated while the edited note was moved was reverted; selecting from beside a line's first letter failed in an edited child note; a comment pasted inside a scope lost the scope; the list's arrows didn't scroll after leaving edit mode during a slow save.
+
 ## Changes in 0.35.0
 
 - **Notes are edited inside a floating window.** Click a note's text in a floating window to edit it there, with the whole editor: the tag bar, `[[` links, formatting, suggestions and the keys for adding, moving and indenting notes. `Escape` leaves the note; a second `Escape` closes the window. The list behind shows a pencil on the note being edited.

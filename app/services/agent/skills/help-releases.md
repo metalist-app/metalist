@@ -5,6 +5,42 @@ What changed in each MetaList version, newest first, from its changelog
 Compare with installed_version from the help lookup to tell the user whether
 they already have a release. Version info offers updates (see the data topic).
 
+## 0.36.0
+
+- **One MetaList to another through the HTML export.** An HTML export now carries its notes, tags, tag rules and files inside the page. Drop it on MetaList, or choose it under Import… › Exported file, and the notes come back with their nesting, tags and files, folded as they were. Tags can come in as they are or with a prefix or suffix you choose. Importing the same export again leaves unchanged notes alone, and can replace the ones that changed, keeping any you edited here unless you tick them.
+- **Markdown export.** Export… writes standard Markdown, with a walkthrough of every choice: one file or one per root note, tags, hidden dates and tags, embeds, children and password notes. The tag rules about its tags go with it.
+- **The HTML export is one file**, its pictures and files inside it. A link to a note in the page goes to it, and the export can include tags and the notes its notes reference.
+- **Logseq import.** A Logseq graph has its own screen in Import…: pages, blocks and their nesting, properties, journals and assets come in, and `TODO` and `DONE` become `@todo` and `@done`.
+- An Obsidian import tags each note with the `#tags` written in its text.
+- A folder of `.txt` files is asked how to split and write them.
+- A second bookmarks import skips the bookmarks already there, and says so.
+- A link dragged from a browser becomes a note.
+- **Convert to Note.** A Markdown or text file's card (its right-click menu, or its viewer) becomes the file's text in the note; a Markdown file alone in its note makes it a Markdown note. Rename File works anywhere on the card.
+- A file added again is the file already stored, under its first name.
+- **Replace Text (Global)** replaces a word in every note, counting first.
+- **`@secret`**, a built-in tag, blurs a note until its eye shows it.
+- **Suggest Tags with AI** asks which tags to suggest: existing ones, new ones or both. Tag suggestions as you type are about four times faster in a large vault, and one word of a tag's name in the note, or a number, offers the tag.
+- The AI reads the whole view, never part of it; a note's file text goes with it when you ask, with a warning before a large send; the chat says how much text it has sent and received. Its header shows Clear, settings and close, and with no AI set up it offers Set Up AI…. Summarize Now is gone: a long chat is summarized when you send.
+- **Your typing survives a lost connection or a restart.** The note being edited is kept and saved once MetaList is back; a change sent again after its answer was lost applies once; a save from an older copy of the note is refused rather than overwriting a newer one. "Saving…" shows only when a save is slow, and one editing pass is one undo step. Hiding the page saves the note being edited, and closing it with unsaved typing asks first.
+- **On a phone:** tap a note to edit it, with ☰ on the note for its commands (grouped as the desktop menu, with icons, Undo, Redo, Indent and Outdent); ＋ adds a note; a four-button bar with the folders and the AI; the search bar stays at the top; the bar rides on top of the keyboard; Safari no longer zooms into fields; a pinch zooms.
+- **A phone trusts MetaList once:** MetaList's own root signs each shared vault's certificate, and the startup lists a shared vault at the computer's `.local` name.
+- Dates follow your device's time zone.
+- **Running MetaList on a server** (`METALIST_DEPLOYMENT=self-hosted`): a vault without a password serves only the form that creates it, which asks for the one-time setup code printed at the start; an import reads only what your browser sends; a vault's idle timeout starts at 24 hours.
+- MetaList says when this install can't use post-quantum key exchange (at the start, in Version Info and in AI Agent Settings), and how to fix it.
+- **"Something went wrong."** An unexpected error shows a short message instead of the red bar, and a card about input MetaList can't take has a × to close it. No error shows after a server restart, when the page is signed out, or after Safari's Share button.
+- An open page loads MetaList's new code when it is shown again, or after the server restarts.
+- The busy pointer shows wherever MetaList holds the window.
+- The grey tags in list rows are gone.
+- Pasting under a search that would leave the note out keeps it in the search.
+- Menu items that show or hide something say which; Add Style shows a paintbrush and Insert LaTeX a sigma; a new vault's drag cues are the direction cursor alone.
+- A picture enlarged past the note stops at the note's width while editing too.
+- Linux on arm64 is a supported platform.
+- Fixed: a drawing over 1 MiB was written unencrypted to the temporary folder while it was saved.
+- Fixed: a failed install blocked later updates.
+- Fixed: on Windows, a vault's server didn't start again after a restore.
+- Fixed: a long computer name failed MetaList's first start.
+- Fixed: text dictated while the edited note was moved was reverted; selecting from beside a line's first letter failed in an edited child note; a comment pasted inside a scope lost the scope; the list's arrows didn't scroll after leaving edit mode during a slow save.
+
 ## 0.35.0
 
 - **Notes are edited inside a floating window.** Click a note's text in a floating window to edit it there, with the whole editor: the tag bar, `[[` links, formatting, suggestions and the keys for adding, moving and indenting notes. `Escape` leaves the note; a second `Escape` closes the window. The list behind shows a pencil on the note being edited.
@@ -183,37 +219,5 @@ they already have a release. Version info offers updates (see the data topic).
 - A collapsed embed of a note that only holds a link to another note now shows that note's first line in its own formatting, instead of a blank line and plain text. A link on a source's first line no longer breaks the embed.
 - A note that holds only a reference stays an embed even with an invisible character beside the reference (left by ⌘B with nothing selected, or pasted).
 - In a password-protected vault, PDFs and images attached before the last unlock are recognized again, for Notes with files, picture resizing and the image tag.
-
-## 0.24.0
-
-- **Super tags.** A tag can carry values: `jogging:miles=3:duration=30`, `drug:dosage=10mg`, `run:start=10:30pm`. Search by them with `jogging:miles>2`, `jogging:miles?` (notes missing it), `date>=2024-01`, or `jogging:miles=MAX` / `=MIN` for the largest or smallest among the notes found. Values compare as numbers (a unit is a label: `dosage>5mg` compares only mg, `dosage>5` every unit), dates, times (`10:30pm` = `22:30`) or text. A search reads values through tag rules too: with `jogging => exercise`, `exercise:miles>2` finds your runs. The tag bar and the search box suggest the property names and units you already use, and `MAX`/`MIN` after `=`. A plain `jogging` search still finds `jogging:miles=3`; children inherit the tag, never its values.
-- Tag rules can test values: `jogging:miles>10 => long-run`, `task:due? => needs-date`. The tag a rule gives passes to the note's children; Edit Tag Relationships shows such a rule in the left column of the tag it gives, suggests names and units while you type one, and warns about a property no note has (a typo). Saving one re-tags only the notes it can concern.
-- The AI can propose super tags with values a note states (`jogging:miles=3` for "ran 3 miles"), reusing your property names and units; accepting one adds its values to the note's tag.
-- **Date range** (right-click menu, search box menu and command palette): show only notes created, or last updated, today, in the last 7 or 30 days, this year, or in a custom range. A chip in the search box names it; its `×`, a new search or leaving the tab ends it.
-- File names are searchable: a quoted search (`"congratulation"`) and find (Cmd/Ctrl+F) match the names of files a note holds, and the AI sees them.
-- ⌘+ / ⌘− with the pointer on a picture or diagram makes it bigger or smaller, viewing or editing.
-- Right-clicking the search box past what you typed offers View, Sort by and Date range.
-
-## 0.23.0
-
-- **Reference views.** Following a reference (a link, an embed's reference icon, Go to Source Note) or an AI answer's references slides the list to the left, and a gray chip takes the search box's place: **Source note** (its first line is the tooltip), **Reference** or **All references**. `←` or Escape goes back one level, `×` straight back to your search, each to the exact place you left; the list slides back to the right. With Reduce Motion it is a quick fade. The magnifier beside the chip starts a new search. Reference tabs keep their label and chip after a reload and in every window: no tab is named by a note ID any more.
-- One reference icon, a page with an arrow coming into it, on embeds, links, the chip, the tab list and the right-click menu's **Go to Source Note**; All references has two pages. A collapsed embed shows its source's first line in its own formatting (a green heading stays a green heading), and embeds are a shade darker grey, deeper again for an embed inside an embed.
-- Sort orders and Untagged show as chips inside the search box (`Created`, `Updated`, `A–Z`, `Size`, `Untagged`; the full name is the tooltip). New **Reverse Order** in Sort by works with any order: Z to A, oldest or smallest first, or your own order bottom to top. Typing a new search or leaving a tab ends its sort; a new tab starts unsorted; a reference view and back keeps it.
-- Right-clicking the list offers **Paste Note as Reference at Top** (⌘R) beside Paste Note at Top.
-- Backlinks (`↖`) are hidden for now, until they have a sign of their own.
-- Coming back to a tab, or from a reference view, lands exactly where you were; a note just below the top could put you up to 80px further down.
-- **Find in the list** (Cmd/Ctrl+F) finds text far below the loaded notes and inside folded ones; a folded match opens just for the find.
-- Namespaces are called **vaults** on screen; `--vault` works like `--namespace`.
-- Edit tag relationships: suggestions list tags linked to the focus tag first, a condition shows one part per line, and with no focus tag the `+` buttons are dimmed instead of stopping MetaList.
-- A file link downloads only from its badge and name; a click beside it edits the note.
-- Make Bigger, Make Smaller and Reset Size keep the caret on its side of the image.
-- Logging out while a log entry was being written could close the log under it; the logout now waits.
-
-## 0.22.0
-
-- Tag suggestions only narrow as you type, however many letters: `q`, `qu`, `que` keep their order, and a tag that already applies (a parent's, or implied by a rule) stays right after the tags with evidence instead of dropping to the bottom. Each letter after the first answers in a few milliseconds. Measured on a 107,000-note namespace, the wanted tag is in the top five more often after two and three letters (90% and 96%, up from 88% and 93%).
-- With nothing typed, the tag bar and Suggest Tags with AI no longer offer another spelling of a tag the note has: no `eggs` beside `egg`, no `easter-eggs` beside `easter-egg`. Typing still offers every spelling that matches.
-- Synonyms of the tags in the bar are never suggested (no `avocados` once `avocado` is there), and a tag a parent already has is not suggested until you type it, whatever else goes with it.
-- The Tag Suggestions setting "Allow suggesting tags that already apply" is removed; a saved choice is dropped.
 
 Older versions are in the releases-2 help topic.
