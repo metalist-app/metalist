@@ -629,6 +629,15 @@ Core product behavior must receive the same regression coverage on every support
 - Every required OS/Python leg must pass for the exact candidate commit. A passing result on another OS, Python version, earlier commit, or narrower smoke path cannot stand in for a missing or failed leg.
 - When changing CI, compare the tests and gates executed by each matrix leg. Any asymmetry must be intentional, documented, and limited to genuinely platform-specific additions.
 
+## CRITICAL: Browser Tests Wait for a Fact, Never for a Time
+
+Decided 2026-12-08, after one release took a day of red GitHub runs: each run failed a different check that had read the page a moment too early on GitHub's slower machines (a fixed 120 ms pause, a click while the wizard was still sliding, a read right after an answer was sent). The method was written only in `docs/testing/harness.md`, and nothing enforced it.
+
+- **After any action, a browser test waits for what it checks to be true:** `waitForAppFinished(page)`, an element or text appearing, an animation having ended, a request having arrived, or `pollUntil` (`scripts/browser-waits.mjs`) asking for a condition until a deadline. Never `setTimeout`, a `pause(ms)` or any fixed wait in its place.
+- **A fixed time only where the time is the point:** holding a key or a press, timing a gesture, or showing that nothing happens within a stated time. Written as `holdFor(ms, why)`, saying why.
+- **Enforced:** ShockHarness's SLEEP001 is an error for the browser suites (`.shockharness.toml`), so a new fixed wait fails the check where it is written. Never suppress it to get a test through; use `pollUntil` or `holdFor`.
+- **A check that fails on GitHub but not here is a test reading too early until shown otherwise:** find the fact it should have waited for, and make the test wait for it. If what it reveals is a real bug, reproduce the slow machine's order of events in the test (a frame passing where a person would pause, the note drawn again while a menu is open) so it fails every time before the fix, as for the phone and Remove Formatting bugs of 2026-12-08.
+
 ## CRITICAL: LLM Regression Tests Must Exercise Current Production Prompts
 
 The purpose of LLM regression tests is to detect behavior regressions when prompts change. Every regression run must build requests through current production prompt and context builders, using current system instructions, skills, catalogs, context formatting, and response schemas. Changes to any of these must automatically reach all applicable existing regression cases.
