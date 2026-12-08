@@ -238,6 +238,9 @@ export async function checkAdditionalStateTransitions(page) {
       const heldWhileAsked = held();
       card.querySelector('button[data-answer="yes"]').click();
       await submitted;
+      // The app is given back when the command ends, a moment after the answer is sent (GitHub,
+      // Firefox, 2026-12-08: read at once, it was still held).
+      while (CommandGate.isBusy() && performance.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
       const heldAfter = {...held(), cardInert: false};
       const result = {shownLabel, shownItems, itemFont, buttonSizing, buttons, answers, heldWhileAsked, heldAfter,
         cardRemains: document.querySelector('#ai-chat-panel .ai-chat-confirmation') !== null,
