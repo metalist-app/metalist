@@ -558,6 +558,9 @@ async function barOnKeyboardCase(page) {
   const scrolledBeforeNewLine = await page.evaluate(() => window.scrollY);
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
+  // A person pauses after Enter: the empty new line is drawn, and kept above the bar, before the
+  // next letter (on a slow machine it was, and it went one line too far: GitHub, 2026-12-08).
+  await settle(page);
   await page.keyboard.type('x');
   await settle(page);
   if (await page.evaluate(() => window.scrollY) !== scrolledBeforeNewLine) {

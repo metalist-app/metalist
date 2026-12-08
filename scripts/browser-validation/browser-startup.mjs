@@ -109,6 +109,9 @@ async function checkPage(context, origin, coldRun) {
   await page.setCacheEnabled(false);
   try {
     for (let reload = 0; reload < reloads; reload += 1) {
+      // A line per step, so a run that hangs where no timeout applies says where (macOS Chrome,
+      // GitHub, 2026-12-08: four minutes with no request and no output).
+      console.log(`${browserName} cold run ${coldRun + 1}, ${origin}: load ${reload + 1} of ${reloads}`);
       scripts.clear();
       errors.length = 0;
       navigationInProgress = true;
@@ -132,6 +135,7 @@ async function checkPage(context, origin, coldRun) {
     await page.screenshot({path: join(outputDirectory, `failure-${new URL(origin).port}-${coldRun}.png`)});
     throw error;
   } finally {
+    console.log(`${browserName} cold run ${coldRun + 1}, ${origin}: closing the page`);
     await page.close();
   }
 }
@@ -560,6 +564,7 @@ try {
       const outcomes = await Promise.allSettled(origins.map(origin => checkPage(context, origin, coldRun)));
       for (const outcome of outcomes) if (outcome.status === 'rejected') throw outcome.reason;
     } finally {
+      console.log(`${browserName} cold run ${coldRun + 1}: closing its browser context`);
       await context.close();
     }
   }

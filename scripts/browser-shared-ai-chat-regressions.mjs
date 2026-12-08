@@ -112,12 +112,23 @@ async function untilTextSentIs(page, isShown) {
   }
 }
 
+// The line shows with the question's count and gains the answer's when it arrives (the other tab
+// may draw the first before the second: GitHub, Chrome, 2026-12-08), so wait for both.
+async function untilTextSentMatches(page, written, name) {
+  const deadline = Date.now() + ANSWERED_WITHIN_MS;
+  let line = await textSent(page);
+  while (!(line.isShown && written.test(line.text)) && Date.now() < deadline) {
+    await pause(BACKGROUND_POLL_MS);
+    line = await textSent(page);
+  }
+  assert.match(line.text, written, `text sent: ${name} says how much was sent and received`);
+  return line;
+}
+
 async function textSentCase(here, there) {
   const written = /^This chat: [1-9]\d* KB of text sent, [1-9]\d* KB received · See what you've spent$/;
   for (const [name, page] of [['the tab that asked', there], ['the other tab', here]]) {
-    await untilTextSentIs(page, true);
-    const line = await textSent(page);
-    assert.match(line.text, written, `text sent: ${name} says how much was sent and received`);
+    const line = await untilTextSentMatches(page, written, name);
     assert.equal(line.spentUrl, 'https://platform.openai.com/usage', `text sent: ${name} links to the provider's usage page`);
   }
   assert.equal((await textSent(here)).text, (await textSent(there)).text, 'text sent: both tabs show the one conversation\'s count');

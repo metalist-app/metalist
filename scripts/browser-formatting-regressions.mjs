@@ -102,7 +102,13 @@ export async function checkPastedHeadingFormatting(page) {
   assert.equal(await page.$eval(`[data-note-id="${noteId}"] h1`, heading => heading.querySelectorAll('div,p,br').length), 0, 'Partial removal must not split the title into new lines');
   // The heading's markup, without the attributes drawing gives links (a status check may redraw
   // the saved note meanwhile, which opens its links in a new tab: Firefox, Linux, 2026-11-15).
-  const headingMarkup = () => page.$eval(`[data-note-id="${noteId}"] h1`, heading => {
+  // When the heading is gone, say what the note holds instead (Firefox, GitHub, 2026-12-08: no h1
+  // after the second removal, not seen here in three runs).
+  const headingMarkup = () => page.$eval(`[data-note-id="${noteId}"]`, note => {
+    const heading = note.querySelector('h1');
+    if (heading === null) {
+      throw new Error(`the note has no h1 (editing: ${note.classList.contains('editing')}; selection: ${JSON.stringify(String(window.getSelection()))}): ${note.querySelector(':scope > .note-content').innerHTML.slice(0, 600)}`);
+    }
     const copy = heading.cloneNode(true);
     for (const link of copy.querySelectorAll('a')) {
       link.removeAttribute('target');

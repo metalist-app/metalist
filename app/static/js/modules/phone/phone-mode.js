@@ -585,7 +585,32 @@ function caretBottom() {
     range.collapse(false);
     const lines = range.getClientRects();
     if (lines.length > 0) return lines[lines.length - 1].bottom;
-    return focused.getBoundingClientRect().bottom;
+    return emptyLineBottom(focused, selection);
+}
+
+// An empty line (just made by Enter) has no text to measure: its own element has the box. The
+// whole field's bottom adds the padding below the last line, and kept the new line that much too
+// far above the bar (found 2026-12-08 by GitHub's phone suite).
+function emptyLineBottom(focused, selection) {
+    const node = selection.focusNode;
+    let line = node instanceof Element ? node : node.parentElement;
+    if (line === focused) {
+        const children = focused.childNodes;
+        let child = null;
+        if (selection.focusOffset < children.length) child = children[selection.focusOffset];
+        else if (selection.focusOffset > 0) child = children[selection.focusOffset - 1];
+        line = child instanceof Element ? child : null;
+    }
+    if (line === null || line === focused || !focused.contains(line)) return focused.getBoundingClientRect().bottom;
+    // Measured as a line of text is (above), so the letter typed next lands where the line was.
+    const lineBreak = line.tagName === 'BR' ? line : line.querySelector('br');
+    if (lineBreak !== null) {
+        const range = document.createRange();
+        range.selectNode(lineBreak);
+        const rects = range.getClientRects();
+        if (rects.length > 0 && rects[rects.length - 1].height > 0) return rects[rects.length - 1].bottom;
+    }
+    return line.getBoundingClientRect().bottom;
 }
 
 function keepCaretAboveBar() {
