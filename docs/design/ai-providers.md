@@ -132,6 +132,9 @@ tool-permission rules apply identically whichever provider asked.
 ## 7. No local models
 
 Ollama stays removed. A hosted vault process can't reach a model on the user's computer.
+A narrow later option (an OpenAI-format model server on localhost, `personal` deployments
+only, marked untested) was discussed 2026-12-07 and filed for after launch:
+`docs/future-plans/local-models.md`.
 
 ## Invariants
 

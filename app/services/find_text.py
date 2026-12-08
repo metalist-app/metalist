@@ -140,18 +140,15 @@ def _read(html: str) -> _VisibleTextReader:
     return reader
 
 
-def read_comment_text(comment: str) -> str:
-    """A tag-bar comment's text as its element reads: whitespace runs are one space."""
-    if not isinstance(comment, str):
-        raise TypeError(f"comment must be a string, got {type(comment)}")
-    reader = _VisibleTextReader()
-    reader.handle_data(comment)
-    return "".join(reader.parts)
-
-
-def _lowercase_in_place(text: str) -> str:
+def lowercase_in_place(text: str) -> str:
     """Lowercase, one character for one, so a position in the result is the same
     position in the text (a letter whose lowercase is longer, such as İ, stays)."""
+    # Nearly always every letter's lowercase is one letter: the whole text at once, in C. A
+    # lowercase is never shorter, so the same length means every position kept (Replace Text
+    # spent 85% of a count in the loop below, 2026-12-07).
+    at_once = text.lower()
+    if len(at_once) == len(text):
+        return at_once
     lowered: list[str] = []
     for character in text:
         lower = character.lower()
@@ -162,7 +159,8 @@ def _lowercase_in_place(text: str) -> str:
     return "".join(lowered)
 
 
-def _is_word_edge(text: str, index: int, is_required: bool) -> bool:
+def is_word_edge(text: str, index: int, is_required: bool) -> bool:
+    """Whether text has a word edge at index, where one is required: no letter or digit there."""
     if not is_required:
         return True
     if index < 0 or index >= len(text):
@@ -175,17 +173,17 @@ def count_occurrences(text: str, find_text: str) -> int:
     overlapping; a space at its edge limits it to a word edge on that side."""
     if not isinstance(text, str) or not isinstance(find_text, str):
         raise TypeError("count_occurrences requires strings")
-    core = _lowercase_in_place(find_text.strip())
+    core = lowercase_in_place(find_text.strip())
     if core == "":
         raise ValueError("The text to find must not be blank")
     word_starts = find_text.startswith(" ")
     word_ends = find_text.endswith(" ")
-    lowered = _lowercase_in_place(text)
+    lowered = lowercase_in_place(text)
     count = 0
     start = lowered.find(core)
     while start != -1:
         end = start + len(core)
-        if _is_word_edge(lowered, start - 1, word_starts) and _is_word_edge(lowered, end, word_ends):
+        if is_word_edge(lowered, start - 1, word_starts) and is_word_edge(lowered, end, word_ends):
             count += 1
         start = lowered.find(core, start + 1)
     return count

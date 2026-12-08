@@ -17,7 +17,9 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 //  10. marks follow the search, and go when it is cleared
 //  11. nothing moves: marks change no position and no scroll
 //  12. full screen and floating windows are not marked
-//  13. (colour: CSS)          14. tag-bar comments are marked
+//  13. (colour: CSS)
+//  14. a tag-bar comment holding the phrase is not marked: it shows only while its note is
+//      edited (the tag column in the list was removed 2026-12-05)
 // And a note left out of the search, beside a match, is a grey bar showing nothing of what
 // it holds: no link icon, checkbox, picture or embed (2026-10-31: those showed through).
 
@@ -59,7 +61,7 @@ async function search(page, text) {
   await idle(page);
 }
 
-// Every mark: its note, its text, and whether it lies in the list or in a tag-bar comment.
+// Every mark: its note, its text, and whether it lies in the list.
 function marks(page) {
   return page.evaluate(name => {
     if (!CSS.highlights.has(name)) return [];
@@ -70,13 +72,12 @@ function marks(page) {
         note: element.closest('.note').dataset.noteId,
         text: range.toString(),
         inList: container.contains(range.startContainer) && container.contains(range.endContainer),
-        inComment: element.closest('.note-tag--comment') !== null,
       };
     }).sort((a, b) => `${a.note}${a.text}`.localeCompare(`${b.note}${b.text}`));
   }, HIGHLIGHT_NAME);
 }
 
-const mark = (note, text) => ({note, text, inList: true, inComment: false});
+const mark = (note, text) => ({note, text, inList: true});
 const sorted = list => [...list].sort((a, b) => `${a.note}${a.text}`.localeCompare(`${b.note}${b.text}`));
 
 async function seed(page) {
@@ -118,13 +119,12 @@ async function checkPhraseCases(page, ids) {
     mark(ids.formatted, 'zebra'),
     mark(ids.lines, 'zebra'),
     mark(ids.collapsed, 'zebra'),
-    {note: ids.comment, text: 'zebra', inList: true, inComment: true},
-  ]), '1, 8, 14: every occurrence in any case and inside words; the collapsed note in its first line; the comment');
+  ]), '1, 8, 14: every occurrence in any case and inside words; the collapsed note in its first line; not the comment');
 
   await search(page, `${FIXTURE_TAG} "zebra "`);
   assert.deepEqual(await marks(page), sorted([
     mark(ids.cases, 'Zebra'), mark(ids.edges, 'zebra'), mark(ids.formatted, 'zebra'), mark(ids.lines, 'zebra'),
-    mark(ids.collapsed, 'zebra'), {note: ids.comment, text: 'zebra', inList: true, inComment: true},
+    mark(ids.collapsed, 'zebra'),
   ]), '2: only where the word ends');
 
   await search(page, `${FIXTURE_TAG} "zebra crossing"`);

@@ -54,18 +54,17 @@ class AiChatLive:
     def _is_waiting_locked(self, ticket: str) -> bool:
         return any(waiting.id == ticket for waiting in self._waiting)
 
-    async def wait_for_turn(self, *, ticket: str, is_answer_written: object) -> AsyncIterator[bool]:
+    async def wait_for_turn(self, *, ticket: str) -> AsyncIterator[bool]:
         """Yields True once while this question waits behind another (so the view can say so),
         then returns when its turn has come; returns without its turn when it was dropped (Clear
         Chat). The caller asks took_turn(ticket) to tell which."""
-        assert callable(is_answer_written), "the caller says whether an answer is being written"
         has_said_waiting = False
         while True:
             with self._lock:
                 if not self._is_waiting_locked(ticket):
                     return
                 is_first = self._waiting[0].id == ticket
-                if is_first and self._answering is None and not is_answer_written():
+                if is_first and self._answering is None:
                     return
             if not has_said_waiting:
                 has_said_waiting = True

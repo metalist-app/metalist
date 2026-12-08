@@ -23,6 +23,7 @@ import {
 } from './login-namespace-picker.js';
 import { formatElapsedDuration } from './elapsed-time.js';
 import { MS_PER_SECOND } from './time-units.js';
+import { personActivity } from './person-activity.js';
 import { escapeHtml } from './html-escape.js';
 import { beginStartupTiming, enterStartupStage, finishStartupTiming } from './startup-timing.js';
 import { setLoginOverPage, setPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
@@ -106,6 +107,7 @@ export const Auth = {
             initializeSessionIdentity();
         }
         clearLegacyAuthStorage();
+        personActivity.watch(window);
         this.setupEventListeners();
         return await this.checkAuthStatus();
     },

@@ -167,14 +167,14 @@
     "presentation": "dialog"
   },
   {
-    "id": "pref.show_note_tags",
-    "label": "Show Tags in List",
+    "id": "pref.show_search_results_count",
+    "label": "Hide Search Result Count",
     "selector": "#command-palette-modal",
     "presentation": "palette"
   },
   {
-    "id": "pref.show_search_results_count",
-    "label": "Hide Search Result Count",
+    "id": "pref.ai.show_developer_tools",
+    "label": "Show AI Developer Tools",
     "selector": "#command-palette-modal",
     "presentation": "palette"
   },
@@ -559,6 +559,12 @@
   {
     "id": "action.tag_notes_in_view",
     "label": "Add or Remove Tag (Current View)…",
+    "selector": "#command-palette-modal",
+    "presentation": "palette"
+  },
+  {
+    "id": "action.replace_text",
+    "label": "Replace Text (Global)…",
     "selector": "#command-palette-modal",
     "presentation": "palette"
   },

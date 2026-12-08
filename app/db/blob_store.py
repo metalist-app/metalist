@@ -217,6 +217,16 @@ class BlobWriter:
         self._real_size += len(content)
         self._write_out(content)
 
+    @property
+    def real_size(self) -> int:
+        """The bytes written so far, before any padding."""
+        return self._real_size
+
+    @property
+    def sha256(self) -> str:
+        """The SHA-256 of the bytes written so far: before finish(), what the seal will hold."""
+        return self._digest.copy().hexdigest()
+
     def _write_out(self, content: bytes) -> None:
         if self._encryptor is None:
             self._handle.write(content)

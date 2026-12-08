@@ -78,14 +78,14 @@ def notes(monkeypatch) -> _RecordingNoteStore:
     return store
 
 
-def _create_pdf() -> str:
+def _create_pdf(content: bytes) -> str:
     return create_file(
-        original_filename="scan_0042.pdf", mime_type="application/pdf", content_bytes=b"%PDF lease", token="token",
+        original_filename="scan_0042.pdf", mime_type="application/pdf", content_bytes=content, token="token",
     ).id
 
 
 def test_renaming_changes_the_shown_and_downloaded_name_and_nothing_else(encrypted_files, notes) -> None:
-    file_id = _create_pdf()
+    file_id = _create_pdf(b"%PDF lease")
     before = download_file(file_id, "token").record
 
     renamed = rename_file(file_id=file_id, name="Lease 2026.pdf", token="token")
@@ -109,8 +109,9 @@ def test_renaming_changes_the_shown_and_downloaded_name_and_nothing_else(encrypt
 
 
 def test_renaming_refreshes_search_for_the_notes_showing_the_file_and_rerenders_views(encrypted_files, notes) -> None:
-    file_id = _create_pdf()
-    other_id = _create_pdf()
+    file_id = _create_pdf(b"%PDF lease")
+    # Another file: one with the same contents would be this one ("The same file twice").
+    other_id = _create_pdf(b"%PDF deposit")
     notes._referrers_by_file_id.update({file_id: {LEASE_NOTE, FOLDER_NOTE}, other_id: {OTHER_NOTE}})
     generation = file_registry.names_generation()
 
@@ -128,7 +129,7 @@ def test_renaming_refreshes_search_for_the_notes_showing_the_file_and_rerenders_
     ("/.pdf", "-.pdf"),
 ])
 def test_characters_a_file_name_cannot_hold_become_dashes(encrypted_files, notes, typed: str, expected: str) -> None:
-    file_id = _create_pdf()
+    file_id = _create_pdf(b"%PDF lease")
     assert rename_file(file_id=file_id, name=typed, token="token").title == expected
 
 
@@ -141,7 +142,7 @@ def test_characters_a_file_name_cannot_hold_become_dashes(encrypted_files, notes
     (f"{'x' * 252}.pdf", "A file name can be at most 255 characters long."),
 ])
 def test_a_changed_extension_a_blank_or_an_overlong_name_is_refused(encrypted_files, notes, typed: str, message: str) -> None:
-    file_id = _create_pdf()
+    file_id = _create_pdf(b"%PDF lease")
     with pytest.raises(InputRejected) as refused:
         rename_file(file_id=file_id, name=typed, token="token")
     assert str(refused.value) == message
@@ -150,7 +151,7 @@ def test_a_changed_extension_a_blank_or_an_overlong_name_is_refused(encrypted_fi
 
 
 def test_the_longest_name_allowed_is_kept(encrypted_files, notes) -> None:
-    file_id = _create_pdf()
+    file_id = _create_pdf(b"%PDF lease")
     longest = f"{'x' * 251}.pdf"
     assert rename_file(file_id=file_id, name=longest, token="token").title == longest
 
@@ -164,7 +165,7 @@ def test_a_file_without_an_extension_is_renamed_whole_and_cannot_gain_one(encryp
 
 
 def test_the_same_name_changes_nothing(encrypted_files, notes) -> None:
-    file_id = _create_pdf()
+    file_id = _create_pdf(b"%PDF lease")
     generation = file_registry.names_generation()
     with connect_file_reader() as connection:
         updated_at = fetch_file(connection, file_id)["updated_at"]
@@ -190,7 +191,7 @@ def test_a_diagram_keeps_its_kind_revision_and_content(encrypted_files, notes) -
 
 
 def test_search_finds_notes_by_the_new_name_only(encrypted_files, monkeypatch) -> None:
-    file_id = _create_pdf()
+    file_id = _create_pdf(b"%PDF lease")
     contents = {
         LEASE_NOTE: f"<div>Signed ![[{file_id}]]</div>",
         FOLDER_NOTE: f"<div>Folder [[{file_id}]]</div>",
@@ -225,7 +226,7 @@ def test_search_finds_notes_by_the_new_name_only(encrypted_files, monkeypatch) -
 def test_the_new_name_survives_locking_and_unlocking(encrypted_files, notes) -> None:
     dek = os.urandom(32)
     set_session_dek(dek)
-    file_id = _create_pdf()
+    file_id = _create_pdf(b"%PDF lease")
     rename_file(file_id=file_id, name="Lease 2026.pdf", token="token")
 
     # Locking forgets the key and every file's name; unlocking reads them back.
@@ -248,7 +249,7 @@ def test_a_backup_holds_the_name_it_was_taken_with(tmp_path: Path, monkeypatch, 
     file_registry.reset()
     try:
         SafeSession().close()
-        file_id = _create_pdf()
+        file_id = _create_pdf(b"%PDF lease")
         rename_file(file_id=file_id, name="Lease 2026.pdf", token="token")
         backup_directory = tmp_path / "backups"
         backup = create_timestamped_backup_for_paths(database_path, backup_directory)

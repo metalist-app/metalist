@@ -52,9 +52,10 @@ def register_runtime_recovery() -> None:
         reset_session_timeout_cache()
         if not (state.did_write or state.recoveries):
             return
-        # Refused because another view edits the note's root, before the request changed anything
-        # (no row, no note in memory, no other database): nothing to read again. Reloading the
-        # vault took seconds and held up every view (multi-view editing, 2026-11-15).
+        # Refused (rejected input: a note another view edits, a paste the search leaves out) before
+        # the request changed anything (no row, no note in memory, no other database): nothing to
+        # read again. Reloading the vault took seconds and held up every view (multi-view editing,
+        # 2026-11-15; a refused paste took 7.3 s, 2026-12-05).
         is_unchanged = not state.changed_rows and not state.recoveries and store.revision == notes_revision
         if state.was_change_refused and is_unchanged:
             return

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import hashlib
 import json
-from typing import Dict
+from typing import Mapping, Dict
 
 from app.db.import_origins_sql import fetch_all_import_origins, insert_import_origins, update_import_origins_state
 from app.db.session import begin_writer
@@ -108,6 +108,51 @@ def record_import(*, folder_name: str, prefix_folder: str, imported_at: datetime
             connection, state_json=stored_json, state_encryption_nonce=nonce, state_encryption_tag=tag,
             created_at=imported_at,
         )
+
+
+# A MetaList export's import is recorded under its title, with no files: its notes' fingerprints
+# say, the next time the same notes come in, whether the vault's copies were edited since
+# (metalist-html-exchange.md §2.4).
+_METALIST_FOLDER_PREFIX = "metalist:"
+
+
+@dataclass(frozen=True)
+class RecordedNote:
+    """A note a MetaList export's import wrote: its fingerprint as written here, and the file's
+    note it came from, so a later import can tell a change in the file from an edit here."""
+
+    here: str
+    file: str
+
+
+def record_metalist_import(*, title: str, imported_at: datetime, notes: Mapping[str, RecordedNote]) -> None:
+    """Keep, by id, each note a MetaList export's import wrote: as written here, and as the file had it."""
+    state_json = json.dumps({
+        "folderName": _METALIST_FOLDER_PREFIX + title, "prefixFolder": "", "importedAt": imported_at.isoformat(),
+        "files": [], "notes": {note_id: {"here": note.here, "file": note.file} for note_id, note in notes.items()},
+    }, separators=(",", ":"))
+    stored_json, nonce, tag = _for_storage(state_json, encryption_service=get_encryption_service())
+    with begin_writer() as connection:
+        insert_import_origins(
+            connection, state_json=stored_json, state_encryption_nonce=nonce, state_encryption_tag=tag,
+            created_at=imported_at,
+        )
+
+
+def recorded_metalist_notes() -> Dict[str, RecordedNote]:
+    """Each note a MetaList export's import wrote, by id, as the latest such import recorded it."""
+    with begin_writer() as connection:
+        rows = fetch_all_import_origins(connection)
+    service = get_encryption_service()
+    found: Dict[str, RecordedNote] = {}
+    for row in rows:
+        state = json.loads(_from_storage(row.state_json, row.state_encryption_nonce, row.state_encryption_tag, service))
+        if "notes" not in state:
+            continue
+        # Rows come oldest first: a later import's record replaces an earlier one's.
+        for note_id, recorded in state["notes"].items():
+            found[note_id] = RecordedNote(here=recorded["here"], file=recorded["file"])
+    return found
 
 
 def earlier_files(*, folder_name: str, prefix_folder: str) -> Dict[str, EarlierFile]:

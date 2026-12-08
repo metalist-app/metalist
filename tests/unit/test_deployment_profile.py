@@ -326,7 +326,9 @@ def _request_to(*, hosted_snapshots: object) -> SimpleNamespace:
 
 def test_on_the_hosted_service_the_health_answer_says_whether_hourly_snapshots_are_taken() -> None:
     answer = health(_request_to(hosted_snapshots=SimpleNamespace(hourly_state=lambda: "stopped")))
-    assert json.loads(answer.body) == {"status": "ok", "version": __version__, "hourly_snapshots": "stopped"}
+    assert json.loads(answer.body) == {
+        "status": "ok", "version": __version__, "hourly_snapshots": "stopped", "last_interaction_at": None,
+    }
 
 
 IMPORTED_AT = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)

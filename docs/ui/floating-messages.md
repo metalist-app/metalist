@@ -14,9 +14,39 @@ News, errors and lasting conditions float above the page as cards; nothing on th
 
 - News leaves after 4 s, or longer for a long message (about 17 characters a second), at most 10 s.
 - An error is a red card with × and stays 10 s, until step 5 of the dialog conventions turns errors that need the user into dialogs.
+- Input the server refused (a paste the search leaves out, a search that doesn't parse: "That could not be used: …") is news with a ×, so it can be closed once read (the maintainer, 2026-12-05); it still leaves by itself.
 - Hovering a card pauses its timer; moving away resumes it where it paused.
 - A caller's own duration only says passing (any number above 0) or lasting (0); the time follows the rule above.
 - A card can offer one action, a small outlined button after its text (the spec's `action`, `{ label, onSelect }` or null). Pressing it closes the card and does the action; focus stays where it was. The first: **Undo** on "Moved to `Projects/`" after a note is dragged into a virtual folder, which closes as soon as the user does anything else (a key or a click), so it never undoes something else (`docs/design/virtual-folders.md §4`).
+
+## Something went wrong
+
+Built 2026-12-07 in place of the red bar across the top (the maintainer: "very large red banner
+at the top with ugly programming-looking output, but these are often for types of errors that you
+can just refresh the application"). An error no code expected (a bug, an answer in a shape the
+page doesn't know) shows a card at the top of this column, above the other cards, which float
+below it (`--fatal-overlay-height`). Nothing on the page moves. Code: `error-overlay.js`
+(`showFatalError`), `main.css` (`.fatal-error-card`).
+
+- It says **Something went wrong.** and **Reloading MetaList usually fixes it.**, with a red edge.
+- **Reload** saves the note being edited first (`leaving-events.js`,
+  `saveEditedNoteBeforeLeaving`; at most 3 s, after which the browser's own "Leave?" still guards
+  unsaved typing), then reloads. **Report…** saves the report MetaList keeps of what led up to it
+  (`docs/ready-to-build/error-reports.md` §4). **Details ▸** opens the technical text (the
+  error, its time, the code's stack) with **Copy**; it is folded for everyone, the maintainer
+  included (decided 2026-12-07: the report is kept either way). **×** closes it and work goes on
+  (decided 2026-12-07, over "Reload only": most such errors are harmless; after a real bug the
+  page may show something stale until a reload).
+- A known cause says so in plain words in place of the second line: a server running older code
+  than the page (`checkServerCodeIsStale`), whose reload would not help, says **MetaList was
+  updated. Restart it to finish.**
+- Pressing it never counts as a press outside the note being edited (`mouse-events.js`): Reload
+  had only left edit mode, and the page never reloaded (found while building it).
+- Unchanged: every such error still shows, and its report is still kept. Expected failures keep
+  their calm forms (refused input, the connection, a session a restore or restart ended).
+- Tests: `scripts/browser-error-card-regressions.mjs` (`error-card` suite), the Report…, Copy and
+  × steps in `scripts/browser-problem-report-regressions.mjs`,
+  `tests/unit/error_overlay_repeated_error.test.mjs`.
 
 ## Lasting: the connection
 

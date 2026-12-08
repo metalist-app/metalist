@@ -1,8 +1,15 @@
 from __future__ import annotations
 
-from app.services.search_index import FOLDER_TAG_END, extract_tags_for_search, search_index
+import re
+
+from app.services.input_errors import InputRejected
+from app.services.note_store import search_text_of_html
+from app.services.note_store import store as note_store
+from app.services.ontology_rules_store import get_ontology
+from app.services.search_index import FOLDER_TAG_END, carries_search_tag, extract_tags_for_search, search_index
 from app.services.search_query import SearchClause, comment_term_words, is_comment_term, parse_search_query, tags_named
 from app.services.tag_properties import ANY_TAG, IMPLICIT_PROPERTY, PROPERTY_SEPARATOR, PropertyCondition
+from app.services.tag_rename import delete_tag_from_tag_bar
 from app.services.search_text import build_searchable_text_casefold, tag_bar_comments
 from app.services.text_terms import comment_term_matches, text_term_matches
 from app.services.store import store
@@ -170,6 +177,86 @@ def _tags_matching_clause(clause: SearchClause, *, parent_id: str | None, conten
     return f"{next_tags} {suffix}"
 
 
+_SPACE_RUN = re.compile(r" {2,}")
+
+
+def tags_shown_in_search(
+    *, parent_id: str | None, content: str, tags: str, proposed_tags: str, search_query: str,
+) -> tuple[str, str]:
+    """A pasted note's tags and proposals once the search's excluded tags are off them, so it
+    shows where it is pasted (docs/ui/search-semantics.md, Pasting Under a Search). The first
+    clause decides, as for the tags a paste adds. Raises InputRejected, before anything is
+    written, when the search would still leave the note out: for its text or a comment, a
+    value, or a tag it would inherit there or a rule infers from its text."""
+    if not isinstance(search_query, str):
+        raise TypeError(f"search_query must be a string, got {type(search_query)}")
+    if search_query.strip() == "":
+        return tags, proposed_tags
+    clause = parse_search_query(search_query).first_clause
+    if not clause.forbidden_tags and not clause.forbidden_text and not clause.forbidden_properties:
+        return tags, proposed_tags
+    kept_tags = _without_excluded_tags(tags, clause.forbidden_tags)
+    kept_proposed_tags = _without_excluded_tags(proposed_tags, clause.forbidden_tags)
+    _require_not_left_out(
+        clause, parent_id=parent_id, content=content, tags=kept_tags, proposed_tags=kept_proposed_tags,
+    )
+    return kept_tags, kept_proposed_tags
+
+
+def _without_excluded_tags(tags: str, excluded_terms: frozenset[str]) -> str:
+    """The tag bar without each tag an excluded term finds: the tag itself, its family
+    (foo=high under -foo), a folder below an excluded one, a tag a wildcard stands for, and a
+    tag a rule says is an excluded one (ramen => food under -food)."""
+    if not excluded_terms:
+        return tags
+    ontology = get_ontology()
+    kept = tags
+    for tag in sorted(extract_tags_for_search(tags)):
+        implied = ontology.infer_implication_only(base_tags=frozenset({tag}))
+        implied_casefold = frozenset(term.casefold() for term in implied)
+        if any(carries_search_tag(implied_casefold, term) for term in excluded_terms):
+            kept, _is_changed = delete_tag_from_tag_bar(tags=kept, tag=tag)
+    if kept == tags:
+        return tags
+    return _SPACE_RUN.sub(" ", kept).strip()
+
+
+def _require_not_left_out(
+    clause: SearchClause, *, parent_id: str | None, content: str, tags: str, proposed_tags: str,
+) -> None:
+    effective = note_store.placed_effective_tag_terms(
+        parent_id=parent_id, tags=tags, proposed_tags=proposed_tags, content_html=content,
+    )
+    effective_casefold = frozenset(term.casefold() for term in effective)
+    for term in sorted(clause.forbidden_tags):
+        if carries_search_tag(effective_casefold, term):
+            raise InputRejected(_left_out_message(f"-{term}"))
+    content_text = search_text_of_html(content)
+    for term in clause.forbidden_text:
+        if search_index.draft_text_term_matches(term, content_text=content_text, tags=tags):
+            if is_comment_term(term):
+                raise InputRejected(_left_out_message(f"-{term}"))
+            raise InputRejected(_left_out_message(f'-"{term}"'))
+    for condition in clause.forbidden_properties:
+        # MAX, MIN and stats terms pick among notes or read a subtree: no one note's value.
+        if condition.is_extreme or condition.is_stats:
+            continue
+        if search_index.draft_meets_property(condition, tags=tags):
+            raise InputRejected(_left_out_message(f"-{_written_property_term(condition)}"))
+
+
+def _left_out_message(term: str) -> str:
+    """The rest of the browser's card "That could not be used: …" (error-overlay.js)."""
+    return f"the note matches {term}, which this search leaves out. Paste it under a search without it."
+
+
+def _written_property_term(condition: PropertyCondition) -> str:
+    """A property term as the search box shows it (jogging:miles>3, calories>700)."""
+    if condition.name == IMPLICIT_PROPERTY:
+        return f"{condition.tag}{condition.operator}{condition.value_text}"
+    return f"{condition.tag}:{condition.name}{condition.operator}{condition.value_text}"
+
+
 def property_tag_tokens(
     conditions: tuple[PropertyCondition, ...], *, present_casefold: set[str],
     preferred_by_casefold: dict[str, str],
@@ -211,6 +298,7 @@ def property_tag_tokens(
 
 __all__ = [
     "compute_inherited_non_meta_tag_terms",
+    "tags_shown_in_search",
     "property_tag_tokens",
     "ensure_tags_match_search_query",
     "search_clauses_matching_note",

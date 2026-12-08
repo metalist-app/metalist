@@ -70,7 +70,8 @@ async function attachFile(page, hostId, filename) {
   await page.evaluate(async ({hostId, filename}) => {
     const {attachPickedFileToCurrentNote} = await import('/static/js/modules/mode-manager/services/file-reference-service.js');
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
-    const file = new File(['# Notes\n'], filename, {type: 'text/markdown'});
+    // Its own bytes: a file added again is the one already stored, under its first name.
+    const file = new File([`# Notes\n\n${filename}\n`], filename, {type: 'text/markdown'});
     await CommandGate.run('test.attach_file', () => attachPickedFileToCurrentNote(file, hostId));
   }, {hostId, filename});
   await idle(page);

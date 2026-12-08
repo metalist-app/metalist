@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { showDragGhostAndDropLine } from './browser-drag-cues.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
 
 // Dragging a note from the column onto a virtual folder (docs/ready-to-build/
@@ -267,6 +268,7 @@ export async function checkFolderNoteDrag(page) {
   await page.click('#virtual-folders-button');
   await idle(page);
   await runThenCleanUp('dragging notes into folders', async () => {
+    await showDragGhostAndDropLine(page, true);
     await searchFor(page, SEARCH);
     await page.waitForSelector(rowSelector(FOLDER_B), {visible: true});
     await checkDraggingOverTheTree(page, ids);
@@ -280,5 +282,6 @@ export async function checkFolderNoteDrag(page) {
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
       for (const id of [ids.above, ids.mover, ids.below, ids.plain, ids.two]) await NotesAPI.deleteNote(id);
     }, {ids});
+    await showDragGhostAndDropLine(page, false);
   });
 }

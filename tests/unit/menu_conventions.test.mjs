@@ -13,7 +13,7 @@ const VIEW_HANDLER_NAMES = [
     'onAddNoteAtTop', 'onPasteNoteAtTop', 'onUndo', 'onRedo', 'onGoToTop', 'onGoToBottom', 'onExpandAll', 'onCollapseAll', 'onFullyExpandAll',
     'onFullyCollapseAll', 'onSetUntaggedView', 'onSetSortMode', 'onSetDateRangeField', 'onSetDateRangePreset',
     'onOpenCustomDateRange', 'onSetFileFilter', 'onSetTheme', 'onNewTab', 'onOpenNamespace', 'onOpenReminders',
-    'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut', 'onTagNotesInView',
+    'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut', 'onTagNotesInView', 'onReplaceText',
 ];
 
 function viewHandlers(calls) {

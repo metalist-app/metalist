@@ -258,7 +258,7 @@ def _event_line(event: dict[str, object]) -> str:
 
 
 async def answer_in_turn(
-    *, live: AiChatLive, is_summarizing: Callable[[], bool], message: str, view_id: str,
+    *, live: AiChatLive, message: str, view_id: str,
     start_answer: Callable[[], AsyncIterator[str]],
 ) -> AsyncIterator[str]:
     """A question's answer, once its turn comes (multi-view step 5): it waits behind the answer
@@ -269,7 +269,7 @@ async def answer_in_turn(
     gone first) leaves nothing waiting in front of the others."""
     ticket = live.enqueue(content=message, view_id=view_id)
     try:
-        async for _ in live.wait_for_turn(ticket=ticket, is_answer_written=is_summarizing):
+        async for _ in live.wait_for_turn(ticket=ticket):
             yield _event_line({"type": "waiting"})
         if not live.take_turn(ticket=ticket):
             yield _event_line({"type": "stopped"})

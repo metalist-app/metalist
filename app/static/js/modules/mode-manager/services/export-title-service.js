@@ -57,10 +57,10 @@ export async function prepareExportDialog(noteId, aiSettings) {
     return {
         defaultTitle: summary.title,
         // What goes out that the dialog offers a choice about: passwords and usernames, the files
-        // a download would carry inside its page (a print has none), and tags.
+        // a download would carry inside its page (a print has none), and the tag rules about it.
         holdings: {
             passwordCount: summary.passwordCount, usernameCount: summary.usernameCount,
-            fileCount: summary.fileCount, fileBytes: summary.fileBytes, hasOwnTags: summary.hasOwnTags,
+            fileCount: summary.fileCount, fileBytes: summary.fileBytes, rules: summary.rules,
         },
         // The notes its links go to that are not in it, and what goes out with them included.
         linkedNoteCount: summary.linkedNoteCount,

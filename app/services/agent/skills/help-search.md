@@ -72,8 +72,8 @@ Searching for quote characters without escaping:
 - Search for a literal `'`: use double quotes: `"'"`
 
 Highlighting: the notes list marks each required quoted phrase (from every `OR` clause)
-in yellow wherever it occurs: in note text, embedded notes, children shown with a match,
-and tag-bar comments. Excluded phrases and tags are not marked, nor is the note being
+in yellow wherever it occurs: in note text, embedded notes and children shown with a match.
+Excluded phrases and tags are not marked, nor is the note being
 edited (until the user leaves edit mode), full screen, floating windows, export or print.
 
 ## Normalization
@@ -159,6 +159,7 @@ Ontology rules also add **inferred tags** before search matching:
 - A search no new note can match refuses new notes at the top, as a sorted view does: a property term in the first clause other than a named tag with an exact value (`jogging:miles>3`, `:foo="ba"`, `jogging:miles?`, bare `jogging:miles`, `=MAX`/`=MIN`, a stats term such as `@sum:calories>2000`). Enter, pasting or dropping files at the top and the command palette show the banner "New notes cannot be added in this search: a new note would not match jogging:miles>3.", and Add Note at Top is hidden. Excluded terms (`-jogging:miles>3`) and later `OR` clauses never refuse; children and siblings of nested notes are still added. To add one, search `jogging:miles=3` or add it under a result.
 
 ### Moving Notes During Search
+- A note pasted under a search shows there: the tags the search excludes come off it (`foo` under `-foo`, with its values, the folders below an excluded folder, the tags an excluded wildcard stands for or a rule says are excluded ones). When something else the search leaves out is in it (excluded quoted text such as `-"foo"`, an excluded comment or value, or a tag it would inherit where it lands), the paste is refused with a message and nothing is pasted: paste it under a search without that term.
 - A note outdented while a search is active never leaves the results, wherever it lands (under a grandparent or as a root note). If the note matched before the move and would not match at its new place, it gets, as its own tags, the tags it misses for the part of the search (`OR` clause) it matched; it gets nothing when it still matches there, through inherited tags or another clause.
 - A note shown only as context above a match (it did not match itself) keeps its tags.
 - A note's own text moves with it, so a move never adds `/* ... */` comments. Undo restores both the place and the tags.

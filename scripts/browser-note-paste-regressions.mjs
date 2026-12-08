@@ -150,6 +150,54 @@ async function emptyNoteCase(page, modifier) {
   await deleteNotes(page, [emptyId, sourceId]);
 }
 
+// The search runs as it is typed; Enter on a search already run would add a note.
+async function search(page, text) {
+  await page.focus('#search-input');
+  await page.evaluate(() => document.getElementById('search-input').select());
+  await page.keyboard.press('Backspace');
+  if (text !== '') await page.keyboard.type(text);
+  await page.waitForFunction(async expected => {
+    const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return ModeContextInstance.getExecutedSearchQuery() === expected;
+  }, {}, text);
+  await page.evaluate(() => document.getElementById('search-input').blur());
+  await idle(page);
+}
+
+function floatingMessages(page) {
+  return page.$$eval('#floating-messages .floating-message-text', nodes => nodes.map(node => node.textContent));
+}
+
+// ⌘V with no note edited, under a search that leaves the copy out (docs/ui/search-semantics.md,
+// Pasting Under a Search): the card says why, and no note is added. 2026-12-05 (the
+// maintainer): a red "Failed to paste copied note into a new top note." said nothing of why.
+async function refusedTopPasteCase(page, modifier) {
+  const label = `${modifier}+V at the top under -"zebra"`;
+  const sourceId = await createNote(page, '<p>A zebra note</p>');
+  await reloadApp(page);
+  await copyNote(page, modifier, sourceId);
+  await leaveEditing(page);
+  await search(page, '-"zebra"');
+  const rootsBefore = await rootOrder(page);
+  await shortcut(page, modifier, 'v', false);
+  await page.waitForFunction(() => [...document.querySelectorAll('#floating-messages .floating-message-text')]
+    .some(node => node.textContent.includes('which this search leaves out')));
+  const messages = await floatingMessages(page);
+  assert(messages.some(text => text.includes('the note matches -"zebra", which this search leaves out')),
+    `${label}: the card says why (${JSON.stringify(messages)})`);
+  assert(!messages.some(text => text.includes('Failed to paste')), `${label}: no generic failure`);
+  assert.deepEqual(await rootOrder(page), rootsBefore, `${label}: no note is added, not even an empty one`);
+  assert.equal((await modeState(page)).editing, false, `${label}: nothing is being edited`);
+  // Read, it can be closed at once with its × (the maintainer, 2026-12-05).
+  const close = await page.$('#floating-messages .floating-message:has(.floating-message-text) .floating-message-close');
+  assert.notEqual(close, null, `${label}: the card has a ×`);
+  await close.click();
+  await page.waitForFunction(() => ![...document.querySelectorAll('#floating-messages .floating-message-text')]
+    .some(node => node.textContent.includes('which this search leaves out')), {timeout: 2000});
+  await search(page, '');
+  await deleteNotes(page, [sourceId]);
+}
+
 // ⌘R and ⇧⌘R pasted references until 2026-10-26: now nothing happens, with a
 // note copied or not, editing or not, and the browser's own reload does not run.
 async function referenceKeysCase(page, modifier) {
@@ -219,6 +267,7 @@ export async function checkNotePaste(page) {
     if (pastesWith(modifier)) {
       await childPasteCase(page, modifier);
       await emptyNoteCase(page, modifier);
+      await refusedTopPasteCase(page, modifier);
     }
     await referenceKeysCase(page, modifier);
   }

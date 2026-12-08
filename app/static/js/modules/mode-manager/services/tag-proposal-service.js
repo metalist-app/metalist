@@ -216,17 +216,18 @@ function removeDirectChild(noteElement, className) {
     }
 }
 
+// After the tag bar while the note is edited, else after the note's text.
 function insertAfterTagPresentation(noteElement, child) {
     const editingTagBar = getDirectChild(noteElement, 'note-tag-bar');
     if (editingTagBar instanceof HTMLElement) {
         editingTagBar.after(child);
         return;
     }
-    const tagsElement = getDirectChild(noteElement, 'note-tags');
-    if (!(tagsElement instanceof HTMLElement)) {
-        throw new Error(`Note ${JSON.stringify(noteElement.dataset.noteId)} missing tags element`);
+    const contentElement = getDirectChild(noteElement, 'note-content');
+    if (!(contentElement instanceof HTMLElement)) {
+        throw new Error(`Note ${JSON.stringify(noteElement.dataset.noteId)} missing content element`);
     }
-    tagsElement.after(child);
+    contentElement.after(child);
 }
 
 function buildProposalAction(noteId, proposal, isNew, action, label) {

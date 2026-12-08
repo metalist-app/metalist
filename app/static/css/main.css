@@ -44,17 +44,7 @@
     --search-shell-surface: #000000;
     --search-shell-ink: rgba(255, 255, 255, 0.9);
     --search-shell-warning: #ffb4b4;
-    --note-tag-border: rgba(0, 0, 0, 0.2);
-    --note-tag-text: #555555;
     --note-tag-muted: #8a8a8a;
-    --note-tags-display: flex;
-    --note-tags-gap: 5px;
-    --note-tag-padding: 0 8px;
-    --note-tag-border-width: 1.5px;
-    --note-tag-radius: 999px;
-    --note-tag-color: var(--note-tag-text);
-    --note-tag-muted-color: var(--note-tag-muted);
-    --note-tag-comment-style: italic;
 }
 
 html {
@@ -920,15 +910,6 @@ html[data-theme="dark"] .visual-cues-description {
     border-radius: var(--note-corner-radius);
 }
 
-.note-layout-preview-tags {
-    display: var(--note-tags-display);
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: var(--note-tags-gap);
-    font-size: 12px;
-    text-align: right;
-}
-
 .note-layout-preview-root {
     font-size: var(--top-level-note-font-size);
 }
@@ -1332,6 +1313,8 @@ body.ontology-modal-open #ontology-modal {
     z-index: 20;
     border-radius: 8px;
     pointer-events: auto;
+    /* It holds the dialog while a change is saved: the busy pointer. */
+    cursor: wait;
 }
 
 .ontology-busy.is-visible {
@@ -2762,6 +2745,12 @@ body.ontology-modal-open #ontology-modal {
     margin-bottom: 14px;
 }
 
+/* Replace Text (Global)…: ordinary words, in the page's font rather than a tag's. */
+.prioritize-modal-content input.prioritize-modal-tag-input.replace-text-input {
+    font-family: inherit;
+    font-size: 0.85rem;
+}
+
 .prioritize-modal-actions {
     margin-top: 18px;
 }
@@ -3009,6 +2998,17 @@ body.ai-chat-resizing * {
     stroke-linecap: round;
     stroke-linejoin: round;
     stroke-width: 1.8;
+}
+
+/* The header holds Clear, settings and close; the developer tools (diagnostics, $, the history
+   export, Agent Debug) show only while Show AI Developer Tools is on, off by default (the
+   maintainer, 2026-12-06: too many icons). The $ also needs development (ai-chat.md). */
+body:not(.pref-show-ai-developer-tools) #ai-chat-diagnostics-toggle,
+body:not(.pref-show-ai-developer-tools) #ai-chat-spend-toggle,
+body:not(.pref-show-ai-developer-tools) #ai-chat-openai-cost,
+body:not(.pref-show-ai-developer-tools) #ai-chat-export-history,
+body:not(.pref-show-ai-developer-tools) #ai-chat-debug {
+    display: none;
 }
 
 .ai-chat-header-actions #ai-chat-diagnostics-toggle[aria-pressed="true"],
@@ -3703,6 +3703,23 @@ details.ai-chat-thinking > .ai-chat-thinking-heading {
     background: #ffffff;
 }
 
+/* No AI set up (docs/ui/ai-chat.md): the way to set one up, just above the message box. */
+.ai-chat-setup {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-top: 1px solid #dbe2ea;
+    background: #ffffff;
+    font-size: 13px;
+}
+
+.ai-chat-setup[hidden] {
+    display: none;
+}
+
 /* The history meter (docs/ui/ai-chat.md, Long chats): a thin grey bar along the top of
    the message box; hovering or focusing it shows the breakdown above it. */
 .ai-chat-history-meter {
@@ -3866,7 +3883,8 @@ details.ai-chat-thinking > .ai-chat-thinking-heading {
     opacity: 0.5;
 }
 
-.ai-chat-composer-footer button {
+.ai-chat-composer-footer button,
+.ai-chat-setup button {
     margin: 0;
     padding: 7px 14px;
     border: 0;
@@ -4242,6 +4260,7 @@ html[data-theme="dark"] .ai-chat-panel,
 html[data-theme="dark"] .virtual-folders,
 html[data-theme="dark"] .ai-chat-header,
 html[data-theme="dark"] .ai-chat-composer,
+html[data-theme="dark"] .ai-chat-setup,
 html[data-theme="dark"] .ai-chat-message,
 html[data-theme="dark"] .ai-agent-debug-dialog,
 html[data-theme="dark"] .ai-agent-debug-header,
@@ -4557,8 +4576,7 @@ html[data-theme="dark"] .ai-chat-header-actions #ai-chat-spend-toggle[aria-press
 
 /* Blur excluded content without compounding the blur on nested notes. */
 .note.cloud-ai-private-preview > .note-content,
-.note.cloud-ai-private-preview > .note-tag-bar,
-.note.cloud-ai-private-preview > .note-tags {
+.note.cloud-ai-private-preview > .note-tag-bar {
     filter: blur(4px) !important;
 }
 
@@ -4844,7 +4862,9 @@ html[data-theme="dark"] .ai-chat-header-actions #ai-chat-spend-toggle[aria-press
     flex: 1;
     min-height: 1.5em;
     outline: none;
-    padding-left: 15px; /* Add left padding for better readability */
+    /* The blank space left of the text; a note being edited adds its own edge to it (below). */
+    --note-text-inset: 15px;
+    padding-left: var(--note-text-inset);
     padding-right: 15px; /* Matching right padding for symmetry */
     min-width: 0;
     /* Text never runs out of its note: a word too long for the line (a token,
@@ -4861,9 +4881,11 @@ html[data-theme="dark"] .ai-chat-header-actions #ai-chat-spend-toggle[aria-press
 
 /* While a note is edited its text is raw, so the editor gives each image its
    size directly (a display-only property, never saved), with the same rule as
-   .meta-size: a fraction of the size that fits. */
+   .meta-size: a fraction of the size that fits. A size above full stops at the
+   note's width, as outside edit mode (min(…, 1): the cap is scaled with the
+   image, so without it an image ran past its note while edited, 2026-12-06). */
 .note.editing .note-content img {
-    max-width: calc(100% * var(--editing-image-size, 1));
+    max-width: calc(100% * min(var(--editing-image-size, 1), 1));
     zoom: var(--editing-image-size, 1);
 }
 
@@ -4965,54 +4987,6 @@ body[data-note-corners="round"],
     border-radius: var(--note-corner-radius-nested);
 }
 
-body[data-tag-style="pills"],
-.note-layout-preview[data-tag-style="pills"] {
-    --note-tags-display: flex;
-    --note-tags-gap: 5px;
-    --note-tag-padding: 0 8px;
-    --note-tag-border-width: 1.5px;
-    --note-tag-radius: 999px;
-    --note-tag-color: var(--note-tag-text);
-    --note-tag-muted-color: var(--note-tag-muted);
-    --note-tag-comment-style: italic;
-}
-
-body[data-tag-style="text"],
-.note-layout-preview[data-tag-style="text"] {
-    --note-tags-display: block;
-    --note-tags-gap: 0;
-    --note-tag-padding: 0;
-    --note-tag-border-width: 0;
-    --note-tag-radius: 0;
-    --note-tag-color: currentColor;
-    --note-tag-muted-color: currentColor;
-    --note-tag-comment-style: normal;
-}
-
-/* One span per tag, scope and comment (see differential-view-service.js). With
-   plain text the spans read exactly like the saved tag string. */
-.note-tag {
-    max-width: 100%;
-    padding: var(--note-tag-padding);
-    border: var(--note-tag-border-width) solid var(--note-tag-border);
-    border-radius: var(--note-tag-radius);
-    line-height: 18px;
-    color: var(--note-tag-color);
-    overflow-wrap: anywhere;
-}
-
-.note-tag--meta,
-.note-tag--scope {
-    border-style: dashed;
-    color: var(--note-tag-muted-color);
-}
-
-.note-tag--comment {
-    padding: 0;
-    border-width: 0;
-    font-style: var(--note-tag-comment-style);
-    color: var(--note-tag-muted-color);
-}
 
 .note-content.caret-hidden {
     caret-color: transparent;
@@ -5022,14 +4996,31 @@ body[data-tag-style="text"],
     cursor: var(--skin-cursor-default, default);
 }
 
-.note:not(.editing) .note-content,
-.note:not(.editing) .note-content * {
+/* Only the note's own text (`>`): a child note's text is its own, and an edited child under a
+   note not edited stays selectable (2026-12-06: Firefox then placed a press beside a line's first
+   letter after the last line, and a drag from there selected the lines below). */
+.note:not(.editing) > .note-content,
+.note:not(.editing) > .note-content * {
     -webkit-user-select: none;
     user-select: none;
 }
 
 .note.editing .note-content {
     cursor: var(--skin-cursor-text, text);
+}
+
+/* The blank space left of the text of the note being edited is the text's own, up to the note's
+   border (2026-12-05: a press there, on the note's own edge, left the caret where it was). The text
+   box reaches over the note's left padding and border with as much more padding, so its text stays
+   where it is. Padding, not a border: Firefox places the caret well for a press on padding. Not on
+   the phone (its notes' edges differ, phone.md) or in full screen. */
+@media not all and (max-width: 640px) and (pointer: coarse) {
+    .note.editing:not(.note-fullscreen-tree > .note) > .note-content {
+        /* The note's left padding (4px) and border (1px), from `.note`. */
+        --note-edge: 5px;
+        margin-left: calc(-1 * var(--note-edge));
+        padding-left: calc(var(--note-text-inset) + var(--note-edge));
+    }
 }
 
 .link-title {
@@ -7283,7 +7274,7 @@ body.pref-animated-transitions .note-tag-bar:focus-within::after {
 .note.list-bulleted > .note-children > .note:not(.search-redacted) > .note-content,
 .note.list-numbered > .note-children > .note:not(.search-redacted) > .note-content {
     position: relative;
-    padding-left: 28px;
+    --note-text-inset: 28px;
 }
 
 .note.list-bulleted > .note-children > .note:not(.search-redacted) > .note-content::before {
@@ -8555,6 +8546,21 @@ body.restore-reconnect-loading * {
     cursor: wait !important;
 }
 
+/* Wherever MetaList holds the window while it works, the pointer is the busy one (the maintainer,
+   2026-12-07: "it should always change the mouse cursor"; docs/ui/controls.md, Busy pointer). The
+   root element too: below a short list, or beside the page, the pointer is over <html>. */
+html:has(> body.loading),
+html:has(> body.restore-reconnect-loading) {
+    cursor: wait !important;
+}
+
+/* The vault opening after its password: the loading view holds the whole login screen, until an
+   error stops it. */
+.login-page:has(#login-loading:not([hidden])):not(:has(#login-loading-message[data-state="error"])),
+.login-page:has(#login-loading:not([hidden])):not(:has(#login-loading-message[data-state="error"])) * {
+    cursor: wait !important;
+}
+
 /* The root element too: below short pages the pointer is over <html>. */
 html:has(> body.note-drag-active),
 body.note-drag-active {
@@ -9196,7 +9202,19 @@ html[data-theme="dark"] .meta-quote {
     align-items: flex-start;
 }
 
-/* A password's eye (value-buttons-service.js): always there, faint, darker on hover. */
+/* @secret: blurred until its eye shows it (value-buttons-service.js; docs/ui/content-formatting.md).
+   A box of its own, as @copyable's, so the blur has something to draw on; the eye right after it. */
+.meta-global.meta-secret,
+.meta-scope.meta-secret {
+    display: inline-block;
+    box-decoration-break: clone;
+}
+
+.meta-secret:not(.meta-secret-shown) {
+    filter: blur(5px);
+}
+
+/* A password's or a secret's eye (value-buttons-service.js): always there, faint, darker on hover. */
 .meta-value-buttons {
     display: inline-flex;
     align-items: center;
@@ -10199,12 +10217,123 @@ html[data-theme="dark"] .note-embed-node .meta-markdown-task-toggle:hover {
 }
 
 
+/* Something went wrong (error-overlay.js; the maintainer, 2026-12-07, in place of the red bar):
+   the first card in the upper-right column the floating messages use, above them; they float
+   below it (--fatal-overlay-height). The technical text is folded under Details. */
+.fatal-error-card {
+    position: fixed;
+    top: var(--global-controls-top);
+    right: calc(var(--global-controls-right) + var(--floating-button-size) + 8px);
+    box-sizing: border-box;
+    width: min(420px, calc(100vw - var(--global-controls-right) - var(--floating-button-size) - 24px));
+    padding: 12px 40px 12px 14px;
+    border: 1px solid var(--modal-border);
+    border-left: 4px solid var(--error-color);
+    border-radius: 8px;
+    background: var(--modal-surface);
+    color: var(--modal-text);
+    box-shadow: var(--modal-shadow);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.fatal-error-title {
+    font-weight: 600;
+}
+
+.fatal-error-line {
+    margin-top: 2px;
+}
+
+.fatal-error-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.fatal-error-card button {
+    font: inherit;
+    font-size: 13px;
+    cursor: var(--skin-cursor-pointer, pointer);
+}
+
+.fatal-error-reload {
+    padding: 5px 14px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--primary-color);
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.fatal-error-secondary {
+    padding: 4px 12px;
+    border: 1px solid var(--modal-border);
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+}
+
+.fatal-error-details-toggle {
+    padding: 4px 2px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 0.75;
+}
+
+.fatal-error-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 18px;
+    line-height: 1;
+    opacity: 0.7;
+}
+
+.fatal-error-close:hover {
+    opacity: 1;
+    background: rgba(127, 127, 127, 0.15);
+}
+
+.fatal-error-details {
+    margin-top: 10px;
+}
+
+.fatal-error-details[hidden] {
+    display: none;
+}
+
+/* The technical text, as the red bar showed it: for a report or a developer. */
+.fatal-error-text {
+    max-height: 30vh;
+    overflow: auto;
+    margin-bottom: 8px;
+    padding: 8px;
+    border-radius: 6px;
+    background: rgba(127, 127, 127, 0.12);
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 /* Floating messages (floating-messages.js): cards in the upper-right corner, just left of
    the floating buttons, each new one below the others. They float above the page and move
    nothing; they fade rather than slide, so a card stands where it will stay. */
 .floating-messages {
     position: fixed;
-    /* Below the red fatal error when it shows (error-overlay.js sets its height). */
+    /* Below the error card when it shows (error-overlay.js sets its height and the gap). */
     top: calc(var(--global-controls-top) + var(--fatal-overlay-height, 0px));
     right: calc(var(--global-controls-right) + var(--floating-button-size) + 8px);
     z-index: 20000; /* above tab overlays and dialogs */
@@ -10644,30 +10773,6 @@ html[data-theme="dark"] body {
     background: radial-gradient(ellipse 70% 60% at 50% 35%, #151515 0%, #080808 60%, #000000 100%) fixed;
 }
 
-body.pref-show-note-tags .note-tags {
-    display: var(--note-tags-display);
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    align-items: center;
-    gap: var(--note-tags-gap);
-    flex: 0 1 auto;
-    max-width: 25%;
-    min-width: 0;
-    box-sizing: border-box;
-    margin-left: auto;
-    text-align: right;
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-
-.note-tags {
-    display: none;
-    font-size: 12px;
-    color: #666;
-    padding: 0 8px;
-    opacity: 0.9;
-}
-
 /* Dark theme overrides for the primary app chrome. */
 html[data-theme="dark"] .note {
     background-color: var(--app-surface-1) !important;
@@ -10725,7 +10830,6 @@ html[data-theme="dark"] .note-collapse-toggle:focus-visible {
 
 html[data-theme="dark"] .drag-handle,
 html[data-theme="dark"] .note-content:empty::before,
-html[data-theme="dark"] .note-tags,
 html[data-theme="dark"] .note-meta {
     color: var(--app-text-subtle);
 }
@@ -11022,8 +11126,7 @@ html[data-theme="dark"] .help-keys {
 
 html[data-theme="dark"] .namespace-modal-status,
 html[data-theme="dark"] .help-description,
-html[data-theme="dark"] .form-help,
-html[data-theme="dark"] .note-tags {
+html[data-theme="dark"] .form-help {
     color: var(--app-text-muted);
 }
 
@@ -12930,8 +13033,7 @@ iframe.print-frame {
     }
 
     .global-controls,
-    #tab-indicator,
-    .note-tags {
+    #tab-indicator {
         display: none !important;
     }
 
@@ -14003,6 +14105,16 @@ html[data-theme="dark"] .wizard-left-out summary:hover .wizard-kind-arrow {
 /* The folder the import goes into, under the folder picked (one screen). */
 .wizard-into-field {
     margin-top: 28px;
+}
+
+/* Back Up First, beside "Replacing can't be undone." on a MetaList export's Summary. */
+.wizard-back-up-first {
+    margin-left: 8px;
+}
+
+/* The prefix or suffix of a MetaList export's incoming tags, under its cards. */
+.wizard-naming-field {
+    margin-top: 14px;
 }
 
 /* A typed name the step can't use (the import's folder): said as the wizard's warnings are. */

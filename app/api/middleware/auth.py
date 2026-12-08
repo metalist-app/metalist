@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from datetime import datetime, timezone
 from http import HTTPStatus
 from fastapi import Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -10,6 +11,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.api.phone_client import PHONE_HEADER, PHONE_REFUSAL, refuses_phone
 from app.services import applied_changes, viewer_time
 from app.services.edit_locks import edit_locks
+from app.services.last_interaction import PERSON_ACTIVE_HEADER, PERSON_ACTIVE_VALUE, last_interaction
 from app.api.request_auth import read_request_auth_token
 from app.services.tokens import token_service
 from app.services.maintenance_mode import maintenance_service
@@ -154,6 +156,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # Refresh token on user-initiated paths only
         if not any(path.startswith(p) for p in self.NO_TOKEN_REFRESH_PATHS):
             token_service.refresh_token(token)
+        # The person was at this page just now: the hosted service's health answer says when (last_interaction.py).
+        if PERSON_ACTIVE_HEADER in request.headers and request.headers[PERSON_ACTIVE_HEADER] == PERSON_ACTIVE_VALUE:
+            last_interaction.record(at=datetime.now(timezone.utc))
 
         # The view is heard from (its edit locks last), and its note writes are checked as its own.
         user_agent = ""

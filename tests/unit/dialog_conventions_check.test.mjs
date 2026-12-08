@@ -66,6 +66,8 @@ const EXCEPTIONS = [
         reason: 'AI chat content: a tagging or summary operation inside the conversation' },
     { file: 'app/static/js/modules/ai-chat/bulk-proposal-ui.js', kind: 'error line', count: 3,
         reason: 'AI chat content: a tagging or summary operation inside the conversation' },
+    { file: 'app/static/js/modules/error-overlay.js', kind: 'error line', count: 1,
+        reason: 'the "Something went wrong." card itself: a floating card announcing an unexpected error, not a dialog\'s layout' },
 ];
 
 // A file's path as the exceptions name it: from the repository root, with forward slashes

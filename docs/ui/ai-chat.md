@@ -141,7 +141,7 @@ after changing the search or context re-investigates that current scope.
 
 Only true matching nodes become evidence. Ancestors needed to make the result tree
 readable appear only as contentless structural objects. Gray/redacted content is
-excluded. A protected `@password` or `@username` note hides itself and its complete
+excluded. A protected `@password`, `@username` or `@secret` note hides itself and its complete
 descendant subtree from every model.
 
 Before a cloud scope is frozen, MetaList also applies the namespace's shared cloud
@@ -324,7 +324,7 @@ Tagging batches use the same limit; there is no separate tagging window.
   tag as typed or "a phrase" in quotes; a pasted list becomes one chip per line; a
   chip's × removes it. The whitelist stays open while it has entries. They are
   stored as four lists (whitelisted tags and phrases, blacklisted tags and
-  phrases). The automatic `@password` and `@username` boundaries also apply, as the
+  phrases). The automatic `@password`, `@username` and `@secret` boundaries also apply, as the
   section's one line says. The policy is namespace-scoped and is encrypted with client preferences
   when the namespace is password-protected.
 - Hovering the AI chat column asks the server to preview that boundary over the
@@ -361,13 +361,33 @@ preferences are saved (`RETIRED_PROMPT_PREFERENCE_KEYS` and
 
 ## Panel and Cancellation
 
+- **No AI set up** (built 2026-12-07; the maintainer's note: "first time open AI tab, ask to
+  setup API key, or have a prominent button or link to bring you to that menu; remember
+  decision? a reminder for later?"). While no AI is set up, a line right above the message box
+  says "No AI is set up." with **Set Up AI…**, styled as Send, which opens AI Agent Settings on
+  Keys. It shows each time the chat opens without one and goes once a key is saved (when the
+  dialog closes); it never pops up, so there is nothing to remember and no reminder: the chat is
+  where an AI is wanted, and closed, nothing mentions it (interaction principles: only the
+  user's action changes the screen). A Send refused because no AI is set up keeps its reason
+  just above the line, so the button is under it. Whether an AI is set up comes with the model
+  list (`GET /ai/model-choices`, `is_ai_set_up`: any provider, never one key; `ai_setup.py`), loaded when the
+  chat opens, when AI settings change and after a refused Send. Before, the chat opened ready to
+  type and said nothing until a Send was refused, without a way to the settings. Tests:
+  `tests/unit/test_ai_models.py`, `tests/unit/ai_model_choices.test.mjs`,
+  `scripts/browser-ai-setup-regressions.mjs` (`BROWSER_TEST_SUITE=ai-setup`).
 - `Show/Hide AI Chat` is available in the command palette and notes-view context
   menu.
 - Chat starts at one third of the viewport and narrows the notes area. Dragging its
   separator persists width while retaining at least 280 px for chat and 480 px for
   notes. Composer height also persists.
-- The header contains a default-off developer eye toggle, Agent Debug, Clear,
-  settings, and close. Eye visibility is namespace-scoped and survives restart.
+- The header holds Clear, settings and close (the maintainer, 2026-12-06: too many
+  icons). The developer tools, a default-off eye toggle, $ (below, development only),
+  Export LLM history and Agent Debug, show only while **Show AI Developer Tools** (the
+  menu; `pref.ai.show_developer_tools`, off by default, per vault) is on: the body's
+  `pref-show-ai-developer-tools` hides them by CSS, and while it is off diagnostics show
+  nothing whatever the eye was left at, since no eye could turn them off. Turning it on or
+  off redraws the chat with what is being read kept still. Eye visibility is
+  namespace-scoped and survives restart.
 - With eye mode hidden, an active request still shows one compact Working indicator
   with phase and elapsed time. With eye mode visible, tinted panels report scope,
   model attempts/retries, selected action and reason, retained/omitted root counts,
@@ -445,14 +465,9 @@ the AI knows about them (built 2026-10-30, `app/services/agent/chat_compaction.p
   again. The chat shows it as an activity, "Summarizing earlier conversation", then
   "Earlier conversation summarized". There is only ever one summary in what the AI is sent,
   as the first message, and summarized turns are never sent again.
-- **Summarize Now** (right-click a completed answer, or the palette's
-  "AI Chat: Summarize Now") summarizes every turn the AI still sees directly. A working
-  line "Summarizing earlier conversation…" stands at the end of the chat; the entry
-  replaces it there, and the chat scrolls the minimum distance to show it. With no turn
-  since the last summary, the menu hides the item and the palette says
-  "Nothing to summarize yet" in a floating card. Enter meanwhile keeps the message and says
-  "Wait for the summary to finish"; the server refuses a Send during a summary (`409`).
-  Clear waits for the summary, then clears it with the rest.
+- **No summary on request.** Summarizing is the AI's, at Send; the user has no command for
+  it (the maintainer, 2026-12-06: Summarize Now, on an answer's right-click menu and in the
+  palette, was removed, with its server route).
 - **Length.** A summary is at most a third of the tokens it replaces (never under 60
   tokens) and never over a tenth of the budget (`summary_token_limit`); the prompt asks
   for half that many words. One that comes back empty or too long fails with a red
@@ -482,8 +497,10 @@ the AI knows about them (built 2026-10-30, `app/services/agent/chat_compaction.p
   pages (`app/services/agent/request_tokens.py`; only the total is exact, instructions is
   what the estimates of the other two leave). Its line is always kept, so it appearing
   or updating moves nothing.
-- Tests: `tests/unit/test_chat_compaction.py`, `tests/unit/ai_chat_history_meter.test.mjs`,
-  browser suite `ai-chat-summary`.
+- Tests: `tests/unit/test_chat_compaction.py` (summaries made through Send's step),
+  `tests/unit/ai_chat_history_meter.test.mjs`, browser suite `ai-chat-summary` (the meter, an
+  answer's and an entry's menu holding Copy Response only, the entry after its turns, opening
+  it in place).
 
 ## How much text a chat has sent
 
@@ -568,7 +585,7 @@ See `docs/design/agent-harness.md` for service and invariant details.
 
 ## Export LLM history
 
-The chat header's **⇩ Export LLM history** button downloads the current session's
+With Show AI Developer Tools on, the chat header's **⇩ Export LLM history** button downloads the current session's
 chronological `[input, output]` pairs as JSON. Inputs include the exact provider
 request and original application invocation; outputs include responses or stream
 chunks and completed/running/error/cancelled status. Agent turns and tool

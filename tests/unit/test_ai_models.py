@@ -35,9 +35,10 @@ def test_the_chat_picker_lists_the_models_of_each_provider_with_a_key(monkeypatc
     monkeypatch.setattr(ai_routes, "describe_ai_setup", lambda *, token, session_key: AiSetup(ready_providers=ready_providers))
     response = asyncio.run(ai_routes.list_ai_model_choices(
         current_provider="openai", token="token"))
+    # Without any key, the chat offers Set Up AI… (docs/ui/ai-chat.md, "No AI set up").
     assert response.model_dump() == {"groups": [
         {"provider": "openai", "label": "OpenAI", "models": list(AI_CATALOG["openai"].models)},
-    ]}
+    ], "is_ai_set_up": ready_providers != ()}
 
 
 def test_the_chat_picker_lists_every_provider_with_a_key_in_order(monkeypatch) -> None:
@@ -50,6 +51,8 @@ def test_the_chat_picker_lists_every_provider_with_a_key_in_order(monkeypatch) -
         ("Anthropic", ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]),
         ("Google", ["gemini-4-argon", "gemini-3.8-flash", "gemini-3.5-flash-lite"]),
     ]
+    # Any provider set up counts, not one in particular.
+    assert response.is_ai_set_up is True
 
 
 def test_listing_the_models_works_while_another_request_changes_the_vault(monkeypatch) -> None:

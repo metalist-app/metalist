@@ -24,7 +24,6 @@ import {
     clearAiChatSession,
     copyAiChatResponse,
     listAiModelChoices,
-    summarizeAiChat,
     loadAiHistoryMeter,
     loadAiTextCounts,
     loadAiChatLive,
@@ -38,7 +37,7 @@ import {
     streamAiChat,
 } from './ai-chat-api.js';
 import { followAiChatLive, showScopeQuestionCard } from './ai-chat-live.js';
-import { modelChoiceValue, parseModelChoiceValue, validateModelGroups } from './ai-model-names.js';
+import { modelChoiceValue, parseModelChoiceValue, validateIsAiSetUp, validateModelGroups } from './ai-model-names.js';
 import { AgentDebugView } from './ai-agent-debug-view.js';
 import {
     calculateAiChatMaximumWidth,
@@ -74,7 +73,7 @@ import { FloatingMessages } from '../floating-messages.js';
 import { renderHistoryMeter, validateHistoryMeter } from './ai-chat-history-meter.js';
 import { renderTextSent, validateTextCounts } from './ai-chat-text-sent.js';
 import {
-    SUMMARY_VISIBILITY_SENT, conversationItems, hasTurnsToSummarize, validateSummary, validateVisibility,
+    SUMMARY_VISIBILITY_SENT, conversationItems, validateSummary, validateVisibility,
 } from './ai-chat-summaries.js';
 
 // The panel's default width is a third of the window (--ai-chat-width in main.css).
@@ -83,8 +82,6 @@ const THINKING_DOT_COUNT = 3;
 // The persisted panel-width and composer-height ranges (checked again by the server).
 const RESIZER_KEYBOARD_STEP_PX = 24;
 const REFERENCES_PREVIEW_MAXIMUM_HEIGHT_PX = 48;
-// The working line Summarize Now shows where its entry will land.
-const SUMMARY_PENDING_ID = 'ai-chat-summary-pending';
 // The middle of the chat is half its height down.
 const HALVES = 2;
 // Scrolled to the end, give or take the rounding of a fractional scroll position.
@@ -123,6 +120,11 @@ function chatItemId(element) {
 }
 
 // Multi-view editing step 5: a question another view sent shows, waiting its turn, under this id.
+// Whether an AI is set up, as the model list said: not yet known, set up, or not (Set Up AI…).
+const AI_SETUP_UNKNOWN = 'unknown';
+const AI_SETUP_DONE = 'set-up';
+const AI_SETUP_MISSING = 'missing';
+const AI_SETUP_STATES = new Set([AI_SETUP_UNKNOWN, AI_SETUP_DONE, AI_SETUP_MISSING]);
 const WAITING_MESSAGE_ID_PREFIX = 'waiting-';
 // A question being typed is shared with the other views this long after the last keystroke.
 const QUESTION_TYPED_SHARE_MS = 300;
@@ -351,9 +353,6 @@ class AiChatPanelController {
         // Counts history-meter loads, so an older answer never replaces a newer one.
         this._historyMeterRequest = 0;
         this._textSentRequest = 0;
-        // "Summarize now" is running: Send waits for it, and Clear waits for _activeSummary.
-        this._isSummarizing = false;
-        this._activeSummary = null;
         // Sends MetaList refused, which only this page knows (ai-chat-refused-turns.js).
         this._refusedTurns = [];
         this._bulkPanel = null;
@@ -366,6 +365,9 @@ class AiChatPanelController {
         this._thinkingTimerId = 0;
         // One group per provider with a key: { provider, label, models } (GET /ai/model-choices).
         this._modelGroups = [];
+        // Whether an AI is set up, as the model list last said: Set Up AI… shows when it is not.
+        // Unknown until the list loads (or when it fails), and the card stays hidden.
+        this._aiSetup = AI_SETUP_UNKNOWN;
         this._localTurnCount = 0;
         this._isLoadingModels = false;
         this._activeChatAbortController = null;
@@ -411,6 +413,7 @@ class AiChatPanelController {
         this._streamQuestionCard = null;
 
         this._handleVisibilityChanged = this._handleVisibilityChanged.bind(this);
+        this._handleDeveloperToolsChanged = this._handleDeveloperToolsChanged.bind(this);
         this._handleSettingsChanged = this._handleSettingsChanged.bind(this);
         this._handlePrivacyPointerEnter = this._handlePrivacyPointerEnter.bind(this);
         this._handlePrivacyPointerLeave = this._handlePrivacyPointerLeave.bind(this);
@@ -422,7 +425,6 @@ class AiChatPanelController {
         this._handleComposerPointerDown = this._handleComposerPointerDown.bind(this);
         this._handleComposerPointerUp = this._handleComposerPointerUp.bind(this);
         this._handleWindowResize = this._handleWindowResize.bind(this);
-        this._handleSummarizeRequested = this._handleSummarizeRequested.bind(this);
         this._handleQuestionTyped = this._handleQuestionTyped.bind(this);
         this._handleQuestionBoxLeft = this._handleQuestionBoxLeft.bind(this);
 
@@ -529,6 +531,8 @@ class AiChatPanelController {
             form: requireElement('ai-chat-form', HTMLFormElement),
             input: requireElement('ai-chat-input', HTMLTextAreaElement),
             historyMeter: requireElement('ai-chat-history-meter', HTMLDivElement),
+            setup: requireElement('ai-chat-setup', HTMLDivElement),
+            setupButton: requireElement('ai-chat-setup-button', HTMLButtonElement),
             textSent: requireElement('ai-chat-text-sent', HTMLDivElement),
             send: requireElement('ai-chat-send', HTMLButtonElement),
             model: requireElement('ai-chat-model', HTMLSelectElement),
@@ -629,6 +633,7 @@ class AiChatPanelController {
             void this._setVisible(!isVisible);
         });
         elements.settings.addEventListener('click', () => void this._openSettings());
+        elements.setupButton.addEventListener('click', () => void this._openSettings());
         elements.diagnosticsToggle.addEventListener(
             'click',
             () => void this._toggleDiagnosticActivities(),
@@ -654,88 +659,8 @@ class AiChatPanelController {
         elements.panel.addEventListener('pointerleave', this._handlePrivacyPointerLeave);
         window.addEventListener('resize', this._handleWindowResize);
         document.addEventListener('metalist:ai-chat-visibility-changed', this._handleVisibilityChanged);
+        document.addEventListener('metalist:ai-developer-tools-changed', this._handleDeveloperToolsChanged);
         document.addEventListener('metalist:ai-settings-changed', this._handleSettingsChanged);
-        document.addEventListener('metalist:ai-chat-summarize-requested', this._handleSummarizeRequested);
-    }
-
-    _handleSummarizeRequested() {
-        void this._summarizeNow();
-    }
-
-    // "Summarize now" (docs/ui/ai-chat.md, Long chats): every turn the AI still sees
-    // becomes a summary, whose entry lands at the end of the chat, where it was chosen.
-    // While it is made, a working line stands there; then the chat scrolls the minimum
-    // distance to show the entry.
-    async _summarizeNow() {
-        if (this._isBusy || this._isSummarizing || this._isClearingSession) {
-            showChatNotice('Wait for the AI chat to finish', 'info');
-            return;
-        }
-        if (!hasTurnsToSummarize(this._messages)) {
-            showChatNotice('Nothing to summarize yet', 'info');
-            return;
-        }
-        const settings = this._getSettings();
-        if (!this._isModelAvailable(settings)) {
-            showChatNotice('Select an available AI model first', 'error');
-            return;
-        }
-        let finishSummary;
-        this._activeSummary = new Promise((resolve) => { finishSummary = resolve; });
-        this._isSummarizing = true;
-        this._syncComposerControlsDisabled();
-        this._render({ shouldScrollToBottom: false });
-        this._revealChatItem(SUMMARY_PENDING_ID);
-        // The summary is done once the chat is read again with it: Clear and Send wait for
-        // that, or the read, answered after Clear, puts the cleared chat back (2026-11-04).
-        await this._summarizeAndReload(settings).finally(() => {
-            this._activeSummary = null;
-            finishSummary();
-        });
-    }
-
-    async _summarizeAndReload(settings) {
-        let outcome = '';
-        try {
-            outcome = await summarizeAiChat({ settings });
-        } catch (error) {
-            rethrowUnexpectedError(error);
-            if (!(error instanceof AiApiError) && !(error instanceof HttpRequestError)) {
-                throw error;
-            }
-            showChatNotice(error.message, 'error');
-        } finally {
-            this._isSummarizing = false;
-            this._syncComposerControlsDisabled();
-        }
-        if (outcome === 'nothing') {
-            showChatNotice('Nothing to summarize yet', 'info');
-        }
-        await this._loadSession({ shouldScrollToBottom: false, isForChangeElsewhere: false });
-        if (outcome === 'summarized' && this._summaries.length > 0) {
-            this._revealChatItem(this._summaries.at(-1).id);
-        }
-    }
-
-    // Scroll the chat the minimum distance that shows the item whole, up to where the
-    // chat's last item sits when scrolled to its end. Nothing else moves.
-    _revealChatItem(itemId) {
-        const container = this._elements.messages;
-        const element = Array.from(container.children).find(
-            (child) => child instanceof HTMLElement && chatItemId(child) === itemId,
-        );
-        if (element === undefined) {
-            throw new Error(`Chat item to reveal is not shown: ${itemId}`);
-        }
-        const box = container.getBoundingClientRect();
-        const visibleBottom = box.bottom - parseFloat(getComputedStyle(container).paddingBottom);
-        const visibleTop = box.top + parseFloat(getComputedStyle(container).paddingTop);
-        const bounds = element.getBoundingClientRect();
-        if (bounds.bottom > visibleBottom) {
-            container.scrollTop += bounds.bottom - visibleBottom;
-        } else if (bounds.top < visibleTop) {
-            container.scrollTop -= visibleTop - bounds.top;
-        }
     }
 
     _handleVisibilityChanged(event) {
@@ -751,6 +676,12 @@ class AiChatPanelController {
         } else {
             this._clearPrivacyPreview();
         }
+    }
+
+    // Show AI Developer Tools turned on or off: the diagnostics show or go, what is being read
+    // stays where it is (_render).
+    _handleDeveloperToolsChanged() {
+        this._render({ shouldScrollToBottom: false });
     }
 
     _handleSettingsChanged(event) {
@@ -939,15 +870,6 @@ class AiChatPanelController {
                 icon: 'copy',
                 enabled: true,
                 onSelect: () => void this._copyAssistantMessage(copyableId),
-            });
-        }
-        if (!this._isBusy && !this._isSummarizing && hasTurnsToSummarize(this._messages)) {
-            items.push({
-                id: 'summarize-ai-chat',
-                label: 'Summarize Now',
-                icon: 'collapse_all',
-                enabled: true,
-                onSelect: () => void this._summarizeNow(),
             });
         }
         if (items.length === 0) {
@@ -1263,6 +1185,17 @@ class AiChatPanelController {
         return isOpenAi;
     }
 
+    // Show AI Developer Tools (the menu, off by default; command-palette-controller.js sets the
+    // body's class). While it is off the eye is hidden, so diagnostics show nothing whatever the
+    // eye was left at.
+    _showsDeveloperTools() {
+        return document.body.classList.contains('pref-show-ai-developer-tools');
+    }
+
+    _diagnosticsShown() {
+        return this._showDiagnosticActivities && this._showsDeveloperTools();
+    }
+
     _showsCostEstimate() {
         const offered = this._elements.panel.dataset.showsCostEstimate;
         if (offered !== 'true' && offered !== 'false') {
@@ -1374,9 +1307,6 @@ class AiChatPanelController {
         this._elements.send.textContent = isStop ? 'Stop' : 'Send';
         this._elements.send.classList.toggle('is-stop', isStop);
         let isSendDisabled = false;
-        if (this._isSummarizing) {
-            isSendDisabled = true;
-        }
         if (!this._isBusy) {
             if (this._isLoadingModels) {
                 isSendDisabled = true;
@@ -1391,6 +1321,15 @@ class AiChatPanelController {
         this._elements.send.disabled = isSendDisabled;
     }
 
+    // Set Up AI… under the messages while no AI is set up (docs/ui/ai-chat.md, "No AI set up").
+    _showAiSetup(aiSetup) {
+        if (!AI_SETUP_STATES.has(aiSetup)) {
+            throw new Error(`Unknown AI setup state: ${aiSetup}`);
+        }
+        if (this._aiSetup !== aiSetup) this._aiSetup = aiSetup;
+        this._elements.setup.hidden = aiSetup !== AI_SETUP_MISSING;
+    }
+
     async _loadModels() {
         if (this._isLoadingModels || this._isBusy) {
             return;
@@ -1399,8 +1338,10 @@ class AiChatPanelController {
         this._syncComposerControlsDisabled();
         const settings = this._getSettings();
         try {
-            const groups = validateModelGroups(await listAiModelChoices(settings.provider));
+            const choices = await listAiModelChoices(settings.provider);
+            const groups = validateModelGroups(choices);
             if (!stateValuesEqual(this._modelGroups, groups)) this._modelGroups = groups;
+            this._showAiSetup(validateIsAiSetUp(choices) ? AI_SETUP_DONE : AI_SETUP_MISSING);
             if (this._isModelAvailable(settings)) {
                 const thinkingLevel = normalizeThinkingLevelForModel({
                     model: settings.model,
@@ -1420,6 +1361,7 @@ class AiChatPanelController {
                 throw error;
             }
             if (this._modelGroups.length > 0) this._modelGroups = [];
+            this._showAiSetup(AI_SETUP_UNKNOWN);
             this._appendLocalErrorPanel(error.message);
         } finally {
             this._isLoadingModels = false;
@@ -1542,10 +1484,10 @@ class AiChatPanelController {
         this._syncComposerControlsDisabled();
         const isMarkChanged = state.mark !== this._liveMark;
         if (isMarkChanged) this._liveMark = state.mark;
-        // This view's own answer shows as it streams; a summary or a clear here loads it when done.
+        // This view's own answer shows as it streams; a clear here loads it when done.
         const isOwnTurnWaiting = this._isBusy && this._waitingAssistantId !== '';
         const isFreeToShow = [!this._isBusy, isOwnTurnWaiting].includes(true);
-        const canLoad = isFreeToShow && !this._isClearingSession && this._activeSummary === null;
+        const canLoad = isFreeToShow && !this._isClearingSession;
         if (isMarkChanged && canLoad) {
             await this._loadSession({ shouldScrollToBottom: false, isForChangeElsewhere: true });
             return;
@@ -1650,10 +1592,6 @@ class AiChatPanelController {
         this._isClearingSession = true;
         this._render({ shouldScrollToBottom: true });
         try {
-            // A summary being made lands first, then goes with the rest of the chat.
-            if (this._activeSummary !== null) {
-                await this._activeSummary;
-            }
             if (this._isBusy) {
                 const activeRequestCompletion = this._activeChatCompletion;
                 if (!(activeRequestCompletion instanceof Promise)) {
@@ -1718,10 +1656,6 @@ class AiChatPanelController {
 
     async _submitMessage() {
         if (CommandGate.isBusy()) return;
-        if (this._isSummarizing) {
-            showChatNotice('Wait for the summary to finish', 'info');
-            return;
-        }
         if (this._isBusy) {
             return;
         }
@@ -1739,7 +1673,7 @@ class AiChatPanelController {
         const settings = this._getSettings();
         const scope = captureActiveAgentScope();
         const selectedNoteId = ModeContext.isEditing ? ModeContext.currentNoteId : '';
-        const showDiagnostics = this._showDiagnosticActivities;
+        const showDiagnostics = this._diagnosticsShown();
         if (!this._isModelAvailable(settings)) {
             this._appendLocalErrorPanel('Select an available AI model first.');
             return;
@@ -1942,6 +1876,9 @@ class AiChatPanelController {
                 assistantMessage.error = error.message;
                 if (error instanceof AiChatRefusedError) {
                     this._refusedTurns.push({ afterMessageId, messages: [userMessage, assistantMessage] });
+                    // Refused because no AI is set up (its key removed in another view, say): the
+                    // model list says so again, and Set Up AI… shows under the message.
+                    void this._loadModels();
                 }
                 this._render({ shouldScrollToBottom: true });
             } else {
@@ -2145,13 +2082,13 @@ class AiChatPanelController {
             article.classList.toggle('is-summarized', message.visibility === 'summarized');
 
             if (
-                this._showDiagnosticActivities
+                this._diagnosticsShown()
                 && message.role === 'assistant'
                 && message.activities.length > 0
             ) {
                 article.appendChild(this._renderActivities(message, 'diagnostic'));
             }
-            if (!this._showDiagnosticActivities && message.role === 'assistant') {
+            if (!this._diagnosticsShown() && message.role === 'assistant') {
                 const persistentActivities = selectPersistentNonDiagnosticActivities(
                     message.activities,
                 );
@@ -2164,7 +2101,7 @@ class AiChatPanelController {
                 }
             }
             if (
-                !this._showDiagnosticActivities
+                !this._diagnosticsShown()
                 && message.role === 'assistant'
                 && message.status === 'streaming'
                 && message.content === ''
@@ -2272,9 +2209,6 @@ class AiChatPanelController {
                 element: article.childElementCount > 0 ? article : null,
             });
         }
-        if (this._isSummarizing) {
-            renderedMessages.push({ messageId: SUMMARY_PENDING_ID, element: this._renderSummaryPending() });
-        }
         // Questions other views sent, waiting their turn (multi-view step 5, case 6).
         for (const waiting of this._liveWaiting) {
             renderedMessages.push({ messageId: `${WAITING_MESSAGE_ID_PREFIX}${waiting.id}`, element: renderWaitingQuestion(waiting) });
@@ -2350,28 +2284,6 @@ class AiChatPanelController {
         content.innerHTML = serverRenderedHtml(summary.rendered_content);
         details.appendChild(content);
         return details;
-    }
-
-    // Where the summary entry will land, while Summarize Now works: like its header line.
-    _renderSummaryPending() {
-        const pending = document.createElement('div');
-        pending.className = 'ai-chat-summary ai-chat-summary-pending';
-        pending.dataset.dividerId = SUMMARY_PENDING_ID;
-        pending.setAttribute('role', 'status');
-        const heading = document.createElement('div');
-        heading.className = 'ai-chat-summary-heading';
-        heading.textContent = 'Summarizing earlier conversation';
-        const dots = document.createElement('span');
-        dots.className = 'ai-chat-thinking-dots';
-        dots.setAttribute('aria-hidden', 'true');
-        for (let index = 0; index < THINKING_DOT_COUNT; index += 1) {
-            const dot = document.createElement('span');
-            dot.textContent = '.';
-            dots.appendChild(dot);
-        }
-        heading.appendChild(dots);
-        pending.appendChild(heading);
-        return pending;
     }
 
     _renderHeldBackDivider(id) {

@@ -79,7 +79,7 @@ export async function printNotes(noteId, aiSettings) {
     }
     const printedWindow = await CommandGate.run('print.document', async () => {
         const htmlText = await NotesAPI.fetchPrintDocument(noteId, {
-            title: options.title, includeCredentials: options.includeCredentials, includeTags: options.includeTags,
+            title: options.title, includeCredentials: options.includeCredentials,
         });
         return loadPrintFrame(htmlText);
     }, { timeoutMs: PRINT_TIMEOUT_MS });

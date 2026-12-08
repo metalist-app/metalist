@@ -477,6 +477,9 @@ test('while editing, Add Style, Remove Formatting and Add Excalidraw Diagram fol
     assert.equal(addStyle.separated, true);
     assert.equal(addStyle.onSelect, undefined);
     assert.deepEqual(addStyle.submenu.map((item) => [item.id, item.label]), [['add-style-red', 'Red'], ['add-style-markdown', 'Markdown']]);
+    // A paintbrush on Add Style; no icon on its styles, where one shared picture said nothing.
+    assert.equal(addStyle.icon, 'style');
+    assert.deepEqual(addStyle.submenu.map((item) => item.icon), [undefined, undefined]);
     assert.equal(items[exportIndex + 2].shortcut, '⌘U');
     addStyle.submenu[0].onSelect();
     items[exportIndex + 2].onSelect();
@@ -585,7 +588,7 @@ const VIEW_HANDLER_NAMES = [
     'onAddNoteAtTop', 'onPasteNoteAtTop', 'onUndo', 'onRedo', 'onGoToTop', 'onGoToBottom', 'onExpandAll', 'onCollapseAll', 'onFullyExpandAll',
     'onFullyCollapseAll', 'onSetUntaggedView', 'onSetSortMode', 'onSetDateRangeField', 'onSetDateRangePreset',
     'onOpenCustomDateRange', 'onSetFileFilter', 'onSetTheme', 'onNewTab', 'onOpenNamespace', 'onOpenReminders',
-    'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut', 'onTagNotesInView',
+    'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut', 'onTagNotesInView', 'onReplaceText',
 ];
 
 function buildViewHandlers(calls) {
@@ -614,6 +617,7 @@ test('the background menu groups adding, going, the outline, the view, opening a
         '— Go to',
         'Outline',
         'Add or Remove Tag…',
+        'Replace Text Everywhere…',
         '— View',
         'Sort by',
         'Date Range',
@@ -696,7 +700,7 @@ test('background actions call their handlers', () => {
     }
     assert.deepEqual(calls.map((call) => call[0]), [
         'onAddNoteAtTop', 'onPasteNoteAtTop', 'onUndo', 'onRedo', 'onGoToTop', 'onGoToBottom',
-        'onExpandAll', 'onCollapseAll', 'onFullyExpandAll', 'onFullyCollapseAll', 'onTagNotesInView', 'onNewTab', 'onOpenNamespace', 'onOpenReminders', 'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut',
+        'onExpandAll', 'onCollapseAll', 'onFullyExpandAll', 'onFullyCollapseAll', 'onTagNotesInView', 'onReplaceText', 'onNewTab', 'onOpenNamespace', 'onOpenReminders', 'onExportViewHtml', 'onExportViewMarkdown', 'onPrintView', 'onLogOut',
     ]);
 });
 
@@ -1002,9 +1006,10 @@ test('Suggest Tags with AI follows Add Excalidraw Diagram, with the robot icon, 
     const handlers = {
         ...buildNoteHandlers(calls),
         onAddDiagram: (noteId) => calls.push(['addDiagram', noteId]),
-        onSuggestTagsWithAi: (noteId, includeChildren) => calls.push(['suggestTagsWithAi', noteId, includeChildren]),
+        onSuggestTagsWithAi: (noteId, includeChildren, focus) => calls.push(['suggestTagsWithAi', noteId, includeChildren, focus]),
     };
-    // With children: a submenu, this note alone or with its children.
+    // Which tags, as the bulk card asks (the maintainer, 2026-12-07); with children, the same three
+    // for the note and its children after a separator, in the one submenu.
     const items = buildContextMenuItems(buildNoteContext({ canAddDiagram: true, canSuggestTagsWithAi: true, hasChildren: true }), handlers);
     const ids = items.map((item) => item.id);
     assert.equal(ids.indexOf('suggest-tags-with-ai'), ids.indexOf('add-excalidraw-diagram') + 1);
@@ -1012,21 +1017,28 @@ test('Suggest Tags with AI follows Add Excalidraw Diagram, with the robot icon, 
     assert.equal(suggest.label, 'Suggest Tags with AI');
     assert.equal(suggest.icon, 'robot');
     assert.equal(isContextMenuIconSupported('robot'), true);
-    assert.deepEqual(suggest.submenu.map((entry) => entry.label), ['This Note', 'This Note and Its Children']);
-    suggest.submenu[0].onSelect();
-    suggest.submenu[1].onSelect();
-    assert.deepEqual(calls, [['suggestTagsWithAi', 'note-123', false], ['suggestTagsWithAi', 'note-123', true]]);
+    assert.deepEqual(suggest.submenu.map((entry) => entry.label), [
+        'Existing Tags Only', 'New Tags Only', 'Existing and New Tags',
+        'Existing Tags Only, with Children', 'New Tags Only, with Children', 'Existing and New Tags, with Children',
+    ]);
+    assert.deepEqual(suggest.submenu.map((entry) => entry.separated === true), [false, false, false, true, false, false]);
+    for (const choice of suggest.submenu) choice.onSelect();
+    assert.deepEqual(calls, [
+        ['suggestTagsWithAi', 'note-123', false, 'existing'], ['suggestTagsWithAi', 'note-123', false, 'new'],
+        ['suggestTagsWithAi', 'note-123', false, 'both'], ['suggestTagsWithAi', 'note-123', true, 'existing'],
+        ['suggestTagsWithAi', 'note-123', true, 'new'], ['suggestTagsWithAi', 'note-123', true, 'both'],
+    ]);
 
-    // Without children: the item itself.
+    // Without children: the three for this note.
     const alone = buildContextMenuItems(buildNoteContext({ canSuggestTagsWithAi: true, hasChildren: false }), handlers)
         .find((item) => item.id === 'suggest-tags-with-ai');
-    assert.equal(alone.submenu, undefined);
-    alone.onSelect();
-    assert.deepEqual(calls.at(-1), ['suggestTagsWithAi', 'note-123', false]);
+    assert.deepEqual(alone.submenu.map((entry) => entry.id), ['suggest-existing-tags', 'suggest-new-tags', 'suggest-existing-and-new-tags']);
+    alone.submenu[1].onSelect();
+    assert.deepEqual(calls.at(-1), ['suggestTagsWithAi', 'note-123', false, 'new']);
 
     // The tag bar's menu offers the same.
     const tagBar = buildContextMenuItems({ kind: 'tag-bar', noteId: 'note-123', hasChildren: true }, handlers);
-    assert.deepEqual(tagBar.map((item) => item.submenu.map((entry) => entry.id)), [['suggest-tags-this-note', 'suggest-tags-with-children']]);
+    assert.deepEqual(tagBar[0].submenu.map((entry) => entry.id), suggest.submenu.map((entry) => entry.id));
 
     for (const canSuggestTagsWithAi of [false, undefined]) {
         const without = buildContextMenuItems(buildNoteContext({ canAddDiagram: true, canSuggestTagsWithAi }), handlers);

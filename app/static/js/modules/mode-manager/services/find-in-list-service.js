@@ -27,7 +27,6 @@ const MARK_PRIORITY = 1;
 const CURRENT_PRIORITY = 2;
 // Counting starts after the typing pauses this long.
 const TYPING_PAUSE_MS = 200;
-const TAG_COMMENT_SELECTOR = '.note-tag--comment';
 // A diagram that is the current stop with no label showing the words is outlined.
 const CURRENT_DIAGRAM_CLASS = 'is-find-current';
 const DIAGRAM_CODE_SELECTOR = 'code.language-mermaid';
@@ -82,6 +81,12 @@ export function isFindBarOpen() {
     return moduleState.isOpen;
 }
 
+// What the open find bar looks for, '' when it is closed: Replace Text starts from it.
+export function findBarText() {
+    if (!moduleState.isOpen) return '';
+    return inputElement().value;
+}
+
 export function isFindInput(element) {
     return element instanceof HTMLElement && element.id === INPUT_ID;
 }
@@ -89,15 +94,15 @@ export function isFindInput(element) {
 // ---------------------------------------------------------------------------
 // Matches and windows
 
-// A note's occurrences: its content's, then its tag-bar comments', then one per file it shows
-// whose text holds the find text (docs/ui/find.md, "Inside files").
+// A note's occurrences: its content's, then one per file it shows whose text holds the find
+// text (docs/ui/find.md, "Inside files").
 function occurrenceCount(match) {
-    return match.contentCount + match.commentCount + match.fileIds.length;
+    return match.contentCount + match.fileIds.length;
 }
 
-// The file an occurrence stops on, or null for one in the note's own text or comments.
+// The file an occurrence stops on, or null for one in the note's own text.
 function fileOfOccurrence(match, occurrence) {
-    const index = occurrence - match.contentCount - match.commentCount;
+    const index = occurrence - match.contentCount;
     if (index < 0) {
         return null;
     }
@@ -109,7 +114,7 @@ function allMatches() {
 }
 
 function validateMatch(match) {
-    for (const field of ['contentCount', 'commentCount', 'previewCount', 'rootIndex']) {
+    for (const field of ['contentCount', 'previewCount', 'rootIndex']) {
         if (!Number.isInteger(match[field]) || match[field] < 0) {
             throw new Error(`A find match needs a non-negative ${field}`);
         }
@@ -189,31 +194,25 @@ function directChild(element, className) {
     return Array.from(element.children).find(child => child.classList.contains(className));
 }
 
-// The note's occurrences on the page: in its content, then in its tag-bar comments.
+// The note's occurrences on the page, in its content.
 function pageRangesOf(noteElement) {
     return pageRangesFor(noteElement, moduleState.text);
 }
 
-// Its content's stops in page order (each diagram whose code holds the text one of them), its
-// comments', and every range to mark lightly (a diagram's labels holding the text).
+// Its content's stops in page order (each diagram whose code holds the text one of them), and
+// every range to mark lightly (a diagram's labels holding the text).
 function pageRangesFor(noteElement, text) {
     const phrases = [text];
     const content = directChild(noteElement, CONFIG.CLASSES.NOTE_CONTENT);
     if (content === undefined) {
         throw new Error(`Note ${noteElement.dataset.noteId} has no content element`);
     }
-    const tags = directChild(noteElement, 'note-tags');
-    let commentRanges = [];
-    if (tags !== undefined) {
-        commentRanges = Array.from(tags.querySelectorAll(TAG_COMMENT_SELECTOR))
-            .flatMap(comment => phraseRangesIn(comment, phrases));
-    }
     const textRanges = phraseRangesInNoteText(content, phrases);
     const diagrams = diagramStops(content, phrases);
     const stops = [...textRanges, ...diagrams.map(diagram => diagram.stop)]
         .sort((first, second) => first.compareBoundaryPoints(Range.START_TO_START, second));
-    const marks = [...textRanges, ...diagrams.flatMap(diagram => diagram.labels), ...commentRanges];
-    return { content: stops, comments: commentRanges, marks };
+    const marks = [...textRanges, ...diagrams.flatMap(diagram => diagram.labels)];
+    return { content: stops, marks };
 }
 
 // The diagrams whose code holds the phrases (docs/ui/find.md, "Diagrams"): the code decides, as
@@ -387,7 +386,6 @@ function syncCountsWithPage(match) {
     const ranges = pageRangesOf(noteElement);
     update(match, 'contentCount', ranges.content.length);
     update(match, 'previewCount', Math.min(match.previewCount, ranges.content.length));
-    update(match, 'commentCount', ranges.comments.length);
 }
 
 function dropEmptyMatches() {
@@ -407,14 +405,14 @@ function isShown(match, occurrence) {
 // Why an occurrence has no place on the page: what the server counted against what the page
 // shows (no note text, only counts and ids).
 function missingOccurrenceReport(match, occurrence) {
-    const counted = `server counted content ${match.contentCount} (folded ${match.previewCount}), comments ${match.commentCount}, `
+    const counted = `server counted content ${match.contentCount} (folded ${match.previewCount}), `
         + `files ${match.fileIds.length}; under a folded note ${match.isUnderFoldedNote}`;
     const noteElement = noteElementOf(match.noteId);
     let shown = 'the note is not on the page';
     if (noteElement !== null) {
         const ranges = pageRangesOf(noteElement);
         const cards = match.fileIds.filter(fileId => fileCardOf(noteElement, fileId) !== null).length;
-        shown = `the page shows content ${ranges.content.length}, comments ${ranges.comments.length}, `
+        shown = `the page shows content ${ranges.content.length}, `
             + `cards ${cards} of ${match.fileIds.length}; folded ${isFolded(noteElement)}, `
             + `opened by find ${ModeContext.findRevealNoteId === match.noteId}`;
     }
@@ -446,14 +444,10 @@ function pageRangeOf(match, occurrence) {
     }
     const ranges = pageRangesOf(noteElement);
     // A missing range means the page does not show that occurrence (a folded note).
-    let place = { list: ranges.comments, index: occurrence - match.contentCount };
-    if (occurrence < match.contentCount) {
-        place = { list: ranges.content, index: occurrence };
-    }
-    if (place.index >= place.list.length) {
+    if (occurrence >= ranges.content.length) {
         return null;
     }
-    return place.list[place.index];
+    return ranges.content[occurrence];
 }
 
 // The usable screen for something on it: below the search controls, and below the find
@@ -1128,9 +1122,6 @@ function isShownWithoutReveal(match, occurrence) {
         // A file's card shows in its note opened: a folded note opens for it.
         const noteElement = noteElementOf(match.noteId);
         return noteElement !== null && !isFolded(noteElement);
-    }
-    if (occurrence >= match.contentCount) {
-        return true;
     }
     if (occurrence < match.previewCount) {
         return true;

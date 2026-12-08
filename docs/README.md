@@ -60,7 +60,9 @@
 - Future UI plan (toolbar): `docs/future-plans/PLAN.toolbar.md`
 - Future plan, built on MetaList's side (hosted MetaList: downloading your own copy, the backup reminder, and `metalist-pack-snapshot` for an account whose vault doesn't run): `docs/future-plans/hosted-own-copy.md`
 - Future plan (AI providers, what is left: evals for Claude and Gemini, the demo vault, hosted questions): `docs/future-plans/ai-providers-remaining.md`
+- Future plan, after launch (local models: a localhost model server for MetaList on one's own computer, marked untested): `docs/future-plans/local-models.md`
 - Future plan (sharing notes as HTML, with ontology fragments, recipes and no code plugins; knowledge packs, provenance, updates and sharing by QR): `docs/future-plans/html-note-sharing.md`
+- Built 2026-12-07 (MetaList to MetaList through the HTML export: hidden data, tag rules, recognising the file, the import's choices; Import's Exported file card): `docs/design/metalist-html-exchange.md`
 - Future plan (Obsidian import and export, aliases and image widths mapped both ways): `docs/future-plans/obsidian-import-export.md`; scheduled for launch in `docs/ready-to-build/import-export-launch.md`, with every Obsidian feature mapped into MetaList in `docs/ready-to-build/obsidian-mapping.md`
 - Planned, not scheduled (the same tag more than once in a note): `docs/future-plans/same-tag-twice.md`
 - Built, and kept since 2026-11-27 (it began as an experiment; virtual folders: a tag ending in `/` is a folder, shown as a tree in the left margin, which the folders tab shows or hides; the import's folder tags get the slash): `docs/design/virtual-folders.md`; files and folders dropped from the desktop (built 2026-11-02, resuming an interrupted upload not yet): `docs/design/desktop-drops-into-folders.md`

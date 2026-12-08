@@ -19,7 +19,7 @@ import re
 from fastapi.responses import JSONResponse
 
 from app.db.applied_changes_sql import delete_applied_changes_before, has_applied_change, insert_applied_change
-from app.db.session import begin_writer
+from app.db.session import begin_writer, connect_reader
 
 CHANGE_ID_HEADER = "x-metalist-change-id"
 # A request without a change ID (a background job, an older page): applied as before.
@@ -51,7 +51,9 @@ def has_been_applied() -> bool:
     change_id = _request_change_id.get()
     if change_id == NO_CHANGE_ID:
         return False
-    with begin_writer() as connection:
+    # A read: a writer here marked every change as having written, so one refused before it
+    # changed anything (a paste the search leaves out) reloaded the whole vault (2026-12-05).
+    with connect_reader("applied change lookup") as connection:
         return has_applied_change(connection, change_id=change_id)
 
 

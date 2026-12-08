@@ -356,3 +356,158 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 1. **A report after the newer commands:** on the desktop, right-click a note that has one above it → Move → Move Up, open a floating window and close it, then ⌘/ → Collapse All Root Notes (Current View); then ⌘/ → Report a Problem… and open the file it makes.
 
    Expected: the report's commands name `contextMenu.note.move_up`, the floating window's commands and `commandPalette.collapseAll`; none reads `unlisted`.
+
+## The tag column in the list is gone (2026-12-05)
+
+1. **A vault that had it on:** update a vault where Show Tags in List was on (Dad's), and open it.
+
+   Expected: it opens with no error; notes show no grey tags on the right, in every theme and skin; ⌘/ offers no Tags in List, and Note Layout & Appearance has no Tag style. Editing a note still shows its tags in the tag bar.
+
+## Pasting under a search that leaves the note out (2026-12-05)
+
+`docs/ui/search-semantics.md`, Pasting Under a Search.
+
+1. **An excluded tag comes off:** copy a note tagged `foo`, search `-foo`, and paste it at the top (⌘V with no note edited).
+
+   Expected: the note shows at the top, being edited, without `foo`; its other tags stay.
+2. **Excluded text refuses the paste:** copy a note whose text says "foo bar baz", search `-"foo"`, and paste it at the top.
+
+   Expected: at once (no spinning), a card "That could not be used: the note matches -"foo", which this search leaves out. …"; no note is added, not even an empty one.
+
+## Selecting from the edge of an edited note (2026-12-05)
+
+`docs/ui/interaction-principles.md`, "Click into a note".
+
+1. **Firefox, a three-line note being edited (abc / def / ghi):** with the caret after `ghi`, click just inside the note's left border beside `abc`; then click at the end of `def` and drag left until just inside the border.
+
+   Expected: the first click puts the caret at `|abc`; the drag selects `def`. The text never moves when the note is edited.
+
+2. **Firefox, the same three lines in a child note (the note above it not edited):** edit the child, click 3–4 px left of the `a` of `abc`; then press there and drag right across `abc`.
+
+   Expected: the click puts the caret at `|abc`; the drag selects `abc`, not the lines below.
+
+## @secret (2026-12-06)
+
+`docs/ui/content-formatting.md`, `@secret`.
+
+1. **A note `PIN 4821` / `Locker 1192` tagged `@secret`, and a note `Alarm ((7731)) and gate ((0420)).` tagged `((@secret))`:** look at both, press each eye, then press a key or click elsewhere; click into the first note.
+
+   Expected: the text is blurred, each with a faint eye right after it; an eye shows only its own text, sharp, without anything moving, until the key or click; editing shows the text plainly, with no eye. Ask the AI chat about the PIN: it cannot see either note.
+
+## AI chat header (2026-12-06)
+
+`docs/ui/ai-chat.md`, the header.
+
+1. **The AI chat open:** look at its header; then ≡ ▸ Show AI Developer Tools, and back with Hide AI Developer Tools.
+
+   Expected: only ↺ (Clear chat), ⚙ (AI settings) and × by default, and no diagnostic panels even if the eye was left on; with the tools on, the eye, ⇩ and ☷ appear before them (and $ in development), and the diagnostics come back if the eye is on; hidden again, the three only. What you were reading in the chat stays still.
+
+## New vault defaults (2026-12-06)
+
+1. **A new vault:** drag a note; open ≡ ▸ Visual Cues…; open the AI chat.
+
+   Expected: only the direction cursor while dragging (no ghost outline, no grey drop line), the window showing Direction cursor alone ticked; the chat header shows ↺ ⚙ × only.
+
+## Add Style icons (2026-12-06)
+
+`docs/ui/tag-bar.md`, Add Style Context Menu.
+
+1. **Editing a note:** right-click its text; hover Add Style, then Insert.
+
+   Expected: Add Style shows a paintbrush, and its styles have no icons, their names lined up at the left; Insert ▸ LaTeX shows a Σ.
+
+## Enlarged pictures while editing (2026-12-06)
+
+`docs/ui/content-formatting.md`, image sizes.
+
+1. **A picture almost as wide as the note:** point at it and press ⌘+ twice; click into the note; press ⌘+ again with the pointer on it; press Escape.
+
+   Expected: it stops at the note's width, and is the same width editing as outside edit mode at every step.
+
+## The same file twice (2026-12-07)
+
+`docs/design/file-storage.md` §15.
+
+1. **Drop a PDF on a note; drop the same PDF, renamed, on another note;** rename one card with Rename File….
+
+   Expected: the second card shows the first name; renaming one renames both. ~/MetaList/logs has a `files.stored_copies` line after the next start, with how many older copies the vault holds.
+
+## Replace Text (2026-12-07)
+
+`docs/ui/command-palette.md`, Replace Text (Current View)….
+
+1. **Notes reading `Cappucino at the café`, `one cappucino`, `CAPPUCINO beans, see https://cappucino.example`, the last tagged `beans`:** search `beans`; press ⌘F and type `cappucino`; right-click the space beside the notes, Replace Text Everywhere…; type `cappuccino`; press Enter; clear the search.
+
+   Expected: Find already holds `cappucino`; the button says Replace 3 in 3 Notes although the search shows one; the notes read `Cappuccino`, `cappuccino`, `CAPPUCCINO`, the address unchanged; "Replaced cappucino in 3 notes." floats.
+
+2. **Press ⌘Z, then ⇧⌘Z.**
+
+   Expected: all three notes go back at once, then change again at once.
+
+## Busy pointer (2026-12-07)
+
+`docs/ui/controls.md`, Busy pointer.
+
+1. **Back Up Now…, then Back Up Now; keep the pointer still over the list, then move it below the last note or beside the notes.**
+
+   Expected: once the page dims, the pointer is the busy one wherever it is, and the arrow again once the backup's result shows.
+
+## Suggest Tags with AI: which tags (2026-12-07)
+
+`docs/ui/tag-bar.md`, Suggest Tags with AI (one note).
+
+1. **Editing a note with no children:** right-click its text, Suggest Tags with AI.
+
+   Expected: Existing Tags Only, New Tags Only, Existing and New Tags. Existing Tags Only proposes only tags you already use; New Tags Only only new ones (marked new).
+
+2. **Editing a note with children, from the tag bar past the tags:** Suggest Tags with AI, then New Tags Only, with Children; type in the tag bar while it asks.
+
+   Expected: six choices, a line between the two groups; what you type stays in the tag bar; the children get robot counts.
+
+## No AI set up (2026-12-07)
+
+`docs/ui/ai-chat.md`, No AI set up.
+
+1. **A vault without an AI key (a new one, or remove the key in AI Agent Settings):** open the AI chat.
+
+   Expected: "No AI is set up." and Set Up AI… just above the message box; Set Up AI… opens AI Agent Settings on Keys.
+
+2. **Save a key there and close the dialog.**
+
+   Expected: the line is gone and the chat is ready.
+
+## Something went wrong (2026-12-07)
+
+`docs/ui/floating-messages.md`, Something went wrong. An unexpected error can't be made on purpose from the menu; check it the next time one happens, or ask for a throwaway that raises one.
+
+1. **When an unexpected error happens:** read the card in the upper right.
+
+   Expected: "Something went wrong." and "Reloading MetaList usually fixes it.", Reload, Report…, Details ▸ and ×; no code showing until Details ▸; nothing on the page moved.
+
+2. **While editing a note, press Reload.**
+
+   Expected: no "Leave site?" question; after the reload the note has what you typed.
+
+## MetaList to MetaList through the HTML export (2026-12-07)
+
+`docs/design/metalist-html-exchange.md`. Use a second vault (Create Vault) as the one imported into.
+
+1. **In your vault, search a tag you use, then ⌘/ → Export View as HTML…;** hover Include N Tag Rules; export; open the file in the browser, then in a text editor.
+
+   Expected: the dialog has Include MetaList Data and Include N Tag Rules, both ticked, the rules listed in the tooltip, and unticking the data dims the rules. The page shows no tags. The file's first line is `<!-- MetaList export, format 1 -->`.
+
+2. **In the second vault, ⌘/ → Import… → Exported file → Choose File…,** the file from step 1; Next.
+
+   Expected: the card shows the file's name and how many notes and files; Choices offers Notes only, Notes and tags, and Notes, tags and rules (the last chosen).
+
+3. **Choose With a prefix and type `alex.`;** then Next, and Import.
+
+   Expected: the example reads `<a tag> → alex.<a tag>` as you type, and which tags the vault already has follows it. "Imported N notes, added N tag rules." floats; a new search context shows them, folded and dated as in your vault, their files there, tags with `alex.` except the `@` ones, and ⌘/ → Edit Tag Relationships… has the rules with `alex.`.
+
+4. **Drop the same file on the second vault's list;** Import Notes, Next, choose Replace the old notes on the Summary.
+
+   Expected: the dialog is titled MetaList export. The Summary says the notes are already in your vault and the file has them as they are; Replace leaves nothing to import (Import dims). Keep both brings them in again as copies.
+
+5. **Edit one imported note in the second vault, drop the file again,** Replace the old notes, tick Also replace, press Back Up First and cancel Back Up Now.
+
+   Expected: "1 of them is different in the file. 1 of those may have been edited here."; "Replacing can't be undone." beside Back Up First only once something will be replaced; after Back Up Now closes, the Summary is back as you left it. Import puts the note back as the file has it.

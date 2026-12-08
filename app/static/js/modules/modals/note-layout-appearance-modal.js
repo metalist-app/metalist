@@ -70,7 +70,7 @@ export class NoteLayoutAppearanceModal extends BaseModal {
         modalElement.innerHTML = `
             <div class="modal-content note-layout-appearance-modal-content">
                 <h2>Note Layout &amp; Appearance</h2>
-                <p class="note-layout-description">Adjust how note hierarchy, spacing, corners and tags appear in this vault.</p>
+                <p class="note-layout-description">Adjust how note hierarchy, spacing and corners appear in this vault.</p>
 
                 <div class="note-layout-controls">
                     <label for="note-layout-top-level-size">
@@ -97,18 +97,12 @@ export class NoteLayoutAppearanceModal extends BaseModal {
                             ${buildOptions(NOTE_LAYOUT_OPTIONS.noteCorners, settings.noteCorners)}
                         </select>
                     </label>
-                    <label for="note-layout-tag-style">
-                        <span>Tag style</span>
-                        <select id="note-layout-tag-style"${disabled}>
-                            ${buildOptions(NOTE_LAYOUT_OPTIONS.tagStyle, settings.tagStyle)}
-                        </select>
-                    </label>
                 </div>
 
                 <div class="note-layout-preview" aria-label="Layout preview">
-                    <div class="note-layout-preview-root"><span>Top-level note</span><span class="note-layout-preview-tags"><span class="note-tag">travel</span> <span class="note-tag">japan</span></span></div>
-                    <div class="note-layout-preview-child"><span>Child note</span><span class="note-layout-preview-tags"><span class="note-tag">restaurant</span></span></div>
-                    <div class="note-layout-preview-child"><span>Another child note</span><span class="note-layout-preview-tags"><span class="note-tag note-tag--meta">@todo</span></span></div>
+                    <div class="note-layout-preview-root"><span>Top-level note</span></div>
+                    <div class="note-layout-preview-child"><span>Child note</span></div>
+                    <div class="note-layout-preview-child"><span>Another child note</span></div>
                 </div>
 
                 ${actionRowHtml({
@@ -137,7 +131,6 @@ export class NoteLayoutAppearanceModal extends BaseModal {
             ['note-layout-child-indentation', 'childIndentation'],
             ['note-layout-vertical-spacing', 'verticalSpacing'],
             ['note-layout-note-corners', 'noteCorners'],
-            ['note-layout-tag-style', 'tagStyle'],
         ];
         for (const [elementId, stateKey] of selectBindings) {
             const select = document.getElementById(elementId);

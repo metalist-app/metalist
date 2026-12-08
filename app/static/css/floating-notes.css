@@ -34,7 +34,6 @@
 .floating-note-status:empty { display: none; }
 .floating-note-tree { width: 100%; user-select: text; }
 /* Notes are drawn as the list draws them (floating-note-editing.js drawWindowNotes). */
-.floating-note-tree .note-tags { display: none; }
 .floating-note-tree .note-content { cursor: var(--skin-cursor-text, text); }
 /* Room for the fold arrows and a gallery's switch, which stand left of a note as in the list. */
 .floating-note-tree { padding-left: 30px; box-sizing: border-box; }

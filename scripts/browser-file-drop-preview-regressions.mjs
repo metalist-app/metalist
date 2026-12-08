@@ -273,7 +273,8 @@ export async function checkFileDropPreviews(page) {
     // A drop while entering edit mode is still running is refused ("another command is still running").
     await settle(page);
     const topBefore = byId(await filesView(page), csvNote.id).top;
-    await drop(page, contentSelector, [{name: 'extra.csv', type: 'text/csv', text: 'x,y\n1,2'}], 'end');
+    // Its own bytes: a file added again is the one already stored, under its first name.
+    await drop(page, contentSelector, [{name: 'extra.csv', type: 'text/csv', text: 'x,y\n3,4'}], 'end');
     await settle(page);
     const edited = byId(await filesView(page), csvNote.id);
     assert.equal(edited.editing, true, 'drop while editing: the note is still being edited');
@@ -417,9 +418,10 @@ async function dropKeepsTheFileInSight(page) {
       assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - scrollBefore) < SAME_PIXEL, 'nothing scrolls');
     });
 
-    for (const [label, text, place] of [
-      ['b: the bottom line, partly below the window', lines[29], height => height - PARTLY_SHOWN_PX],
-      ['c: the bottom line in view, the file on a new line below it', lines[37], (height, lineHeight) => height - lineHeight - INSIDE_PX],
+    // Each case drops a file of its own: a file added again is the one already stored.
+    for (const [label, text, place, name] of [
+      ['b: the bottom line, partly below the window', lines[29], height => height - PARTLY_SHOWN_PX, 'bottom-b.csv'],
+      ['c: the bottom line in view, the file on a new line below it', lines[37], (height, lineHeight) => height - lineHeight - INSIDE_PX, 'bottom-c.csv'],
     ]) {
       await attempt(label, async () => {
         const height = await page.evaluate(() => window.innerHeight);
@@ -427,7 +429,7 @@ async function dropKeepsTheFileInSight(page) {
         await putLineTopAt(page, contentSelector, text, place(height, lineHeight));
         const line = await lineOf(page, contentSelector, text);
         const before = await fileTokens(page, contentSelector);
-        await dropAt(page, contentSelector, {x: line.right - INSIDE_PX, y: Math.min(line.bottom, height) - INSIDE_PX}, 'bottom.csv');
+        await dropAt(page, contentSelector, {x: line.right - INSIDE_PX, y: Math.min(line.bottom, height) - INSIDE_PX}, name);
         await settle(page);
         const token = await newTokenPlace(page, contentSelector, before);
         assert.ok(Math.abs(token.bottom - token.windowHeight) < SAME_PIXEL,

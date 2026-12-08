@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const SERVICES = {
     getAiSettings: () => ({ provider: 'openai' }), saveAiSettings: async () => {}, announceImport: () => {}, afterImport: async () => {}, showDroppedImport: async () => {},
-    setPassword: async () => {}, openPasswordGenerator: async () => {},
+    setPassword: async () => {}, openPasswordGenerator: async () => {}, backUpFirst: async () => {},
 };
 
 function withPageGlobals(t) {
@@ -39,25 +39,29 @@ test('an export is recognized by its first line, never by its name', async (t) =
     assert.equal(await isBookmarksExportFile(new File(['<!DOCTYPE NETSCAPE-Bookmark-file-1>'], 'bookmarks.txt')), false);
 });
 
-test('bookmarks go Source, File, Summary, Import', async (t) => {
+test('an exported file goes Source, File, Summary, Import; a MetaList export asks its choices too', async (t) => {
     withPageGlobals(t);
     const { ImportWizard } = await import('../../app/static/js/modules/wizard/setup-wizards.js');
     const wizard = new ImportWizard(SERVICES);
-    const choices = { ...wizard.initialChoices(), source: 'bookmarks' };
-    const keys = wizard._wizardSteps.filter((step) => step.applies(choices)).map((step) => step.key);
-    assert.deepEqual(keys, ['source', 'bookmarksFile', 'summary', 'importing']);
+    const keysFor = (choices) => wizard._wizardSteps.filter((step) => step.applies(choices)).map((step) => step.key);
+    const bookmarks = { ...wizard.initialChoices(), source: 'exported-file', fileKind: 'bookmarks' };
+    assert.deepEqual(keysFor(bookmarks), ['source', 'exportFile', 'summary', 'importing']);
+    // Before a file is chosen, too: nothing is asked of a file not yet read.
+    assert.deepEqual(keysFor({ ...wizard.initialChoices(), source: 'exported-file' }), ['source', 'exportFile', 'summary', 'importing']);
+    const metalist = { ...bookmarks, fileKind: 'metalist', metalist: { levels: ['notes', 'tags'] } };
+    assert.deepEqual(keysFor(metalist), ['source', 'exportFile', 'metalistWhat', 'summary', 'importing']);
 });
 
 test('the File step asks for an export, and says why a file isn\'t one', async (t) => {
     withPageGlobals(t);
     const { ImportWizard } = await import('../../app/static/js/modules/wizard/setup-wizards.js');
     const wizard = new ImportWizard(SERVICES);
-    const fileStep = wizard._wizardSteps.find((step) => step.key === 'bookmarksFile');
-    const choices = { ...wizard.initialChoices(), source: 'bookmarks' };
-    assert.equal(fileStep.missing(choices, null), 'Choose the bookmarks file first.');
-    const notAnExport = { ...choices, bookmarksFileName: 'page.html', bookmarksProblem: 'That file isn\'t a bookmarks export.' };
-    assert.equal(fileStep.missing(notAnExport, null), 'That file isn\'t a bookmarks export.');
-    const chosen = { ...choices, bookmarksFileName: 'bookmarks.html', bookmarkCount: 5, prefixText: '' };
+    const fileStep = wizard._wizardSteps.find((step) => step.key === 'exportFile');
+    const choices = { ...wizard.initialChoices(), source: 'exported-file' };
+    assert.equal(fileStep.missing(choices, null), 'Choose the file first.');
+    const notAnExport = { ...choices, exportFileName: 'page.html', exportFileProblem: 'That file isn\'t a MetaList export or a bookmarks file.' };
+    assert.equal(fileStep.missing(notAnExport, null), 'That file isn\'t a MetaList export or a bookmarks file.');
+    const chosen = { ...choices, fileKind: 'bookmarks', exportFileName: 'bookmarks.html', bookmarkCount: 5, prefixText: '' };
     assert.equal(fileStep.missing(chosen, null), '');
 });
 
@@ -65,10 +69,10 @@ test('a dropped file opens the walkthrough with it chosen; the menu opens it wit
     withPageGlobals(t);
     const { ImportWizard } = await import('../../app/static/js/modules/wizard/setup-wizards.js');
     const wizard = new ImportWizard(SERVICES);
-    wizard.setPresetChoices({ source: 'bookmarks', bookmarksFileName: 'bookmarks.html', bookmarkCount: 5, prefixText: 'Bookmarks' });
+    wizard.setPresetChoices({ source: 'exported-file', fileKind: 'bookmarks', exportFileName: 'bookmarks.html', bookmarkCount: 5, prefixText: 'Bookmarks' });
     const dropped = wizard.initialChoices();
-    assert.equal(dropped.source, 'bookmarks');
-    assert.equal(dropped.bookmarksFileName, 'bookmarks.html');
+    assert.equal(dropped.source, 'exported-file');
+    assert.equal(dropped.exportFileName, 'bookmarks.html');
     assert.equal(dropped.prefixText, 'Bookmarks');
     wizard.setPresetChoices(null);
     assert.equal(wizard.initialChoices().source, '');
@@ -80,10 +84,10 @@ test('the same file dropped twice opens the walkthrough both times', async (t) =
     withPageGlobals(t);
     const { ImportWizard } = await import('../../app/static/js/modules/wizard/setup-wizards.js');
     const wizard = new ImportWizard(SERVICES);
-    const dropped = () => ({ source: 'bookmarks', bookmarksFileName: 'bookmarks.html', bookmarkCount: 5, prefixText: 'Bookmarks' });
+    const dropped = () => ({ source: 'exported-file', fileKind: 'bookmarks', exportFileName: 'bookmarks.html', bookmarkCount: 5, prefixText: 'Bookmarks' });
     wizard.setPresetChoices(dropped());
     wizard.setPresetChoices(dropped());
-    assert.equal(wizard.initialChoices().bookmarksFileName, 'bookmarks.html');
+    assert.equal(wizard.initialChoices().exportFileName, 'bookmarks.html');
     wizard.setPresetChoices(null);
     wizard.setPresetChoices(null);
     assert.equal(wizard.initialChoices().source, '');

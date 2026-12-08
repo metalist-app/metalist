@@ -33,7 +33,7 @@ Written from a read-only look at the repo. Check the code references before rely
 
 ## 2. A folder dropped on a folder in the tree
 
-- **It's an import: it opens the import walkthrough on Any folder, already filled in,** as a dropped bookmarks file opens it on Browser bookmarks.
+- **It's an import: it opens the import walkthrough on Any folder, already filled in,** as a dropped bookmarks file opens it on Exported file (Browser bookmarks until 2026-12-07).
 - **The prefix defaults to the target plus the dropped folder's name:** `Photos` dropped on `Projects/` gives `Projects/Photos/`. Editable as always.
 - **The file-type checklist and size check come first:** a desktop folder can hold gigabytes, or a `node_modules`.
 - Importing the same folder again follows `importing-again`.

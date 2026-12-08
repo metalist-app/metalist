@@ -26,10 +26,9 @@ function endpoints() {
 }
 
 const LABELS = {
-    'pref.show_note_tags': 'Show Tags in List',
     'pref.show_search_results_count': 'Hide Search Result Count',
     'pref.show_ai_chat': 'Show AI Chat',
-    'action.summarize_ai_chat': 'AI Chat: Summarize Now',
+    'pref.ai.show_developer_tools': 'Show AI Developer Tools',
     'pref.animated_transitions': 'Hide Animated Transitions',
     'pref.edit_previews': 'Hide Previews While Editing',
     'view.sort_mode.normal': 'Sort Order: Normal',
@@ -122,6 +121,7 @@ const LABELS = {
     'action.alphabetize_root_notes_desc': 'Alphabetize Root Notes Z-A (Current View)…',
     'action.reset_updated_at_to_created_at': 'Repair: Reset Updated Time to Created Time (Current View)…',
     'action.tag_notes_in_view': 'Add or Remove Tag (Current View)…',
+    'action.replace_text': 'Replace Text (Global)…',
     'action.delete_notes_in_view': 'Delete Notes (Current View)…',
     'action.open_keyboard_shortcuts_help': 'Keyboard Shortcuts',
 };

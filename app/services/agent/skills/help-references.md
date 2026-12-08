@@ -75,7 +75,7 @@ Sources: docs/ui/references.md
   - After a dropped folder or bookmarks file is imported, MetaList shows what came in: its new folder chosen in the tree when the tree is showing, otherwise a new search context of just that import.
   - A folder dropped with anything else (files, or another folder) brings nothing in: "Drop a folder on its own."
   - A dropped `.txt` asks **Note** (the default; Enter) or **File**: Note makes a note at the top with its text (on a tree folder, filed there), File the usual card; Cancel or Esc brings nothing in. Several `.txt` dropped together are asked once, one note each in the order dropped.
-  - A dropped `.md` asks Note or File as a `.txt` does (since 2026-11-19; it opened Import at its Markdown screen): Note makes a note at the top with its text, tagged `@markdown` so it shows as Markdown, and with the tags a new note gets from the current search. To split a Markdown file into several notes, bring it in with Import instead. Whatever is imported (a folder, a bookmarks file) takes none of the tags of the search it was dropped in.
+  - A dropped `.md` asks Note or File as a `.txt` does (since 2026-11-19; it opened Import at its Markdown screen): Note makes a note at the top with its text, tagged `@markdown` so it shows as Markdown, and with the tags a new note gets from the current search. To split a Markdown file into several notes, bring it in with Import instead. Whatever is imported (a folder, a bookmarks file, a MetaList export) takes none of the tags of the search it was dropped in.
   - Text files dropped with other files: the other files come in at once, then the text files ask.
   - Text files dropped into the note being edited ask Note or File too: Note puts their text where they were dropped, File their cards.
 - Dropping a `.txt`, `.md`, `.csv` or `.json` file, a code file (`.py`, `.js`, `.sh`, `.sql`, `.yaml` and more) or a web page (`.html`) also copies its text into a new child note under the note holding its pill, shown expanded: note data beside the file data, so search finds the text. Markdown is tagged `@markdown`, CSV `@csv`, JSON `@json` and code `@code=<language>`, so they render as formatted text, a table, pretty-printed JSON and highlighted code. A web page's child shows the page without its scripts and styles. A PDF gets no child note. The child is the last child, one per file in drop order. It is an ordinary note: edit or delete it freely (deleting it removes its note data); the stored file is unchanged and clicking the pill still downloads it. Files over 200 KB or not in UTF-8, and a web page with nothing to show, get only the pill, with a banner saying why. `Attach File…` adds no child.
@@ -98,6 +98,7 @@ Sources: docs/ui/references.md
 ## Failure / Safety Cases
 - Missing or deleted UUID: render a "missing reference" marker (subtly red-tinted).
 - Circular chain (A -> B -> A): render a "circular reference" marker and stop recursion at that point.
+- The same file added again (dropped, attached, saved as a file, imported) is the file already stored: the new card shows it under its first name, and no second copy is stored. Diagrams are always their own; a picture pasted into the text is its own copy.
 - Removing every note reference to a file does not delete the file automatically.
 - `Trim Unused Files…` is the explicit cleanup path for unreferenced file rows.
 

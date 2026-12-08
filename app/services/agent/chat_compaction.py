@@ -193,26 +193,6 @@ async def summarize_before_turn(
     yield _status_event("completed", label, input_tokens=input_tokens, started_at=started_at)
 
 
-async def summarize_on_request(
-    *, store: AiChatSessionStore, inference: InferenceAdapter, base_url: str, model: str,
-    thinking_level: str,
-) -> bool:
-    """"Summarize now": summarize every turn the model sees directly, so the summary
-    sits where it was asked for. False when there is nothing to summarize, or the chat
-    was cleared meanwhile."""
-    source = store.summary_source()
-    turn_count = len(source.turns)
-    if turn_count == 0:
-        return False
-    context = await inference.inspect_context_window(base_url=base_url, model=model)
-    request = _SummaryRequest(source=source, turn_count=turn_count,
-                              history_tokens=history_budget(context.loaded_tokens))
-    content = await _make_summary(inference=inference, base_url=base_url, model=model,
-                                  thinking_level=thinking_level, request=request)
-    return store.apply_summary(content=content, turn_count=turn_count,
-                               history_start=source.history_start, session_id=source.session_id)
-
-
 def history_meter(*, store: AiChatSessionStore, context_tokens: int) -> dict[str, int]:
     """What the chat's history takes of its budget, as the automatic summary counts it: the
     summary, the turns the model still sees directly and the agent's records of them."""

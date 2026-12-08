@@ -418,7 +418,7 @@ def test_exported_compact_reference_embeds_the_diagram_preview() -> None:
                 get_note=lambda note_id: source,
                 get_children=lambda parent_id: [],
                 has_file=lambda file_id: file_id == _DIAGRAM_ID,
-                get_file=lambda file_id: SimpleNamespace(**vars(record), export_data_url=data_url, export_block_id=""),
+                get_file=lambda file_id: SimpleNamespace(**vars(record), export_data_url=data_url, export_block_id="", export_image_id=""),
                 is_property_used=lambda property_name: False,
                 is_shown_in_gallery=lambda gallery_note_id, note_id: True,
                 static_collapse_arrows=False,

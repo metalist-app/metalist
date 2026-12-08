@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from threading import Thread
 import uuid
 from typing import Callable, Iterable, Iterator, Optional
 
@@ -52,6 +53,8 @@ from app.security.encryption import (
     get_encryption_service_with_token,
     is_encryption_required,
 )
+from app.services import safe_log
+from app.services.auth_cache_state import after_page_ready
 from app.services.file_kinds import FILE_FILTER_ANY
 from app.services.file_registry import FileDetails, file_registry
 from app.services.file_text_search import (
@@ -318,6 +321,16 @@ class FileUpload:
         title = Path(original_filename).name
         if title == "":
             raise ValueError("original_filename must resolve to a non-empty basename")
+        # The same file twice: the one already stored, under its first name. Left unfinished, the
+        # writer removes what it wrote (open_file_upload).
+        stored_id = _stored_file_with_same_contents(
+            size_bytes=self._size_bytes,
+            sha256=self._writer.sha256,
+            thumbnail_kind=_derive_thumbnail_kind(mime_type=mime_type, original_filename=title),
+            encryption_service=self._encryption_service,
+        )
+        if stored_id is not None:
+            return get_file_reference_record(stored_id, self._token)
         # Every new file is listed here, so this holds the vault's limit of files whatever brought
         # the file (storage_limits.py). Refused before it is sealed: nothing of it remains.
         require_room_for_file_bytes(self._size_bytes)
@@ -325,6 +338,89 @@ class FileUpload:
         return _list_new_file(
             title=title, mime_type=mime_type, size_bytes=self._size_bytes, sealed=sealed, encryption_service=self._encryption_service,
         )
+
+
+def _stored_file_with_same_contents(
+    *, size_bytes: int, sha256: str, thumbnail_kind: str, encryption_service: object,
+) -> Optional[str]:
+    """The file already stored with exactly these contents, if any (docs/design/file-storage.md,
+    "The same file twice"). Diagrams are edited in place, so none is ever another file's copy."""
+    if is_editable_file_kind(thumbnail_kind):
+        return None
+    by_size = file_registry.ids_by_size()
+    if size_bytes not in by_size:
+        return None
+    for file_id in sorted(by_size[size_bytes]):
+        if _is_diagram(file_id):
+            continue
+        if _contents_sha256(file_id=file_id, encryption_service=encryption_service) == sha256:
+            return file_id
+    return None
+
+
+def _is_diagram(file_id: str) -> bool:
+    stored_kind = file_registry.thumbnail_kind_of(file_id)
+    assert stored_kind is not None, f"file {file_id} is registered"
+    return is_editable_file_kind(stored_kind)
+
+
+def _contents_sha256(*, file_id: str, encryption_service: object) -> str:
+    """The SHA-256 of a stored file's contents, from its seal: the file itself is not read."""
+    with connect_file_reader() as connection:
+        row = fetch_file(connection, file_id)
+    assert row is not None, f"registered file {file_id} has a catalog row"
+    return _open_seal(encryption_service=encryption_service, row=row, file_id=file_id).sha256
+
+
+@dataclass(frozen=True)
+class StoredCopies:
+    """Files stored more than once (before the same file was stored once): how many files there
+    are, how many of them repeat another's contents, and the bytes those repeats take."""
+
+    file_count: int
+    copy_count: int
+    copy_bytes: int
+
+
+def copies_of_stored_files() -> StoredCopies:
+    """The files that hold the same contents as another, diagrams aside (counted for the log at
+    unlock; the maintainer, 2026-12-07, left them as they are)."""
+    encryption_service = _resolve_encryption_service(None)
+    by_size = file_registry.ids_by_size()
+    copy_count = 0
+    copy_bytes = 0
+    for size_bytes, file_ids in by_size.items():
+        if len(file_ids) == 1:
+            continue
+        seen: set[str] = set()
+        for file_id in file_ids:
+            if _is_diagram(file_id):
+                continue
+            sha256 = _contents_sha256(file_id=file_id, encryption_service=encryption_service)
+            if sha256 in seen:
+                copy_count += 1
+                copy_bytes += size_bytes
+            seen.add(sha256)
+    file_count = sum(len(file_ids) for file_ids in by_size.values())
+    assert copy_count == 0 or copy_count < file_count, "every copy repeats another stored file"
+    return StoredCopies(file_count=file_count, copy_count=copy_count, copy_bytes=copy_bytes)
+
+
+def log_stored_copies() -> None:
+    """Write how many stored files repeat another's contents, and the space they take."""
+    copies = copies_of_stored_files()
+    safe_log.log_event(
+        "INFO", "files.stored_copies", files=copies.file_count, copies=copies.copy_count, copy_bytes=copies.copy_bytes,
+    )
+
+
+def _log_stored_copies_once_loaded() -> None:
+    """Once a vault's notes are loaded and its page has started: on a thread of its own, so no
+    request waits for the files' seals to be read."""
+    Thread(target=log_stored_copies, name="metalist-stored-copies", daemon=True).start()
+
+
+after_page_ready(_log_stored_copies_once_loaded)
 
 
 @contextmanager

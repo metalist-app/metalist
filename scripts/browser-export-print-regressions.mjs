@@ -49,7 +49,7 @@ async function createTrip(page) {
 async function exportedFileCase(browser, page, ids) {
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeData: false, includeRules: false, includeLinkedNotes: false, title: ''});
     return blob.text();
   }, ids.trip);
   const file = await browser.newPage();
@@ -603,7 +603,7 @@ async function wrappingCase(browser, page) {
 
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: true, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: true, includeFiles: false, includeData: false, includeRules: false, includeLinkedNotes: false, title: ''});
     return blob.text();
   }, created.root);
   const file = await browser.newPage();
@@ -699,7 +699,7 @@ async function imageBoundsCase(browser, page) {
 
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeData: false, includeRules: false, includeLinkedNotes: false, title: ''});
     return blob.text();
   }, created.root);
   const file = await browser.newPage();
@@ -746,7 +746,7 @@ async function linksInThePageCase(browser, page) {
   await reloadApp(page);
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeData: false, includeRules: false, includeLinkedNotes: false, title: ''});
     return blob.text();
   }, ids.root);
   const file = await browser.newPage();
@@ -792,10 +792,10 @@ async function linksInThePageCase(browser, page) {
   await reloadApp(page);
 }
 
-// Include Tags and Include N Referenced Notes (docs/ui/controls.md; decided 2026-12-02): a note's own
-// tags follow its first line unless unticked, and the notes the page's links go to follow it
-// under a rule only when ticked; the link then goes there.
-const TAG_FONT_PX = 12;
+// Include MetaList Data and Include N Referenced Notes (docs/ui/controls.md; metalist-html-exchange.md
+// §1, 2026-12-07): no tag shows on the page; with the data ticked, the notes as stored, tags and all,
+// are in the file out of sight; the notes the page's links go to follow it under a rule only when
+// ticked, and the link then goes there.
 
 async function tagsAndLinkedNotesCase(browser, page) {
   const ids = await page.evaluate(async fillers => {
@@ -813,7 +813,14 @@ async function tagsAndLinkedNotesCase(browser, page) {
   await catchDownloads(page);
   const boxes = () => page.evaluate(() => [...document.querySelectorAll('#export-options-modal .export-password-toggle')].map(
     label => ({id: label.querySelector('input').id, label: label.textContent, checked: label.querySelector('input').checked})));
-  const TAGS_BOX = {id: 'export-tags-include', label: 'Include Tags', checked: true};
+  const DATA_BOX = {id: 'export-data-include', label: 'Include MetaList Data', checked: true};
+  // The tags MetaList data carries for a note, read from the file's hidden block.
+  const carriedTags = (html, noteId) => {
+    const match = html.match(/<script type="application\/json" id="metalist-data">(.*?)<\/script>/s);
+    if (match === null) return null;
+    const note = JSON.parse(match[1]).notes.find(entry => entry.id === noteId);
+    return note === undefined ? undefined : note.tags;
+  };
   const exportWith = async ticks => {
     await page.evaluate(async id => {
       const {exportNotes} = await import('/static/js/modules/mode-manager/services/export-service.js');
@@ -835,15 +842,13 @@ async function tagsAndLinkedNotesCase(browser, page) {
   };
   const read = file => file.evaluate(ids => {
     const firstLine = document.querySelector(`#note-${ids.root} > .note-content:not(.note-content-collapsed) p`);
-    const tags = firstLine.querySelector('.note-own-tags');
     const link = document.querySelector(`#note-${ids.root} > .note-content:not(.note-content-collapsed) .note-reference-link-static`);
     const rule = document.querySelector('.html-export-linked-rule');
     const heading = document.querySelector('.html-export-linked-heading');
     const hotel = document.getElementById(`note-${ids.hotel}`);
     return {
       firstLine: firstLine.textContent,
-      tags: tags === null ? null : {text: tags.textContent, size: getComputedStyle(tags).fontSize,
-        isMuted: getComputedStyle(tags).color !== getComputedStyle(firstLine).color},
+      hasTagsShown: document.querySelector('.note-own-tags') !== null,
       linkGoes: link.classList.contains('note-reference-link-in-page'),
       // The linked notes sit under the rule: Hotel after it, Room inside Hotel.
       linked: rule === null ? null : {
@@ -851,7 +856,6 @@ async function tagsAndLinkedNotesCase(browser, page) {
         headingUnderRule: heading !== null && rule.nextElementSibling === heading,
         hotelUnderRule: hotel !== null && (rule.compareDocumentPosition(hotel) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
         roomUnderHotel: hotel !== null && hotel.querySelector(`:scope > .note-children > #note-${ids.room}`) !== null,
-        hotelTags: hotel === null ? null : (found => found === null ? null : found.textContent)(hotel.querySelector(':scope > .note-content .note-own-tags')),
         hotelLinkGoes: hotel !== null && hotel.querySelector(':scope > .note-content .note-reference-link-static').classList.contains('note-reference-link-in-page'),
         hotelInSight: hotel !== null && (box => box.height > 0 && box.top >= 0 && box.top < window.innerHeight)(hotel.getBoundingClientRect()),
       },
@@ -859,29 +863,30 @@ async function tagsAndLinkedNotesCase(browser, page) {
     };
   }, ids);
 
-  // As the dialog opens: tags ticked, linked notes not.
+  // As the dialog opens: the data ticked, linked notes not.
   const asOffered = await exportWith([]);
-  assert.deepEqual(asOffered.asked, [{id: 'export-linked-notes-include', label: 'Include 1 Referenced Note', checked: false}, TAGS_BOX],
-    'the linked notes are offered unticked, above the tags, which are ticked');
+  assert.deepEqual(asOffered.asked, [{id: 'export-linked-notes-include', label: 'Include 1 Referenced Note', checked: false}, DATA_BOX],
+    'the linked notes are offered unticked, above the data, which is ticked');
+  assert.equal(asOffered.html.split('\n', 1)[0], '<!-- MetaList export, format 1 -->', 'the file says what it is first');
+  assert.equal(carriedTags(asOffered.html, ids.root), 'travel jogging:miles=3 @serif', 'the tags travel as written, out of sight');
   let file = await opened(asOffered.html);
   try {
     assert.deepEqual(await read(file), {
-      firstLine: 'Tagged trip travel jogging:miles=3',
-      tags: {text: ' travel jogging:miles=3', size: `${TAG_FONT_PX}px`, isMuted: true},
-      linkGoes: false, linked: null, hasBank: false,
-    }, "the note's own tags follow its first line, small and muted, without its @ tag; the link out of the page is text");
+      firstLine: 'Tagged trip', hasTagsShown: false, linkGoes: false, linked: null, hasBank: false,
+    }, 'no tag shows on the page; the link out of the page is text');
   } finally {
     await file.close();
   }
 
-  // Tags unticked, linked notes ticked.
-  const chosen = await exportWith(['export-tags-include', 'export-linked-notes-include']);
+  // The data unticked, linked notes ticked.
+  const chosen = await exportWith(['export-data-include', 'export-linked-notes-include']);
+  assert.equal(carriedTags(chosen.html, ids.root), null, 'unticked: no MetaList data in the file');
   file = await opened(chosen.html);
   try {
     const before = await read(file);
-    assert.deepEqual([before.firstLine, before.tags], ['Tagged trip', null], 'unticked: no tags in the page');
+    assert.deepEqual([before.firstLine, before.hasTagsShown], ['Tagged trip', false], 'no tags in the page either way');
     assert.deepEqual([before.linkGoes, before.linked, before.hasBank], [true, {
-      heading: 'Referenced Notes:', headingUnderRule: true, hotelUnderRule: true, roomUnderHotel: true, hotelTags: null, hotelLinkGoes: false, hotelInSight: false,
+      heading: 'Referenced Notes:', headingUnderRule: true, hotelUnderRule: true, roomUnderHotel: true, hotelLinkGoes: false, hotelInSight: false,
     }, false], 'the linked note follows the page under a rule with the note under it; its own link to yet another note stays text');
     await file.click(`#note-${ids.root} > .note-content:not(.note-content-collapsed) .note-reference-link-in-page`);
     assert.equal((await read(file)).linked.hotelInSight, true, 'pressing the link brings the linked note into sight');
@@ -889,14 +894,14 @@ async function tagsAndLinkedNotesCase(browser, page) {
     await file.close();
   }
 
-  // A print offers the tags, and no linked notes: paper has no links to follow.
+  // A print offers neither: paper has no links to follow and is read, not imported.
   await page.evaluate(async id => {
     const {printNotes} = await import('/static/js/modules/mode-manager/services/print-service.js');
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     window.printing = printNotes(id, CommandPalette.getAiSettings());
   }, ids.root);
   await waitForAppFinished(page);
-  assert.deepEqual(await boxes(), [TAGS_BOX], 'a print has the tags box alone');
+  assert.deepEqual(await boxes(), [], 'a print offers no data and no linked notes');
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.printing);
   await idle(page);
@@ -924,7 +929,7 @@ async function exportedEmbedCase(browser, page) {
   await reloadApp(page);
   const htmlText = await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeTags: false, includeLinkedNotes: false, title: ''});
+    const {blob} = await NotesAPI.exportCurrentViewAsHtml('light', {noteId: id, includeCredentials: false, includeFiles: false, includeData: false, includeRules: false, includeLinkedNotes: false, title: ''});
     return blob.text();
   }, ids.holder);
   const file = await browser.newPage();
@@ -1056,6 +1061,84 @@ async function carriedFilesCase(browser, page) {
   await reloadApp(page);
 }
 
+// MetaList to MetaList (docs/design/metalist-html-exchange.md): a note exported with its data,
+// deleted, and the file dropped back on MetaList comes back as it was, by the import walkthrough:
+// the drop asks first, the walkthrough opens on its choices, and the import ends on a search of it.
+async function importedBackCase(page) {
+  const ids = await page.evaluate(async () => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const root = await NotesAPI.createNote(null, '');
+    await NotesAPI.saveNoteAtCurrentRevision(root.id, '<p>Round trip</p><p>Second line</p>', 'kyoto @serif');
+    const child = await NotesAPI.createChild(root.id, '');
+    await NotesAPI.saveNoteAtCurrentRevision(child.id, '<p>Day one</p>', '');
+    await NotesAPI.setCollapsedSubtree(root.id, true);
+    return {root: root.id, child: child.id};
+  });
+  await reloadApp(page);
+  await catchDownloads(page);
+  await page.evaluate(async id => {
+    const {exportNotes} = await import('/static/js/modules/mode-manager/services/export-service.js');
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    window.exporting = exportNotes(id, CommandPalette.getAiSettings());
+  }, ids.root);
+  await waitForAppFinished(page);
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => window.exporting);
+  await idle(page);
+  const exported = (await caughtDownloads(page)).at(-1);
+  await page.evaluate(async id => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    await NotesAPI.deleteNote(id);
+  }, ids.root);
+  await reloadApp(page);
+  assert.equal(await page.$(`.note[data-note-id="${ids.root}"]`), null, 'the note is gone before the import');
+
+  // Dropped on the list, as from the desktop.
+  await page.evaluate(html => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([html], 'Round trip.html', {type: 'text/html'}));
+    const list = document.querySelector('.note');
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      list.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: transfer, clientX: 300, clientY: 200}));
+    }
+  }, exported);
+  await page.waitForSelector('#bookmarks-drop-choice-import', {visible: true});
+  assert.equal(await page.$eval('#bookmarks-drop-choice-modal h2', title => title.textContent), 'MetaList export');
+  assert.equal(await page.$eval('#bookmarks-drop-choice-import', button => button.textContent.trim()), 'Import Notes');
+  await page.click('#bookmarks-drop-choice-import');
+  await page.waitForFunction(() => document.querySelector('#import-wizard .wizard-screen-title')?.textContent === 'What should be imported?');
+  assert.deepEqual(await page.$$eval('#import-wizard [data-choice-key="metalistLevel"]', cards => cards.map(card => [
+    card.querySelector('.wizard-choice-title').textContent, card.getAttribute('aria-pressed')])),
+  [['Notes only', 'false'], ['Notes and tags', 'true']], 'what the file carries is offered, the most of it chosen');
+  await page.click('#import-wizard .wizard-next');
+  await page.waitForFunction(() => document.querySelector('#import-wizard .wizard-screen-title')?.textContent === 'Ready to import');
+  await page.waitForFunction(() => document.querySelector('#import-wizard .wizard-stat') !== null);
+  assert.deepEqual(await page.$$eval('#import-wizard .wizard-stat', stats => stats.map(stat => [
+    stat.textContent, stat.nextElementSibling.textContent])), [['2', 'notes will come in']]);
+  await page.click('#import-wizard .wizard-next');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('import-wizard')).display === 'none');
+  await idle(page);
+
+  const back = await page.evaluate(ids => {
+    const root = document.querySelector(`.note[data-note-id="${ids.root}"]`);
+    return {
+      search: document.querySelector('input[aria-label="Search notes"]').value,
+      text: root === null ? null : root.querySelector(':scope > .note-content').textContent,
+      tags: root === null ? null : root.dataset.noteTags,
+      collapsed: root === null ? null : root.dataset.isCollapsed,
+    };
+  }, ids);
+  assert.match(back.search, /^imported:source=metalist:at=\S+$/, 'it ends on a search of the import');
+  assert.equal(back.text, 'Round trip', 'the note is back, under its own id, folded to its first line');
+  assert.equal(back.collapsed, 'true');
+  assert.match(back.tags, /^kyoto @serif imported:source=metalist:at=\S+:from="Round trip"$/, 'its tags as written, and the import\'s');
+  await page.evaluate(async id => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    await NotesAPI.deleteNote(id);
+  }, ids.root);
+  await reloadApp(page);
+}
+
 export async function checkExportAndPrint(browser, page) {
   await reloadApp(page);
   const ids = await createTrip(page);
@@ -1081,6 +1164,7 @@ export async function checkExportAndPrint(browser, page) {
   // Last: they reload the page, and with it what the cases above set up on the page to catch downloads.
   await tagsAndLinkedNotesCase(browser, page);
   await carriedFilesCase(browser, page);
+  await importedBackCase(page);
   await page.evaluate(async id => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     await NotesAPI.deleteNote(id);

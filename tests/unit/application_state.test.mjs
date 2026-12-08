@@ -54,3 +54,21 @@ test('managed array truncation works and snapshot validation is atomic', () => {
     assert.throws(() => ApplicationState.receiveOwnerSnapshot(state, {active: true, missing: 1}), /Unknown/);
     assert.equal(state.active, false);
 });
+
+// A record's getter stays a getter when state copies it (2026-12-06: the menu's
+// "Show/Hide …" labels are getters, and evaluated once by the copy, every toggle kept the
+// label it had when the page loaded).
+test('owned records keep their getters live', () => {
+    let isShown = false;
+    const command = { id: 'pref.example', get label() { return `${isShown ? 'Hide' : 'Show'} Example`; } };
+    const controller = { commands: [] };
+    ApplicationState.own(controller, 'test.getters', true);
+    controller.commands = [command];
+    assert.equal(controller.commands[0].label, 'Show Example');
+    isShown = true;
+    assert.equal(controller.commands[0].label, 'Hide Example');
+    const scope = ApplicationState.createScope('test.getters.scope', { command });
+    isShown = false;
+    assert.equal(scope.get().command.label, 'Show Example');
+    scope.dispose();
+});

@@ -72,6 +72,7 @@ import {
 import { DeleteNamespaceModal } from '../modals/delete-namespace-modal.js';
 import { PrioritizeModal } from '../modals/prioritize-modal.js';
 import { TAG_ADD, TagInViewModal } from '../modals/tag-in-view-modal.js';
+import { ReplaceTextModal } from '../modals/replace-text-modal.js';
 import { AlphabetizeRootNotesModal } from '../modals/alphabetize-root-notes-modal.js';
 import { ResetUpdatedAtModal } from '../modals/reset-updated-at-modal.js';
 import { ReminderModal } from '../modals/reminder-modal.js';
@@ -88,8 +89,8 @@ import { exportKeptReports, exportUserReport, exportedReportsFileName, keptRepor
 import { VersionInfoModal } from '../modals/version-info-modal.js';
 import { ImportWizard, MarkdownExportWizard, NewVaultWizard } from '../wizard/setup-wizards.js';
 import { validateExportFacts } from '../wizard/markdown-export-choices.js';
-import { bookmarksFileChoices } from '../wizard/bookmarks-file.js';
-import { droppedFilesChoices, droppedFilesStartStep, droppedFolderChoices } from '../wizard/import-wizard-steps.js';
+import { exportFileChoices, FILE_KINDS } from '../wizard/export-file.js';
+import { chosenFileChoices, droppedFilesChoices, droppedFilesStartStep, droppedFolderChoices } from '../wizard/import-wizard-steps.js';
 import { holdDroppedFolder } from '../mode-manager/services/dropped-folders.js';
 import { MemoryUsageModal } from '../modals/memory-usage-modal.js';
 import { StorageModal } from '../modals/storage-modal.js';
@@ -143,7 +144,7 @@ import {
 import { isViewingReferenceSource } from '../mode-manager/services/reference-source-navigation-service.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
 import { FloatingMessages } from '../floating-messages.js';
-import { openFindBar } from '../mode-manager/services/find-in-list-service.js';
+import { findBarText, openFindBar } from '../mode-manager/services/find-in-list-service.js';
 import { cancelDebouncedSearchExecution } from '../mode-manager/services/search-debounce-service.js';
 import { attachPickedFileToCurrentNote, pickFileForAttachment } from '../mode-manager/services/file-reference-service.js';
 import { isRootReorderLocked, normalizeRootSortMode } from '../mode-manager/services/root-sort-service.js';
@@ -228,6 +229,10 @@ const ERROR_BANNER_SECONDS = 10;
 const LONG_COMMAND_TIMEOUT_SECONDS = 120;
 
 
+// A dropped MetaList export opens on its choices; Back Up First comes back to the Summary
+// (import-wizard-steps.js's step keys).
+const METALIST_START_STEP = 'metalistWhat';
+const SUMMARY_STEP = 'summary';
 const COPYING_DROPPED_FILES_KEY = 'copyingDroppedFiles';
 const COPYING_DROPPED_FILES_TEXT = 'Copying your files…';
 
@@ -502,6 +507,7 @@ class CommandPaletteController {
         this._deleteNamespaceModal = null;
         this._prioritizeModal = null;
         this._tagInViewModal = null;
+        this._replaceTextModal = null;
         this._alphabetizeRootNotesModal = null;
         this._dateRangeModal = null;
         this._resetUpdatedAtModal = null;
@@ -585,8 +591,6 @@ class CommandPaletteController {
                 openSessionTimeoutSettings: this.openSessionTimeoutSettings.bind(this),
                 openOntologyEditor: this.openOntologyEditor.bind(this),
                 openFindBar: () => openFindBar(),
-                // The chat panel does it (ai-chat-panel-controller.js), shown or not.
-                summarizeAiChat: () => document.dispatchEvent(new CustomEvent('metalist:ai-chat-summarize-requested')),
                 createBackup: this.createBackup.bind(this),
                 downloadOwnCopy: this.downloadOwnCopy.bind(this),
                 openBackupRestore: this.openBackupRestore.bind(this),
@@ -626,6 +630,7 @@ class CommandPaletteController {
                 resetUpdatedAtToCreatedAt: this.resetUpdatedAtToCreatedAt.bind(this),
                 deleteNotesInView: this.deleteNotesInView.bind(this),
                 tagNotesInView: this.tagNotesInView.bind(this),
+                replaceText: this.replaceText.bind(this),
                 openReminders: this.openReminders.bind(this),
 
                 openVersionInfo: this.openVersionInfo.bind(this),
@@ -745,9 +750,6 @@ class CommandPaletteController {
     }
 
     _applyPreferenceEffectsFromStorage() {
-        const showTags = this._getBoolean('pref.show_note_tags', false);
-        document.body.classList.toggle('pref-show-note-tags', showTags);
-
         // Search contexts always show (the maintainer, 2026-11-02: too useful to hide). The stored
         // pref.show_tab_ui stays a known preference that nothing reads, so a vault holding it
         // still loads in an older MetaList.
@@ -772,20 +774,25 @@ class CommandPaletteController {
             }));
         }
 
+        // Show AI Developer Tools (off by default): the chat's eye, $, history export and Agent
+        // Debug (main.css), and diagnostics only while it is on (ai-chat-panel-controller.js).
+        const showAiDeveloperTools = this._getBoolean('pref.ai.show_developer_tools', false);
+        const wasShowingAiDeveloperTools = document.body.classList.contains('pref-show-ai-developer-tools');
+        document.body.classList.toggle('pref-show-ai-developer-tools', showAiDeveloperTools);
+        if (wasShowingAiDeveloperTools !== showAiDeveloperTools) {
+            document.dispatchEvent(new CustomEvent('metalist:ai-developer-tools-changed'));
+        }
+
         const animatedTransitions = this._getBoolean('pref.animated_transitions', true);
         document.body.classList.toggle('pref-animated-transitions', animatedTransitions);
 
         const editPreviews = this._getBoolean('pref.edit_previews', true);
         document.body.classList.toggle('pref-edit-previews', editPreviews);
 
-        const dragGhost = this._getBoolean('pref.drag_ghost', true);
-        document.body.classList.toggle('pref-drag-ghost', dragGhost);
-
-        const dropIndicator = this._getBoolean('pref.drop_indicator', true);
-        document.body.classList.toggle('pref-drop-indicator', dropIndicator);
-
-        const dragDirectionIcon = this._getBoolean('pref.drag_direction_icon', true);
-        document.body.classList.toggle('pref-drag-direction-icon', dragDirectionIcon);
+        // The drag cues (Visual Cues…), each with its own default (visual-cues-modal.js).
+        for (const cue of VISUAL_CUE_OPTIONS) {
+            document.body.classList.toggle(cue.bodyClass, this._getBoolean(cue.key, cue.isOnByDefault));
+        }
 
         receiveDictationPhrases(this._dictationPhrases());
 
@@ -903,11 +910,6 @@ class CommandPaletteController {
                 allowedValues('noteCorners'),
                 DEFAULT_NOTE_LAYOUT_SETTINGS.noteCorners,
             ),
-            tagStyle: this._getSelect(
-                NOTE_LAYOUT_PREFERENCE_KEYS.tagStyle,
-                allowedValues('tagStyle'),
-                DEFAULT_NOTE_LAYOUT_SETTINGS.tagStyle,
-            ),
         });
     }
 
@@ -931,7 +933,6 @@ class CommandPaletteController {
             [NOTE_LAYOUT_PREFERENCE_KEYS.childIndentation]: validated.childIndentation,
             [NOTE_LAYOUT_PREFERENCE_KEYS.verticalSpacing]: validated.verticalSpacing,
             [NOTE_LAYOUT_PREFERENCE_KEYS.noteCorners]: validated.noteCorners,
-            [NOTE_LAYOUT_PREFERENCE_KEYS.tagStyle]: validated.tagStyle,
         });
         if (didChange) this._applyPreferenceEffectsFromStorage();
     }
@@ -2462,6 +2463,36 @@ class CommandPaletteController {
         });
     }
 
+    // Replace Text (Global)… (docs/ui/command-palette.md): every match in the text of every note
+    // in the vault, whatever the search, starting from what the find bar looks for; one ⌘Z
+    // undoes it.
+    async replaceText() {
+        const findText = findBarText();
+        const isReady = await this._prepareForModalOpen('commandPalette.replaceText');
+        if (!isReady) {
+            return;
+        }
+        if (this._replaceTextModal === null) {
+            this._replaceTextModal = new ReplaceTextModal();
+        }
+        const choice = await this._replaceTextModal.openForView(findText);
+        if (choice === null) {
+            return;
+        }
+        await CommandGate.run('commandPalette.replaceText', async () => {
+            const result = await NotesAPI.replaceText(choice.findText, choice.replaceWith, choice.noteCount);
+            if (!Number.isInteger(result.changedCount) || !Number.isInteger(result.matchCount)) {
+                throw new Error('Replace text response malformed');
+            }
+            await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'replaceText' });
+            const notes = result.changedCount === 1 ? '1 note' : `${result.changedCount} notes`;
+            FloatingMessages.show({
+                text: `Replaced ${choice.findText.trim()} in ${notes}.`, type: 'success', detail: '',
+                isClosable: false, isLasting: false, key: null, action: null,
+            });
+        });
+    }
+
     async resetUpdatedAtToCreatedAt() {
         const isReady = await this._prepareForModalOpen('commandPalette.resetUpdatedAtToCreatedAt');
         if (!isReady) {
@@ -3294,8 +3325,14 @@ class CommandPaletteController {
     // File step filled in; Next, Next, Import (docs/design/bookmark-import.md §5).
     // intoFolder: the virtual folder it was dropped on ('Projects/'), '' for none: the import's
     // folder starts there (docs/design/desktop-drops-into-folders.md).
-    async openImportWizardWithBookmarksFile(file, intoFolder) {
-        const choices = await bookmarksFileChoices(file);
+    /** A MetaList or bookmarks export dropped on the page: Exported file chosen, the file in,
+     * read (metalist-html-exchange.md §2; bookmark-import.md §5). A MetaList export opens on its choices. */
+    async openImportWizardWithExportFile(file, intoFolder) {
+        const choices = chosenFileChoices(await exportFileChoices(file));
+        if (choices.fileKind === FILE_KINDS.METALIST) {
+            await this._openImportWizardWith({ ...choices, ...droppedHere() }, METALIST_START_STEP);
+            return;
+        }
         await this._openImportWizardWith({ ...choices, prefixText: `${intoFolder}${choices.prefixText}`, ...droppedHere() }, null);
     }
 
@@ -3357,6 +3394,14 @@ class CommandPaletteController {
             // which stays as it is (the maintainer, 2026-11-03), after its last note (2026-11-07).
             // The view brings the import's first note into sight, moving the
             // least distance (docs/ui/interaction-principles.md, principle 3).
+            // Replace can't be undone (metalist-html-exchange.md §2.5): Back Up Now first, then the
+            // walkthrough again on its Summary, its file still held there.
+            backUpFirst: async (wizard) => {
+                const choices = { ...wizard.choices };
+                wizard.closeKeepingHeldExport();
+                await this.createBackup();
+                await this._openImportWizardWith(choices, SUMMARY_STEP);
+            },
             showDroppedImport: async (firstRootId) => {
                 if (typeof firstRootId !== 'string' || firstRootId === '') {
                     throw new Error('showDroppedImport requires the import\'s first note');
@@ -3410,7 +3455,7 @@ class CommandPaletteController {
         }
         if (this._visualCuesModal === null) {
             this._visualCuesModal = new VisualCuesModal(
-                () => Object.fromEntries(VISUAL_CUE_OPTIONS.map((option) => [option.key, this._getBoolean(option.key, true)])),
+                () => Object.fromEntries(VISUAL_CUE_OPTIONS.map((option) => [option.key, this._getBoolean(option.key, option.isOnByDefault)])),
                 (key, enabled) => this.applyPreference(key, enabled),
             );
         }

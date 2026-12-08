@@ -34,7 +34,7 @@ from app.services.ai_setup import AiNotSetUp
 from app.services.ai_setup import AiProvider
 from app.services.ai_setup import connect_to_ai
 from app.services.ai_chat import ai_chat_store
-from app.services.agent.chat_compaction import history_meter, summarize_before_turn, summarize_on_request
+from app.services.agent.chat_compaction import history_meter, summarize_before_turn
 from app.services.ai_chat_rendering import find_note_citation_ids
 from app.services.ai_chat_rendering import render_ai_chat_markdown_to_html
 from app.services.ai_chat_rendering import render_ai_chat_thinking_to_html
@@ -152,6 +152,8 @@ class AiModelChoiceGroup(BaseModel):
 class AiModelChoicesResponse(BaseModel):
     # One group per provider with a key, in the registry's order.
     groups: list[AiModelChoiceGroup]
+    # Whether any AI is set up: without one the chat offers Set Up AI… (docs/ui/ai-chat.md).
+    is_ai_set_up: bool
 
 
 class AiCredentialRequest(BaseModel):
@@ -251,6 +253,8 @@ class NoteTagSuggestionRequest(BaseModel):
     thinking_level: Literal["off", "low", "medium", "high"]
     # The note alone, or it and the notes below it the view shows.
     include_children: bool
+    # Which tags, as chosen in the menu: existing only, new only, or both.
+    focus: Literal["existing", "new", "both"]
     # The view the note is in ('' for no search).
     search: str = Field(..., max_length=MIB)
     tab_id: str = Field(..., min_length=1, max_length=MAX_TAB_ID_LENGTH)
@@ -376,14 +380,6 @@ class AiTextCountsResponse(BaseModel):
     received_bytes: int = Field(..., ge=0)
 
 
-class AiSummarizeRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    provider: AiProvider
-    model: str = Field(..., min_length=1)
-    thinking_level: Literal["off", "low", "medium", "high"]
-
-
 class AiClearResponse(BaseModel):
     message: str
 
@@ -461,7 +457,7 @@ async def list_ai_model_choices(
             models=list(entry.models),
         ))
     assert groups, "the current provider is always listed"
-    return AiModelChoicesResponse(groups=groups)
+    return AiModelChoicesResponse(groups=groups, is_ai_set_up=len(setup.ready_providers) > 0)
 
 
 def _credential_status_response(status: AiCredentialStatus) -> AiCredentialStatusResponse:
@@ -631,7 +627,7 @@ def suggest_tags_for_note_with_ai(
     if note_id not in scope.allowed_note_ids:
         raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="The note is not in this view any more")
     request = build_note_tag_request(
-        note_id=note_id, include_children=payload.include_children, boundary=boundary,
+        note_id=note_id, include_children=payload.include_children, focus=payload.focus, boundary=boundary,
         tag_skill=DEFAULT_AGENT_SKILLS.for_action("tag_proposals"), scope_note_ids=scope.allowed_note_ids,
         batch_tokens=resolve_tagging_batch_tokens(
             preferences, context_tokens=_model_context_tokens(connection=connection, model=payload.model),
@@ -966,57 +962,6 @@ def get_ai_text_counts(
     return AiTextCountsResponse(**ai_chat_store.text_counts())
 
 
-@router.post("/chat/summarize")
-@transactional_route
-@works_in_read_only_vault
-def summarize_ai_chat(
-    payload: AiSummarizeRequest,
-    token: Annotated[str, Depends(require_request_auth_token)],
-) -> StreamingResponse:
-    """"Summarize now": replace every turn the AI sees directly with a summary. One {"type": "summarized"}, {"type": "nothing"} or {"type": "failed"} line."""
-    session_key = token_service.get_session_key(token)
-    connection = _require_ai_connection(
-        provider=payload.provider, model=payload.model, token=token, session_key=session_key,
-    )
-    privacy_boundary = resolve_cloud_privacy_boundary(
-        preferences=load_client_preferences(token=token), provider=payload.provider,
-    )
-    # As at Send: after a privacy change the AI sees none of the earlier turns.
-    if ai_chat_store.synchronize_disclosure_boundary(
-        disclosure=cloud_privacy_evaluator.history_disclosure(boundary=privacy_boundary),
-    ):
-        web_evidence_store.clear_session(session_key=session_key)
-        summary_batch_store.clear_session(session_key=session_key)
-    if not ai_chat_store.begin_summary():
-        raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="The AI chat is busy: wait for it to finish")
-    return StreamingResponse(
-        _summarize_events(payload=payload, connection=connection, session_key=session_key),
-        media_type="application/x-ndjson",
-        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store", "Content-Encoding": "identity"},
-    )
-
-
-async def _summarize_events(
-    *, payload: AiSummarizeRequest, connection: AiConnection, session_key: str,
-) -> AsyncIterator[str]:
-    # lint: allow-PY001 rationale="the AI provider failed or wrote an unusable summary: the chat shows why"
-    try:
-        is_summarized = await summarize_on_request(
-            store=ai_chat_store, inference=connection.inference,
-            base_url=connection.base_url, model=payload.model, thinking_level=payload.thinking_level,
-        )
-    # lint: allow-PY001 rationale="the AI provider failed or wrote an unusable summary: the chat shows why"
-    except InferenceProviderError as exc:
-        yield json.dumps({"type": "failed", "message": str(exc)}) + "\n"
-        return
-    finally:
-        ai_chat_store.end_summary()
-    outcome = "nothing"
-    if is_summarized:
-        outcome = "summarized"
-    yield json.dumps({"type": outcome}) + "\n"
-
-
 @router.delete("/session", response_model=AiClearResponse)
 @transactional_route
 @works_in_read_only_vault
@@ -1305,7 +1250,7 @@ def stream_ai_chat(
 
     return StreamingResponse(
         answer_in_turn(
-            live=ai_chat_live, is_summarizing=ai_chat_store.is_summarizing,
+            live=ai_chat_live,
             message=payload.message, view_id=view_id, start_answer=start_answer,
         ),
         media_type="application/x-ndjson",

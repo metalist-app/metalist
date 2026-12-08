@@ -110,7 +110,8 @@ const CHANGING_COMMANDS = new Set([
     'action.add_excalidraw_diagram', 'action.trim_unused_files', 'pref.trim_reminder',
     'action.prioritize_tag_front', 'action.prioritize_tag_back',
     'action.alphabetize_root_notes_asc', 'action.alphabetize_root_notes_desc',
-    'action.reset_updated_at_to_created_at', 'action.tag_notes_in_view', 'action.delete_notes_in_view',
+    'action.reset_updated_at_to_created_at', 'action.tag_notes_in_view', 'action.replace_text',
+    'action.delete_notes_in_view',
     'action.remove_all_tag_suggestions_current_context', 'form.proposals',
 ]);
 const ROOT_REORDER_COMMANDS = new Set([
@@ -205,7 +206,6 @@ export function buildCommandPaletteEndpoints(deps) {
     const openSearchSuggestionStatistics = requireAction(actions, 'openSearchSuggestionStatistics');
     const openOntologyEditor = requireAction(actions, 'openOntologyEditor');
     const openFindBar = requireAction(actions, 'openFindBar');
-    const summarizeAiChat = requireAction(actions, 'summarizeAiChat');
     const openKeyboardShortcutsHelp = requireAction(actions, 'openKeyboardShortcutsHelp');
     const attachFileToCurrentNote = requireAction(actions, 'attachFileToCurrentNote');
     const addExcalidrawDiagram = requireAction(actions, 'addExcalidrawDiagram');
@@ -231,6 +231,7 @@ export function buildCommandPaletteEndpoints(deps) {
     const resetUpdatedAtToCreatedAt = requireAction(actions, 'resetUpdatedAtToCreatedAt');
     const deleteNotesInView = requireAction(actions, 'deleteNotesInView');
     const tagNotesInView = requireAction(actions, 'tagNotesInView');
+    const replaceText = requireAction(actions, 'replaceText');
     const openReminders = requireAction(actions, 'openReminders');
 
     const openVersionInfo = requireAction(actions, 'openVersionInfo');
@@ -262,9 +263,9 @@ export function buildCommandPaletteEndpoints(deps) {
     );
 
     const defaults = {
-        showNoteTags: false,
         showSearchResultsCount: true,
         showAiChat: false,
+        showAiDeveloperTools: false,
         animatedTransitions: true,
         editPreviews: true,
         theme: 'system',
@@ -277,16 +278,6 @@ export function buildCommandPaletteEndpoints(deps) {
     );
 
     return [
-        {
-            id: 'pref.show_note_tags',
-            kind: 'boolean',
-            get label() {
-                return visibilityLabel(preferencesStore, 'pref.show_note_tags', defaults.showNoteTags, 'Tags in List');
-            },
-            persistenceKey: 'pref.show_note_tags',
-            defaultValue: defaults.showNoteTags,
-            apply: (next) => applyPreference('pref.show_note_tags', next),
-        },
         {
             id: 'pref.show_search_results_count',
             kind: 'boolean',
@@ -303,6 +294,16 @@ export function buildCommandPaletteEndpoints(deps) {
             apply: (next) => applyPreference('pref.show_search_results_count', next),
         },
         {
+            id: 'pref.ai.show_developer_tools',
+            kind: 'boolean',
+            get label() {
+                return visibilityLabel(preferencesStore, 'pref.ai.show_developer_tools', defaults.showAiDeveloperTools, 'AI Developer Tools');
+            },
+            persistenceKey: 'pref.ai.show_developer_tools',
+            defaultValue: defaults.showAiDeveloperTools,
+            apply: (next) => applyPreference('pref.ai.show_developer_tools', next),
+        },
+        {
             id: 'pref.show_ai_chat',
             kind: 'boolean',
             get label() {
@@ -311,13 +312,6 @@ export function buildCommandPaletteEndpoints(deps) {
             persistenceKey: 'pref.show_ai_chat',
             defaultValue: defaults.showAiChat,
             apply: (next) => applyPreference('pref.show_ai_chat', next),
-        },
-        {
-            id: 'action.summarize_ai_chat',
-            kind: 'action',
-            label: 'AI Chat: Summarize Now',
-            closeOnExecute: true,
-            execute: async () => summarizeAiChat(),
         },
         {
             id: 'pref.animated_transitions',
@@ -903,6 +897,13 @@ export function buildCommandPaletteEndpoints(deps) {
             label: 'Add or Remove Tag (Current View)…',
             closeOnExecute: true,
             execute: async () => tagNotesInView(),
+        },
+        {
+            id: 'action.replace_text',
+            kind: 'action',
+            label: 'Replace Text (Global)…',
+            closeOnExecute: true,
+            execute: async () => replaceText(),
         },
         {
             id: 'action.delete_notes_in_view',

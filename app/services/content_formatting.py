@@ -72,6 +72,8 @@ _WRAPPER_RUNS_PER_TOKEN = 2
 COMMENT_OPEN = "/*"
 COMMENT_CLOSE = "*/"
 
+_SECRET = "secret"
+
 _META_TAG_TO_CLASS = {
     "footnote": "meta-footnote",
     "monospace": "meta-monospace",
@@ -90,6 +92,9 @@ _META_TAG_TO_CLASS = {
     "strikethrough": "meta-strikethrough",
     "serif": "meta-serif",
     "copyable": "meta-copyable",
+    # Blurred in MetaList until its eye is pressed, and private from the AI (the maintainer,
+    # 2026-12-06; docs/ui/content-formatting.md, @secret).
+    _SECRET: "meta-secret",
 }
 
 _SUGGESTED_SIZE_TAG_NAMES = (
@@ -110,7 +115,8 @@ _LIST_STYLE_TAGS = {
 }
 
 _RENDERER_TAGS = frozenset({"markdown", "latex", "json", "csv", "shell", "chess", "diff", "mermaid"})
-_REMOVABLE_FORMATTING_TAGS = frozenset(set(_META_TAG_TO_CLASS) | set(_RENDERER_TAGS))
+# Removing formatting keeps @secret: it keeps the note from the AI too, not only from a glance.
+_REMOVABLE_FORMATTING_TAGS = frozenset((set(_META_TAG_TO_CLASS) - {_SECRET}) | set(_RENDERER_TAGS))
 
 _CREDENTIAL_TAGS = frozenset({"username", "password"})
 # A hidden password or username shows this, whatever its length, so the length

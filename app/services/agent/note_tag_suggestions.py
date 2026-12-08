@@ -8,8 +8,9 @@ request may see, the ones the tag bar would suggest for the note first, then
 the most used, each with how many notes carry it. Only notes the AI may see
 count or are sent, so a tag that is only on hidden notes (a blacklisted one,
 say) is never sent, and a child hidden from the AI is skipped with its
-children. The AI may propose new tags too; the proposal row marks them "new"
-and pressing + is the user's yes.
+children. The person picks which tags in the menu (the maintainer, 2026-12-07,
+as the bulk card asks): existing tags only, new tags only, or both; a new tag
+shows "new" in the proposal row and pressing + is the user's yes.
 
 With children, the subtree goes as one tree when it fits the tagging batch
 window; otherwise the note alone and each child's subtree are trees, grouped
@@ -56,23 +57,36 @@ _RULES_MESSAGE_INDEX = 2
 
 _REQUEST = "Suggest tags for these notes."
 _VOCABULARY_SCOPE = "The accepted_vocabulary lists the user's existing tags that this request may see."
-_VOCABULARY_RULES = (
+# Which tags the person asked for in the menu, as the bulk card's choices (tagging_run.py).
+EXISTING_TAGS = "existing"
+NEW_TAGS = "new"
+EXISTING_AND_NEW_TAGS = "both"
+TAG_FOCUSES = (EXISTING_TAGS, NEW_TAGS, EXISTING_AND_NEW_TAGS)
+# How the answer is checked for each (tagging.validate_proposals).
+_VALIDATION_POLICY = {EXISTING_TAGS: "existing", NEW_TAGS: "new_only", EXISTING_AND_NEW_TAGS: "new"}
+_VOCABULARY_ORDER = (
     "accepted_vocabulary is ordered by relevance to the edited note first, then by use; "
     "accepted_vocabulary_note_counts gives how many notes carry each tag, in the same order. "
-    "Strongly prefer existing tags. Propose a new tag only when no existing tag fits, "
-    f"and at most {MAX_NEW_TAGS} new tags per note."
 )
+_VOCABULARY_RULES = {
+    EXISTING_TAGS: _VOCABULARY_ORDER + "Use only tags from accepted_vocabulary.",
+    NEW_TAGS: _VOCABULARY_ORDER + f"Propose only new tags, at most {MAX_NEW_TAGS} per note.",
+    EXISTING_AND_NEW_TAGS: _VOCABULARY_ORDER + (
+        "Strongly prefer existing tags. Propose a new tag only when no existing tag fits, "
+        f"and at most {MAX_NEW_TAGS} new tags per note."
+    ),
+}
 _ONE_NOTE_RULES = (
     "This request tags the one note in result_trees, which the user is editing. ancestors are "
     "the notes above it, top first, for context only: never return their note IDs, and do not "
-    "repeat their tags. " + _VOCABULARY_RULES
+    "repeat their tags. "
 )
 _SUBTREE_RULES = (
     "This request tags the notes in result_trees: the note the user is editing and notes below "
     "it (children nested under their parent; a batch may hold only some of them). ancestors are "
     "the notes above them, top first, for context only: never return their note IDs, and do not "
     "repeat their tags. Tags inherit from parents to children, so put a tag on the parent when it "
-    "fits the whole group. " + _VOCABULARY_RULES
+    "fits the whole group. "
 )
 @dataclass(frozen=True, slots=True)
 class NoteTagRequest:
@@ -83,6 +97,8 @@ class NoteTagRequest:
     # Context above each batch's trees, top first.
     ancestors_by_batch: tuple[tuple[dict[str, object], ...], ...]
     vocabulary: tuple[tuple[str, int], ...]
+    # Which tags: EXISTING_TAGS, NEW_TAGS or EXISTING_AND_NEW_TAGS.
+    focus: str
     rules: str
     tag_skill: AgentSkill
     # The tags on notes the AI may see (cloud_privacy.visible_tag_counts).
@@ -171,12 +187,13 @@ def _batch_payload_tokens(trees: tuple[dict, ...], ancestors: tuple, vocabulary:
 
 
 def build_note_tag_request(
-    *, note_id: str, include_children: bool, boundary: CloudPrivacyBoundary, tag_skill: AgentSkill,
+    *, note_id: str, include_children: bool, focus: str, boundary: CloudPrivacyBoundary, tag_skill: AgentSkill,
     scope_note_ids: frozenset[str], batch_tokens: int,
 ) -> NoteTagRequest:
     """The request for a note (and its children); the caller has checked the AI may see the note."""
     assert cloud_privacy_evaluator.exclusion_reason(note_id=note_id, boundary=boundary) == ""
     assert batch_tokens > 0
+    assert focus in TAG_FOCUSES, focus
     record = note_store.get_note(note_id)
     ancestors: list[dict[str, object]] = []
     parent_id = record.parent_id
@@ -197,15 +214,15 @@ def build_note_tag_request(
             groups = (((whole,), tuple(ancestors)),)
         else:
             groups = _split_subtree(whole, tuple(ancestors), batch_tokens)
-        rules = _SUBTREE_RULES
+        rules = _SUBTREE_RULES + _VOCABULARY_RULES[focus]
     else:
         note_ids = frozenset({note_id})
         groups = (((_note_node(note_id),), tuple(ancestors)),)
-        rules = _ONE_NOTE_RULES
+        rules = _ONE_NOTE_RULES + _VOCABULARY_RULES[focus]
     # The note was checked visible, its children and the vocabulary are filtered by the
     # evaluator, and the ancestors are visible by the hierarchy rule.
     return _request_of_groups(
-        note_id=note_id, note_ids=note_ids, groups=groups, vocabulary=vocabulary, rules=rules,
+        note_id=note_id, note_ids=note_ids, groups=groups, vocabulary=vocabulary, focus=focus, rules=rules,
         tag_skill=tag_skill, boundary=boundary,
     )
 
@@ -225,8 +242,8 @@ def _split_subtree(whole: dict[str, object], ancestors: tuple, batch_tokens: int
 
 
 def _request_of_groups(
-    *, note_id: str, note_ids: frozenset[str], groups: tuple, vocabulary: tuple[tuple[str, int], ...], rules: str,
-    tag_skill: AgentSkill, boundary: CloudPrivacyBoundary,
+    *, note_id: str, note_ids: frozenset[str], groups: tuple, vocabulary: tuple[tuple[str, int], ...], focus: str,
+    rules: str, tag_skill: AgentSkill, boundary: CloudPrivacyBoundary,
 ) -> NoteTagRequest:
     """The request whose batches are groups ((trees, ancestors) each), all of note_ids between them."""
     words = tuple(tag for tag, _count in vocabulary)
@@ -239,7 +256,7 @@ def _request_of_groups(
     return produces(NoteTagRequest(
         note_id=note_id, note_ids=note_ids, batches=batches,
         ancestors_by_batch=tuple(context for _trees, context in groups),
-        vocabulary=vocabulary, rules=rules, tag_skill=tag_skill,
+        vocabulary=vocabulary, focus=focus, rules=rules, tag_skill=tag_skill,
         visible_vocabulary=visible_tag_counts(boundary)[0],
         super_tag_examples=visible_super_tag_examples(boundary),
     ), "cloud_disclosable")
@@ -250,7 +267,7 @@ def request_messages(request: NoteTagRequest, index: int, prior_batch_new_tags: 
     requires(request, "cloud_disclosable")
     user_payload = {
         "request": _REQUEST,
-        "tagging_mode": "new",
+        "tagging_mode": _VALIDATION_POLICY[request.focus],
         "result_trees": list(request.batches[index].trees),
         "ancestors": list(request.ancestors_by_batch[index]),
         "accepted_vocabulary": [tag for tag, _count in request.vocabulary],
@@ -259,7 +276,7 @@ def request_messages(request: NoteTagRequest, index: int, prior_batch_new_tags: 
         "super_tag_properties": list(request.super_tag_examples),
     }
     messages = tag_batch_messages(
-        tag_skill=request.tag_skill, vocabulary_scope=_VOCABULARY_SCOPE, focus="both", user_payload=user_payload,
+        tag_skill=request.tag_skill, vocabulary_scope=_VOCABULARY_SCOPE, focus=request.focus, user_payload=user_payload,
     )
     messages.insert(_RULES_MESSAGE_INDEX, {"role": "system", "content": request.rules})
     # The request's notes and vocabulary, static rules, and the AI's own new tags from batch 1.
@@ -290,7 +307,7 @@ async def _infer_tag_batch(
     requires(request, "cloud_disclosable")
     return await infer_validated_batch(
         inference, run, request_messages(request, index, prior_batch_new_tags), request.batches[index],
-        request.note_ids, "new", context_tokens, request.visible_vocabulary,
+        request.note_ids, _VALIDATION_POLICY[request.focus], context_tokens, request.visible_vocabulary,
     )
 
 

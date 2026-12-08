@@ -108,6 +108,12 @@ Most of what MetaList does on screen after an action follows from these.
   two devices at once is rare, so losing undo then is the smaller harm.
 - **Undo history ends when you switch search context or change the search.** Why: undo belongs
   to the list you were working in.
+- **Replace Text changes every note, whatever the search.** Why: a misspelling is fixed
+  everywhere; a forgotten search would leave the notes outside it unfixed without saying so.
+- **Replace Text is one undo step, however many notes it changed.** Why: a wrong replace across
+  the vault must be as easy to take back as a wrong edit.
+- **Replace Text leaves web addresses, links, tags and passwords alone.** Why: changing a word
+  inside an address or a password would break it without showing it.
 
 ## Search and search contexts
 
@@ -172,6 +178,9 @@ Most of what MetaList does on screen after an action follows from these.
 - **A file is shown as a card with Open and Download, not copied into the note as text**; its
   text is kept for search only. Why: an editable copy drifts from its file, and previews for
   only some kinds of file looked arbitrary.
+- **A file added a second time is the file already stored, under its first name.** Why: one
+  file is in one place and has one name, however many notes show it; a second copy only took
+  space and could be renamed apart. Diagrams stay separate, since each is edited on its own.
 - **A file's badge shows its real extension** (.CSS, .RTF). Why: labels such as TXT or FILE
   said too little.
 - **A picture is never drawn larger than its own size.** Why: a small icon should not be blown
@@ -234,6 +243,9 @@ Most of what MetaList does on screen after an action follows from these.
   AI could tell "no notes" from "only private notes".
 - **Text the AI quoted earlier is not scrubbed from the chat when a note becomes private; Clear
   Chat does that.** Why: automatic scrubbing would miss rewordings and give false confidence.
+- **A long chat is summarized only at Send, by itself; there is no command for it.** Why: keeping
+  the conversation within what the AI can read is housekeeping the chat does in the background,
+  not a decision for you (a Summarize Now command was removed, 2026-12-06).
 
 ## Tried and removed
 
@@ -241,3 +253,12 @@ Most of what MetaList does on screen after an action follows from these.
   "similar" meant little, and it was slow.
 - **Dragging a note to another level of the outline** was tried and dropped. Why: it needs a
   different way of dragging than moving among siblings. Indent and outdent do it instead.
+- **An HTML export shows no tags; it carries them out of sight for another MetaList.** Why: tags
+  are how you organise, not what a reader needs, so the page stays clean, while the hidden data
+  lets another MetaList bring every note back exactly. Choosing to include the data means
+  choosing to share the tags: anyone who opens the file can read them.
+- **Importing a MetaList export asks how much to bring in, and what to call its tags.** Why: the
+  person importing may want the notes without someone else's tags or rules, and someone else's
+  `travel` may not mean theirs; a prefix or suffix keeps them apart.
+- **Importing a MetaList export can't be undone with Undo; Replace offers Back Up First.** Why: a
+  large import is far over what Undo keeps, and replacing changes notes already there.

@@ -458,6 +458,15 @@ class LinkTitleStore:
                 return
             self.apply_fetch_result(result)
 
+    def adopt_title(self, url: str, title: str) -> bool:
+        """A title fetched by another MetaList, brought in with its notes (an import of a MetaList
+        export, metalist-html-exchange.md): kept unless this vault has one already or the address
+        is no link this vault fetches titles for. Whether it was kept."""
+        if normalize_url_for_link_title(url) is None or self.get_ok_title(url) is not None:
+            return False
+        self.apply_fetch_result(_LinkTitleFetchResult(url=url, title=title, status="ok", last_error_kind=None))
+        return True
+
     def apply_fetch_result(self, result: _LinkTitleFetchResult) -> None:
         if not isinstance(result, _LinkTitleFetchResult):
             raise TypeError("result must be a _LinkTitleFetchResult")

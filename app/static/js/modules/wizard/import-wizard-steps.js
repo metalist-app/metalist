@@ -2,7 +2,12 @@ import { escapeHtml } from '../html-escape.js';
 import { formatByteSize } from '../byte-sizes.js';
 import { NotesAPI } from '../api-client.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
-import { bookmarksFileChoices } from './bookmarks-file.js';
+import { choiceCardsHtml } from './choice-cards.js';
+import { EXPORTED_FILE_SOURCE, exportFileChoices, FILE_KINDS } from './export-file.js';
+import {
+    importMetalistExport, isMetalist, metalistChoices, metalistFileChosen, metalistFinishedMessage, metalistSummaryMissing,
+    metalistWhatChosen, metalistWhatHtml, metalistWhatMissing, showMetalistSummary, wireMetalistWhat,
+} from './metalist-import-steps.js';
 import { heldDroppedFolder, holdDroppedFolder, readChosenFolder } from '../mode-manager/services/dropped-folders.js';
 import { hasNativeFolderDialog, pageDeployment } from '../deployment-profile.js';
 import { FloatingMessages } from '../floating-messages.js';
@@ -30,9 +35,6 @@ const NEXT = 'Next';
 const ALWAYS = () => true;
 const NOTHING_TO_WIRE = () => {};
 export const NOTHING_MISSING = () => '';
-const CHOICE_LAYOUTS = ['grid', 'stacked', 'compact', 'pair', 'quad'];
-// A layout's classes: a pair is compact cards two across, a quad four across.
-const LAYOUT_CLASSES = { grid: 'is-grid', stacked: 'is-stacked', compact: 'is-compact', pair: 'is-compact is-pair', quad: 'is-compact is-quad' };
 
 /**
  * A step's yes or no, at its top (the maintainer, 2026-10-31: unticking it is the obvious
@@ -135,7 +137,14 @@ function notesWord(count) {
 
 /** The server's preview for the choices so far, drawn into the summary (summarySelector). */
 export async function fillImportPreview(screen, wizard, summarySelector) {
-    if (wizard.choices.source === BOOKMARKS_SOURCE) {
+    if (isMetalist(wizard.choices)) {
+        const metalistSummary = screen.querySelector(summarySelector);
+        if (metalistSummary === null || !metalistSummary.isConnected) return;
+        showMetalistSummary(screen, wizard, metalistSummary);
+        screen.dispatchEvent(new Event('input'));
+        return;
+    }
+    if (isBookmarks(wizard.choices)) {
         const preview = await NotesAPI.previewBookmarkImport(bookmarksRequest(wizard.choices));
         const bookmarksSummary = screen.querySelector(summarySelector);
         if (bookmarksSummary === null || !bookmarksSummary.isConnected) return;
@@ -285,14 +294,18 @@ function progressReporter(screen) {
  * maintainer, 2026-11-03). A floating message says what came in. Used by the import wizard and by the new vault wizard's setup.
  */
 export async function runImport(wizard, progress) {
-    const isBookmarks = wizard.choices.source === BOOKMARKS_SOURCE;
-    progress.working(isBookmarks ? 'Importing your bookmarks…' : 'Importing your files…');
+    if (isMetalist(wizard.choices)) {
+        await runMetalistImport(wizard, progress);
+        return;
+    }
+    const isBookmarkFile = isBookmarks(wizard.choices);
+    progress.working(isBookmarkFile ? 'Importing your bookmarks…' : 'Importing your files…');
     let result = null;
     // No watchdog: an import takes as long as its files, its bar showing it at work, and a
     // failure rejects (0.26.0, 2026-11-05: 1,127 files passed the 15 seconds and were called stuck).
     // Waiting for a command still running: dropped, the wizard closed having imported nothing.
     await CommandGate.runWhenFree('importWizard.import', async () => {
-        if (isBookmarks) {
+        if (isBookmarkFile) {
             result = await NotesAPI.importBookmarks(bookmarksRequest(wizard.choices));
         } else {
             // The bar follows the files stored, as the server counts them (the maintainer,
@@ -310,12 +323,23 @@ export async function runImport(wizard, progress) {
         }
         // Bookmarks already there and left out are said too: an import never adds or skips silently.
         let skipped = 0;
-        if (isBookmarks) {
+        if (isBookmarkFile) {
             if (!Number.isInteger(result.skippedCount)) throw new Error('The bookmarks import answered without what it skipped');
             skipped = result.skippedCount;
         }
         wizard.services.announceImport(importFinishedMessage(result.noteCount, result.prefixFolder, skipped));
-        await showFinishedImport(wizard, result, isBookmarks);
+        await showFinishedImport(wizard, result, isBookmarkFile);
+    }, { disableWatchdog: true });
+}
+
+// A MetaList export's import: no ⌘Z for it (metalist-html-exchange.md §2.5); what came in is
+// said, then shown in a search of the import's tag.
+async function runMetalistImport(wizard, progress) {
+    progress.working('Importing your notes…');
+    await CommandGate.runWhenFree('importWizard.importMetalist', async () => {
+        const result = await importMetalistExport(wizard.choices);
+        wizard.services.announceImport(metalistFinishedMessage(result));
+        await wizard.services.afterImport(result.sourceTag);
     }, { disableWatchdog: true });
 }
 
@@ -405,23 +429,7 @@ export function makeStep(fields) {
     return Object.freeze(fields);
 }
 
-// The choices as cards: side by side ('grid'), one under another ('stacked': a list that
-// grows, as the import's sources will), or small and one under another ('compact': two sets
-// of choices on one screen), or two small cards side by side ('pair'). A card's badge and
-// text show when it has them.
-export function choiceCardsHtml(key, chosen, cards, layout) {
-    if (!CHOICE_LAYOUTS.includes(layout)) {
-        throw new Error(`choiceCardsHtml requires a layout: ${CHOICE_LAYOUTS.join(' or ')}`);
-    }
-    return `<div class="wizard-choices ${LAYOUT_CLASSES[layout]}">${cards.map((card) => `
-        <button type="button" class="wizard-choice${card.value === chosen ? ' is-chosen' : ''}"
-            data-choice-key="${escapeHtml(key)}" data-choice-value="${escapeHtml(card.value)}" aria-pressed="${card.value === chosen}">
-            <span class="wizard-choice-check" aria-hidden="true">✓</span>
-            <span class="wizard-choice-title">${escapeHtml(card.title)}</span>
-            ${card.badge ? `<span class="wizard-choice-badge">${escapeHtml(card.badge)}</span>` : ''}
-            ${card.text ? `<span class="wizard-choice-text">${escapeHtml(card.text)}</span>` : ''}
-        </button>`).join('')}</div>`;
-}
+export { choiceCardsHtml };
 
 // The sources, by name alone (the maintainer, 2026-11-01): more will come. The wizard says
 // nothing about a source until it is picked (the maintainer, 2026-11-01: an import may be any
@@ -442,12 +450,17 @@ const SOURCES = [
     { value: 'files', title: 'Any folder', badge: '', text: '',
         folderIntro: 'Choose any folder. Each file in it becomes a note: Markdown and text files with their text, every other file as its card or picture.',
         fileWord: 'files' },
-    // A browser's bookmarks export: a file, not a folder (docs/design/bookmark-import.md).
-    { value: 'bookmarks', title: 'Browser bookmarks', badge: '', text: '',
-        folderIntro: 'Choose the bookmarks file your browser exported. Each bookmark becomes a note, in its folder.',
-        fileWord: 'bookmarks' },
+    // A file, not a folder: a MetaList export or a browser's bookmarks export, told apart by its
+    // first line (metalist-html-exchange.md §2; the maintainer, 2026-12-07: "it should just be
+    // something that is automatically detected"; docs/design/bookmark-import.md).
+    { value: EXPORTED_FILE_SOURCE, title: 'Exported file', badge: '', text: '',
+        folderIntro: 'Choose a MetaList export, or the bookmarks file your browser exported.',
+        fileWord: '' },
 ];
-const BOOKMARKS_SOURCE = 'bookmarks';
+
+function isBookmarks(choices) {
+    return choices.source === EXPORTED_FILE_SOURCE && choices.fileKind === FILE_KINDS.BOOKMARKS;
+}
 // A folder of any files (folder-import-and-file-previews.md): its checklist, and Split and
 // Write as only for the text files it brings in.
 const FILES_SOURCE = 'files';
@@ -735,35 +748,57 @@ function countedWord(count, one, several) {
     return `${count.toLocaleString()} ${count === SINGLE ? one : several}`;
 }
 
-// The File screen: the export chosen (its name, how many bookmarks in how many folders) or
-// why it can't be imported, and the folder the notes go into (Bookmarks at first).
-function bookmarksFileHtml(choices) {
+// The File screen: the export chosen (its name, and how many bookmarks in how many folders or
+// how many notes and files) or why it can't be imported; for bookmarks, the folder the notes go
+// into (Bookmarks at first).
+function exportFileHtml(choices) {
     let chosen = '<div class="wizard-folder-chosen is-empty" role="button" tabindex="0" title="Choose File…">No file chosen yet</div>';
     let below = '';
-    if (choices.bookmarksFileName !== '' && choices.bookmarksProblem !== '') {
-        chosen = `<div class="wizard-folder-chosen is-empty" role="button" tabindex="0" title="Choose File…">${escapeHtml(choices.bookmarksFileName)}</div>`;
-        below = `<p class="wizard-note is-problem">${escapeHtml(choices.bookmarksProblem)}</p>`;
-    } else if (choices.bookmarksFileName !== '') {
-        const counts = `${countedWord(choices.bookmarkCount, 'bookmark', 'bookmarks')} in ${countedWord(choices.bookmarkFolderCount, 'folder', 'folders')}`;
+    let counts = '';
+    if (choices.exportFileName !== '' && choices.exportFileProblem !== '') {
+        chosen = `<div class="wizard-folder-chosen is-empty" role="button" tabindex="0" title="Choose File…">${escapeHtml(choices.exportFileName)}</div>`;
+        below = `<p class="wizard-note is-problem">${escapeHtml(choices.exportFileProblem)}</p>`;
+    } else if (isBookmarks(choices)) {
+        counts = `${countedWord(choices.bookmarkCount, 'bookmark', 'bookmarks')} in ${countedWord(choices.bookmarkFolderCount, 'folder', 'folders')}`;
+        below = prefixFieldHtml(choices);
+    } else if (isMetalist(choices)) {
+        const { noteCount, fileCount } = choices.metalist;
+        counts = countedWord(noteCount, 'note', 'notes');
+        if (fileCount > NONE) counts = `${counts}, ${countedWord(fileCount, 'file', 'files')}`;
+    }
+    if (counts !== '') {
         chosen = `<div class="wizard-folder-chosen is-chosen" role="button" tabindex="0" title="Choose File…">
             <span class="wizard-choice-check" aria-hidden="true">✓</span>
-            <span class="wizard-folder-name">${escapeHtml(choices.bookmarksFileName)}</span>
+            <span class="wizard-folder-name">${escapeHtml(choices.exportFileName)}</span>
             <span class="wizard-folder-counts">${escapeHtml(counts)}</span></div>`;
-        below = prefixFieldHtml(choices);
     }
     return `<p class="wizard-intro">${escapeHtml(sourceOf(choices).folderIntro)}</p>
         ${chosen}<button type="button" class="secondary-btn wizard-choose-folder" data-wizard-focus>Choose File…</button>${below}`;
 }
 
+// What choosing a file sets: every choice of the file chosen before cleared, so nothing of it is
+// left behind; a MetaList export with the most it offers chosen.
+export function chosenFileChoices(fileChoices) {
+    const cleared = {
+        ...metalistChoices(), fileKind: FILE_KINDS.NONE, exportFileName: '', exportFileProblem: '',
+        bookmarksText: '', bookmarkCount: 0, bookmarkFolderCount: 0, prefixCheckedFor: null,
+    };
+    if (fileChoices.fileKind === FILE_KINDS.METALIST) return { ...cleared, ...metalistFileChosen(fileChoices) };
+    return { ...cleared, ...fileChoices };
+}
+
 // The browser's own file picker: the file is read in the browser and sent, so this works on
-// every deployment (bookmark-import.md, Decided).
-function chooseBookmarksFile(wizard) {
+// every deployment (bookmark-import.md, Decided). A MetaList export chosen before is let go.
+function chooseExportFile(wizard) {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.html,.htm,text/html';
     input.onchange = async () => {
         if (input.files === null || input.files.length === NONE) return;
-        wizard.chooseMany({ ...await bookmarksFileChoices(input.files[0]), prefixCheckedFor: null });
+        const before = wizard.choices.metalistUploadId;
+        const chosen = chosenFileChoices(await exportFileChoices(input.files[0]));
+        if (before !== '' && before !== chosen.metalistUploadId) void NotesAPI.discardImportUpload(before);
+        wizard.chooseMany(chosen);
         wizard.redrawScreen();
     };
     input.click();
@@ -891,7 +926,7 @@ export function prefixStatusHtml(choices) {
     if (choices.prefixProblem !== '') return `<p class="wizard-note is-problem">${escapeHtml(choices.prefixProblem)}</p>`;
     const folder = `<code>${escapeHtml(choices.prefixFolder)}</code>`;
     if (!choices.prefixExists) return `<p class="wizard-note">The notes go into ${folder}.</p>`;
-    if (choices.source === BOOKMARKS_SOURCE) return bookmarksIntoExistingHtml(choices, folder);
+    if (isBookmarks(choices)) return bookmarksIntoExistingHtml(choices, folder);
     return folderIntoExistingHtml(choices, folder);
 }
 
@@ -931,7 +966,7 @@ async function checkPrefix(screen, wizard) {
     // Typed on since: the answer is for older text.
     if (wizard.choices.prefixText !== typed) return;
     let alreadyThere = { bookmarksAlreadyThere: NONE, bookmarksImportedBefore: '' };
-    if (wizard.choices.source === BOOKMARKS_SOURCE && answer.exists && wizard.choices.bookmarksText !== '') {
+    if (isBookmarks(wizard.choices) && answer.exists && wizard.choices.bookmarksText !== '') {
         const preview = validateBookmarksPreview(await NotesAPI.previewBookmarkImport(bookmarksRequest(wizard.choices)));
         // Typed on since: the answer is for older text.
         if (wizard.choices.prefixText !== typed) return;
@@ -1293,7 +1328,7 @@ function tickedTextKind(choices) {
 }
 
 function bringsInMarkdown(choices) {
-    if (choices.source === BOOKMARKS_SOURCE) return false;
+    if (choices.source === EXPORTED_FILE_SOURCE) return false;
     if (choices.source !== FILES_SOURCE) return true;
     return tickedTextKind(choices) === TICKED_MARKDOWN;
 }
@@ -1381,7 +1416,7 @@ function prefixProblem(choices) {
     if (choices.prefixText.trim() === '') return '';
     if (choices.prefixCheckedFor !== choices.prefixText) return 'Checking the folder name…';
     if (choices.prefixProblem !== '') return choices.prefixProblem;
-    if (choices.source === BOOKMARKS_SOURCE) {
+    if (isBookmarks(choices)) {
         // Bookmarks go into a folder that exists; with every one already there there is
         // nothing to import.
         if (choices.bookmarkCount > NONE && choices.bookmarksAlreadyThere === choices.bookmarkCount) {
@@ -1450,7 +1485,7 @@ export function importSteps({ withSourceStep, withSummaryAndRun }) {
         makeStep({
             key: 'folder', label: 'Folder', title: 'Choose the folder',
             intro: '',
-            nextLabel: NEXT, isAction: false, applies: (choices) => choices.source !== BOOKMARKS_SOURCE,
+            nextLabel: NEXT, isAction: false, applies: (choices) => choices.source !== EXPORTED_FILE_SOURCE,
             // The folder to import and the folder it goes into in MetaList, on one screen (the
             // maintainer, 2026-11-01): the second starts as the first's name.
             render: (choices) => {
@@ -1493,27 +1528,37 @@ export function importSteps({ withSourceStep, withSummaryAndRun }) {
             },
         }),
         makeStep({
-            key: 'bookmarksFile', label: 'File', title: 'Choose the bookmarks file',
+            key: 'exportFile', label: 'File', title: 'Choose the file',
             intro: '',
-            nextLabel: NEXT, isAction: false, applies: (choices) => choices.source === BOOKMARKS_SOURCE,
-            render: (choices) => bookmarksFileHtml(choices),
+            nextLabel: NEXT, isAction: false, applies: (choices) => choices.source === EXPORTED_FILE_SOURCE,
+            render: (choices) => exportFileHtml(choices),
             wire: (screen, wizard) => {
-                screen.querySelector('.wizard-choose-folder').onclick = () => chooseBookmarksFile(wizard);
+                screen.querySelector('.wizard-choose-folder').onclick = () => chooseExportFile(wizard);
                 const card = screen.querySelector('.wizard-folder-chosen');
-                card.onclick = () => chooseBookmarksFile(wizard);
+                card.onclick = () => chooseExportFile(wizard);
                 card.onkeydown = (event) => {
                     if (event.key !== 'Enter' && event.key !== ' ') return;
                     event.preventDefault();
-                    chooseBookmarksFile(wizard);
+                    chooseExportFile(wizard);
                 };
                 wirePrefixField(screen, wizard);
             },
             onChoice: null, onNext: null,
             problems: null, missing: (choices) => {
-                if (choices.bookmarksFileName === '') return 'Choose the bookmarks file first.';
-                if (choices.bookmarksProblem !== '') return choices.bookmarksProblem;
+                if (choices.exportFileName === '') return 'Choose the file first.';
+                if (choices.exportFileProblem !== '') return choices.exportFileProblem;
+                if (isMetalist(choices)) return '';
                 return prefixProblem(choices);
             },
+        }),
+        // A MetaList export: what to import, and how its tags are named (metalist-html-exchange.md §2.3).
+        makeStep({
+            key: 'metalistWhat', label: 'Choices', title: 'What should be imported?',
+            intro: '',
+            nextLabel: NEXT, isAction: false, applies: isMetalist,
+            render: (choices) => metalistWhatHtml(choices),
+            wire: (screen, wizard) => wireMetalistWhat(screen, wizard),
+            onChoice: metalistWhatChosen, onNext: null, problems: null, missing: metalistWhatMissing,
         }),
         makeStep({
             key: 'kinds', label: 'Files', title: 'What should be imported?',
@@ -1594,7 +1639,10 @@ export function importSteps({ withSourceStep, withSummaryAndRun }) {
             render: () => '<div class="wizard-preview"><p class="wizard-note">Reading your files…</p></div>',
             wire: async (screen, wizard) => fillImportPreview(screen, wizard, '.wizard-preview'),
             onChoice: null, onNext: null, problems: null,
-            missing: (choices) => (choices.nothingToBringIn ? NOTHING_TO_BRING_IN : ''),
+            missing: (choices) => {
+                if (isMetalist(choices)) return metalistSummaryMissing(choices);
+                return choices.nothingToBringIn ? NOTHING_TO_BRING_IN : '';
+            },
         }),
         ...(withSummaryAndRun ? [runStep({ key: 'importing', label: 'Import', title: 'Importing…', run: runImport })] : []),
     ];
@@ -1619,9 +1667,12 @@ export function importChoices() {
         // what the server last said of it (prefixStatusHtml): an existing one is added to, and
         // when this folder last came into it ('' for never).
         prefixText: '', prefixCheckedFor: null, prefixFolder: '', prefixExists: false, prefixProblem: '', prefixImportedBefore: '',
-        // A bookmarks export (bookmarks-file.js): its name, its text, its counts, and the
-        // sentence saying it isn't one ('' when it is).
-        bookmarksFileName: '', bookmarksText: '', bookmarkCount: 0, bookmarkFolderCount: 0, bookmarksProblem: '',
+        // An exported file (export-file.js): which kind it is, its name, and the sentence saying
+        // it isn't an export ('' when it is); a bookmarks export's text and counts.
+        fileKind: FILE_KINDS.NONE, exportFileName: '', exportFileProblem: '',
+        bookmarksText: '', bookmarkCount: 0, bookmarkFolderCount: 0,
+        // A MetaList export (metalist-import-steps.js).
+        ...metalistChoices(),
         // How many of them an earlier import put in the folder, and when (the File step says so).
         bookmarksAlreadyThere: 0, bookmarksImportedBefore: '',
         // A folder dropped on the page (dropped-folders.js holds its files under this id; '' for

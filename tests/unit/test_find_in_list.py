@@ -8,7 +8,7 @@ from typing import Dict, List, Optional
 import pytest
 
 import app.services.snapshot as snapshot
-from app.services.find_text import count_occurrences, read_comment_text, read_visible_text
+from app.services.find_text import count_occurrences, read_visible_text
 from app.services.search_index import SearchIndex, SearchRecord, extract_tags_for_search
 from app.services.snapshot import build_view_state, find_in_view
 from app.services.file_storage import create_file
@@ -94,7 +94,7 @@ def _find(text: str, *, from_root_index: int, direction: str, search: str) -> sn
 
 def _summary(window: snapshot.FindWindow) -> List[tuple]:
     return [
-        (match.note_id, match.root_index, match.content_count, match.comment_count, match.preview_count,
+        (match.note_id, match.root_index, match.content_count, match.preview_count,
          match.is_under_folded_note)
         for match in window.matches
     ]
@@ -105,7 +105,6 @@ def test_a_note_reads_as_the_browser_marks_read_it() -> None:
     assert read_visible_text("<div>One</div><div>two&amp;three</div>") == "One two&three "
     assert read_visible_text("<p>a  \n b<br>c</p>") == "a b c "
     assert read_visible_text("<span>in</span><b>line</b>") == "inline"
-    assert read_comment_text("/*  a   comment */") == "/* a comment */"
 
 
 def test_occurrences_are_counted_in_any_case_inside_words_and_overlapping() -> None:
@@ -129,12 +128,13 @@ def test_a_step_lists_the_matches_in_list_order_with_what_shows_without_opening(
     window = _find("apple", from_root_index=0, direction="forward", search="")
 
     assert _summary(window) == [
-        ("a", 0, 2, 0, 2, False),
-        ("b", 1, 0, 1, 0, False),
+        ("a", 0, 2, 2, False),
+        # Not b: a tag-bar comment shows only while its note is edited (the tag column in the
+        # list was removed 2026-12-05).
         # Folded: its first line shows no apple, so the one below needs opening.
-        ("c", 2, 1, 0, 0, False),
+        ("c", 2, 1, 0, False),
         # Under a folded note.
-        ("d1", 3, 1, 0, 1, True),
+        ("d1", 3, 1, 1, True),
     ]
     assert (window.first_root_index, window.end_root_index, window.root_count) == (0, 4, 4)
 
@@ -246,7 +246,7 @@ def test_the_note_find_opened_shows_open_for_the_view_only(monkeypatch) -> None:
 
 # --- Inside files (docs/ui/find.md; the cases agreed 2026-11-01) -----------------------------
 # A file the note shows whose text holds the find text is one stop of the note's, after its
-# own text and comments, however often the text occurs in the file.
+# own text, however often the text occurs in the file.
 
 
 def _note_showing(note_id: str, file_id: str, text: str) -> Dict[str, _Note]:
@@ -260,8 +260,8 @@ def test_a_file_holding_the_text_is_one_stop_of_its_note(monkeypatch, files) -> 
 
     window = _find("rent is due", from_root_index=0, direction="forward", search="")
 
-    assert [(match.note_id, match.content_count, match.comment_count, match.file_ids) for match in window.matches] == [
-        ("lease-note", 0, 0, (lease.id,)),
+    assert [(match.note_id, match.content_count, match.file_ids) for match in window.matches] == [
+        ("lease-note", 0, (lease.id,)),
     ]
 
 

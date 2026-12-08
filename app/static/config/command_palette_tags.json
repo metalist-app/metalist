@@ -1,20 +1,16 @@
 {
   "endpoints": [
     {
-      "id": "pref.show_note_tags",
-      "tags": ["tags", "show", "hide", "toggle", "view", "notes", "list"]
-    },
-    {
       "id": "pref.show_search_results_count",
       "tags": ["search", "result", "results", "count", "number", "total", "show", "hide", "toggle", "view"]
     },
     {
-      "id": "pref.show_ai_chat",
-      "tags": ["ai", "chat", "assistant", "agent", "right", "panel", "view", "show", "hide", "toggle"]
+      "id": "pref.ai.show_developer_tools",
+      "tags": ["ai", "chat", "developer", "tools", "debug", "diagnostics", "history", "export", "spend", "show", "hide", "toggle"]
     },
     {
-      "id": "action.summarize_ai_chat",
-      "tags": ["ai", "chat", "summarize", "summary", "compact", "shorten", "conversation", "history", "context", "long"]
+      "id": "pref.show_ai_chat",
+      "tags": ["ai", "chat", "assistant", "agent", "right", "panel", "view", "show", "hide", "toggle"]
     },
     {
       "id": "pref.animated_transitions",
@@ -371,6 +367,10 @@
     {
       "id": "action.tag_notes_in_view",
       "tags": ["add", "remove", "tag", "tags", "untag", "retag", "label", "notes", "all", "current", "view", "search", "results", "bulk"]
+    },
+    {
+      "id": "action.replace_text",
+      "tags": ["find", "search", "and", "substitute", "rename", "change", "spelling", "typo", "correct", "fix", "word", "words", "all", "everywhere", "global", "bulk", "results"]
     },
     {
       "id": "action.delete_notes_in_view",

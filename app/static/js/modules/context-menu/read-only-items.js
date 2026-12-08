@@ -11,8 +11,8 @@ const CHANGING_ITEM_IDS = new Set([
     'move-note-to-top', 'move-note-up', 'move-note-down', 'move-note-to-bottom',
     'indent-note', 'outdent-note', 'delete-note',
     'link-to', 'embed', 'remove-formatting', 'insert-format', 'add-style', 'add-excalidraw-diagram',
-    'add-selection-as-tag', 'tag-notes-in-view', 'undo', 'redo',
-    'suggest-tags-with-ai', 'suggest-tags-this-note', 'suggest-tags-with-children',
+    'add-selection-as-tag', 'tag-notes-in-view', 'replace-text', 'undo', 'redo',
+    'suggest-tags-with-ai',
     'accept-all-suggested-tags', 'reject-all-suggested-tags', 'save-ai-response',
     // Files and images in a note.
     'edit-diagram', 'rename-file', 'convert-file-to-note',

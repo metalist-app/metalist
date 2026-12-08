@@ -13,7 +13,6 @@ from app.services.agent.chat_compaction import (
     history_budget,
     history_meter,
     summarize_before_turn,
-    summarize_on_request,
     turns_to_summarize,
 )
 from app.services.agent.inference import InferenceContextWindow
@@ -27,6 +26,8 @@ SESSION = "session"
 CONTEXT_TOKENS = 32_768
 # Words in a long message: three such answers outgrow the history budget at CONTEXT_TOKENS.
 LONG_MESSAGE_WORDS = 3_000
+# A message longer than the whole history budget: Send summarizes every earlier turn for it.
+OVERSIZED_MESSAGE = "word " * (3 * LONG_MESSAGE_WORDS)
 
 
 class FakeInference:
@@ -58,9 +59,16 @@ def _store_with_turns(*answers: str) -> AiChatSessionStore:
     return store
 
 
-def _summarize_now(store: AiChatSessionStore, inference: FakeInference) -> bool:
-    return asyncio.run(summarize_on_request(store=store, inference=inference, base_url="x",
-                                            model="m", thinking_level="low"))
+def _summarize_every_turn(store: AiChatSessionStore, inference: FakeInference) -> bool:
+    """Run Send's summary step for a message too long to keep any earlier turn beside it, so
+    every turn is summarized; whether a summary was applied."""
+    async def labels() -> list[str]:
+        return [event["label"] async for event in summarize_before_turn(
+            store=store, inference=inference, base_url="x", model="m",
+            thinking_level="low", current_message=OVERSIZED_MESSAGE,
+        ) if event["status"] == "completed"]
+
+    return "Earlier conversation summarized" in asyncio.run(labels())
 
 
 def _send(store: AiChatSessionStore, inference: FakeInference, message: str) -> list[str]:
@@ -111,56 +119,23 @@ def test_a_long_chat_sends_the_summary_and_never_the_turns_it_replaced() -> None
 
 def test_a_later_summary_folds_in_the_earlier_one() -> None:
     store = _store_with_turns("one", "two")
-    assert _summarize_now(store, FakeInference("FIRST_SUMMARY"))
+    assert _summarize_every_turn(store, FakeInference("FIRST_SUMMARY"))
     turn = store.start_turn(user_content="Question 3", provider="openai", model="m")
     store.complete_turn(turn_id=turn, final_content="three", actions=[], request_tokens=NO_REQUEST)
     inference = FakeInference("SECOND_SUMMARY")
 
-    assert _summarize_now(store, inference)
+    assert _summarize_every_turn(store, inference)
 
     assert "PREVIOUS_SUMMARY\nFIRST_SUMMARY" in inference.requests[0][1]["content"]
     sent = str(store.provider_messages())
     assert "SECOND_SUMMARY" in sent and "FIRST_SUMMARY" not in sent
 
 
-def test_summarize_now_summarizes_every_turn() -> None:
-    store = _store_with_turns("FIRST_ANSWER", "SECOND_ANSWER")
-    inference = FakeInference("Both answers, in short.")
-
-    assert _summarize_now(store, inference)
-
-    request = inference.requests[0][1]["content"]
-    assert "FIRST_ANSWER" in request and "SECOND_ANSWER" in request
-    assert store.provider_messages() == [
-        {"role": "user", "content": "EARLIER_CONVERSATION_SUMMARY\n"
-         + store.provider_messages()[0]["content"].split("\n", 1)[1]},
-    ]
-    snapshot = store.snapshot()
-    # The summary sits after the latest turn, where Summarize Now was chosen.
-    assert snapshot["summaries"][0]["after_message_id"] == snapshot["messages"][-1]["id"]
-    assert [message["visibility"] for message in snapshot["messages"]] == ["summarized"] * 4
-
-
-def test_summarize_now_with_one_turn_summarizes_it() -> None:
-    store = _store_with_turns("ONLY_ANSWER")
-
-    assert _summarize_now(store, FakeInference("The one answer, in short."))
-
-
-def test_summarize_now_with_nothing_new_has_nothing_to_summarize() -> None:
-    store = _store_with_turns("one")
-    assert _summarize_now(store, FakeInference("First summary."))
-    inference = FakeInference("Never asked for.")
-
-    assert not _summarize_now(store, inference)
-    assert inference.requests == []
-
-
 def test_the_summary_is_asked_for_and_held_to_a_third_of_what_it_replaces() -> None:
     answer = "word " * LONG_MESSAGE_WORDS
     store = _store_with_turns(answer)
     inference = FakeInference("Short.")
-    assert _summarize_now(store, inference)
+    assert _summarize_every_turn(store, inference)
     request_tokens = estimate_text_tokens(inference.requests[0][1]["content"])
     word_limit = int(re.search(r"At most (\d+) words", inference.requests[0][0]["content"]).group(1))
     # Asked for in words, about 1.3 tokens each: well within a third of the tokens replaced.
@@ -168,7 +143,7 @@ def test_the_summary_is_asked_for_and_held_to_a_third_of_what_it_replaces() -> N
 
     store = _store_with_turns(answer)
     with pytest.raises(UnusableSummary, match="longer than allowed"):
-        _summarize_now(store, FakeInference("word " * (LONG_MESSAGE_WORDS // 2)))
+        _summarize_every_turn(store, FakeInference("word " * (LONG_MESSAGE_WORDS // 2)))
     # Nothing was summarized.
     assert store.snapshot()["summaries"] == []
 
@@ -185,7 +160,7 @@ def test_a_summary_finished_after_clear_chat_is_dropped() -> None:
 
 def test_a_privacy_change_stops_sending_the_summary() -> None:
     store = _store_with_turns("PRIVATE_ANSWER")
-    assert _summarize_now(store, FakeInference("PRIVATE_SUMMARY"))
+    assert _summarize_every_turn(store, FakeInference("PRIVATE_SUMMARY"))
 
     store.synchronize_disclosure_boundary(disclosure=HistoryDisclosure(policy_key="changed", permitted_note_ids=frozenset(), hidden_note_ids=frozenset()))
     store.start_turn(user_content="Hello", provider="openai", model="m")
@@ -196,17 +171,6 @@ def test_a_privacy_change_stops_sending_the_summary() -> None:
     assert [message["visibility"] for message in snapshot["messages"]] == ["held_back", "held_back", "sent", "sent"]
 
 
-def test_no_turn_starts_while_a_summary_is_made() -> None:
-    store = _store_with_turns("one")
-    assert store.begin_summary()
-    assert store.is_summarizing()
-    assert not store.begin_summary()
-    with pytest.raises(RuntimeError, match="summarizing"):
-        store.start_turn(user_content="Too soon", provider="openai", model="m")
-    store.end_summary()
-    assert not store.is_summarizing()
-
-
 def test_the_history_meter_counts_what_the_automatic_summary_counts() -> None:
     store = _store_with_turns("one", "two")
 
@@ -215,7 +179,7 @@ def test_the_history_meter_counts_what_the_automatic_summary_counts() -> None:
     assert meter["turn_count"] == 2 and meter["summary_tokens"] == 0 and meter["turn_tokens"] > 0
     assert meter["budget_tokens"] == history_budget(CONTEXT_TOKENS)
     assert meter["context_tokens"] == CONTEXT_TOKENS
-    assert _summarize_now(store, FakeInference("Both, in short."))
+    assert _summarize_every_turn(store, FakeInference("Both, in short."))
     after = history_meter(store=store, context_tokens=CONTEXT_TOKENS)
     assert after["turn_count"] == 0 and after["turn_tokens"] == 0
     assert after["summary_tokens"] == estimate_text_tokens("Both, in short.")

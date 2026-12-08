@@ -133,6 +133,12 @@ exception = "app.services.input_errors.InputRejected"
 reason = "the simulation plays stale requests, which the tab store may calmly refuse; a refusal is recorded as no answer and every other exception fails the run"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/api/transactions.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "a change refused as rejected input is marked refused and re-raised, so a request that changed nothing reloads nothing (the maintainer, 2026-12-05: a refusal must never reload the vault)"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/api/streaming_upload.py"
 language = "python"
 exception = "starlette.requests.ClientDisconnect"
@@ -659,6 +665,12 @@ path = "app/services/structured_note_renderers.py"
 language = "python"
 exceptions = ["json.JSONDecodeError", "RecursionError"]
 reason = "A JSON note's text is the user's: text that is not JSON, or JSON nested past the parser, draws as Invalid JSON with why."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/exchange_import.py"
+language = "python"
+exceptions = ["UnicodeDecodeError", "json.JSONDecodeError", "binascii.Error", "ValueError"]
+reason = "A MetaList export being imported is the user's file: text, JSON, base64 or a date in it that doesn't decode is refused as a damaged export (InputRejected), nothing imported."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/obsidian_import/vault.py"

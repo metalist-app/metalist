@@ -8,7 +8,7 @@ test('login and workspace requests retain the authenticated tab identity when br
         setItem: (key, value) => stored.set(key, String(value)),
     };
     // A browser tab, not the installed phone app: its view is kept in sessionStorage.
-    globalThis.window = {matchMedia: () => ({matches: false}), navigator: {}};
+    globalThis.window = {matchMedia: () => ({matches: false}), navigator: {}, addEventListener: () => {}};
     globalThis.document = {
         body: {classList: {add() {}, remove() {}}, dataset: {}},
         getElementById: id => {

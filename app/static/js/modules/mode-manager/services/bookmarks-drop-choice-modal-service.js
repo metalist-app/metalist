@@ -3,8 +3,9 @@ import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { actionRowHtml } from '../../modals/action-row.js';
 
 // A dropped bookmarks export (docs/design/bookmark-import.md §5; the maintainer,
-// 2026-11-02): import the bookmarks (the default) or keep the file as a file, wherever it is
-// dropped. As the image drop's choice (image-file-insert-choice-modal-service.js) asks.
+// 2026-11-02) or MetaList export (metalist-html-exchange.md §2): import it (the default) or keep
+// the file as a file, wherever it is dropped. As the image drop's choice
+// (image-file-insert-choice-modal-service.js) asks.
 
 const MODAL_NAME = 'bookmarksDropChoiceModal';
 const MODAL_ID = 'bookmarks-drop-choice-modal';
@@ -27,13 +28,13 @@ function ensureModalElement() {
     modalElement.innerHTML = `
         <div class="modal-content bookmarks-drop-choice-modal-content">
             <button type="button" class="modal-close-button" aria-label="Close" title="Close (Esc)">×</button>
-            <h2>Bookmarks file</h2>
+            <h2 class="bookmarks-drop-choice-title"></h2>
             <p class="bookmarks-drop-choice-file"></p>
             ${actionRowHtml({
                 alternative: { id: 'bookmarks-drop-choice-keep', label: 'Keep as File', disabled: false, attributes: [] },
                 cancel: { id: 'bookmarks-drop-choice-cancel', label: 'Cancel', disabled: false, attributes: [] },
                 main: {
-                    id: 'bookmarks-drop-choice-import', label: 'Import Bookmarks', disabled: false, attributes: [],
+                    id: 'bookmarks-drop-choice-import', label: 'Import', disabled: false, attributes: [],
                     isDestructive: false, isEnterAction: false, type: 'button',
                 },
                 rowClass: '',
@@ -52,10 +53,11 @@ function requireElement(modalElement, selector, type) {
     return element;
 }
 
-/** IMPORT_BOOKMARKS, KEEP_AS_FILE, or null when cancelled. */
-export function promptForBookmarksDropChoice(fileName) {
-    if (typeof fileName !== 'string' || fileName === '') {
-        throw new Error('promptForBookmarksDropChoice requires the file\'s name');
+/** IMPORT_BOOKMARKS, KEEP_AS_FILE, or null when cancelled. title: what the file is
+ * ("Bookmarks file"); importLabel: the import's button ("Import Bookmarks"). */
+export function promptForExportDropChoice({ fileName, title, importLabel }) {
+    if ([fileName, title, importLabel].some((text) => typeof text !== 'string' || text === '')) {
+        throw new Error('promptForExportDropChoice requires the file\'s name, its title and the import\'s label');
     }
     if (moduleState.activeDialog !== null) {
         throw new Error('Bookmarks drop choice is already open');
@@ -65,7 +67,9 @@ export function promptForBookmarksDropChoice(fileName) {
     }
     const modalElement = ensureModalElement();
     requireElement(modalElement, '.bookmarks-drop-choice-file', HTMLElement).textContent = fileName;
+    requireElement(modalElement, '.bookmarks-drop-choice-title', HTMLElement).textContent = title;
     const importButton = requireElement(modalElement, '#bookmarks-drop-choice-import', HTMLButtonElement);
+    importButton.textContent = importLabel;
     modalElement.style.display = 'block';
     ModeContext.pushModal(MODAL_NAME);
 

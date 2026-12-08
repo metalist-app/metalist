@@ -186,10 +186,15 @@ const CONTEXT_MENU_ICONS = {
         'M8 10h.01',
         'M4 16l4-4 3 3 3-4 6 5',
     ],
+    // A paintbrush: Add Style.
     style: [
-        'M4 17.5V20h2.5L18 8.5 15.5 6z',
-        'M14 4l2-2 6 6-2 2',
-        'M3 3l3 3',
+        'M20.5 3.5 12.5 11.5',
+        'M10 10.5l3.5 3.5',
+        'M10.5 13.5c-2-1.6-4.6-.6-5 1.8-.3 1.8-.9 3.3-2.5 4.7 3 .6 6.2-.1 7.6-2 1-1.4 1.1-3.2-.1-4.5z',
+    ],
+    // A sigma: Insert ▸ LaTeX.
+    latex: [
+        'M18 5H6l6 7-6 7h12',
     ],
     link: [
         'M9 12a3 3 0 0 1 3-3h3',
@@ -214,6 +219,13 @@ const CONTEXT_MENU_ICONS = {
         'M6 6h12v9H6z',
         'M10 19h8',
         'M14 15v8',
+    ],
+    // Two arrows the opposite way: Replace Text, one word for another.
+    replace: [
+        'M4 8h15',
+        'M15 4l4 4-4 4',
+        'M20 16H5',
+        'M9 12l-4 4 4 4',
     ],
     tag: [
         'M4 4h7l9 9-7 7-9-9z',
@@ -268,6 +280,9 @@ const moduleState = ApplicationState.createFields('context-menu-service', {
     initialized: false,
 });
 
+
+// A click's detail counts the pointer's presses; a button pressed by Enter or Space has none.
+const KEYBOARD_CLICK_DETAIL = 0;
 
 // Pressing a menu item keeps focus (the note's caret, the tag bar's) where it
 // was: choosing an item does not move what the user was working in.
@@ -352,7 +367,10 @@ function handleMenuClick(event) {
         }
         event.preventDefault();
         event.stopPropagation();
-        showSubmenuForButton(button, item.submenu, true);
+        // A click opens the submenu and leaves focus where it was (the tag bar's caret), as
+        // hovering does; Enter or Space (a click with no pointer, detail 0) moves into it.
+        // Moving focus on a click left typing outside the tag bar after the choice (2026-12-07).
+        showSubmenuForButton(button, item.submenu, event.detail === KEYBOARD_CLICK_DETAIL);
         return;
     }
     if (typeof item.onSelect !== 'function') {

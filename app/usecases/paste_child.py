@@ -8,7 +8,7 @@ from app.usecases.base import QueryCommand
 from app.services.store import store, NodeRecord
 from app.services.storage_limits import require_room_for_notes
 from app.services.sync import get_clipboard, generate_new_uuid
-from app.usecases.paste_sibling import _insert_cloned_subtree_at
+from app.usecases.paste_sibling import _insert_cloned_subtree_at, require_paste_shows_in_search
 from app.usecases.delete_subtree import _collect_subtree_ids
 from app.services.undo_state import record_paste
 
@@ -28,6 +28,7 @@ class CmdPasteChild(QueryCommand):
             return {"status": "clipboard_empty"}
         # Before the copy's diagrams are made: a paste that doesn't fit leaves nothing behind.
         require_room_for_notes(len(snapshot))
+        require_paste_shows_in_search(snapshot, self.target_note_id, as_child=True, search_query=self.search_query)
         # A copy's diagrams are its own (diagram_copies.py).
         snapshot = snapshot_with_own_diagrams(snapshot, token=self.token)
         return paste_snapshot_as_child(

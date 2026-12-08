@@ -19,22 +19,6 @@ test('note layout CSS sizes root notes without enlarging their children', () => 
 });
 
 
-test('visible note tags wrap within one quarter of the note row', () => {
-    const css = readFileSync(MAIN_CSS_URL, 'utf8');
-
-    assert.match(css, /body\.pref-show-note-tags\s+\.note-tags\s*\{[^}]*max-width:\s*25%/s);
-    assert.match(css, /body\.pref-show-note-tags\s+\.note-tags\s*\{[^}]*overflow-wrap:\s*anywhere/s);
-});
-
-
-test('a single line of visible note tags adds no vertical spacing', () => {
-    const css = readFileSync(MAIN_CSS_URL, 'utf8');
-
-    assert.match(css, /\.note-tags\s*\{[^}]*padding:\s*0 8px;/s);
-    assert.doesNotMatch(css, /\.note-tags\s*\{[^}]*margin-bottom:/s);
-});
-
-
 test('every corner preset sets root and nested radii that notes and the preview use', () => {
     const css = readFileSync(MAIN_CSS_URL, 'utf8');
 
@@ -47,17 +31,6 @@ test('every corner preset sets root and nested radii that notes and the preview 
     }
     assert.match(css, /\.note\s*\{[^}]*border-radius:\s*var\(--note-corner-radius\)/s);
     assert.match(css, /\.note-children\s+\.note\s*\{[^}]*border-radius:\s*var\(--note-corner-radius-nested\)/s);
-});
-
-
-test('tag style presets switch note tags between pills and plain text in every theme', () => {
-    const css = readFileSync(MAIN_CSS_URL, 'utf8');
-
-    for (const preset of ['pills', 'text']) {
-        assert.match(css, new RegExp(`body\\[data-tag-style="${preset}"\\],\\s*\\.note-layout-preview\\[data-tag-style="${preset}"\\]`));
-    }
-    assert.match(css, /\.note-tag\s*\{[^}]*border:\s*var\(--note-tag-border-width\) solid var\(--note-tag-border\)/s);
-    assert.doesNotMatch(css, /html\[data-theme="dark"\]\s+\.note-tag\s*\{/);
 });
 
 

@@ -403,6 +403,35 @@ async function wideImageCase(page) {
   await deleteNotes(page, [ids.wide]);
 }
 
+// A size above full that would take a picture past the note's width: outside edit mode the
+// picture stops at the note's width, and editing shows it the same, never wider than the note
+// (2026-12-06: in edit mode it ran past the note, so ⌘+ seemed to change the size on leaving).
+// One picture wider than the note, and one narrower whose size takes it past the note.
+async function pastTheNoteCase(page) {
+  const wide = await drawnImage(page, WIDE_IMAGE_PX, WIDE_IMAGE_PX / 10);
+  const ids = await createNotes(page, [['probe', '<p>Probe width</p>', '']]);
+  await reloadApp(page);
+  const noteWidth = await page.evaluate(id => {
+    const content = document.querySelector(`.note[data-note-id="${id}"] > .note-content`);
+    const style = getComputedStyle(content);
+    return content.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  }, ids.probe);
+  await deleteNotes(page, [ids.probe]);
+  const nearlyNoteWide = await drawnImage(page, Math.round(noteWidth * 0.9), 40);
+  for (const [label, source, size] of [['wider than the note, at 1.5', wide, '1.5'], ['nine tenths of the note, at 1.25', nearlyNoteWide, '1.25'], ['nine tenths of the note, at 3.0', nearlyNoteWide, '3.0']]) {
+    const sized = await createNotes(page, [['sized', `<p>Past the note {<img src="${source}" alt="past">} caption</p>`, `{@size=${size}}`]]);
+    await reloadApp(page);
+    const [viewed] = await imageWidths(page, sized.sized);
+    await startEditingAtEndOf(page, sized.sized, 'Past the note');
+    const [edited] = await imageWidths(page, sized.sized);
+    await page.keyboard.press('Escape');
+    await idle(page);
+    await deleteNotes(page, [sized.sized]);
+    assert(viewed <= noteWidth + EXACT_PX, `${label}: outside edit mode no wider than the note (${viewed} vs ${noteWidth})`);
+    assert(Math.abs(edited - viewed) <= EXACT_PX, `${label}: as wide editing (${edited}) as outside edit mode (${viewed})`);
+  }
+}
+
 // MetaList shows a failure in its red overlay; a case that raised one has failed.
 // The size a note's {@size=N} tag gives its image, of the image's own 48px.
 const IMAGE_SIDE_PX = 48;
@@ -480,7 +509,7 @@ async function assertNoFatalOverlay(page, label) {
 export async function checkImageMenu(page) {
   await reloadApp(page);
   const failures = [];
-  for (const imageCase of [wideImageCase, photoFlashCase, liveSizeCase, sizedCase, unsizedCase, typingUndoCase, otherNoteCase, tokenCase, shortcutCase]) {
+  for (const imageCase of [wideImageCase, pastTheNoteCase, photoFlashCase, liveSizeCase, sizedCase, unsizedCase, typingUndoCase, otherNoteCase, tokenCase, shortcutCase]) {
     try {
       await imageCase(page);
     } catch (error) {

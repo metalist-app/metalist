@@ -3,7 +3,6 @@ export const NOTE_LAYOUT_PREFERENCE_KEYS = Object.freeze({
     childIndentation: 'pref.note_layout.child_indentation',
     verticalSpacing: 'pref.note_layout.vertical_spacing',
     noteCorners: 'pref.note_layout.note_corners',
-    tagStyle: 'pref.note_layout.tag_style',
 });
 
 export const NOTE_LAYOUT_OPTIONS = Object.freeze({
@@ -27,10 +26,6 @@ export const NOTE_LAYOUT_OPTIONS = Object.freeze({
         Object.freeze({ value: 'rounded', label: 'Rounded' }),
         Object.freeze({ value: 'round', label: 'Round' }),
     ]),
-    tagStyle: Object.freeze([
-        Object.freeze({ value: 'pills', label: 'Pills' }),
-        Object.freeze({ value: 'text', label: 'Plain text' }),
-    ]),
 });
 
 export const DEFAULT_NOTE_LAYOUT_SETTINGS = Object.freeze({
@@ -38,7 +33,6 @@ export const DEFAULT_NOTE_LAYOUT_SETTINGS = Object.freeze({
     childIndentation: 'standard',
     verticalSpacing: 'comfortable',
     noteCorners: 'round',
-    tagStyle: 'pills',
 });
 
 
@@ -61,13 +55,11 @@ export function validateNoteLayoutSettings(settings) {
     validatePreset('childIndentation', settings.childIndentation);
     validatePreset('verticalSpacing', settings.verticalSpacing);
     validatePreset('noteCorners', settings.noteCorners);
-    validatePreset('tagStyle', settings.tagStyle);
     return {
         topLevelNoteSize: settings.topLevelNoteSize,
         childIndentation: settings.childIndentation,
         verticalSpacing: settings.verticalSpacing,
         noteCorners: settings.noteCorners,
-        tagStyle: settings.tagStyle,
     };
 }
 
@@ -81,5 +73,4 @@ export function applyNoteLayoutSettings(bodyElement, settings) {
     bodyElement.setAttribute('data-child-indentation', validated.childIndentation);
     bodyElement.setAttribute('data-note-vertical-spacing', validated.verticalSpacing);
     bodyElement.setAttribute('data-note-corners', validated.noteCorners);
-    bodyElement.setAttribute('data-tag-style', validated.tagStyle);
 }

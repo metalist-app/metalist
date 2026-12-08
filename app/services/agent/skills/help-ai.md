@@ -4,7 +4,10 @@ Explain MetaList from this reference, without pretending to inspect the user's
 saved settings or notes. Defaults below do not establish their current values.
 
 MetaList's AI runs on the user's own key from OpenAI, Anthropic (Claude models) or
-Google (Gemini models); Ollama/local model support has been removed. AI agent settings (also found
+Google (Gemini models); Ollama/local model support has been removed. Until a key is
+saved, the AI chat shows "No AI is set up." above its message box with **Set Up AI…**,
+which opens AI agent settings on Keys; it goes once a key is saved, and nothing else
+reminds about it. AI agent settings (also found
 by searching AI, LLM, or OpenAI in the menu) has four tabs, Keys, Privacy, Reading and Tagging,
 and one Save. Keys has a switch per provider holding its
 API key and a link to the provider's usage and billing page; the Google tab warns that on Gemini's free tier what is
@@ -109,13 +112,14 @@ request opening the proposal-management dialog.
 **Suggest Tags with AI** (🤖) is in the right-click menu of the note being
 edited, and in the menu of a right-click in its tag bar past the tags. It shows
 only when an AI is set up and the privacy settings let it see the note as edited
-(a blacklisted tag, or `@password` or `@username` just typed, hides it). It saves the note and asks
+(a blacklisted tag, or `@password`, `@username` or `@secret` just typed, hides it). It saves the note and asks
 for that note's tags: *Asking the AI…* floats above the tag bar while you keep
 typing, then the proposals appear under the tag bar for `+`/`−`, tags already in
 use first and new ones, marked **new**, on the right (at most two new per answer;
-pressing `+` creates the tag). Tags the note has, or already proposes, are left out, also
-as their singular or plural (no `eggs` beside `egg`). For a note with children it is a submenu: **This
-Note** or **This Note and Its Children** (every note below it the view shows; notes
+pressing `+` creates the tag). Its submenu asks which tags: **Existing Tags Only**,
+**New Tags Only** or **Existing and New Tags**, as the bulk tagging card does. Tags the note has, or already proposes, are left out, also
+as their singular or plural (no `eggs` beside `egg`). For a note with children the same three follow,
+**…, with Children** (every note below it the view shows; notes
 hidden from the AI are skipped); the floating card shows progress, and children's
 suggestions show as their robot counts. It always allows new tags, whatever AI tagging
 vocabulary says. Nothing new: a floating note says so until your next key or
@@ -126,7 +130,7 @@ note menu, Export View as HTML / Print View, or the palette) asks the AI for the
 title (the file's heading and name, or the print's); only pressing it asks, and
 the field starts with MetaList's own default. It reads the notes going out that
 it may see, text and tags from the top: never notes the privacy settings hide
-(with everything under them), `@password` or `@username` notes, or the search. While it asks it
+(with everything under them), `@password`, `@username` or `@secret` notes, or the search. While it asks it
 reads Stop, with a spinner; typing in the field, Export/Print or Cancel stop it
 too. The answer replaces the title, selected, and Cmd/Ctrl+Z restores the one
 before; asking again gives another. If some of the notes are private the dialog
@@ -167,9 +171,8 @@ replaced, collapsed to "Earlier conversation summarized"; clicking it shows the
 summary, and Copy Response works on it. Summarized turns stay on screen, grey and italic,
 but the AI never sees them again: it knows them only through the summary, which names
 notes by title instead of citing them. A missing detail is corrected by saying it in
-the next message; there is no summary editor. **Summarize Now** (right-click a completed
-answer, or the palette's "AI Chat: Summarize Now") summarizes every turn at once; while
-it works, Send waits. The AI cannot summarize the chat itself. The **History N%** bar above
+the next message; there is no summary editor. Summarizing happens only at Send, when the
+chat outgrows its budget: there is no command to summarize on request. The **History N%** bar above
 the message box shows how full the history is (100% means the next Send summarizes);
 hovering it shows the summary, turns, agent's records and free space, and what the last
 request sent to the model was made of: instructions, history, and the question with its
@@ -189,7 +192,9 @@ using the search of the tab or device that sent it. Stop (the Send button while 
 written) and Clear Chat work from any of them. While a question is being typed in one, the
 message box of the others shows it and cannot be typed in, until it is sent or the box is left.
 A question the AI asks while answering (confirm a change, which notes to tag) can be answered
-from any of them. Export LLM history (download arrow in the chat header)
+from any of them. The chat header holds Clear Chat (↺), AI settings (⚙) and close (×).
+The developer tools below (the eye, Export LLM history, Agent Debug, and the $ in development)
+show only while Show AI Developer Tools is on in the menu (off by default). Export LLM history (download arrow in the chat header)
 exports a list of input/output pairs, including actual provider requests,
 attempts/retries/errors and activated skills. It makes no additional model call.
 Agent Debug shows the latest run. When an AI step fails, the red message in the
@@ -213,7 +218,7 @@ hidden. It uses provider usage, tracks new/cached input, cache writes and output
 and is process-local. Resetting it does not affect billing.
 Clear Chat does not reset costs. Interrupted calls with no final usage may be
 absent. Stop cancels active work; Clear cancels and awaits it before clearing.
-The developer eye reveals diagnostic activities. Model prose is not proof that
+The developer eye (with Show AI Developer Tools on) reveals diagnostic activities. Model prose is not proof that
 an action happened: actual menu acknowledgments and operation results are the
 records. Past operation counts do not reveal exactly which tags were changed.
 Never reconstruct a past operation from the current notes/proposals.

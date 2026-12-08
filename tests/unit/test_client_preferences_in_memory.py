@@ -18,7 +18,7 @@ from app.security.sensitive_cache import enable_sensitive_caches
 @pytest.fixture
 def stored(monkeypatch: pytest.MonkeyPatch) -> dict:
     """The stored preferences, with a count of how often they are decrypted."""
-    database = {"preferences": {"pref.show_note_tags": "true"}, "reads": 0}
+    database = {"preferences": {"pref.show_search_results_count": "true"}, "reads": 0}
 
     def read_client_preferences(*, token: str) -> dict[str, str]:
         database["reads"] += 1
@@ -52,16 +52,16 @@ def _save(database: dict, preferences: dict[str, str], token: str) -> None:
 
 def test_a_session_decrypts_its_preferences_once(stored: dict) -> None:
     first = client_state.load_client_preferences(token="session-a")
-    first["pref.show_note_tags"] = "changed by the caller"
+    first["pref.show_search_results_count"] = "changed by the caller"
     second = client_state.load_client_preferences(token="session-a")
-    assert second == {"pref.show_note_tags": "true"}
+    assert second == {"pref.show_search_results_count": "true"}
     assert stored["reads"] == 1
 
 
 def test_a_save_replaces_the_copy_in_memory(stored: dict) -> None:
     client_state.load_client_preferences(token="session-a")
-    _save(stored, {"pref.show_note_tags": "false"}, "session-a")
-    assert client_state.load_client_preferences(token="session-a") == {"pref.show_note_tags": "false"}
+    _save(stored, {"pref.show_search_results_count": "false"}, "session-a")
+    assert client_state.load_client_preferences(token="session-a") == {"pref.show_search_results_count": "false"}
     assert stored["reads"] == 1
 
 
@@ -87,5 +87,15 @@ def test_nothing_is_kept_while_the_namespace_is_locked(stored: dict) -> None:
 
 def test_the_removed_tag_suggestions_setting_is_dropped_when_read() -> None:
     # "Allow suggesting tags that already apply" was removed (2026-10-21); namespaces that saved it still open.
-    saved = {"pref.show_note_tags": "true", "pref.suggest_already_applying_tags": "true"}
-    assert client_state._validate_client_preferences(saved) == {"pref.show_note_tags": "true"}
+    saved = {"pref.show_search_results_count": "true", "pref.suggest_already_applying_tags": "true"}
+    assert client_state._validate_client_preferences(saved) == {"pref.show_search_results_count": "true"}
+
+
+def test_the_removed_tag_column_settings_are_dropped_when_read() -> None:
+    # The grey tag column in the list and its Tag style were removed (2026-12-05); vaults that
+    # saved either still open, and the rest of their settings stay.
+    saved = {
+        "pref.show_note_tags": "true", "pref.note_layout.tag_style": "text",
+        "pref.note_layout.note_corners": "subtle",
+    }
+    assert client_state._validate_client_preferences(saved) == {"pref.note_layout.note_corners": "subtle"}

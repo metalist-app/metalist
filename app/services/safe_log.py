@@ -99,7 +99,7 @@ STARTUP_STEPS = frozenset({
 })
 UNDO_DIRECTIONS = frozenset({"undo", "redo"})
 UNDO_OP_TYPES = frozenset({
-    "update_content", "tag_sources", "tag_sources_batch", "move", "collapse", "collapse_batch",
+    "update_content", "tag_sources", "tag_sources_batch", "content_batch", "move", "collapse", "collapse_batch",
     "paste_into", "split_note", "file_content", "create_note", "delete_subtree", "paste_subtree",
 })
 LOOP_STALL_STATES = frozenset({"held", "over"})
@@ -382,6 +382,9 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "own_copy.stored_files_missing": {"count": COUNT},
     # A backup made without stored files that were gone (backup_service): the vault lost them.
     "backup.stored_files_missing": {"count": COUNT},
+    # Files stored more than once before the same file was stored once (file_storage.py), counted
+    # once a vault is unlocked; they are left as they are (the maintainer, 2026-12-07).
+    "files.stored_copies": {"files": COUNT, "copies": COUNT, "copy_bytes": COUNT},
     # Start-up and the note cache
     "startup.step": {"step": _choice("startup step", STARTUP_STEPS), "seconds": SECONDS},
     "startup.waiting_for_login": {},

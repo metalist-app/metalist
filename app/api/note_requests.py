@@ -419,6 +419,23 @@ class TagNotesInViewRequest(TypedDict):
     undoContext: UndoContext
     viewport: Viewport
 
+# Replace Text (Global)… (app/usecases/replace_text.py): how many notes and matches replacing
+# changes in the whole vault, then the change, made only if that count of notes holds.
+# replaceWith may be empty: the matches are removed.
+@with_config(ConfigDict(strict=True))
+class CountReplaceTextRequest(TypedDict):
+    findText: Text
+    replaceWith: Text
+
+@with_config(ConfigDict(strict=True))
+class ReplaceTextRequest(TypedDict):
+    findText: Text
+    replaceWith: Text
+    expectedNoteCount: Nonnegative
+    clientId: Identifier
+    undoContext: UndoContext
+    viewport: Viewport
+
 # The view a robot count (🤖 N) was shown in: its tab, search ('' for none) and kind.
 @with_config(ConfigDict(strict=True))
 class OpenToTagProposalsRequest(TypedDict):
@@ -659,6 +676,12 @@ class PasteSiblingEndpointRequest(TypedDict):
     clientId: Identifier
     undoContext: UndoContext
     viewport: Viewport
+
+# Paste Note at Top asks first, before it makes the note the paste fills.
+@with_config(ConfigDict(strict=True))
+class PasteAtTopCheckRequest(TypedDict):
+    search_query: Text | None
+    clientId: Identifier
 
 @with_config(ConfigDict(strict=True))
 class PasteChildEndpointRequest(TypedDict):

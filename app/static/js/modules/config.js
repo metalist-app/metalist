@@ -49,6 +49,8 @@ export const CONFIG = {
             TAG_IN_VIEW_SUGGESTIONS: `${API_NOTES_BASE}/view/tag-suggestions`,
             TAG_IN_VIEW_COUNT: `${API_NOTES_BASE}/view/tag-count`,
             TAG_IN_VIEW: `${API_NOTES_BASE}/view/tag`,
+            REPLACE_TEXT_COUNT: `${API_NOTES_BASE}/replace-text-count`,
+            REPLACE_TEXT: `${API_NOTES_BASE}/replace-text`,
             PASSWORD_AUDIT: `${API_NOTES_BASE}/password-audit`,
             PASSWORD_COUNT: `${API_NOTES_BASE}/password-count`,
             PASSWORD_REPLACE: (noteId) => `${API_NOTES_BASE}/${encodeURIComponent(noteId)}/password-replace`,
@@ -82,6 +84,7 @@ export const CONFIG = {
             EXPORT_MARKDOWN_PREVIEW: `${API_NOTES_BASE}/export-markdown-preview`,
             PASTE_SIBLING: (targetNoteId) => `${API_NOTES_BASE}/paste-sibling/${targetNoteId}`,
             PASTE_CHILD: (targetNoteId) => `${API_NOTES_BASE}/paste-child/${targetNoteId}`,
+            PASTE_CHECK_TOP: `${API_NOTES_BASE}/paste-check-top`,
             UNDO: `${API_NOTES_BASE}/undo`,
             REDO: `${API_NOTES_BASE}/redo`,
             VIEW: `${API_NOTES_BASE}/view`,
@@ -205,6 +208,10 @@ export const CONFIG = {
             IMAGES: `${API_BASE}/import/images`,
             BOOKMARKS_PREVIEW: `${API_BASE}/import/bookmarks/preview`,
             BOOKMARKS: `${API_BASE}/import/bookmarks`,
+            // A MetaList export (docs/design/metalist-html-exchange.md §2).
+            METALIST_PREVIEW: `${API_BASE}/import/metalist/preview`,
+            METALIST_NAMING: `${API_BASE}/import/metalist/naming`,
+            METALIST: `${API_BASE}/import/metalist`,
         },
         // Virtual folders, an experiment (app/api/routes/virtual_folders.py).
         // Problem reports (app/api/routes/problem_reports.py; docs/ready-to-build/error-reports.md).
@@ -276,7 +283,6 @@ export const CONFIG = {
             EXPORT_TITLE_AVAILABILITY: `${API_AI_BASE}/export-title/availability`,
             EXPORT_TITLE: `${API_AI_BASE}/export-title`,
             CHAT: `${API_AI_BASE}/chat`,
-            SUMMARIZE: `${API_AI_BASE}/chat/summarize`,
             HISTORY_METER: `${API_AI_BASE}/history-meter`,
             TEXT_COUNTS: `${API_AI_BASE}/chat/text-counts`,
             MENU_RESULT: `${API_AI_BASE}/menu-result`,

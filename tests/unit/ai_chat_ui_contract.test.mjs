@@ -464,7 +464,8 @@ test('chat freezes the active scope only when submitting a turn', () => {
     assert.match(controller, /getActiveReferenceOriginScope\(\)/);
     assert.match(
         submitMethod,
-        /const showDiagnostics = this\._showDiagnosticActivities/,
+        // Diagnostics only while the eye is on and Show AI Developer Tools too (2026-12-06).
+        /const showDiagnostics = this\._diagnosticsShown\(\)/,
     );
     assert.match(
         submitMethod,

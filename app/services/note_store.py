@@ -58,6 +58,13 @@ def _search_text(content_html: str, visible_text: str) -> str:
     return strip_sanitized_html_keeping_link_urls(content_html)
 
 
+def search_text_of_html(content_html: str) -> str:
+    """The text search reads for a note with this content, as upsert indexes it."""
+    if not isinstance(content_html, str):
+        raise TypeError("content_html must be a string")
+    return _search_text(content_html, strip_html(content_html))
+
+
 def _derive_own_tag_terms(*, tags: str, content_html: str) -> tuple[FrozenSet[str], FrozenSet[str]]:
     return _combine_own_tag_terms(
         explicit_terms=_parse_tag_string_terms(tags),
@@ -1219,6 +1226,29 @@ class NoteStore:
             | self.get_inherited_proposed_non_meta_tag_terms(note_id)
         )
         return ontology.infer_effective_tags(base_tags=base_tags, plaintext=plaintext)
+
+    def placed_effective_tag_terms(
+        self, *, parent_id: str | None, tags: str, proposed_tags: str, content_html: str,
+    ) -> FrozenSet[str]:
+        """The searchable tags a note not yet written would have under parent_id, as
+        draft_effective_tag_terms reads a saved one: its own tags (with the image tags its
+        content gives), its proposals, what the parent gives it, and what the tag rules infer
+        from those and its text. A paste is checked against the search with these before it
+        is written (search_context_tags.tags_shown_in_search)."""
+        if not isinstance(tags, str) or not isinstance(proposed_tags, str) or not isinstance(content_html, str):
+            raise TypeError("tags, proposed_tags and content_html must be strings")
+        own_terms, _own_non_meta = _derive_own_tag_terms(tags=tags, content_html=content_html)
+        proposed_terms, _proposed_non_meta = _parse_tag_string_terms(proposed_tags)
+        inherited: FrozenSet[str] = frozenset()
+        if parent_id is not None:
+            with self._lock:
+                if parent_id not in self._note_map:
+                    raise KeyError(f"Note {parent_id} not present in NoteStore")
+                inherited = (self._effective_non_meta_tag_terms[parent_id]
+                             | self._effective_proposed_non_meta_tag_terms[parent_id])
+        return get_ontology().infer_effective_tags(
+            base_tags=own_terms | proposed_terms | inherited, plaintext=strip_html(content_html),
+        )
 
     def draft_accepted_effective_tag_terms(self, *, note_id: str, tags: str, plaintext: str) -> FrozenSet[str]:
         """draft_effective_tag_terms without any proposal: its own `tags`, the accepted

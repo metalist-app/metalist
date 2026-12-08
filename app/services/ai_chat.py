@@ -214,8 +214,6 @@ class _ChatSession:
     active_summary: ChatSummary | None
     # The model sees nothing of messages[:held_back_until] since the last privacy change.
     held_back_until: int
-    # A summary is being made on request (begin_summary); no turn starts meanwhile.
-    is_summarizing: bool
     # The make-up of the latest answer's last request to the model (request_tokens.py):
     # all zeros until an answer completes.
     last_request: dict[str, int]
@@ -247,7 +245,7 @@ class _ConversationTextMeter:
 def _new_chat_session() -> _ChatSession:
     return _ChatSession(id=str(uuid4()), messages=[], activities={}, action_logs={}, history_start=0,
                         disclosure_policy_key=None, permitted_note_ids=frozenset(),
-                        summaries=[], active_summary=None, held_back_until=0, is_summarizing=False,
+                        summaries=[], active_summary=None, held_back_until=0,
                         last_request=dict(NO_REQUEST), web_references={},
                         text_sent_bytes=0, text_received_bytes=0, counted_text_pieces=set())
 
@@ -449,8 +447,6 @@ class AiChatSessionStore:
             session_activities = session.activities
             if any(message["status"] == "streaming" for message in messages):
                 raise RuntimeError("AI chat session already streaming a turn")
-            if session.is_summarizing:
-                raise RuntimeError("AI chat session is summarizing its earlier turns")
             # Switching provider keeps the conversation: one privacy policy covers every
             # provider (synchronize_disclosure_boundary resets it when what the AI may see
             # changes; the maintainer, 2026-10-24). Nothing is trimmed: summaries keep the
@@ -652,7 +648,6 @@ class AiChatSessionStore:
                 session = _new_chat_session()
             parts: list[object] = [
                 len(session.messages), len(session.summaries), session.held_back_until, session.history_start,
-                session.is_summarizing,
             ]
             if session.messages:
                 last = session.messages[-1]
@@ -761,31 +756,6 @@ class AiChatSessionStore:
             session.history_start = position
             self._save_locked()
             return True
-
-    def begin_summary(self) -> bool:
-        """Start making a summary on request; False when a turn is being answered or
-        a summary is already being made."""
-        with self._lock:
-            session = self._session_locked()
-            if session.is_summarizing or any(message["status"] == "streaming" for message in session.messages):
-                return False
-            session.is_summarizing = True
-            return True
-
-    def is_summarizing(self) -> bool:
-        with self._lock:
-            session = self._existing_session_locked()
-            return session is not None and session.is_summarizing
-
-    def end_summary(self) -> None:
-        with self._lock:
-            session = self._existing_session_locked()
-            # Clear Chat may have removed the conversation meanwhile.
-            if session is None:
-                return
-            if not session.is_summarizing:
-                raise RuntimeError("No summary is being made")
-            session.is_summarizing = False
 
     def summary_content(self, *, summary_id: str) -> str | None:
         """A summary's text for Copy Response; None when the chat has no such summary."""
@@ -977,7 +947,7 @@ def _session_from_saved(saved: object) -> _ChatSession:
         id=saved["id"], messages=messages, activities=saved["activities"], action_logs=saved["action_logs"],
         history_start=saved["history_start"], disclosure_policy_key=saved["disclosure_policy_key"],
         permitted_note_ids=frozenset(saved["permitted_note_ids"]), summaries=summaries,
-        active_summary=active_summary, held_back_until=saved["held_back_until"], is_summarizing=False,
+        active_summary=active_summary, held_back_until=saved["held_back_until"],
         last_request=saved["last_request"], web_references=_saved_web_references(saved, messages),
         text_sent_bytes=text_sent_bytes, text_received_bytes=text_received_bytes,
         counted_text_pieces=counted_text_pieces,

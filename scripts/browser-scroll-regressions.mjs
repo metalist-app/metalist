@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
+import { showDragGhostAndDropLine } from './browser-drag-cues.mjs';
 import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
 
 
@@ -957,11 +958,14 @@ export async function checkExitEditScroll(page) {
       `(y≈${Math.round(collapsedLayout.headerBottom + 8)}), got y=${Math.round(collapsedLayout.noteTop)}`);
     });
 
+    // The drags land on the drop line, off in a new vault (browser-drag-cues.mjs).
+    await showDragGhostAndDropLine(page, true);
     await check('drag a short note down', () => dragShortNoteDownCase(page));
     await check('drag a short note up', () => dragShortNoteUpCase(page));
     await check('drag under the search bar', () => dragUnderSearchBarCase(page));
     await check('drag a tall note down', () => dragTallNoteDownCase(page, longId));
     await check('drag sideways', () => dragSidewaysCase(page));
+    await showDragGhostAndDropLine(page, false);
 
     // Sorted by content volume: typing changes the note's volume, so saving may
     // re-sort it; the caret's text still stays put.

@@ -62,7 +62,8 @@ export async function exportNotes(noteId, aiSettings) {
     await CommandGate.run('export.download', async () => {
         downloadExport(await NotesAPI.exportCurrentViewAsHtml(theme, {
             noteId, includeCredentials: options.includeCredentials, includeFiles: options.includeFiles,
-            includeTags: options.includeTags, includeLinkedNotes: options.includeLinkedNotes, title: options.title,
+            includeData: options.includeData, includeRules: options.includeRules,
+            includeLinkedNotes: options.includeLinkedNotes, title: options.title,
         }));
     }, { timeoutMs: EXPORT_TIMEOUT_MS });
 }

@@ -12,7 +12,7 @@ produced only by the evaluator, and sinks at the calls that send to the provider
 the boundary from the user's privacy policy; `CloudPrivacyEvaluator.hidden_note_ids`
 and `.exclusion_reason` decide, a whole note at a time:
 
-- `@password` and `@username` notes are always hidden;
+- `@password`, `@username` and `@secret` notes are always hidden;
 - blacklist tags are matched against the note's effective tags: explicit,
   proposed and inherited, with what the tag rules infer from them;
 - whitelist tags are matched against accepted tags only (gap 6), so a proposal

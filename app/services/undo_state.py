@@ -33,6 +33,7 @@ def _summarize_op(op: dict) -> str:
         "update_content",
         "tag_sources",
         "tag_sources_batch",
+        "content_batch",
         "move",
         "collapse",
         "collapse_batch",
@@ -177,6 +178,7 @@ def _compute_focus_note_id(op: dict, *, direction: str) -> str:
         "update_content",
         "tag_sources",
         "tag_sources_batch",
+        "content_batch",
         "move",
         "collapse",
         "collapse_batch",
@@ -506,6 +508,40 @@ def record_tag_sources_batch(
     normalized_viewport = _normalize_viewport_snapshot(viewport)
     ctx.history.append({
         "type": "tag_sources_batch",
+        "note_id": note_id,
+        "changes": [dict(change) for change in changes],
+        "viewport": normalized_viewport,
+        "viewAnchorRootId": _anchor_root_id(normalized_viewport),
+    })
+    ctx.redo.clear()
+    _enforce_undo_limits()
+
+
+def record_content_batch(
+    client_id: str,
+    undo_context: str,
+    note_id: str,
+    *,
+    changes: List[Dict[str, str]],
+    viewport: Dict[str, object],
+) -> None:
+    """One undo step for text changed in several notes (Replace Text (Current View)…); note_id
+    is the first note changed. Each change keeps its note's text before and after, and its tags,
+    which the change leaves as they are."""
+    if not isinstance(note_id, str) or not note_id:
+        raise ValueError("note_id must be a non-empty string")
+    if not isinstance(changes, list) or not changes:
+        raise ValueError("changes must be a non-empty list")
+    for change in changes:
+        if set(change) != {"note_id", "before", "after", "tags"}:
+            raise ValueError(f"content batch change has missing or extra keys: {sorted(change)}")
+        if change["before"] == change["after"]:
+            raise ValueError("content batch change must change the text")
+    maybe_reset_on_context(client_id, undo_context)
+    ctx = _ctx_for_change(client_id)
+    normalized_viewport = _normalize_viewport_snapshot(viewport)
+    ctx.history.append({
+        "type": "content_batch",
         "note_id": note_id,
         "changes": [dict(change) for change in changes],
         "viewport": normalized_viewport,
@@ -936,6 +972,11 @@ def undo(client_id: str, token: str) -> Optional[Dict[str, object]]:
             _apply_tag_sources_snapshot(change, prefix="before", token=token)
         ctx.redo.append(op)
         generate_new_uuid()
+    elif op_type == "content_batch":
+        for change in reversed(op["changes"]):
+            apply_update_content(change["note_id"], change["before"], change["tags"], token)
+        ctx.redo.append(op)
+        generate_new_uuid()
     elif op_type == "create_note":
         rec = op["record"]
         apply_delete_subtree(rec["id"])  # delete the created note
@@ -1096,6 +1137,11 @@ def redo(client_id: str, token: str) -> Optional[Dict[str, object]]:
     elif op_type == "tag_sources_batch":
         for change in op["changes"]:
             _apply_tag_sources_snapshot(change, prefix="after", token=token)
+        ctx.history.append(op)
+        generate_new_uuid()
+    elif op_type == "content_batch":
+        for change in op["changes"]:
+            apply_update_content(change["note_id"], change["after"], change["tags"], token)
         ctx.history.append(op)
         generate_new_uuid()
     elif op_type == "create_note":

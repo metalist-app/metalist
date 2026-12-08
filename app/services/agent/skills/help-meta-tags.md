@@ -38,6 +38,7 @@ suggestions of `@` tags are in the tag-suggestions topic.
   - `@username` renders a view-only user-icon row with its value; clicking it copies it.
   - `@password` renders a view-only lock-icon row: `••••••••` and an eye that shows the value until the next click or key; clicking the dots copies it.
   - `((@password))` (any wrapper) makes each `((…))` region of the text a password, inline among other text: the lock, `••••••••`, the eye, click to copy. Like `@password`, the AI never sees that note or the notes under it; exports and prints hide it unless passwords are included. `Insert ▸ Password` types one.
+  - `@secret` blurs the note's text in view mode, with an eye that shows it until the next click or key; `((@secret))` blurs a region. The AI never sees the note or the notes under it.
 - Email meta tags:
   - `@email` renders a view-only envelope row with a mailto link.
 - Status meta tags:
@@ -99,7 +100,7 @@ If a wrapper is opened but not closed:
 - When you leave the tag bar, the incomplete token is removed from the input.
 
 ## Add Style Context Menu
-- Right-clicking the actively edited note adds **Add Style**. Hovering or selecting it opens a connected flyout submenu containing the supported visual and renderer meta tags.
+- Right-clicking the actively edited note adds **Add Style**. Hovering or selecting it opens a connected flyout submenu containing the supported visual and renderer meta tags. Add Style shows a paintbrush; the styles in its submenu have no icons.
 - **Remove Formatting** appears directly beneath Add Style and performs the same selection-aware operation as `Cmd/Ctrl+U`. For example, selecting `baz` in content `foo {{bar baz}}` with tag `{{@red}}` rewrites the content to `foo {{bar }}baz` and keeps `{{@red}}` for the remaining red range.
 - With no selected range, the chosen unwrapped meta tag is added to the tag bar and applies to the entire note. **Footnote** is selection-only and is hidden without a selection.
 - With a selected range, the text is wrapped and the matching scoped meta tag is added to the tag bar.

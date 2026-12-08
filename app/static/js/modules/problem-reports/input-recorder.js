@@ -88,7 +88,6 @@ function isUnrecordedKey(event) {
 const NOTE_PARTS = Object.freeze([
     ['.note-collapse-toggle', 'fold-arrow'],
     ['.note-tag-bar', 'tag-bar'],
-    ['.note-tags', 'tags'],
     ['.note-backlinks-badge, .note-backlinks-link, .note-proposal-indicator, .note-collapsed-children-indicator, .note-source-arrow', 'badge'],
     ['.note-embed-collapse-toggle, .note-search-embed-result, .note-reference-note', 'embed'],
     ['.note-content', 'content'],

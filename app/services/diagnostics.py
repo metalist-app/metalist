@@ -16,6 +16,7 @@ import time
 import traceback
 import warnings
 from pathlib import Path
+from typing import TextIO
 
 from loguru import logger
 
@@ -388,11 +389,13 @@ def _log_unhandled_exception(exc_type, exc_value, exc_traceback) -> None:
 def route_python_warnings_to_safe_log() -> None:
     """Python's warnings (a library's included) go to the safe log, not to stderr as typed: a
     warning's message can name a value from a note (error-reports.md, question 6)."""
-    warnings.showwarning = _log_python_warning
+    # showwarning's file and line default to None; Python's warnings module always passes both,
+    # and the project's code takes no parameter defaults (DEF001), so only their types differ.
+    warnings.showwarning = _log_python_warning  # type: ignore[assignment]
 
 
 def _log_python_warning(
-    message: Warning | str, category: type[Warning], filename: str, lineno: int, file: object, line: str | None,
+    message: Warning | str, category: type[Warning], filename: str, lineno: int, file: TextIO | None, line: str | None,
 ) -> None:
     """warnings.showwarning's place: the warning's class and where it was raised, never its
     message, its source line or the file it was meant for."""

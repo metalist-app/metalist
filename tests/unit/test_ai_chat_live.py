@@ -12,13 +12,9 @@ MAC = "view-mac"
 PHONE = "view-phone"
 
 
-def _never_summarizing() -> bool:
-    return False
-
-
 async def _answer(live: AiChatLive, *, content: str, view_id: str, log: list[str], hold: asyncio.Event) -> None:
     ticket = live.enqueue(content=content, view_id=view_id)
-    async for _ in live.wait_for_turn(ticket=ticket, is_answer_written=_never_summarizing):
+    async for _ in live.wait_for_turn(ticket=ticket):
         log.append(f"{content} waits")
     if not live.take_turn(ticket=ticket):
         log.append(f"{content} dropped")

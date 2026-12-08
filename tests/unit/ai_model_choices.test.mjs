@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-    modelChoiceValue, parseModelChoiceValue, validateModelGroups,
+    modelChoiceValue, parseModelChoiceValue, validateIsAiSetUp, validateModelGroups,
 } from '../../app/static/js/modules/ai-chat/ai-model-names.js';
 
 // The chat's model picker (ai-model-names.js): an option names a provider and one of its models.
@@ -21,4 +21,11 @@ test('the model choices are groups of well-formed models', () => {
     assert.throws(() => validateModelGroups({ groups: [] }), /at least one provider/);
     assert.throws(() => validateModelGroups({ groups: [{ provider: 'openai', label: '', models: [] }] }), /malformed/);
     assert.throws(() => validateModelGroups({ groups: [{ provider: 'openai', label: 'OpenAI', models: ['gpt 5'] }] }), /Not a model choice/);
+});
+
+// Whether any AI is set up: without one the chat offers Set Up AI… (docs/ui/ai-chat.md).
+test('the model choices say whether an AI is set up, and must say it', () => {
+    assert.equal(validateIsAiSetUp({ groups: [], is_ai_set_up: true }), true);
+    assert.equal(validateIsAiSetUp({ groups: [], is_ai_set_up: false }), false);
+    assert.throws(() => validateIsAiSetUp({ groups: [] }), /must say whether an AI is set up/);
 });

@@ -60,7 +60,7 @@ OPEN_IN_A_READ_ONLY_VAULT = sorted([
     "POST /api2/notes/tag-interactions/tab-selection", "DELETE /api2/notes/tag-interactions",
     "POST /api2/notes/link-titles/prefetch", "POST /api2/notes/link-titles/retry", "POST /api2/notes/link-titles/retry/stop",
     # The AI answers (the maintainer, 2026-12-03); what would change a note is refused inside.
-    "POST /api2/ai/chat", "POST /api2/ai/chat/summarize", "DELETE /api2/ai/session", "PUT /api2/ai/debug",
+    "POST /api2/ai/chat", "DELETE /api2/ai/session", "PUT /api2/ai/debug",
     "POST /api2/ai/messages/{message_id}/copy", "POST /api2/ai/menu-result", "POST /api2/ai/proposals/answer",
     "POST /api2/ai/cloud-privacy/preview", "POST /api2/ai/openai/cost/reset",
     "PUT /api2/ai/{provider}/credential", "POST /api2/ai/{provider}/credential/check", "DELETE /api2/ai/{provider}/credential",

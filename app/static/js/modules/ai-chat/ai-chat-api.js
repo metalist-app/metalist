@@ -212,19 +212,23 @@ function validateProposalMap(proposals) {
 }
 
 // Ask the AI for the saved note's tags, alone or with the notes below it the
-// view shows (scope: { search, tabId, isUntaggedView }). onProgress(completed,
+// view shows (scope: { search, tabId, isUntaggedView }); focus is which tags, as chosen in the
+// menu: 'existing', 'new' or 'both'. onProgress(completed,
 // total) follows its batches. Resolves to { noteId: [tags] } (possibly empty);
 // rejects with an AiApiError saying why the AI could not answer.
-export async function requestNoteTagSuggestions({ noteId, includeChildren, scope, provider, model, thinkingLevel, onProgress }) {
+export async function requestNoteTagSuggestions({ noteId, includeChildren, focus, scope, provider, model, thinkingLevel, onProgress }) {
     if (typeof noteId !== 'string' || noteId === '' || typeof includeChildren !== 'boolean') {
         throw new Error('requestNoteTagSuggestions requires noteId and includeChildren');
+    }
+    if (focus !== 'existing' && focus !== 'new' && focus !== 'both') {
+        throw new Error(`requestNoteTagSuggestions requires which tags, got ${focus}`);
     }
     validateTagSuggestionRequest({ scope, provider, model, thinkingLevel, onProgress });
     const response = await fetchAi(CONFIG.API.AI.NOTE_TAG_SUGGESTIONS(noteId), {
         method: 'POST',
         headers: buildSessionHeaders(true),
         body: JSON.stringify({
-            provider, model, thinking_level: thinkingLevel, include_children: includeChildren,
+            provider, model, thinking_level: thinkingLevel, include_children: includeChildren, focus,
             search: scope.search, tab_id: scope.tabId, is_untagged_view: scope.isUntaggedView,
         }),
     });
@@ -349,37 +353,6 @@ export async function requestExportTitle({
     }
     throw new Error(`Suggest with AI answered an unknown line: ${event.type}`);
 }
-
-
-// "Summarize now": 'summarized', or 'nothing' when only the latest turn is left to
-// summarize; rejects with an AiApiError saying why it could not.
-export async function summarizeAiChat({ settings }) {
-    if (!settings || typeof settings !== 'object') {
-        throw new Error('summarizeAiChat requires settings object');
-    }
-    const response = await fetchAi(CONFIG.API.AI.SUMMARIZE, {
-        method: 'POST',
-        headers: buildSessionHeaders(true),
-        body: JSON.stringify({
-            provider: settings.provider,
-            model: settings.model,
-            thinking_level: validateAiThinkingLevel(settings.thinkingLevel),
-        }),
-    });
-    if (!response.ok) {
-        await readJsonResponse(response, 'Failed to summarize the AI chat');
-        throw new Error('readJsonResponse returns only for a successful response');
-    }
-    const event = JSON.parse((await response.text()).trim());
-    if (event.type === 'summarized' || event.type === 'nothing') {
-        return event.type;
-    }
-    if (event.type === 'failed' && typeof event.message === 'string') {
-        throw new AiApiError(event.message);
-    }
-    throw new Error(`Summarize now answered an unknown line: ${event.type}`);
-}
-
 
 // How full the chat's history is for the chosen AI (GET /ai/history-meter).
 export async function loadAiHistoryMeter({ provider }) {
