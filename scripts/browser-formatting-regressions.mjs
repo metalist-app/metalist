@@ -102,7 +102,13 @@ export async function checkPastedHeadingFormatting(page) {
   assert.equal(await page.$eval(`[data-note-id="${noteId}"] h1`, heading => heading.querySelectorAll('div,p,br').length), 0, 'Partial removal must not split the title into new lines');
   // The heading's markup, without the attributes drawing gives links (a status check may redraw
   // the saved note meanwhile, which opens its links in a new tab: Firefox, Linux, 2026-11-15).
-  const headingMarkup = () => page.$eval(`[data-note-id="${noteId}"] h1`, heading => {
+  // When the heading is gone, say what the note holds instead (Firefox, GitHub, 2026-12-08: no h1
+  // after the second removal, not seen here in three runs).
+  const headingMarkup = () => page.$eval(`[data-note-id="${noteId}"]`, note => {
+    const heading = note.querySelector('h1');
+    if (heading === null) {
+      throw new Error(`the note has no h1 (editing: ${note.classList.contains('editing')}; selection: ${JSON.stringify(String(window.getSelection()))}): ${note.querySelector(':scope > .note-content').innerHTML.slice(0, 600)}`);
+    }
     const copy = heading.cloneNode(true);
     for (const link of copy.querySelectorAll('a')) {
       link.removeAttribute('target');
@@ -113,6 +119,31 @@ export async function checkPastedHeadingFormatting(page) {
   const partialHtml = await headingMarkup();
   await removeSelectedFormattingFromMenu(page);
   assert.equal(await headingMarkup(), partialHtml, 'Repeated removal must not add redundant wrappers');
+  // The note's text drawn again while the menu is open (a save, a change shown from elsewhere):
+  // the text the menu was opened on is gone, and Remove Formatting must not clear the whole note
+  // in its place (Firefox, GitHub, 2026-12-08).
+  await page.evaluate(noteId => {
+    const heading = document.querySelector(`[data-note-id="${noteId}"] h1`);
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+  }, noteId);
+  const point = await page.evaluate(() => {
+    const rect = [...window.getSelection().getRangeAt(0).getClientRects()].find(rect => rect.width > 0);
+    return {x: rect.left + Math.min(3, rect.width / 2), y: rect.top + rect.height / 2};
+  });
+  await page.mouse.click(point.x, point.y, {button: 'right'});
+  await page.waitForSelector('.context-menu-item');
+  await page.evaluate(noteId => {
+    const content = document.querySelector(`[data-note-id="${noteId}"] > .note-content`);
+    content.innerHTML = content.innerHTML;
+  }, noteId);
+  await page.evaluate(() => {
+    [...document.querySelectorAll('#context-menu .context-menu-item')].find(node => node.textContent.trim().startsWith('Remove Formatting')).click();
+  });
+  await waitForAppFinished(page);
+  assert.equal(await headingMarkup(), partialHtml, 'Remove Formatting on text drawn again since the menu opened leaves the note as it was');
   const resized = await page.evaluate(noteId => {
     const previous = document.body.getAttribute('data-top-level-note-size');
     document.body.setAttribute('data-top-level-note-size', 'same');

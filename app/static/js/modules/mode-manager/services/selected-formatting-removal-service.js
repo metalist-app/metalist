@@ -95,6 +95,12 @@ function textLengthForRange(range) {
     return typeof text === 'string' ? text.length : 0;
 }
 
+// The chosen text as character positions in the note: they survive the note's text being drawn
+// again, which a Range on the old text does not (it collapses to nothing).
+export function formattingRemovalSelectionOffsets(noteContent, selectedRange) {
+    return resolveSelectionOffsets(noteContent, selectedRange);
+}
+
 function resolveSelectionOffsets(noteContent, selectedRange) {
     if (!(noteContent instanceof HTMLElement)) {
         throw new Error('resolveSelectionOffsets requires note content element');

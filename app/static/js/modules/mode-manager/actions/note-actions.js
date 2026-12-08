@@ -25,6 +25,7 @@ import {
     recordStructuralNoteInteractionIfMoved,
 } from '../services/search-interaction-service.js';
 import {
+    formattingRemovalSelectionOffsets,
     removeFormattingFromSelectedRange,
     resolveActiveFormattingRemovalRange,
     restoreFormattingRemovalSelection,
@@ -1243,6 +1244,27 @@ function selectionToUnformat(selectedTextRange, noteContent) {
     return selectedTextRange;
 }
 
+const NOTHING_CHOSEN = null;
+
+// The text to unformat as character positions (formattingRemovalSelectionOffsets), or
+// NOTHING_CHOSEN. Its Range would not survive the save before the removal: the save can draw
+// the note's text again, the Range collapses, and nothing chosen means the whole note (Firefox,
+// GitHub, 2026-12-08: a second Remove Formatting in one edit cleared the whole note).
+function chosenTextOffsets(selectedTextRange, noteContent) {
+    const range = selectionToUnformat(selectedTextRange, noteContent);
+    if (!(range instanceof Range) || range.collapsed) return NOTHING_CHOSEN;
+    if (!noteContent.contains(range.startContainer) || !noteContent.contains(range.endContainer)) return NOTHING_CHOSEN;
+    return formattingRemovalSelectionOffsets(noteContent, range);
+}
+
+function editedNoteContent(noteId) {
+    const noteContent = DOMUtils.getNoteById(noteId).querySelector('.note-content');
+    if (!(noteContent instanceof HTMLElement)) {
+        throw new Error(`Unformat note content element missing: ${noteId}`);
+    }
+    return noteContent;
+}
+
 export async function unformatCurrentNoteContent(selectedTextRange) {
     if (selectedTextRange !== null && !(selectedTextRange instanceof Range)) {
         throw new Error('unformatCurrentNoteContent selection must be Range or null');
@@ -1263,17 +1285,15 @@ export async function unformatCurrentNoteContent(selectedTextRange) {
         return false;
     }
 
+    const chosen = chosenTextOffsets(selectedTextRange, editedNoteContent(currentNoteId));
     if (ModeContext.editSessionHasEdits) {
         await actionSaveNote(currentNoteId);
     }
 
     const noteElement = DOMUtils.getNoteById(currentNoteId);
-    const noteContent = noteElement.querySelector('.note-content');
-    if (!(noteContent instanceof HTMLElement)) {
-        throw new Error(`Unformat note content element missing: ${currentNoteId}`);
-    }
-    const activeSelection = selectionToUnformat(selectedTextRange, noteContent);
-    if (activeSelection instanceof Range && !activeSelection.collapsed) {
+    const noteContent = editedNoteContent(currentNoteId);
+    if (chosen !== NOTHING_CHOSEN) {
+        const activeSelection = restoreFormattingRemovalSelection(noteContent, chosen.selectionStart, chosen.selectionEnd);
         const selectedResult = removeFormattingFromSelectedRange(
             noteElement,
             noteContent,
@@ -1299,6 +1319,11 @@ export async function unformatCurrentNoteContent(selectedTextRange) {
             selectedResult.selectionEnd,
         );
         return true;
+    }
+    // The menu was opened on chosen text that is gone now: never the whole note in its place.
+    if (selectedTextRange !== null) {
+        Logger.logNoop('Remove Formatting ignored: the text it was opened on was drawn again before it could be read');
+        return false;
     }
 
     const response = await NotesAPI.unformatNote(currentNoteId);
