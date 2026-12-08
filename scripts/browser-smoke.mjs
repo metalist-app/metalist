@@ -9,7 +9,6 @@ import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {writeFile, readFile} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
-import {setTimeout as delay} from 'node:timers/promises';
 import puppeteer from 'puppeteer';
 import {assertInstalledDriverIsPinned} from './browser-driver-pin.mjs';
 import {closeBrowser, installedBrowserExecutable} from './installed-browser.mjs';
@@ -101,6 +100,7 @@ import {checkPaletteActivation} from './browser-palette-activation-regressions.m
 import {checkSearchHighlight} from './browser-search-highlight-regressions.mjs';
 import {checkReferenceViews} from './browser-reference-view-regressions.mjs';
 import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
+import {holdFor, pollUntil} from './browser-waits.mjs';
 import {checkLoginLogo} from './browser-login-logo-regressions.mjs';
 import {checkLoginLoadingLine} from './browser-login-loading-line-regressions.mjs';
 import {checkLoginFade} from './browser-login-fade-regressions.mjs';
@@ -144,11 +144,15 @@ assertInstalledDriverIsPinned();
 // GitHub's 4-core machines starting two browsers at once (CI, 2026-10-28); a slow start
 // is the machine, not MetaList.
 const BROWSER_LAUNCH_TIMEOUT_MS = 120_000;
-// How long the server may take to answer its first request, in 100 ms tries: 30 s, and
-// 2 minutes for the scale suite's server, which loads a vault of 100,000 notes as it starts.
-const READINESS_TRIES = 300;
-const SCALE_READINESS_TRIES = 1200;
-const READINESS_TRY_MS = 100;
+// How long the server may take to answer its first request: 30 s, and 2 minutes for the
+// scale suite's server, which loads a vault of 100,000 notes as it starts.
+const READINESS_WITHIN_MS = 30_000;
+const SCALE_READINESS_WITHIN_MS = 120_000;
+// How long a restore's server may take to start again.
+const RESTORE_RESTART_WITHIN_MS = 30_000;
+// The rapid clicks' spacing and the held press's length: the time is the gesture.
+const RAPID_CLICK_GAP_MS = 25;
+const PRESS_HELD_MS = 600;
 // How long the server may take to stop after SIGTERM before it is killed.
 const SERVER_STOP_GRACE_MS = 5000;
 
@@ -210,18 +214,16 @@ function tabChangesOutsideTurns(diagnostics) {
 stopChildrenOnExitSignals(servers);
 
 async function waitUntilServerReady() {
-  for (let count=0; count<(isScaleSuite ? SCALE_READINESS_TRIES : READINESS_TRIES); count++) {
+  const isReady = async () => {
     if (servers[0].exitCode !== null) throw new Error(`Server exited: ${logs}`);
     let response = null;
     try { response = await fetch(`${origin}/api2/auth/status`, {headers:{"X-Metalist-Tab-Id":"smoke-readiness"}}); }
     catch (error) { if (!(error instanceof TypeError)) throw error; if (error.cause?.code !== 'ECONNREFUSED') throw error; }
-    if (response !== null) {
-      if (response.ok) return true;
-      throw new Error(`Readiness failed: ${response.status} ${await response.text()}`);
-    }
-    await delay(READINESS_TRY_MS);
-  }
-  return false;
+    if (response === null) return false;
+    if (response.ok) return true;
+    throw new Error(`Readiness failed: ${response.status} ${await response.text()}`);
+  };
+  return pollUntil(isReady, ready => ready, isScaleSuite ? SCALE_READINESS_WITHIN_MS : READINESS_WITHIN_MS);
 }
 
 // A restart, as an update's: the server stops, and a new one starts on the same vault and port.
@@ -811,7 +813,7 @@ try {
   assert(rapidBounds, 'Collapse button must be visible');
   for (let count = 0; count < 8; count += 1) {
     await page.mouse.click(rapidBounds.x + rapidBounds.width / 2, rapidBounds.y + rapidBounds.height / 2);
-    await delay(25);
+    await holdFor(RAPID_CLICK_GAP_MS, 'rapid clicks a set time apart, landing while the collapse animates');
   }
   await page.waitForFunction(async noteId => {
     const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
@@ -834,7 +836,7 @@ try {
       return !ModeContextInstance.isLoading && !note.classList.contains('is-collapse-transitioning')
         && note.classList.contains('collapsed') !== before;
     }, {}, noteId, before);
-    if (release === 'held') await delay(600);
+    if (release === 'held') await holdFor(PRESS_HELD_MS, 'the press held down before its release');
     if (release !== 'held') await page.mouse.move(5, 500);
     if (release === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     await page.mouse.up();
@@ -1161,7 +1163,7 @@ try {
     if (!response.ok) throw new Error(`Restore failed: ${response.status}`);
   }, {restoreHeaders, backupFilename});
   // Restore re-execs the same owned server process; observe its second startup.
-  for (let attempt=0; attempt<300 && logs.split('server stage=startup_complete').length<3; attempt++) await delay(100);
+  await pollUntil(() => logs.split('server stage=startup_complete').length, starts => starts >= 3, RESTORE_RESTART_WITHIN_MS);
   assert(logs.split('server stage=startup_complete').length>=3, 'Restored server did not restart');
   await page.goto(origin);
   await page.waitForSelector('#login-panel[data-revealed="true"] #login-password', {visible:true});

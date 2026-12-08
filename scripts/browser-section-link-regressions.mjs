@@ -18,7 +18,6 @@ const FILLER_LINES = 40;
 const TRIP = 'Sectionlink trip plan';
 const CURRENT_MARK = 'metalist-find-current';
 const OTHER_MARKS = 'metalist-find';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -172,7 +171,9 @@ async function theListOffersANotesLines(page, ids) {
     'choosing a line writes the link and closes it');
   // An embed shows its whole note: `![[` offers no lines.
   await page.keyboard.type(` ![[${TRIP}#`);
-  await pause(LIST_WAIT_MS / 2);
+  // MetaList has finished what the typing asked (its suggestion timer and request): lines it
+  // offered would show now.
+  await waitForAppFinished(page);
   assert.deepEqual(await listRows(page), [], 'an embed is offered no lines');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');

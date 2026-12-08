@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 // Editing a note in a floating window (agreed with the maintainer 2026-11-21, cases 1 to 7;
 // docs/ui/state-handling.md, "Floating note windows"). The window holds "Trip plan" with
@@ -25,7 +26,8 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 
 const WINDOW = {width: 1100, height: 800};
 const LONG_LINES = 40;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Several of the window's refreshes (floating-note-service.js, every 500 ms).
+const WINDOW_REFRESHES_MS = 1500;
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 // The caret to the end of the edited text. Not a key: End scrolls the page in Firefox on a
@@ -319,7 +321,7 @@ async function othersChangesWaitUntilEditingLeaves(page, ids) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     await NotesAPI.saveNoteAtCurrentRevision(id, '<div>Train at 10:15</div>', '');
   }, ids.train);
-  await pause(1500);
+  await holdFor(WINDOW_REFRESHES_MS, "several of the window's refreshes, in which the change must not show while a note in it is edited");
   await idle(page);
   const shown = await page.$eval(`.floating-note-editing-tree .note[data-note-id="${ids.train}"] > .note-content`, content => content.textContent);
   assert.equal(shown, 'Train at 9:40', 'the window keeps what it showed while a note in it is edited');

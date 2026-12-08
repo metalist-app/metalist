@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { waitForAppFinished } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 
@@ -21,18 +21,12 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // Positions are compared to the pixel; 1px covers sub-pixel rounding only.
 const EXACT_PX = 1;
 const VIEWPORT = {width: 1100, height: 700};
-// Find counts after the typing pauses (find-in-list-service.js TYPING_PAUSE_MS) and
-// the list has settled.
-const TYPING_SETTLE_MS = 500;
-const SCROLL_SETTLE_MS = 400;
 const WORD = 'zqfind';
 const NEAR = 'zqnear';
 const COMMON = 'zqcommon';
 const COMMON_NOTES = 55;
 const FAR_INDEX = 240;
 const ROOT_COUNT = 250;
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -96,8 +90,7 @@ async function reloadAtTop(page) {
   // dims once the first note is at the top.
   if (!await page.$eval('#scroll-to-top-button', button => button.disabled)) await page.click('#scroll-to-top-button');
   await page.waitForSelector('#scroll-to-top-button:disabled');
-  await idle(page);
-  await pause(SCROLL_SETTLE_MS);
+  await waitForPageSettled(page);
 }
 
 function findState(page) {
@@ -174,15 +167,13 @@ async function typeFind(page, text) {
   await clickAndSelectAll(page, '#find-in-list-input');
   await page.keyboard.press('Backspace');
   await page.keyboard.type(text);
-  await pause(TYPING_SETTLE_MS);
-  await idle(page);
-  await pause(SCROLL_SETTLE_MS);
+  // Find counts after the typing pauses (find-in-list-service.js TYPING_PAUSE_MS, a timer
+  // waitForAppFinished waits out) and the list has stopped moving.
+  await waitForPageSettled(page);
 }
 
 async function settleAfterMove(page) {
-  await pause(SCROLL_SETTLE_MS);
-  await idle(page);
-  await pause(SCROLL_SETTLE_MS);
+  await waitForPageSettled(page);
 }
 
 // Enter in the find bar: the next match.
@@ -298,8 +289,7 @@ async function escapeFoldsBack(page) {
   assert.equal(opened.count, '3 of 5');
   assert.equal(opened.folded.isFolded, false);
   await page.keyboard.press('Escape');
-  await pause(SCROLL_SETTLE_MS);
-  await idle(page);
+  await waitForPageSettled(page);
   const closed = await findState(page);
   assert.equal(closed.bar, null, 'Escape closes the bar');
   assert.equal(closed.markCount, 0, 'and clears the marks');
@@ -337,7 +327,7 @@ async function commonWordWindows(page) {
   const last = await findState(page);
   assert.equal(last.count, `${COMMON_NOTES} of ${COMMON_NOTES}`, 'wrapping reads the end, and the list is read');
   await page.keyboard.press('Escape');
-  await pause(SCROLL_SETTLE_MS);
+  await waitForPageSettled(page);
 }
 
 async function openWhileEditing(page) {
@@ -361,7 +351,7 @@ async function openWhileEditing(page) {
   assert.equal(after.isInputFocused, true);
   assertClose(after.filler5.top, before.filler5.top, 'nothing else moved');
   await page.keyboard.press('Escape');
-  await pause(SCROLL_SETTLE_MS);
+  await waitForPageSettled(page);
 }
 
 async function dialogKeepsBrowserFind(page) {
@@ -379,7 +369,7 @@ async function dialogKeepsBrowserFind(page) {
   const bar = await page.$('#find-in-list-bar:not([hidden])');
   assert.equal(bar, null, 'and the find bar does not open');
   await page.keyboard.press('Escape');
-  await pause(SCROLL_SETTLE_MS);
+  await waitForPageSettled(page);
 }
 
 export async function checkFindInList(page) {

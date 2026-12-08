@@ -8,7 +8,6 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 // on screen and the caret stay as they were; typing is saved first; ⌘Z undoes
 // the size, then the typing.
 
-const SETTLE_MS = 400;
 // Halfway across or down a box: its middle.
 const MIDDLE = 0.5;
 // Positions are compared to the pixel; 1px covers sub-pixel rounding only.
@@ -21,8 +20,6 @@ const SIZE_ITEMS = ['Make Bigger', 'Make Smaller', 'Reset Size'];
 const PHOTO_SIDE_PX = 400;
 // Wider than any note column.
 const WIDE_IMAGE_PX = 2000;
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -246,8 +243,9 @@ function imageWidths(page, noteId) {
     .map(image => image.getBoundingClientRect().width), noteId);
 }
 
+// The editor asks for sizes once typing pauses (a 500 ms timer of its own,
+// editing-image-size-service.js): MetaList has finished once that has run and been answered.
 async function waitForTypingPause(page) {
-  await pause(SETTLE_MS * 3);  // the editor asks for sizes once typing pauses
   await idle(page);
 }
 

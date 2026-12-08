@@ -13,7 +13,6 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // - Reminders: a past date or time, in amber, under the date field.
 
 const FRAMES_TO_SETTLE = 3;
-const OPEN_DIALOG_MS = 400;
 // The space between a field and its message (main.css, .field-message).
 const MESSAGE_GAP_PX = 4;
 const NEW_PASSWORD = 'correct horse battery staple';
@@ -31,14 +30,14 @@ async function idle(page) {
   await settle(page);
 }
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-async function openFromPalette(page, method, argument) {
+// Opens a dialog and waits until `shownSelector` (a field of it) is shown and MetaList has
+// finished opening it.
+async function openFromPalette(page, method, argument, shownSelector) {
   await page.evaluate(async ({method, argument}) => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     void CommandPalette[method](...argument);
   }, {method, argument});
-  await pause(OPEN_DIALOG_MS);
+  await page.waitForSelector(shownSelector, {visible: true});
   await idle(page);
 }
 
@@ -86,7 +85,7 @@ async function closeEverything(page) {
 }
 
 async function passwordCase(page) {
-  await openFromPalette(page, 'openAddPassword', []);
+  await openFromPalette(page, 'openAddPassword', [], '#new-password');
   await page.waitForSelector('#new-password', {visible: true});
   const submit = '[data-password-submit]';
   assert.equal(await page.$eval(submit, button => button.title), 'Enter a new password.',
@@ -117,8 +116,8 @@ async function passwordCase(page) {
 }
 
 async function suggestionWindowCase(page) {
-  await openFromPalette(page, 'openSearchSuggestionStatistics', []);
   const slot = '.search-window-row[data-window-index="0"] .search-window-days-input';
+  await openFromPalette(page, 'openSearchSuggestionStatistics', [], slot);
   await page.waitForSelector(slot, {visible: true});
   const saved = await page.$eval(slot, input => input.value);
   const before = await layout(page, '#search-suggestion-statistics-modal');
@@ -140,7 +139,7 @@ async function suggestionWindowCase(page) {
 }
 
 async function reminderCase(page) {
-  await openFromPalette(page, 'openReminders', [{search: ''}]);
+  await openFromPalette(page, 'openReminders', [{search: ''}], '#reminder-date');
   await page.waitForSelector('#reminder-date', {visible: true});
   await page.$eval('#reminder-date', (input, date) => {
     input.value = date;

@@ -4,6 +4,7 @@ import {assertLoginLogoGeometry} from './login-logo-geometry.mjs';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import puppeteer from 'puppeteer-core';
+import {holdFor, pollUntil} from '../browser-waits.mjs';
 
 const [
   browserName, executablePath, outputDirectory,
@@ -51,7 +52,8 @@ const diagnostics = [];  // shockharness: ignore[STATE001] reason="single-thread
 // live state and the background work every second, so the network is rarely quiet for long
 // (macOS, GitHub, 2026-11-15: waiting for 500 ms of silence timed out with the app up).
 const ASSETS_SETTLED_MS = 500;
-const ASSETS_POLL_MS = 50;
+// How long the password removal's answer is held back while the page runs its background requests.
+const REMOVAL_ANSWER_HELD_MS = 1500;
 
 function trackStartupAssets(page) {
   const pending = new Set();
@@ -68,12 +70,9 @@ function trackStartupAssets(page) {
   page.on('requestfinished', settle);
   page.on('requestfailed', settle);
   return async function waitForAssetsSettled(timeoutMs) {
-    const giveUpAt = Date.now() + timeoutMs;
-    while (pending.size > 0 || Date.now() - changedAt < ASSETS_SETTLED_MS) {
-      if (Date.now() > giveUpAt) {
-        throw new Error(`Startup assets still loading after ${timeoutMs} ms: ${[...pending].map(request => request.url()).join(', ')}`);
-      }
-      await new Promise(resolve => setTimeout(resolve, ASSETS_POLL_MS));
+    const isSettled = () => pending.size === 0 && Date.now() - changedAt >= ASSETS_SETTLED_MS;
+    if (!await pollUntil(isSettled, settled => settled, timeoutMs)) {
+      throw new Error(`Startup assets still loading after ${timeoutMs} ms: ${[...pending].map(request => request.url()).join(', ')}`);
     }
   };
 }
@@ -199,6 +198,8 @@ async function checkNamespaceSwitchStaysInTab(context, page) {
     switchOption.textContent = 'switch-check';
     document.getElementById('login-namespace-select').append(switchOption);
     const originalFetch = window.fetch;
+    // The slow answer comes once the suite has seen the Starting line (releaseOpenAnswer).
+    window.openAnswerReleased = new Promise(resolve => { window.releaseOpenAnswer = resolve; });
     window.fetch = async (...args) => {
       const url = new URL(args[0] instanceof Request ? args[0].url : String(args[0]), location.href);
       if (url.pathname !== '/api2/auth/login-namespaces/open') return originalFetch(...args);
@@ -206,7 +207,7 @@ async function checkNamespaceSwitchStaysInTab(context, page) {
         return new Response(JSON.stringify({detail: 'Vault switch-check is not available'}),
           {status: 400, headers: {'Content-Type': 'application/json'}});
       }
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      await window.openAnswerReleased;
       return new Response(JSON.stringify({namespace: 'switch-check', action: 'opened-running', url: location.origin + '/', message: 'Opened'}),
         {status: 200, headers: {'Content-Type': 'application/json'}});
     };
@@ -252,6 +253,8 @@ async function checkNamespaceSwitchStaysInTab(context, page) {
     if (earlyNote.early) assert.equal(earlyNote.opacity, '0', 'The Starting line waits a second');
     await page.waitForFunction(() => getComputedStyle(document.getElementById('login-opening-note')).opacity === '1', {timeout: 10000});
     assert(Date.now() - pickedAt >= 900, 'The Starting line waits a second');
+    // The namespace answers now: it took the Starting line's whole time.
+    await page.evaluate(() => window.releaseOpenAnswer());
     await switched;
     await page.waitForSelector('#login-panel[data-revealed="true"] #login-password', {visible: true, timeout: 30000});
     const arrived = await loginState();
@@ -485,6 +488,8 @@ async function checkEncryptedLogin(context, origin) {
         stage = 'removing the password through the dialog during background requests';
         await page.evaluate(() => {
           const originalFetch = window.fetch;
+          // Held back until the suite lets it go (releaseRemovalAnswer); removalAnswerHeld says it is.
+          const released = new Promise(resolve => { window.releaseRemovalAnswer = resolve; });
           window.fetch = async (...args) => {
             const response = await originalFetch(...args);
             const url = typeof args[0] === 'string' ? args[0] : args[0].url;
@@ -493,7 +498,8 @@ async function checkEncryptedLogin(context, origin) {
             const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
             if (!mode.userActivity) mode.setUserActivity(true);
             document.dispatchEvent(new Event('visibilitychange'));
-            await new Promise(resolve => setTimeout(resolve, 1500));
+            window.removalAnswerHeld = true;
+            await released;
             return response;
           };
         });
@@ -507,6 +513,9 @@ async function checkEncryptedLogin(context, origin) {
         await page.waitForSelector('#remove-password-modal [data-password-submit]:not([disabled])', {timeout: 30000});
         const reload = page.waitForNavigation({waitUntil: 'domcontentloaded', timeout: 60000});
         await page.click('#remove-password-modal [data-password-submit]');
+        await page.waitForFunction(() => window.removalAnswerHeld === true, {timeout: 30000});
+        await holdFor(REMOVAL_ANSWER_HELD_MS, 'a slow server answer: the removal\'s answer held back while the page runs its background requests');
+        await page.evaluate(() => window.releaseRemovalAnswer());
         await reload;
         stage = 'confirming the page reloaded into the passwordless app';
         assert.equal(new URL(page.url()).pathname, '/', 'A password change must not end on Session locked');

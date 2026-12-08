@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {join, resolve} from 'node:path';
-import {setTimeout as delay} from 'node:timers/promises';
 import { waitForAppIdle, waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor, pollUntil } from './browser-waits.mjs';
 
 // The `scale` suite (docs/future-plans/scale-testing.md, part 3): MetaList on a large vault, in a real
 // browser, against the server's own AI. 0.26.0 froze on a real vault three ways that 4,488 unit
@@ -153,24 +153,20 @@ async function clickNext(page) {
 // The list shows the search `text`: it has run, nothing is loading, and its roots are on
 // the page (when it has any).
 async function waitForSearchShown(page, text, budgetMs) {
-  const deadline = performance.now() + budgetMs;
   // Asked from here, a look at a time, so a search that never shows says what the list held
   // (Linux, CI, 2026-11-15: the cleared search after the AI's answer ran out of time, and the
   // failure named only its budget).
-  for (;;) {
-    const list = await page.evaluate(async text => {
-      const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
-      const total = text === '' ? mode.rootCountTotal : mode.searchRootCountTotal;
-      return {searchRun: mode.getExecutedSearchQuery(), searchTyped: mode.searchQuery,
-        searchBox: document.querySelector('#search-input').value, isLoading: mode.isLoading, total,
-        rootsOnPage: document.querySelectorAll('#notes-container > .note[data-note-id]').length,
-        activeTab: mode.activeTabId};
-    }, text);
-    if (list.searchRun === text && !list.isLoading && (list.total === 0 || list.rootsOnPage > 0)) break;
-    if (performance.now() > deadline) {
-      throw new Error(`Waiting failed: ${budgetMs}ms exceeded; the list held ${JSON.stringify(list)}`);
-    }
-    await delay(POLL_MS);
+  const isShown = list => list.searchRun === text && !list.isLoading && (list.total === 0 || list.rootsOnPage > 0);
+  const list = await pollUntil(() => page.evaluate(async text => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    const total = text === '' ? mode.rootCountTotal : mode.searchRootCountTotal;
+    return {searchRun: mode.getExecutedSearchQuery(), searchTyped: mode.searchQuery,
+      searchBox: document.querySelector('#search-input').value, isLoading: mode.isLoading, total,
+      rootsOnPage: document.querySelectorAll('#notes-container > .note[data-note-id]').length,
+      activeTab: mode.activeTabId};
+  }, text), isShown, budgetMs);
+  if (!isShown(list)) {
+    throw new Error(`Waiting failed: ${budgetMs}ms exceeded; the list held ${JSON.stringify(list)}`);
   }
   await waitForAppIdle(page);
 }
@@ -289,7 +285,7 @@ async function checkQuestionWithEmptySearch(page) {
   const askedAt = performance.now();
   await ask(page);
   // A second in, the person goes on working: the list follows their search while the AI reads.
-  await delay(TYPE_AFTER_SEND_MS);
+  await holdFor(TYPE_AFTER_SEND_MS, 'the person goes on working a second after Send, while the AI reads the vault');
   await searchShown(page, TEXT_SEARCH, LIST_FILTER_BUDGET_MS);
   const shown = await page.$$eval('#notes-container > .note[data-note-id] > .note-content', contents => contents.map(content => content.textContent));
   // A root shows when it or a note under it holds the word.
@@ -314,7 +310,7 @@ async function checkStopDuringSearch(page) {
   await searchShown(page, '', TAG_SEARCH_BUDGET_MS);
   await waitForAppFinished(page);
   await ask(page);
-  await delay(STOP_AFTER_SEND_MS);
+  await holdFor(STOP_AFTER_SEND_MS, "Stop is pressed early in the agent's work, while it reads the vault");
   assert.equal(await sendText(page), 'Stop', 'the agent is still at work when Stop is pressed');
   await page.click(CHAT_SEND);
   await timed('Send back after Stop', STOP_BUDGET_MS, () => page.waitForFunction(selector => {

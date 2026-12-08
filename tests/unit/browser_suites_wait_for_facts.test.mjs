@@ -7,9 +7,10 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-const SCRIPTS = new URL('../../scripts/', import.meta.url).pathname;
+const SCRIPTS = fileURLToPath(new URL('../../scripts/', import.meta.url));
 const WAITS_MODULE = 'browser-waits.mjs';
 
 // The shapes of a fixed wait: a promise settled by a timer, the timers module's promise timer, and

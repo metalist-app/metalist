@@ -14,8 +14,6 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 // print dialog is not shown here: the test stands in for it (headless Firefox
 // would stop running the page's scripts after print()).
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
 async function idle(page) {
   await waitForAppFinished(page);
 }
@@ -276,6 +274,10 @@ async function copyCase(browser, includedFile, hiddenFile) {
       await file.setContent(htmlText, {waitUntil: 'load'});
       await file.evaluate(() => {
         window.copied = [];
+        // Counts the clicks the file has handled: at the window, after the file's own handler on
+        // the document (one property, so a file set again over this page counts once).
+        window.clicksHandled = 0;
+        window.onclick = () => { window.clicksHandled += 1; };
         Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
           writeText: text => { window.copied.push(text); return Promise.resolve(); },
         }});
@@ -283,7 +285,8 @@ async function copyCase(browser, includedFile, hiddenFile) {
       // The trip starts collapsed, as in MetaList: open it to reach its credentials.
       await file.click('#notes-container > .note > .note-collapse-toggle');
       await file.click(selector);
-      await pause(50);
+      // Both clicks handled: the copy (and its flash) has happened by then, or never will.
+      await file.waitForFunction(() => window.clicksHandled === 2);
       return file.evaluate(selector => ({
         copied: window.copied,
         flashed: document.querySelector(selector).classList.contains('meta-credential-copied'),

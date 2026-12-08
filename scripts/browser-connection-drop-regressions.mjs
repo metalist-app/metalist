@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {runThenCleanUp} from './suite-outcome.mjs';
 import {waitForAppFinished} from './browser-app-idle.mjs';
 import {setFirstPasswordAndOpenLogin} from './browser-set-password.mjs';
+import {pollUntil} from './browser-waits.mjs';
 
 // Saves that survive a bad connection, steps 1 and 2 (docs/ready-to-build/commit-and-shutdown-protocol.md
 // §3.2; cases agreed 2026-11-28). When MetaList loses its server while a note is being edited,
@@ -19,8 +20,6 @@ const RECONNECTED_TEXT = 'Reconnected';
 const NOT_SAVED_TEXT = 'Not saved: changed elsewhere';
 const SAVING_TEXT = 'Saving…';
 const UNDO_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
-// Longer than the second a save may take before "Saving…" shows.
-const SLOW_SAVE_HOLD_MS = 2500;
 // The status check runs every few seconds; a lost or restored connection shows by the next one.
 const CONNECTION_WAIT_MS = 12000;
 const POLL_MS = 50;
@@ -29,10 +28,6 @@ const ROOM_ABOVE_PX = 250;
 const PASSWORD = 'Connection-drop-only-password!2026';
 const LOGIN_FIELD = '#login-panel[data-revealed="true"] #login-password';
 const LOGIN_TIMEOUT_MS = 60000;
-
-function pause(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -136,12 +131,8 @@ async function cardTexts(page) {
 }
 
 async function waitForCard(page, text) {
-  const until = Date.now() + CONNECTION_WAIT_MS;
-  while (Date.now() < until) {
-    if ((await cardTexts(page)).includes(text)) return true;
-    await pause(POLL_MS);
-  }
-  return false;
+  const texts = await pollUntil(() => cardTexts(page), shown => shown.includes(text), CONNECTION_WAIT_MS);
+  return texts.includes(text);
 }
 
 // Every request to MetaList fails as an unreachable server's does, until restored.
@@ -448,18 +439,24 @@ async function onlyASlowSaveShowsSaving(page, ids) {
   await idle(page);
   assert.equal((await cardTexts(page)).includes(SAVING_TEXT), false, 'quick save: no "Saving…" card');
   await editNote(page, ids.shopping, ' rice');
-  await page.evaluate(holdMs => {
+  // A slow save: the server's answer is held until "Saving…" has shown (it shows once a save
+  // has taken a second), then let go.
+  await page.evaluate(() => {
     const pageFetch = window.fetch;
-    window.connectionDropTest = {restore: () => { window.fetch = pageFetch; }};
+    let releaseSaves = null;
+    const released = new Promise(resolve => { releaseSaves = resolve; });
+    window.connectionDropTest = {restore: () => { window.fetch = pageFetch; }, releaseSaves};
     window.fetch = async (resource, options) => {
       const url = String(resource instanceof Request ? resource.url : resource);
-      if (url.endsWith('/save')) await new Promise(resolve => setTimeout(resolve, holdMs));
+      if (url.endsWith('/save')) await released;
       return pageFetch(resource, options);
     };
-  }, SLOW_SAVE_HOLD_MS);
+  });
   const typed = (await editor(page, ids.shopping)).text;
   await page.keyboard.press('Escape');
-  assert.equal(await waitForCard(page, SAVING_TEXT), true, 'slow save: "Saving…" shows');
+  const isSavingShown = await waitForCard(page, SAVING_TEXT);
+  await page.evaluate(() => window.connectionDropTest.releaseSaves());
+  assert.equal(isSavingShown, true, 'slow save: "Saving…" shows');
   await idle(page);
   await restoreConnection(page);
   assert.equal((await cardTexts(page)).includes(SAVING_TEXT), false, 'slow save: "Saving…" leaves once saved');

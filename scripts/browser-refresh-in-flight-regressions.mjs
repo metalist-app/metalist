@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 // An action's refresh while another view request is in flight waits its turn, then runs
 // (docs/ui/state-handling.md, "Refreshes in flight"; 2026-10-26). It used to be dropped:
@@ -11,7 +12,6 @@ import { waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
 
 // Long enough for an action that does not wait to reach its refresh and give up.
 const ACTION_REACHES_REFRESH_MS = 600;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -35,13 +35,13 @@ async function holdBackgroundView(page) {
   await page.evaluate(async () => {
     const {actionRefreshAndMaybeSelect} = await import('/static/js/modules/mode-manager/actions/ui-actions.js');
     const pageFetch = window.fetch;
-    let isHeld = false;
+    window.__isViewHeld = false;
     let release = null;
     const held = new Promise(resolve => { release = resolve; });
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.url;
-      if (url.endsWith('/notes/view') && !isHeld) {
-        isHeld = true;
+      if (url.endsWith('/notes/view') && !window.__isViewHeld) {
+        window.__isViewHeld = true;
         const answer = await pageFetch(input, init);
         await held;
         return answer;
@@ -53,12 +53,12 @@ async function holdBackgroundView(page) {
       release();
     };
     window.__backgroundView = actionRefreshAndMaybeSelect({context: 'background view in flight', animateNoteChanges: false});
-    while (!isHeld) await new Promise(resolve => setTimeout(resolve, 10));
   });
+  await page.waitForFunction(() => window.__isViewHeld === true);
 }
 
 async function releaseHeldView(page) {
-  await pause(ACTION_REACHES_REFRESH_MS);
+  await holdFor(ACTION_REACHES_REFRESH_MS, 'a time in which an action that does not wait would reach its refresh and give up');
   await page.evaluate(async () => {
     window.__releaseHeldView();
     await window.__backgroundView;

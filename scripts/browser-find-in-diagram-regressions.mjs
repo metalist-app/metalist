@@ -25,7 +25,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 // and the page the drawing's, so find stopped on words that were not there).
 
 const WINDOW = {width: 1100, height: 1400};
-const TYPING_SETTLE_MS = 500;
 const DRAWN_WAIT_MS = 8000;
 const FIXTURE_TAG = 'finddiagramfixture';
 const CURRENT_HIGHLIGHT = 'metalist-find-current';
@@ -40,8 +39,6 @@ const SCROLLING_WINDOW = {width: 1100, height: 700};
 // How much of the diagram shows below the find bar in case 8, and how far above it it ends in 9.
 const SLIVER_PX = 30;
 const ABOVE_PX = 10;
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -91,7 +88,7 @@ async function typeFind(page, text) {
   await clickAndSelectAll(page, '#find-in-list-input');
   await page.keyboard.press('Backspace');
   await page.keyboard.type(text);
-  await pause(TYPING_SETTLE_MS);
+  // The find runs after its typing pause, a timer of MetaList's that idle waits for.
   await idle(page);
 }
 
@@ -224,7 +221,7 @@ async function startAt(page, ids, scrollY, text) {
   assert.equal(before.scrollY, scrollY, 'the list scrolls to the place the case needs');
   await page.focus('#find-in-list-input');
   await page.keyboard.type(text);
-  await pause(TYPING_SETTLE_MS);
+  // The find runs after its typing pause, a timer of MetaList's that idle waits for.
   await idle(page);
   return {before, after: await diagramAndBar(page, ids), shown: await state(page, ids)};
 }

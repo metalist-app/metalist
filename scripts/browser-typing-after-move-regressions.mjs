@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 // What the editor shows is what gets saved. A note being edited is moved with Cmd+Down or
 // Cmd+Up, and text reaches its editor while the move runs.
@@ -18,7 +19,6 @@ const SHORTCUT_TO_KEY_MS = [0, 60, 400];
 const MOVES = ['ArrowDown', 'ArrowUp'];
 // Typed before the shortcut: nothing, or a letter the move saves first.
 const TYPED_FIRST = ['', '-'];
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function createNotes(page) {
   return page.evaluate(async () => {
@@ -102,7 +102,8 @@ async function pressKeyAfterMove(page, noteId, arrow, typedFirst, delayMs, lette
   await clickAtEndOf(page, noteId);
   await page.keyboard.type(typedFirst);
   await pressMove(page, arrow);
-  await pause(delayMs);
+  // 0 ms is the key at once, with no wait.
+  if (delayMs > 0) await holdFor(delayMs, 'the time from the shortcut to the key is what this case varies');
   await page.keyboard.type(letter);
   return leaveEditing(page, noteId);
 }

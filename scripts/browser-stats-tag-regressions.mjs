@@ -243,18 +243,23 @@ async function typedBeforeTheTidyUpCase(page, ids) {
   await page.click(`.note[data-note-id="${ids.diet}"] > .note-content`);
   await page.waitForSelector('.note.editing .note-tag-bar-input');
   await idle(page);
-  const box = await page.evaluate(async () => {
+  const typed = await page.evaluate(() => {
     const input = document.querySelector('.note.editing .note-tag-bar-input');
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
     input.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1}));
     document.execCommand('insertText', false, '@st');
-    const typed = input.value;
-    await new Promise(resolve => setTimeout(resolve, 100));
-    const after = input.value;
-    for (const _ of '@st') document.execCommand('delete');
-    return {typed, after};
+    return input.value;
   });
+  // The tidy-up (a zero-delay timer of MetaList's) has run, and what the typing started has finished.
+  await idle(page);
+  const after = await page.evaluate(() => {
+    const input = document.querySelector('.note.editing .note-tag-bar-input');
+    const value = input.value;
+    for (const _ of '@st') document.execCommand('delete');
+    return value;
+  });
+  const box = {typed, after};
   assert.ok(box.typed.endsWith('@st'), `typed before the tidy-up: the box takes the typing, got "${box.typed}"`);
   assert.equal(box.after, box.typed, 'typed before the tidy-up: what was typed should stay');
 }

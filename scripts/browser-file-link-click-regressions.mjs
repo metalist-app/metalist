@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 // A file embedded in a note (`.MD pkms_multi_provider_ai_integration.md`) is a card: only its
 // Open and Download buttons act on the file (files-shown-not-copied.md §3, 2026-11-03: before,
@@ -30,7 +31,6 @@ const LONG_NAME_END = 'end.md';
 // then leaves editing (docs/ui/references.md, "The preview card"; 2026-10-29).
 const ESCAPES_TO_LEAVE = 2;
 const TYPED_BEFORE_OPEN = ' typedbeforeopen';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -192,7 +192,7 @@ async function dragBesideNameCase(page, ids) {
     await page.mouse.down();
     for (let step = 1; step <= DRAG_STEPS; step += 1) {
       await page.mouse.move(start.x, start.y + (targetY - start.y) * step / DRAG_STEPS);
-      await pause(DRAG_STEP_MS);
+      await holdFor(DRAG_STEP_MS, 'a drag timed as a person moves the pointer, step by step');
     }
     await page.mouse.up();
   });

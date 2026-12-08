@@ -1,3 +1,5 @@
+import { pollUntil } from './browser-waits.mjs';
+
 // Counts the page's requests from inside the page, where a request ends when its
 // fetch settles, aborted or not. Every request MetaList sends is a fetch (it uses
 // no XMLHttpRequest, beacon, EventSource or socket). Puppeteer's own count, which
@@ -264,13 +266,11 @@ export async function waitForAppIdle(page) {
   await untilIdle(page, null, page.getDefaultTimeout());
 }
 
-// Asked from here, not by a watcher in the page: page.waitForFunction watches with the page's own
-// timers and frames, which isAppIdle counts as work put off. Each question stands alone, so a
-// page that loads anew between two of them is simply asked again.
-const ASK_EVERY_MS = 50;
+// Asked from here (pollUntil), not by a watcher in the page: page.waitForFunction watches with the
+// page's own timers and frames, which isAppIdle counts as work put off. Each question stands
+// alone, so a page that loads anew between two of them is simply asked again.
 const FRAMES_DRAWN = 2;
 async function untilIdle(page, wait, timeoutMs) {
-  const startedAt = Date.now();
   // Idle, and still idle once the browser has drawn: a window resized or a style changed just
   // before is laid out in the next frames, and what that starts (an observer's work) is seen.
   // A page opened without installRequestMonitor counts no timers and has no frames to wait for.
@@ -284,17 +284,15 @@ async function untilIdle(page, wait, timeoutMs) {
     if (!isDrawn) return true;
     return page.evaluate(isAppIdle, wait);
   };
-  while (!(await idleAndDrawn())) {
-    if (Date.now() - startedAt > timeoutMs) {
-      // What the page still holds, so the failure says what never finished.
-      const held = await page.evaluate(() => {
-        const requests = window.__metalistRequests;
-        if (requests === undefined) return {putOff: [], requests: []};
-        return {putOff: [...new Set(requests.waiting.values())], requests: [...requests.open]};
-      });
-      throw new Error(`MetaList was not idle within ${timeoutMs} ms: ${JSON.stringify(held)}`);
-    }
-    await new Promise(resolve => setTimeout(resolve, ASK_EVERY_MS));
+  const isIdle = await pollUntil(idleAndDrawn, idle => idle, timeoutMs);
+  if (!isIdle) {
+    // What the page still holds, so the failure says what never finished.
+    const held = await page.evaluate(() => {
+      const requests = window.__metalistRequests;
+      if (requests === undefined) return {putOff: [], requests: []};
+      return {putOff: [...new Set(requests.waiting.values())], requests: [...requests.open]};
+    });
+    throw new Error(`MetaList was not idle within ${timeoutMs} ms: ${JSON.stringify(held)}`);
   }
 }
 
@@ -395,13 +393,10 @@ const pagesClickingWhileBusy = new WeakSet();
 
 async function untilFreeForInput(page, what) {
   if (pagesClickingWhileBusy.has(page)) return;
-  const startedAt = Date.now();
-  while (!(await page.evaluate(isFreeForInput))) {
-    if (Date.now() - startedAt > FREE_WITHIN_MS) {
-      throw new Error(`${what}: MetaList stayed busy for ${FREE_WITHIN_MS} ms, so the click would be ignored. `
-        + 'A step that clicks on purpose while MetaList is busy wraps the click in whileBusy(page, ...).');
-    }
-    await new Promise(resolve => setTimeout(resolve, ASK_EVERY_MS));
+  const isFree = await pollUntil(() => page.evaluate(isFreeForInput), free => free, FREE_WITHIN_MS);
+  if (!isFree) {
+    throw new Error(`${what}: MetaList stayed busy for ${FREE_WITHIN_MS} ms, so the click would be ignored. `
+      + 'A step that clicks on purpose while MetaList is busy wraps the click in whileBusy(page, ...).');
   }
 }
 

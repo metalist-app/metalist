@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { waitForAppFinished } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
 import { runThenCleanUp } from './suite-outcome.mjs';
 
 // A folded note whose first line is a Mermaid diagram shows the whole diagram small, the size of
 // a folded Excalidraw drawing (docs/ui/content-formatting.md; cases agreed 2026-11-09). A diagram
 // further down leaves the note's first line of text, and an invalid diagram its first source line.
 
-const FOLD_SETTLE_MS = 500;
 const THUMBNAIL_WIDTH_EM = 7.5;
 const THUMBNAIL_HEIGHT_EM = 4.5;
 const ONE_LINE_EM = 1.6;
@@ -15,7 +14,6 @@ const FRAME_INSET_PX = 3;
 const PIXEL_ROUNDING = 0.5;
 // Illuminated has no panel behind a diagram: it sits on the bare parchment (2a518557, skins/illuminated.css).
 const THEME_BACKGROUNDS = [['system', 'rgb(255, 255, 255)'], ['dark', 'rgb(14, 14, 14)'], ['illuminated', 'rgba(0, 0, 0, 0)']];
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const lines = (...texts) => texts.map(text => `<div>${text}</div>`).join('');
 const DIAGRAM = ['graph TD', 'A --&gt; B'];
 
@@ -70,8 +68,8 @@ async function toggleFold(page, noteId) {
     note.scrollIntoView({block: 'center'});
     note.querySelector(':scope > .note-collapse-toggle').click();
   }, noteId);
-  await pause(FOLD_SETTLE_MS);
-  await waitForAppFinished(page);
+  // Folded or unfolded, its diagram drawn again and the page still.
+  await waitForPageSettled(page);
 }
 
 function readNote(page, noteId) {
@@ -163,14 +161,14 @@ async function foldCases(page, ids) {
   for (const [theme, background] of THEME_BACKGROUNDS) {
     await attempt(`${theme}: the same thumbnail on the theme's background`, async () => {
       if (theme !== 'system') await applyPreference(page, 'pref.theme', theme);
-      await pause(FOLD_SETTLE_MS);
+      await waitForPageSettled(page);
       const shown = await readNote(page, ids.whole);
       assertThumbnail(shown, theme);
       assert.equal(shown.background, background);
     });
   }
   await applyPreference(page, 'pref.theme', 'system');
-  await pause(FOLD_SETTLE_MS);
+  await waitForPageSettled(page);
   for (const name of DRAWN_NOTES) {
     await attempt(`${name}: unfolding gives the full diagram back`, async () => {
       await toggleFold(page, ids[name]);

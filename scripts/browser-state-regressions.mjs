@@ -203,9 +203,11 @@ export async function checkAdditionalStateTransitions(page) {
       panel._elements.input.value = 'Accept all the tag proposals';
       const submitted = panel._submitMessage();
       const deadline = performance.now() + 5000;
+      // Each look waits for the next frame: a condition asked again, not a fixed time.
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
       let card = null;
       while (card === null && performance.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await nextFrame();
         card = document.querySelector('#ai-chat-panel .ai-chat-confirmation');
       }
       if (card === null) throw new Error('The confirmation card did not appear');
@@ -234,13 +236,13 @@ export async function checkAdditionalStateTransitions(page) {
         cardInert: card.closest('[inert]') !== null,
         commandRunning: CommandGate.isBusy(),
       });
-      while (!CommandGate.isBusy() && performance.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+      while (!CommandGate.isBusy() && performance.now() < deadline) await nextFrame();
       const heldWhileAsked = held();
       card.querySelector('button[data-answer="yes"]').click();
       await submitted;
       // The app is given back when the command ends, a moment after the answer is sent (GitHub,
       // Firefox, 2026-12-08: read at once, it was still held).
-      while (CommandGate.isBusy() && performance.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+      while (CommandGate.isBusy() && performance.now() < deadline) await nextFrame();
       const heldAfter = {...held(), cardInert: false};
       const result = {shownLabel, shownItems, itemFont, buttonSizing, buttons, answers, heldWhileAsked, heldAfter,
         cardRemains: document.querySelector('#ai-chat-panel .ai-chat-confirmation') !== null,

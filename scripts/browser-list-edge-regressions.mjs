@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 
 // The up and down arrows (docs/ui/interaction-principles.md, docs/ui/controls.md):
@@ -191,20 +192,42 @@ async function assertSavedAfterReload(page, label, prefix) {
 // A save that takes longer than a click: the arrow's click then arrives while the press's own
 // leaving of edit mode is still saving. The arrow once gave up there and did not scroll (GitHub,
 // Firefox, 2026-11-26, where a save took 220 ms).
+// The page asks the suite to hold a save (holdFor runs here, not in the page). While held, the
+// save counts as MetaList's own work put off, as the request it stands for, so a wait for
+// MetaList to have finished waits for it.
+const HOLD_SAVE_BINDING = '__listEdgeHoldSave';
+const pagesHoldingSaves = new WeakSet();
+
 async function slowSaves(page, isSlow) {
-  await page.evaluate(({isSlow, slowMs}) => {
+  if (isSlow && !pagesHoldingSaves.has(page)) {
+    pagesHoldingSaves.add(page);
+    await page.exposeFunction(HOLD_SAVE_BINDING, () => holdFor(SLOW_SAVE_MS, 'a slow server: the save is sent after the click arrives'));
+  }
+  await page.evaluate(({isSlow, binding}) => {
     if (!isSlow) {
       window.fetch = window.__fetchBeforeSlowSaves;
       return;
     }
     const pageFetch = window.fetch;
     window.__fetchBeforeSlowSaves = pageFetch;
+    let held = 0;
     window.fetch = async (resource, options) => {
       const url = String(resource instanceof Request ? resource.url : resource);
-      if (url.endsWith('/save')) await new Promise(resolve => setTimeout(resolve, slowMs));
+      if (url.endsWith('/save')) {
+        const requests = window.__metalistRequests;
+        held += 1;
+        const key = `slow save ${held}`;
+        requests.waiting.set(key, 'a save held as by a slow server');
+        try {
+          await window[binding]();
+        } finally {
+          requests.waiting.delete(key);
+          requests.lastActivityAt = Date.now();
+        }
+      }
       return pageFetch(resource, options);
     };
-  }, {isSlow, slowMs: SLOW_SAVE_MS});
+  }, {isSlow, binding: HOLD_SAVE_BINDING});
 }
 
 async function editingCases(page) {

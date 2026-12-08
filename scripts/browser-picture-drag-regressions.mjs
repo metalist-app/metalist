@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 // A picture is part of its note: a single click on it edits the note, and a
 // press-and-drag that starts on it moves, indents or outdents the note exactly
@@ -17,7 +18,6 @@ const DROP_BELOW_PX = 6;
 const INDENT_PX = 80;
 // A 48×48 red PNG, shown at 240 px wide so it is a large target.
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAQklEQVR4nO3OQQ0AIAwAsQlDBLKRhQuOR5MK6Jy9vjL5QEhISKgeCAkJCdUDISEhoXogJCQkVA+EhISE6oGQkNBjF21V9KbVaAsfAAAAAElFTkSuQmCC';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -87,7 +87,7 @@ async function dragFrom(page, from, to) {
   await page.mouse.down();
   for (let step = 1; step <= DRAG_STEPS; step += 1) {
     await page.mouse.move(from.x + (to.x - from.x) * step / DRAG_STEPS, from.y + (to.y - from.y) * step / DRAG_STEPS);
-    await pause(DRAG_STEP_MS);
+    await holdFor(DRAG_STEP_MS, 'a drag timed as a hand moves: one step a frame');
   }
   await page.mouse.up();
   await idle(page);

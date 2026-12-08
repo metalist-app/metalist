@@ -104,7 +104,7 @@ export async function checkAiSelectedNote(page) {
     // The chat header lines up with the search bar beside it: its title and the
     // buttons it draws (the developer tools are off) on the bar's middle line, its grey line where it was (57px).
     await page.setViewport({width: 1600, height: 900});
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await waitForAppFinished(page);
     const header = await page.evaluate(() => {
         const middle = element => (({top, height}) => Math.round(top + height / 2))(element.getBoundingClientRect());
         return {
@@ -116,7 +116,7 @@ export async function checkAiSelectedNote(page) {
     });
     assert.deepEqual(header, {title: header.bar, buttons: [header.bar], line: 57, bar: 39}, 'centred on the search bar, the line unchanged');
     await page.setViewport({width: 800, height: 600});
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await waitForAppFinished(page);
     // Every header button sits inside the chat panel, so its clicks never reach the notes: all
     // of them, with the developer tools on.
     const showDeveloperTools = isShown => page.evaluate(async isShown => {

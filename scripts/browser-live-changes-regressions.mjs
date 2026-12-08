@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {runThenCleanUp} from './suite-outcome.mjs';
 import { installRequestMonitor, waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
+import { holdFor, pollUntil } from './browser-waits.mjs';
 
 // Changes made in another view show here without a reload, and what the user is looking at stays
 // still (multi-view editing step 3; docs/design/multi-view-editing.md, "Step 3's cases";
@@ -11,11 +12,10 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // A change shows within the 2-second status check, plus its refresh.
 const SHOWS_WITHIN_MS = 6000;
-// Long enough for a change made in the page to have been sent to the server.
+// The time an act gets to send its change while a reading is held (actWhileAReadingIsAnswered).
 const ACT_SENT_MS = 400;
 // Long enough for a waiting change to have shown, had it not waited.
 const WAITS_AT_LEAST_MS = 5000;
-const SCROLLING_UNDER_WAY_MS = 800;
 // Long enough for what was asked to have shown an error, had it raised one.
 const ASKED_WHILE_HELD_MS = 800;
 // Positions are compared to the pixel; 1px covers sub-pixel rounding only.
@@ -25,8 +25,6 @@ const TAG = 'livechangesfixture';
 // Upward: the editing case leaves the page near its bottom, where a step down would not scroll.
 const SCROLL_STEP_PX = -2;
 const SCROLL_STEP_MS = 100;
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function paragraphs(label, count) {
   return Array.from({length: count}, (_, index) =>
@@ -245,7 +243,7 @@ async function waitsForDialogCase(here, there, ids) {
     await CommandPalette.open();
   });
   await saveThere(there, ids['Root 12'], paragraphs('Root 12', 1) + '<p>Changed behind a dialog</p>', '');
-  await pause(WAITS_AT_LEAST_MS);
+  await holdFor(WAITS_AT_LEAST_MS, 'long enough for the change to have shown had it not waited for the dialog');
   assert.ok(!(await textOf(here, ids['Root 12'])).includes('Changed behind a dialog'), 'dialog: the change should wait while the dialog is open');
   await here.keyboard.press('Escape');
   await waitForText(here, ids['Root 12'], 'Changed behind a dialog');
@@ -253,15 +251,16 @@ async function waitsForDialogCase(here, there, ids) {
 
 // Case 9: a change waits while the page is scrolling, and shows once it stops.
 async function waitsForScrollingCase(here, there, ids) {
+  const startedFrom = await here.evaluate(() => window.scrollY);
   await here.evaluate(({step, every}) => {
     window.__liveScrolling = window.setInterval(() => window.scrollBy(0, step), every);
   }, {step: SCROLL_STEP_PX, every: SCROLL_STEP_MS});
-  // The page is scrolling before the change is made: a pause on purpose, for the scrolling to
-  // be under way (a wait for MetaList to have finished says nothing of that).
-  await pause(SCROLLING_UNDER_WAY_MS);
+  // The page is scrolling before the change is made: the scrolling is under way once the page
+  // has moved (a wait for MetaList to have finished says nothing of that).
+  await here.waitForFunction(from => window.scrollY < from, {}, startedFrom);
   const scrolledFrom = await here.evaluate(() => window.scrollY);
   await saveThere(there, ids['Root 13'], paragraphs('Root 13', 1) + '<p>Changed while scrolling</p>', '');
-  await pause(WAITS_AT_LEAST_MS);
+  await holdFor(WAITS_AT_LEAST_MS, 'long enough for the change to have shown had it not waited for the scrolling');
   assert.ok(await here.evaluate(from => window.scrollY < from, scrolledFrom), 'scrolling: the page should have been scrolling');
   const textWhileScrolling = await textOf(here, ids['Root 13']);
   await here.evaluate(() => window.clearInterval(window.__liveScrolling));
@@ -273,9 +272,20 @@ function searchBox(page) {
   return page.evaluate(() => document.getElementById('search-input').value);
 }
 
-// Typed in the other tab, which stays behind (a background tab's timers are slowed, so its
-// requests are waited for by time): the search runs once typing pauses, then is saved.
-const SEARCH_RUN_AND_SAVE_MS = 3000;
+// Typed in the other tab, which stays behind (a background tab's timers are slowed and it draws
+// no frames, so the server is asked): the search runs once typing pauses, then is saved.
+const SEARCH_SAVED_WITHIN_MS = 10000;
+
+// The search the server holds for the context the other tab shows.
+function savedSearchThere(there) {
+  return there.evaluate(async () => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    const {buildSessionHeaders} = await import('/static/js/modules/session-auth.js');
+    const response = await fetch('/api2/notes/tab-state', {headers: buildSessionHeaders(false), cache: 'no-store'});
+    if (!response.ok) throw new Error(`tab-state read failed with status ${response.status}`);
+    return (await response.json()).tabs[mode.activeTabId].searchQuery;
+  });
+}
 
 async function typeSearchThere(there, search) {
   await there.evaluate(search => {
@@ -284,7 +294,8 @@ async function typeSearchThere(there, search) {
     input.value = search;
     input.dispatchEvent(new Event('input', {bubbles: true}));
   }, search);
-  await pause(SEARCH_RUN_AND_SAVE_MS);
+  const saved = await pollUntil(() => savedSearchThere(there), held => held === search, SEARCH_SAVED_WITHIN_MS);
+  if (saved !== search) throw new Error(`the search "${search}" typed there was not saved within ${SEARCH_SAVED_WITHIN_MS} ms, the server holds "${saved}"`);
   await there.evaluate(() => document.getElementById('search-input').blur());
 }
 
@@ -454,7 +465,9 @@ async function actWhileAReadingIsAnswered(here, there, otherSearch, act) {
   // The change is sent while the answer is held; what it shows waits its turn behind the reading
   // (turns.js), so it is finished only once the answer is let go.
   const acting = act();
-  await pause(ACT_SENT_MS);
+  // Some acts send their change at once and others wait their turn behind the held reading (a
+  // context deleted), so there is no one fact to wait for: the act gets a stated time to go out.
+  await holdFor(ACT_SENT_MS, 'the time an act has to send its change while the reading is held');
   await releaseContextsAnswer(here);
   await acting;
 }
@@ -605,8 +618,8 @@ async function askedOfADeletedContextCase(here, there) {
 
     // What is asked waits its turn behind the reading (turns.js), so it ends once that is let go.
     const asking = ask(gone);
-    // A pause on purpose: the reading is held, so MetaList is not finished until it is let go.
-    await pause(ASKED_WHILE_HELD_MS);
+    // A time on purpose: the reading is held, so MetaList is not finished until it is let go.
+    await holdFor(ASKED_WHILE_HELD_MS, 'long enough for what was asked to have shown an error, had it raised one');
     const messages = await here.evaluate(() => [...document.querySelectorAll('.floating-message-error')].map(card => card.textContent));
     assert.deepEqual(messages, [], `${name} of a context deleted there: no error should show`);
 
