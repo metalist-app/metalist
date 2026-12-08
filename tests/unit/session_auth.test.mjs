@@ -41,3 +41,12 @@ test('reload reuses stored identity and active requests no longer depend on stor
         'X-Metalist-Time-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
 });
+
+test('requests say the person is active only just after their input (last_interaction.py)', async t => {
+    const {api} = await session(t, 'person-active', [['metalist_tab_id', 'existing-tab']]);
+    const {personActivity} = await import('../../app/static/js/modules/person-activity.js');
+    api.initializeSessionIdentity();
+    assert.equal('X-Metalist-Person-Active' in api.buildSessionHeaders(false), false);
+    personActivity.noteInput();
+    assert.equal(api.buildSessionHeaders(false)['X-Metalist-Person-Active'], '1');
+});

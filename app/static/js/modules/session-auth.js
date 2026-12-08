@@ -1,5 +1,6 @@
 import { ApplicationState } from './application-state.js';
 import { createUuid } from './uuid.js';
+import { personActivity } from './person-activity.js';
 
 // isPhone: this page shows the phone layout (phone-mode.js says so as it lays the page out).
 const sessionIdentity = ApplicationState.createFields('session-auth', {tabId: null, isPhone: false});
@@ -71,6 +72,10 @@ export function buildSessionHeaders(includeContentType) {
     // The phone says it is one: the server refuses it what it is not offered (phone_client.py).
     if (sessionIdentity.isPhone) {
         headers['X-Metalist-Phone'] = '1';
+    }
+    // The person was at this page just now (person-activity.js; last_interaction.py).
+    if (personActivity.wasJustActive()) {
+        headers['X-Metalist-Person-Active'] = '1';
     }
     return headers;
 }
