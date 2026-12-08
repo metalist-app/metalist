@@ -667,6 +667,12 @@ exceptions = ["json.JSONDecodeError", "RecursionError"]
 reason = "A JSON note's text is the user's: text that is not JSON, or JSON nested past the parser, draws as Invalid JSON with why."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/exchange_import.py"
+language = "python"
+exceptions = ["UnicodeDecodeError", "json.JSONDecodeError", "binascii.Error", "ValueError"]
+reason = "A MetaList export being imported is the user's file: text, JSON, base64 or a date in it that doesn't decode is refused as a damaged export (InputRejected), nothing imported."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/obsidian_import/vault.py"
 language = "python"
 exception = "json.JSONDecodeError"

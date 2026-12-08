@@ -316,7 +316,6 @@ app/usecases/move.py: Argument 1 to "update_links_preserving_updated_at" has inc
 app/usecases/move.py: Argument 1 to "update_links_preserving_updated_at" has incompatible type "app.db.session.GuardedConnection"; expected "app.db.engine.GuardedConnection | Connection"  [arg-type]
 app/usecases/move.py: Incompatible types in assignment (expression has type "str | None", variable has type "str")  [assignment]
 app/usecases/move_to_top.py: Incompatible types in assignment (expression has type "list[str] | None", variable has type "list[str]")  [assignment]
-app/usecases/paste_sibling.py: Argument "search_query" to "ensure_tags_match_search_query" has incompatible type "str | None"; expected "str"  [arg-type]
 app/usecases/prioritize.py: Argument 1 to "update_links_preserving_updated_at" has incompatible type "app.db.session.GuardedConnection"; expected "app.db.engine.GuardedConnection | Connection"  [arg-type]
 app/usecases/rename_tag.py: Argument 1 to "update_note_fields_preserving_updated_at" has incompatible type "app.db.session.GuardedConnection"; expected "app.db.engine.GuardedConnection | Connection"  [arg-type]
 app/usecases/reset_updated_at.py: Argument 1 to "reset_updated_at_to_created_at" has incompatible type "app.db.session.GuardedConnection"; expected "app.db.engine.GuardedConnection | Connection"  [arg-type]

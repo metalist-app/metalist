@@ -52,6 +52,8 @@ _FILE_KEYS = frozenset({"id", "name", "type", "size", "sha256", "place"})
 _DATA_KEYS = frozenset({"format", "title", "exportedAt", "notes", "files", "linkTitles", "linkIcons", "rules"})
 _NOT_AN_EXPORT = "This file isn't a MetaList export."
 _DAMAGED = "This MetaList export is damaged: {what}. Export it again."
+# A damaged export names this many of the files it lacks, so the message stays one line.
+_MISSING_NAMES_SHOWN = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,18 +102,22 @@ def decoded_lines(pieces: Iterable[bytes]) -> Iterator[str]:
     """The file's lines as text, read a piece at a time (a line may be a long one: a picture)."""
     decoder = codecs.getincrementaldecoder("utf-8")()
     waiting = ""
+    for piece in pieces:
+        waiting += _utf8_text(decoder, piece, is_last=False)
+        *whole, waiting = waiting.split("\n")
+        yield from whole
+    waiting += _utf8_text(decoder, b"", is_last=True)
+    if waiting != "":
+        yield waiting
+
+
+def _utf8_text(decoder: codecs.IncrementalDecoder, piece: bytes, *, is_last: bool) -> str:
     # lint: allow-PY001 rationale="the uploaded file is untrusted: text that isn't UTF-8 is refused with a message"
     try:
-        for piece in pieces:
-            waiting += decoder.decode(piece)
-            *whole, waiting = waiting.split("\n")
-            yield from whole
-        waiting += decoder.decode(b"", final=True)
+        return decoder.decode(piece, final=is_last)
     # lint: allow-PY001 rationale="the uploaded file is untrusted: text that isn't UTF-8 is refused with a message"
     except UnicodeDecodeError as error:
         raise InputRejected(_NOT_AN_EXPORT) from error
-    if waiting != "":
-        yield waiting
 
 
 def read_export(lines: Iterator[str]) -> IncomingExport:
@@ -148,8 +154,7 @@ def _checked(text: str) -> IncomingExport:
     icons = data["linkIcons"]
     _require(isinstance(titles, dict) and all(_is_short_text(key) and _is_short_text(value) for key, value in titles.items()),
              "its link titles")
-    _require(isinstance(icons, dict) and all(_is_short_text(key) and _is_base64(value) for key, value in icons.items()),
-             "its link icons")
+    _require_icons(icons)
     rules = data["rules"]
     _require(isinstance(rules, list) and all(_is_short_text(rule) for rule in rules), "its tag rules")
     return IncomingExport(
@@ -160,6 +165,7 @@ def _checked(text: str) -> IncomingExport:
 
 def _checked_notes(entries: object) -> tuple[IncomingNote, ...]:
     _require(isinstance(entries, list), "its notes")
+    assert isinstance(entries, list)
     seen: dict[str, int] = {}
     notes: list[IncomingNote] = []
     for entry in entries:
@@ -190,6 +196,7 @@ def _checked_notes(entries: object) -> tuple[IncomingNote, ...]:
 
 def _checked_files(entries: object) -> tuple[IncomingFile, ...]:
     _require(isinstance(entries, list), "its files")
+    assert isinstance(entries, list)
     files: list[IncomingFile] = []
     ids: set[str] = set()
     places: set[str] = set()
@@ -221,20 +228,22 @@ def _is_short_text(value: object) -> bool:
     return isinstance(value, str) and len(value) <= _MAX_NAME_CHARS
 
 
-def _is_base64(value: object) -> bool:
-    if not isinstance(value, str):
-        return False
-    # lint: allow-PY001 rationale="the uploaded file is untrusted: an icon that isn't base64 makes the file damaged"
-    try:
-        base64.b64decode(value, validate=True)
-    # lint: allow-PY001 rationale="the uploaded file is untrusted: an icon that isn't base64 makes the file damaged"
-    except binascii.Error:
-        return False
-    return True
+def _require_icons(icons: object) -> None:
+    _require(isinstance(icons, dict) and all(_is_short_text(key) and isinstance(value, str) for key, value in icons.items()),
+             "its link icons")
+    assert isinstance(icons, dict)
+    for value in icons.values():
+        # lint: allow-PY001 rationale="the uploaded file is untrusted: an icon that isn't base64 makes the file damaged"
+        try:
+            base64.b64decode(value, validate=True)
+        # lint: allow-PY001 rationale="the uploaded file is untrusted: an icon that isn't base64 makes the file damaged"
+        except binascii.Error as error:
+            raise InputRejected(_DAMAGED.format(what="its link icons")) from error
 
 
 def _moment(value: object) -> datetime:
     _require(isinstance(value, str), "a date")
+    assert isinstance(value, str)
     # lint: allow-PY001 rationale="the uploaded file is untrusted: a date that isn't one makes the file damaged"
     try:
         moment = datetime.fromisoformat(value)
@@ -264,7 +273,7 @@ def read_files(
             place = carried.group(1)
             block_lines = _block_lines(lines)
             if place in wanted and wanted[place].id not in stored:
-                pieces = (_decoded(text) for text in block_lines)
+                pieces: Iterator[bytes] = (_decoded(text) for text in block_lines)
                 stored[wanted[place].id] = store_file(wanted[place], _checked_pieces(wanted[place], pieces))
             else:
                 for _ignored in block_lines:
@@ -281,7 +290,7 @@ def read_files(
                 stored[wanted[place].id] = store_file(wanted[place], _checked_pieces(wanted[place], pieces))
     missing = [file.name for file in wanted.values() if file.id not in stored]
     if missing:
-        raise InputRejected(_DAMAGED.format(what=f"it names files it doesn't hold ({', '.join(sorted(missing)[:3])})"))
+        raise InputRejected(_DAMAGED.format(what=f"it names files it doesn't hold ({', '.join(sorted(missing)[:_MISSING_NAMES_SHOWN])})"))
     return stored
 
 

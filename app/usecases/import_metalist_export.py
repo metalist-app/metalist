@@ -71,7 +71,7 @@ IMPORT_SOURCE = "metalist"
 # The path the export file is held under in its upload (import-wizard: the file is sent as it is).
 HELD_FILE_PATH = PurePosixPath("export.html")
 _TOP_LEVEL = None
-_REFERENCE_RE = re.compile(r"(!?\[\[)([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?=[\]|#])")
+_REFERENCE_RE = re.compile(r"(?P<opening>!?\[\[)(?P<target>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?=[\]|#])")
 _FOLDER_END = "/"
 # A title as a tag value: its quote marks would end the value.
 _QUOTE_IN_VALUE = "'"
@@ -271,11 +271,11 @@ def content_coming_in(content: str, *, naming: Naming, note_ids: dict[str, str],
     """A note's text as it comes in: its references to notes and files of the export going to
     their new ids, and the searches in its search links naming the tags as chosen."""
     def to_new(match: re.Match[str]) -> str:
-        target = match.group(2)
+        target = match.group("target")
         if target in note_ids:
-            return match.group(1) + note_ids[target]
+            return match.group("opening") + note_ids[target]
         if target in file_ids:
-            return match.group(1) + file_ids[target]
+            return match.group("opening") + file_ids[target]
         return match.group(0)
 
     moved = _REFERENCE_RE.sub(to_new, content)

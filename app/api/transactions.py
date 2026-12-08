@@ -90,6 +90,13 @@ def works_in_read_only_vault(func: Callable[P, R]) -> Callable[P, R]:
     return func
 
 
+def _mark_refused() -> None:
+    """A change refused as rejected input (a paste the search leaves out, a note another view
+    edits): when it changed nothing, its failure reloads nothing (request_recovery.py). The
+    maintainer, 2026-12-05: a refusal must never reload the whole vault."""
+    note_change_refused()
+
+
 # Overloads keep each route's own type: a union parameter leaves mypy unable to tell an
 # async route from a sync one returning an awaitable.
 @overload
@@ -98,13 +105,6 @@ def transactional_route(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitabl
 
 @overload
 def transactional_route(func: Callable[P, R]) -> Callable[P, R]: ...
-
-
-def _mark_refused() -> None:
-    """A change refused as rejected input (a paste the search leaves out, a note another view
-    edits): when it changed nothing, its failure reloads nothing (request_recovery.py). The
-    maintainer, 2026-12-05: a refusal must never reload the whole vault."""
-    note_change_refused()
 
 
 def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
