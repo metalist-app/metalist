@@ -6,6 +6,8 @@ import { runThenCleanUp } from './suite-outcome.mjs';
 // without a trace. Run in Chrome and Firefox: Firefox draws ::first-letter differently.
 
 const POINTER_SETTLE_MS = 120;
+// How long the skin's pointer may take to come back once a menu or editing has ended.
+const POINTER_BACK_WITHIN_MS = 5000;
 const LONG_TAIL = '<div>Another line</div><div>Another line</div><div>Another line</div>';
 const longNote = firstLine => `<div>${firstLine}</div>${LONG_TAIL}`;
 const NOTE_TEXTS = ['Apple', 'The birch waits for you', 'Bay gypsy', 'Dahlia', 'Elm', 'Fern', 'Gorse', 'Holly', 'Ivy'];
@@ -589,6 +591,17 @@ async function drawnPointerCase(page) {
   // and the quill is back the moment that ends, without the mouse moving.
   const isShown = () => page.evaluate(() => getComputedStyle(document.querySelector('.skin-pointer')).display !== 'none');
   const pageCursor = () => page.evaluate(() => getComputedStyle(document.elementFromPoint(40, 300)).cursor);
+  // Back once the menu or the editing has ended: asked until it is, not after a fixed pause,
+  // which a slow machine outran (GitHub, Chrome, 2026-12-08: the main menu's close).
+  const shownWithin = async () => {
+    const deadline = Date.now() + POINTER_BACK_WITHIN_MS;
+    let shown = await isShown();
+    while (!shown && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, POINTER_SETTLE_MS));
+      shown = await isShown();
+    }
+    return shown;
+  };
   const failures = [];
   const expect = (label, actual, expected) => {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) failures.push(`${label}: ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
@@ -604,8 +617,7 @@ async function drawnPointerCase(page) {
     const {DOMUtils} = await import('/static/js/modules/dom-utils.js');
     DOMUtils.setNoteEditable(document.querySelectorAll('#notes-container > .note')[1], false);
   });
-  await new Promise(resolve => setTimeout(resolve, POINTER_SETTLE_MS));
-  expect('the moment editing ends, without moving', [await isShown(), (await read()).kind], [true, 'quill']);
+  expect('the moment editing ends, without moving', [await shownWithin(), (await read()).kind], [true, 'quill']);
 
   const notePoint = await page.evaluate(() => {
     const {left, top, width} = document.querySelectorAll('#notes-container > .note > .note-content')[1].getBoundingClientRect();
@@ -616,8 +628,7 @@ async function drawnPointerCase(page) {
   expect('the moment a right-click menu opens', await isShown(), false);
   expect('the page with a right-click menu open', (await pageCursor()).includes('cursor-blank'), false);
   await page.keyboard.press('Escape');
-  await new Promise(resolve => setTimeout(resolve, POINTER_SETTLE_MS));
-  expect('the moment the right-click menu closes, without moving', await isShown(), true);
+  expect('the moment the right-click menu closes, without moving', await shownWithin(), true);
 
   await page.evaluate(async () => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
@@ -626,8 +637,7 @@ async function drawnPointerCase(page) {
   await page.waitForSelector('#command-palette-input', {visible: true});
   expect('the moment the main menu opens', await isShown(), false);
   await page.keyboard.press('Escape');
-  await new Promise(resolve => setTimeout(resolve, POINTER_SETTLE_MS));
-  expect('the moment the main menu closes, without moving', await isShown(), true);
+  expect('the moment the main menu closes, without moving', await shownWithin(), true);
   await moveTo(40, 300);
   assert.deepEqual(failures, []);
 }
