@@ -2,7 +2,7 @@ import { ApplicationState } from './application-state.js';
 import { isNetworkTransportError } from './api-failure-classification-service.js';
 import { ChangeAlreadyApplied, HttpRequestError, KeptWhileDisconnected, NoteChangedElsewhereError, NoteLockedElsewhereError, ServerInputRejectedError } from './expected-errors.js';
 import { isRestoringOpenVault } from './restore-session-end.js';
-import { isLoginOverPage, isPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
+import { isLoginOverPage, isPageFoundSignedOut, signInGeneration } from './excalidraw/excalidraw-editor-state.js';
 import { CONFIG } from './config.js';
 import { HTTP_STATUS } from './http-status.js';
 import { settleResult } from './async-result.js';
@@ -152,9 +152,19 @@ function isRefusedWhileLoginIsOverPage(reason) {
   return (isLoginOverPage() || isPageFoundSignedOut()) && reason instanceof HttpRequestError;
 }
 
+// A 401 on a request started before a concurrent re-sign-in finished cannot invalidate
+// the new session (for example an AI chat or reminder poll finishing just after a
+// passwordless server restart re-claimed its session).
+function isSupersededAuthRefusal(reason) {
+  return reason instanceof HttpRequestError
+    && reason.httpStatus === HTTP_STATUS.UNAUTHORIZED
+    && Number.isInteger(reason.startedSignInGeneration)
+    && reason.startedSignInGeneration !== signInGeneration();
+}
+
 export function shouldSuppressFatalOverlay(reason) {
   return [isNetworkTransportError(reason), isRefusedAfterRestore(reason), isRefusedWhileLoginIsOverPage(reason),
-    reason instanceof KeptWhileDisconnected, reason instanceof ChangeAlreadyApplied,
+    isSupersededAuthRefusal(reason), reason instanceof KeptWhileDisconnected, reason instanceof ChangeAlreadyApplied,
     reason instanceof NoteChangedElsewhereError].includes(true);
 }
 
@@ -341,6 +351,10 @@ async function isPageSignedIn() {
 // the error listener, and reported as any page error is.
 async function throwRefusalUnlessSignedOut(refusal) {
   const asked = await settleResult(isPageSignedIn);
+  if (shouldSuppressFatalOverlay(refusal)) {
+    console.info('[ErrorOverlay] A refused request ended after sign-in moved on', refusal);
+    return;
+  }
   if (asked.ok && !asked.value) {
     console.info('[ErrorOverlay] A request refused because this page is signed out; the login screen follows', refusal);
     return;

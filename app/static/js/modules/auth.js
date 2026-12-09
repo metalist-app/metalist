@@ -26,7 +26,7 @@ import { MS_PER_SECOND } from './time-units.js';
 import { personActivity } from './person-activity.js';
 import { escapeHtml } from './html-escape.js';
 import { beginStartupTiming, enterStartupStage, finishStartupTiming } from './startup-timing.js';
-import { setLoginOverPage, setPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
+import { advanceSignInGeneration, setLoginOverPage, setPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
 import { NO_RUN_KNOWN, hasLostSignInToRestart } from './lost-sign-in.js';
 
 // Matches the 350 ms slide in main.css (.login-view-leaving).
@@ -255,6 +255,7 @@ export const Auth = {
             throw new Error('Returning to the page requires where it stood');
         }
         this.revealMainApp();
+        advanceSignInGeneration();
         setLoginOverPage(false);
         setPageFoundSignedOut(false);
         window.scrollTo(window.scrollX, before.scrollY);
@@ -284,6 +285,7 @@ export const Auth = {
         }
 
         const data = await response.json();
+        advanceSignInGeneration();
         console.log('[Auth] Passwordless session established');
         return data;
     },

@@ -1,4 +1,4 @@
-import { ApplicationState } from '../application-state.js';
+import { ApplicationState, stateValuesEqual } from '../application-state.js';
 import { BaseModal } from '../modals/base-modal.js';
 import { escapeHtml } from '../html-escape.js';
 import { showErrorDialog } from '../modals/error-dialog.js';
@@ -142,7 +142,7 @@ export class WizardModal extends BaseModal {
     /** Set several choices at once; nothing happens when they already have those values. */
     chooseMany(updates) {
         const choices = this.choices;
-        if (Object.entries(updates).every(([key, value]) => choices[key] === value)) return;
+        if (Object.entries(updates).every(([key, value]) => stateValuesEqual(choices[key], value))) return;
         this.updateModalState({ choices: { ...choices, ...updates } });
     }
 

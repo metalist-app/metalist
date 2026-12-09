@@ -262,8 +262,9 @@ export function runStep({ key, label, title, run }) {
             <div class="wizard-import-progress is-indeterminate"><div class="wizard-progress-fill"></div></div>
             <p class="wizard-import-count"></p>`,
         wire: async (screen, wizard) => {
+            const generation = wizard.openGeneration;
             await run(wizard, progressReporter(screen));
-            if (wizard.isOpen) wizard.close();
+            if (wizard.isCurrentOpen(generation)) wizard.close();
         },
         onChoice: null, onNext: null, problems: null, missing: NOTHING_MISSING,
     });

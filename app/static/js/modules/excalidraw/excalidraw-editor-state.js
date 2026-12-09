@@ -5,11 +5,25 @@
 // This module is a leaf: global event modules import it without creating import cycles.
 import { ApplicationState } from '../application-state.js';
 
+const INITIAL_SIGN_IN_GENERATION = 0;
+
 const editorState = ApplicationState.createFields('excalidraw-editor-state', {
     isOpen: false,
     isLoginOverPage: false,
     isPageFoundSignedOut: false,
+    signInGeneration: INITIAL_SIGN_IN_GENERATION,
 });
+
+// Incremented each time a sign-in or re-sign-in finishes, so an in-flight 401 from an
+// earlier session that rejects right after signBackInAfterRestart can still be recognized
+// as stale (error-overlay.js).
+export function signInGeneration() {
+    return editorState.signInGeneration;
+}
+
+export function advanceSignInGeneration() {
+    editorState.signInGeneration += 1;
+}
 
 // A request found this page signed out (a 401), and the page is locking or signing back in
 // (auth.js, forceLogout and signBackInAfterRestart). Set at once, before that work's own

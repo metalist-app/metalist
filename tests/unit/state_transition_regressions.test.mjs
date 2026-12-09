@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ApplicationState, stateValuesEqual } from '../../app/static/js/modules/application-state.js';
+import { settleResult } from '../../app/static/js/modules/async-result.js';
 import { MS_PER_SECOND } from '../../app/static/js/modules/time-units.js';
 import * as AI_CHAT_SIZE_LIMITS from '../../app/static/js/modules/ai-chat/ai-chat-size-limits.js';
 import * as AI_CHAT_REFUSED_TURNS from '../../app/static/js/modules/ai-chat/ai-chat-refused-turns.js';
@@ -484,4 +485,140 @@ test('find showCurrent stops calmly when find is closed while refreshing view', 
     const closing = closeFindBar();
     finishRefresh();
     await Promise.all([pendingMove, closing]);
+});
+
+test('wizard chooseMany ignores identical array values and loadVaultCatalog drops answers from an earlier open', async () => {
+    const rawWizard = moduleSource('wizard/wizard-modal.js');
+    const rawSteps = moduleSource('wizard/new-vault-steps.js');
+    let scopeValue = null;
+    const ModeContext = {
+        pushModal() {},
+        removeModal() {},
+        initializeModalState(_name, initial) { scopeValue = initial; },
+        getModalState() { return scopeValue; },
+        updateModalState(_name, updates) {
+            const next = { ...scopeValue, ...updates };
+            if (stateValuesEqual(scopeValue, next)) {
+                throw new Error('Redundant state change: modal.newVaultWizard');
+            }
+            scopeValue = next;
+        },
+        removeModalState() { scopeValue = null; },
+        modalStack: [],
+        topModal: null,
+        currentNoteId: null,
+        isSearching: false,
+        isLoading: false,
+    };
+    const { BaseModal } = new Function(
+        'ApplicationState', 'ModeContext', 'escapeHtml',
+        `${moduleSource('modals/base-modal.js')}\nreturn { BaseModal };`,
+    )(ApplicationState, ModeContext, value => String(value));
+    const { WizardModal } = new Function(
+        'ApplicationState', 'BaseModal', 'escapeHtml', 'showErrorDialog', 'stateValuesEqual',
+        `${rawWizard}\nreturn { WizardModal };`,
+    )(ApplicationState, BaseModal, value => String(value), async () => {}, stateValuesEqual);
+
+    const noop = async () => {};
+    const services = {
+        getAiSettings: () => ({ provider: 'openai', thinkingLevel: 'low' }),
+        saveAiSettings: noop,
+        afterImport: noop,
+        announceImport() {},
+        showDroppedImport: noop,
+        setPassword: noop,
+        openPasswordGenerator: noop,
+        backUpFirst: noop,
+    };
+    const modal = new WizardModal('newVaultWizard', 'new-vault-wizard', {
+        title: 'Create Vault',
+        steps: [{
+            key: 'vault', label: 'Vault', title: 'Vault', intro: '', nextLabel: 'Next', isAction: false,
+            applies: () => true, render: () => '', wire() {}, onChoice: null, onNext: null,
+            missing: () => '', problems: null,
+        }],
+        commitLabel: 'Create',
+        services,
+    });
+    modal.initialChoices = () => ({ catalogLoaded: false, vaultNames: [] });
+    // Bypass DOM manipulation by driving open/close lifecycle + chooseMany directly.
+    modal.initializeModalState();
+    modal.isOpen = true;
+    modal._openGeneration = 1;
+    modal.chooseMany({ catalogLoaded: true, vaultNames: ['default'], httpPort: '8000' });
+    modal.chooseMany({ catalogLoaded: true, vaultNames: ['default'], httpPort: '8000' });
+    modal.isOpen = false;
+    modal.removeModalState();
+
+    // Reopen scenario: first catalog fetch resolves after close + second open.
+    const responses = [];
+    let redraws = 0;
+    let showOpenFailureCalls = 0;
+    const deps = {
+        ApplicationState,
+        escapeHtml: v => String(v),
+        CONFIG: { API: { AUTH: { NAMESPACES: { LIST: '/list', OPEN: '/open' } } } },
+        settleResult,
+        AI_KEY_WARNINGS: {},
+        AI_PROVIDERS: [{ provider: 'openai', defaultModel: 'gpt-4o' }],
+        aiProvider: () => ({}),
+        checkAiCredential: noop,
+        saveAiCredential: noop,
+        PASSWORD_MAX_LENGTH: 128,
+        PASSWORD_MIN_LENGTH: 8,
+        calculatePasswordLengthProgress: () => ({ meetsMinimumLength: true, remainingCharacterCount: 0 }),
+        evaluatePasswordStrength: () => ({ score: 4, label: 'Strong', meetsScoreThreshold: true }),
+        loadPasswordStrengthEstimator: noop,
+        assertCatalogShape() {},
+        assertProfileShape() {},
+        parsePort: v => Number(v),
+        portOverlapProblems: () => [],
+        portProblem: () => '',
+        requestVaultApi: () => new Promise((resolve, reject) => responses.push({ resolve, reject })),
+        stringifyPort: v => String(v),
+        vaultNameProblem: () => '',
+        renderNamespaceLoadingTab() {},
+        rewriteNamespaceUrlPreservingCurrentHost: u => u,
+        showErrorDialogFor: noop,
+        showOpenFailure: () => { showOpenFailureCalls += 1; },
+        VAULT_WIZARD_STEP: 'wizard',
+        withSetupSteps: u => u,
+        LOWEST_PORT: 1,
+        HIGHEST_PORT: 65535,
+        NOTHING_MISSING: '',
+        choiceCardsHtml: () => '',
+        fillImportPreview: noop,
+        importSteps: () => [],
+        makeStep: spec => spec,
+        runImport: noop,
+        runStep: noop,
+        toggledSectionHtml: () => '',
+        wireToggles() {},
+    };
+    const { loadVaultCatalog } = new Function(
+        ...Object.keys(deps),
+        `${rawSteps}\nreturn { loadVaultCatalog };`,
+    )(...Object.values(deps));
+
+    modal.initializeModalState();
+    modal.isOpen = true;
+    modal._openGeneration = 2;
+    modal.redrawScreen = () => { redraws += 1; };
+    const firstLoad = loadVaultCatalog(modal);
+    // Close first opening and immediately reopen before first request completes.
+    modal.isOpen = false;
+    modal.removeModalState();
+    modal.initializeModalState();
+    modal.isOpen = true;
+    modal._openGeneration = 3;
+    const secondLoad = loadVaultCatalog(modal);
+    await Promise.resolve();
+
+    responses[1].resolve({ namespaces: [{ namespace: 'default' }], supports_https: false, new_namespace_profile: { port: 8000, https_port: 8443 } });
+    await secondLoad;
+    responses[0].resolve({ namespaces: [{ namespace: 'default' }], supports_https: false, new_namespace_profile: { port: 8000, https_port: 8443 } });
+    await firstLoad;
+
+    assert.equal(redraws, 1, 'stale catalog load from previous opening must not redraw current opening');
+    assert.equal(showOpenFailureCalls, 0);
 });

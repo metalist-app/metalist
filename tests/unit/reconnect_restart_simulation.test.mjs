@@ -204,6 +204,8 @@ test('error-overlay suppresses 401 refusals when signed out or login is over pag
   const source = moduleSource('error-overlay.js');
   let signedOut = false;
   let loginOver = false;
+  let currentSignInGen = 1;
+  let authenticated = false;
   let scheduledThrows = [];
   const dependencies = {
     ApplicationState,
@@ -217,12 +219,13 @@ test('error-overlay suppresses 401 refusals when signed out or login is over pag
     isRestoringOpenVault: () => false,
     isLoginOverPage: () => loginOver,
     isPageFoundSignedOut: () => signedOut,
+    signInGeneration: () => currentSignInGen,
     CONFIG: {API: {AUTH: {STATUS: '/status'}}},
     HTTP_STATUS: {BAD_REQUEST: 400, CONFLICT: 409, UNAUTHORIZED: 401},
     settleResult: async fn => ({ok: true, value: await fn()}),
     getRequiredTabId: () => 'tab-1',
     hasSessionIdentity: () => true,
-    fetch: async () => ({ok: true, json: async () => ({authenticated: false})}),
+    fetch: async () => ({ok: true, json: async () => ({authenticated})}),
     window: {setTimeout: fn => { scheduledThrows.push(fn); return 1; }},
     console,
   };
@@ -243,6 +246,25 @@ test('error-overlay suppresses 401 refusals when signed out or login is over pag
   // Even before signedOut flips locally, an async status check returning authenticated:false suppresses throwing.
   await throwRefusalUnlessSignedOut(refusal);
   assert.equal(scheduledThrows.length, 0);
+
+  // A 401 started before a passwordless/passworded re-sign-in completed (same 19:43:37 race in connection-drop)
+  // is suppressed once signInGeneration advances, even if /api/auth/status already reports authenticated:true.
+  authenticated = true;
+  const staleRefusal = new HttpRequestError('Authentication required');
+  staleRefusal.httpStatus = 401;
+  staleRefusal.startedSignInGeneration = 1;
+  currentSignInGen = 2;
+  assert.equal(shouldSuppressFatalOverlay(staleRefusal), true);
+  await throwRefusalUnlessSignedOut(staleRefusal);
+  assert.equal(scheduledThrows.length, 0);
+
+  // A 401 from the CURRENT sign-in generation while authenticated IS still reported loudly.
+  const currentRefusal = new HttpRequestError('Authentication required');
+  currentRefusal.httpStatus = 401;
+  currentRefusal.startedSignInGeneration = 2;
+  assert.equal(shouldSuppressFatalOverlay(currentRefusal), false);
+  await throwRefusalUnlessSignedOut(currentRefusal);
+  assert.equal(scheduledThrows.length, 1);
 });
 
 test('reconnect-save-service saves unsent typing when writable and exits calmly when read-only', async () => {
