@@ -76,6 +76,8 @@ const phoneState = ApplicationState.createFields('phone-mode', {
     screen: 'notes',
     // Where a swipe began, or none.
     swipeStart: null,
+    // Where a touch in something that scrolls sideways began, or none (onEdgeSwipeMove).
+    edgeSwipeStart: null,
     // Where and when one finger touched the notes, while it may still be a tap; or none.
     tapStart: null,
 });
@@ -529,11 +531,52 @@ function onFolderTap(event) {
 // scrolls sideways (a wide table), which it scrolls instead (case 11).
 function swipeBelongsHere(target) {
     if (target.closest('input, textarea, [contenteditable="true"], #phone-sheet') !== null) return true;
+    return sidewaysScrollerAround(target) !== NO_SCROLLER;
+}
+
+const NO_SCROLLER = null;
+
+// The nearest element around `target` that scrolls sideways (a wide table), or NO_SCROLLER.
+function sidewaysScrollerAround(target) {
     for (let element = target; element instanceof HTMLElement; element = element.parentElement) {
         const overflow = getComputedStyle(element).overflowX;
-        if (['auto', 'scroll'].includes(overflow) && element.scrollWidth > element.clientWidth) return true;
+        if (['auto', 'scroll'].includes(overflow) && element.scrollWidth > element.clientWidth) return element;
     }
-    return false;
+    return NO_SCROLLER;
+}
+
+// A swipe in something that scrolls sideways is that thing's (swipeBelongsHere). At its edge it
+// has nothing left to scroll that way, and Chrome on Linux, Windows and ChromeOS then took the
+// swipe as Back and left MetaList (GitHub's repeated runs, 2026-12-08; overscroll-behavior on
+// the scroller did not stop it). There MetaList keeps the move from the browser: nothing could
+// scroll anyway.
+const EDGE_SLACK_PX = 1;
+
+function onEdgeSwipeStart(event) {
+    let start = NO_SWIPE;
+    if (isPhone() && event.touches.length === 1 && event.target instanceof Element && !isZoomedIn()
+        && sidewaysScrollerAround(event.target) !== NO_SCROLLER) {
+        start = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    }
+    if (phoneState.edgeSwipeStart !== start) phoneState.edgeSwipeStart = start;
+}
+
+function onEdgeSwipeMove(event) {
+    const start = phoneState.edgeSwipeStart;
+    if (start === NO_SWIPE || !event.cancelable || event.touches.length !== 1 || !(event.target instanceof Element)) return;
+    const scroller = sidewaysScrollerAround(event.target);
+    if (scroller === NO_SCROLLER) return;
+    const dx = event.touches[0].clientX - start.x;
+    const dy = event.touches[0].clientY - start.y;
+    if (Math.abs(dx) <= Math.abs(dy)) return;
+    // A finger moving right shows what is to the left: nothing more at the left edge.
+    const isAtLeftEdge = scroller.scrollLeft <= 0;
+    const isAtRightEdge = scroller.scrollLeft >= scroller.scrollWidth - scroller.clientWidth - EDGE_SLACK_PX;
+    if ((dx > 0 && isAtLeftEdge) || (dx < 0 && isAtRightEdge)) event.preventDefault();
+}
+
+function onEdgeSwipeEnd() {
+    if (phoneState.edgeSwipeStart !== NO_SWIPE) phoneState.edgeSwipeStart = NO_SWIPE;
 }
 
 // Zoomed in, a sideways drag moves over the enlarged page: it is the browser's, not a swipe
@@ -753,6 +796,11 @@ function installPhoneElements() {
     document.addEventListener('touchstart', onSwipeStart, { passive: true });
     document.addEventListener('touchend', onSwipeEnd, { passive: true });
     document.addEventListener('touchcancel', onSwipeCancel, { passive: true });
+    document.addEventListener('touchstart', onEdgeSwipeStart, { passive: true });
+    // Not passive: at a sideways scroller's edge the move is kept from the browser.
+    document.addEventListener('touchmove', onEdgeSwipeMove, { passive: false });
+    document.addEventListener('touchend', onEdgeSwipeEnd, { passive: true });
+    document.addEventListener('touchcancel', onEdgeSwipeEnd, { passive: true });
     // A pinch changes the visual viewport's size.
     window.visualViewport.addEventListener('resize', drawZoom);
     window.visualViewport.addEventListener('resize', drawKeyboardBar);

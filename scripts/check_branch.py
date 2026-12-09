@@ -51,9 +51,33 @@ def _output_of(*command: str) -> str:
     return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
 
 
+# GitHub's API drops a request now and then (a reset connection, a 502; 2026-12-08, the check
+# stopped on one): a read is asked again a few times, the pause doubling, before it fails.
+GITHUB_READ_TRIES = 5
+GITHUB_READ_FIRST_PAUSE_SECONDS = 5
+GITHUB_READ_PAUSE_GROWTH = 2
+# How much of GitHub's error a retry line shows.
+SHOWN_ERROR_CHARACTERS = 200
+SUCCEEDED = 0
+
+
+def _github_read(*command: str) -> str:
+    """The output of a gh command that only reads, asked again while GitHub drops it."""
+    pause = GITHUB_READ_FIRST_PAUSE_SECONDS
+    for attempt in range(1, GITHUB_READ_TRIES + 1):
+        result = subprocess.run(command, check=False, capture_output=True, text=True)
+        if result.returncode == SUCCEEDED:
+            return result.stdout.strip()
+        if attempt < GITHUB_READ_TRIES:
+            print(f"GitHub did not answer ({result.stderr.strip()[:SHOWN_ERROR_CHARACTERS]}); asking again in {pause} s.")
+            time.sleep(pause)
+            pause *= GITHUB_READ_PAUSE_GROWTH
+    raise RuntimeError(f"GitHub did not answer {' '.join(command)} after {GITHUB_READ_TRIES} tries: {result.stderr.strip()}")
+
+
 def _runs_started_since(branch: str, commit: str, since: datetime) -> dict[str, dict[str, object]]:
     """This check's run of each workflow, once GitHub lists it: by workflow name."""
-    listed = json.loads(_output_of(
+    listed = json.loads(_github_read(
         "gh", "run", "list", "--branch", branch, "--event", "workflow_dispatch", "--commit", commit,
         "--limit", RUNS_LISTED, "--json", "databaseId,workflowName,status,conclusion,createdAt",
     ))
@@ -66,7 +90,7 @@ def _runs_started_since(branch: str, commit: str, since: datetime) -> dict[str, 
 
 
 def _jobs_not_passed(run_id: object) -> list[dict[str, object]]:
-    jobs = json.loads(_output_of("gh", "run", "view", str(run_id), "--json", "jobs"))["jobs"]
+    jobs = json.loads(_github_read("gh", "run", "view", str(run_id), "--json", "jobs"))["jobs"]
     return [job for job in jobs if job["conclusion"] not in ("success", "skipped")]
 
 
