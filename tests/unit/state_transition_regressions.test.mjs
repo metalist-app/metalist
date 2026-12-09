@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ApplicationState, stateValuesEqual } from '../../app/static/js/modules/application-state.js';
+import { settleResult } from '../../app/static/js/modules/async-result.js';
 import { MS_PER_SECOND } from '../../app/static/js/modules/time-units.js';
 import * as AI_CHAT_SIZE_LIMITS from '../../app/static/js/modules/ai-chat/ai-chat-size-limits.js';
 import * as AI_CHAT_REFUSED_TURNS from '../../app/static/js/modules/ai-chat/ai-chat-refused-turns.js';
@@ -243,6 +244,47 @@ test('overlapping connectivity checks clear user activity once', async () => {
     assert.equal(ModeContext.userActivity, false);
 });
 
+test('connectivity check skips sign-back-in if another path started it mid-ping', async () => {
+    const source = moduleSource('mode-manager/services/polling-service.js');
+    let resolveFetch;
+    const fetch = () => new Promise(resolve => { resolveFetch = resolve; });
+    const Auth = {
+        isSigningBackIn: false,
+        hasLostSignInToRestart: status => status.authenticated === false,
+        noteSignedInServerRun() {},
+        async signBackInAfterRestart() {
+            if (this.isSigningBackIn) throw new Error('The page is already signing back in');
+            this.isSigningBackIn = true;
+        },
+    };
+    const dependencies = {
+        ApplicationState,
+        ModeContext: { userActivity: false, setUserActivity() {} },
+        fetch,
+        CONFIG: { API: { AUTH: { SESSIONS: '/sessions', STATUS: '/status' } } },
+        CommandGate: freeGate(),
+        Logger: { logDebug() {}, logError() {} },
+        ErrorHandler: { handleConnectionRestored() {}, handleApiError() {} },
+        Auth,
+        buildSessionHeaders: () => ({}),
+        noticeStatusRevisions() {},
+        noteVaultAccess() {},
+        ReadOnlyVault: { async followVaultAccess() {} },
+        sessionStorage: { getItem: () => null },
+        window: { setTimeout: () => 1, clearTimeout() {} },
+    };
+    const check = new Function(...Object.keys(dependencies), `${source}\nreturn checkConnectivityAndUpdates;`)(...Object.values(dependencies));
+    const pending = check();
+    // While the connectivity ping awaits fetch/json, a 401 handler starts signing back in.
+    Auth.isSigningBackIn = true;
+    resolveFetch({
+        ok: true,
+        json: async () => ({ authenticated: false, server_run_id: 'run-2', has_password: true }),
+    });
+    await pending;
+    assert.equal(Auth.isSigningBackIn, true);
+});
+
 test('tab-state persistence accepts a server echo of the state it already has', async () => {
     const source = moduleSource('mode-manager/services/tab-state-service.js');
     const serverState = {
@@ -341,4 +383,242 @@ test('palette opens and closes repeatedly when focus belongs to a non-HTML eleme
         controller.close.call(receiver);
     }
     assert.equal(receiver._isOpen, false);
+});
+
+test('find showCurrent stops calmly when find is closed while refreshing view', async () => {
+    const raw = moduleSource('mode-manager/services/find-in-list-service.js')
+        .replace(/const \{ actionDeselectNote \} = await import\([^)]+\);/g, '')
+        .replace(/const \{ actionRefreshAndMaybeSelect \} = await import\([^)]+\);/g, '')
+        .replace(/^import \{[^}]+\} from '[^']+';\s*/gm, '');
+    let resolveRefresh;
+    const refreshStarted = new Promise(resolve => { resolveRefresh = resolve; });
+    let finishRefresh;
+    const refreshDone = new Promise(resolve => { finishRefresh = resolve; });
+    class InputEl { value = 'harbor'; focus() {} select() {} }
+    const bar = { hidden: true, style: {}, contains: () => false, querySelectorAll: () => [] };
+    const input = new InputEl();
+    const countEl = { textContent: '', hidden: true };
+    const controls = { getBoundingClientRect: () => ({ top: 0, bottom: 40, left: 0, right: 800 }) };
+    const probe = { style: {}, getBoundingClientRect: () => ({ right: 800 }), remove() {} };
+    const notesContainer = { children: [], querySelectorAll: () => [] };
+    const dependencies = {
+        ApplicationState,
+        stateValuesEqual,
+        HTMLInputElement: InputEl,
+        HTMLElement: InputEl,
+        CONFIG: { CLASSES: { NOTE: 'note', NOTE_CONTENT: 'note-content' }, API: { FILES: { VIEW: '/view' } } },
+        NotesAPI: {
+            async findInList() {
+                return {
+                    rootCount: 1,
+                    firstRootIndex: 0,
+                    endRootIndex: 1,
+                    matches: [{ noteId: 'n1', rootId: 'n1', rootIndex: 0, contentCount: 1, previewCount: 0, isUnderFoldedNote: true, fileIds: [] }],
+                };
+            },
+        },
+        ModeContext: {
+            isEditing: false,
+            activeTabId: 'tab-1',
+            isUntaggedView: false,
+            findRevealNoteId: null,
+            setFindRevealNoteId(id) { this.findRevealNoteId = id; },
+            getExecutedSearchQuery: () => '',
+            getVisibleRootRange: () => ({ topRootId: 'n1' }),
+            getLoadedRootIndex: () => 0,
+            getRootWindowStart: () => 0,
+            addListener() {},
+            removeListener() {},
+        },
+        CommandGate: { ...freeGate(), runWhenFree: (_name, fn) => fn() },
+        DIAGRAM_SELECTOR: '.mermaid',
+        phraseRangesIn: () => [],
+        phraseRangesInNoteText: () => [],
+        findPhraseMatches: () => [],
+        DELIBERATE_SCROLL_EVENT: 'scroll',
+        scrollWindowToYFastAnimated() {},
+        clampNumber: v => v,
+        getScrollMaxY: () => 0,
+        getViewportTopInset: () => 0,
+        VIEWPORT_TOP_BUFFER_PX: 10,
+        actionDeselectNote: async () => {},
+        actionRefreshAndMaybeSelect: async () => {
+            resolveRefresh();
+            await refreshDone;
+        },
+        CSS: { escape: s => s, highlights: new Map() },
+        document: {
+            activeElement: null,
+            body: { appendChild() {} },
+            createElement: () => probe,
+            querySelector: selector => {
+                if (selector === '.controls') return controls;
+                return null;
+            },
+            querySelectorAll: () => [],
+            getElementById: id => {
+                if (id === 'find-in-list-bar') return bar;
+                if (id === 'find-in-list-input') return input;
+                if (id === 'find-in-list-count') return countEl;
+                if (id === 'notes-container') return notesContainer;
+                return null;
+            },
+        },
+        window: { scrollY: 0, innerHeight: 800, scrollTo() {}, addEventListener() {}, removeEventListener() {}, cancelAnimationFrame() {}, requestAnimationFrame() { return 1; } },
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame() {},
+        setTimeout,
+        clearTimeout,
+        MutationObserver: class { observe() {} disconnect() {} },
+        Highlight: class {},
+        Range: { START_TO_START: 0 },
+    };
+    const { openFindBar, moveToMatch, closeFindBar } = new Function(
+        ...Object.keys(dependencies),
+        `${raw}\nreturn { openFindBar, moveToMatch, closeFindBar };`,
+    )(...Object.values(dependencies));
+
+    await openFindBar();
+    const pendingMove = moveToMatch('next');
+    await refreshStarted;
+    // User closes find while showView is refreshing; finishRefresh then resolves showCurrent's await.
+    const closing = closeFindBar();
+    finishRefresh();
+    await Promise.all([pendingMove, closing]);
+});
+
+test('wizard chooseMany ignores identical array values and loadVaultCatalog drops answers from an earlier open', async () => {
+    const rawWizard = moduleSource('wizard/wizard-modal.js');
+    const rawSteps = moduleSource('wizard/new-vault-steps.js');
+    let scopeValue = null;
+    const ModeContext = {
+        pushModal() {},
+        removeModal() {},
+        initializeModalState(_name, initial) { scopeValue = initial; },
+        getModalState() { return scopeValue; },
+        updateModalState(_name, updates) {
+            const next = { ...scopeValue, ...updates };
+            if (stateValuesEqual(scopeValue, next)) {
+                throw new Error('Redundant state change: modal.newVaultWizard');
+            }
+            scopeValue = next;
+        },
+        removeModalState() { scopeValue = null; },
+        modalStack: [],
+        topModal: null,
+        currentNoteId: null,
+        isSearching: false,
+        isLoading: false,
+    };
+    const { BaseModal } = new Function(
+        'ApplicationState', 'ModeContext', 'escapeHtml',
+        `${moduleSource('modals/base-modal.js')}\nreturn { BaseModal };`,
+    )(ApplicationState, ModeContext, value => String(value));
+    const { WizardModal } = new Function(
+        'ApplicationState', 'BaseModal', 'escapeHtml', 'showErrorDialog', 'stateValuesEqual',
+        `${rawWizard}\nreturn { WizardModal };`,
+    )(ApplicationState, BaseModal, value => String(value), async () => {}, stateValuesEqual);
+
+    const noop = async () => {};
+    const services = {
+        getAiSettings: () => ({ provider: 'openai', thinkingLevel: 'low' }),
+        saveAiSettings: noop,
+        afterImport: noop,
+        announceImport() {},
+        showDroppedImport: noop,
+        setPassword: noop,
+        openPasswordGenerator: noop,
+        backUpFirst: noop,
+    };
+    const modal = new WizardModal('newVaultWizard', 'new-vault-wizard', {
+        title: 'Create Vault',
+        steps: [{
+            key: 'vault', label: 'Vault', title: 'Vault', intro: '', nextLabel: 'Next', isAction: false,
+            applies: () => true, render: () => '', wire() {}, onChoice: null, onNext: null,
+            missing: () => '', problems: null,
+        }],
+        commitLabel: 'Create',
+        services,
+    });
+    modal.initialChoices = () => ({ catalogLoaded: false, vaultNames: [] });
+    // Bypass DOM manipulation by driving open/close lifecycle + chooseMany directly.
+    modal.initializeModalState();
+    modal.isOpen = true;
+    modal._openGeneration = 1;
+    modal.chooseMany({ catalogLoaded: true, vaultNames: ['default'], httpPort: '8000' });
+    modal.chooseMany({ catalogLoaded: true, vaultNames: ['default'], httpPort: '8000' });
+    modal.isOpen = false;
+    modal.removeModalState();
+
+    // Reopen scenario: first catalog fetch resolves after close + second open.
+    const responses = [];
+    let redraws = 0;
+    let showOpenFailureCalls = 0;
+    const deps = {
+        ApplicationState,
+        escapeHtml: v => String(v),
+        CONFIG: { API: { AUTH: { NAMESPACES: { LIST: '/list', OPEN: '/open' } } } },
+        settleResult,
+        AI_KEY_WARNINGS: {},
+        AI_PROVIDERS: [{ provider: 'openai', defaultModel: 'gpt-4o' }],
+        aiProvider: () => ({}),
+        checkAiCredential: noop,
+        saveAiCredential: noop,
+        PASSWORD_MAX_LENGTH: 128,
+        PASSWORD_MIN_LENGTH: 8,
+        calculatePasswordLengthProgress: () => ({ meetsMinimumLength: true, remainingCharacterCount: 0 }),
+        evaluatePasswordStrength: () => ({ score: 4, label: 'Strong', meetsScoreThreshold: true }),
+        loadPasswordStrengthEstimator: noop,
+        assertCatalogShape() {},
+        assertProfileShape() {},
+        parsePort: v => Number(v),
+        portOverlapProblems: () => [],
+        portProblem: () => '',
+        requestVaultApi: () => new Promise((resolve, reject) => responses.push({ resolve, reject })),
+        stringifyPort: v => String(v),
+        vaultNameProblem: () => '',
+        renderNamespaceLoadingTab() {},
+        rewriteNamespaceUrlPreservingCurrentHost: u => u,
+        showErrorDialogFor: noop,
+        showOpenFailure: () => { showOpenFailureCalls += 1; },
+        VAULT_WIZARD_STEP: 'wizard',
+        withSetupSteps: u => u,
+        LOWEST_PORT: 1,
+        HIGHEST_PORT: 65535,
+        NOTHING_MISSING: '',
+        choiceCardsHtml: () => '',
+        fillImportPreview: noop,
+        importSteps: () => [],
+        makeStep: spec => spec,
+        runImport: noop,
+        runStep: noop,
+        toggledSectionHtml: () => '',
+        wireToggles() {},
+    };
+    const { loadVaultCatalog } = new Function(
+        ...Object.keys(deps),
+        `${rawSteps}\nreturn { loadVaultCatalog };`,
+    )(...Object.values(deps));
+
+    modal.initializeModalState();
+    modal.isOpen = true;
+    modal._openGeneration = 2;
+    modal.redrawScreen = () => { redraws += 1; };
+    const firstLoad = loadVaultCatalog(modal);
+    // Close first opening and immediately reopen before first request completes.
+    modal.isOpen = false;
+    modal.removeModalState();
+    modal.initializeModalState();
+    modal.isOpen = true;
+    modal._openGeneration = 3;
+    const secondLoad = loadVaultCatalog(modal);
+    await Promise.resolve();
+
+    responses[1].resolve({ namespaces: [{ namespace: 'default' }], supports_https: false, new_namespace_profile: { port: 8000, https_port: 8443 } });
+    await secondLoad;
+    responses[0].resolve({ namespaces: [{ namespace: 'default' }], supports_https: false, new_namespace_profile: { port: 8000, https_port: 8443 } });
+    await firstLoad;
+
+    assert.equal(redraws, 1, 'stale catalog load from previous opening must not redraw current opening');
+    assert.equal(showOpenFailureCalls, 0);
 });

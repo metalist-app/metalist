@@ -498,12 +498,18 @@ async function aGalleryShowsItsGridOnly(page, ids) {
   }, ids.gallery);
   assert.deepEqual(await read(), {tiles: 2, areChildrenShown: false, isOutline: false, isListOutline: false},
     'the window shows the grid, not the notes under it');
-  const toggle = await windowPoint(page, `.note[data-note-id="${ids.gallery}"] .meta-gallery-switch`);
+  const settleFrame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await settleFrame();
+  let toggle = await windowPoint(page, `.note[data-note-id="${ids.gallery}"] .meta-gallery-switch`);
   assert.equal(toggle.isInside, true, 'the switch shows inside the window');
   await page.mouse.click(toggle.x, toggle.y);
   await idle(page);
   assert.deepEqual(await read(), {tiles: 2, areChildrenShown: true, isOutline: true, isListOutline: true},
     'the switch shows the notes, in the window and the list');
+  // Recompute after toggling: hiding the grid / showing children can shift the switch's place under the arrow.
+  await settleFrame();
+  toggle = await windowPoint(page, `.note[data-note-id="${ids.gallery}"] .meta-gallery-switch`);
+  assert.equal(toggle.isInside, true, 'the switch stays inside the window');
   await page.mouse.click(toggle.x, toggle.y);
   await idle(page);
   assert.deepEqual(await read(), {tiles: 2, areChildrenShown: false, isOutline: false, isListOutline: false});

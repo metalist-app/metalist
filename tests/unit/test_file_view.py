@@ -284,11 +284,13 @@ def test_a_word_97_document_opens_as_its_paragraphs() -> None:
 
 def test_the_view_route_draws_a_file_as_its_note_would_and_names_a_pdfs_viewer(tmp_path: Path) -> None:
     script = '''
+import sys
 from fastapi.testclient import TestClient
 from app.main import app
 from app.config import API_PREFIX
 from app.services.tokens import token_service
 
+sys.modules["app.main"].start_namespace_runtime_guard = lambda **_kwargs: False
 token = token_service.create_token(client_info="fixture", dek=None)
 headers = {"Authorization": "Bearer " + token, "X-Metalist-Tab-Id": "tab", "Origin": "http://localhost"}
 

@@ -59,10 +59,12 @@ export function newVaultChoices(importChoices) {
 // A vault list that cannot be read leaves nothing to create: the error dialog says why, and
 // closing it closes the wizard too (docs/ui/modals.md, Errors).
 async function loadVaultCatalog(wizard) {
+    const generation = wizard.openGeneration;
     const listed = await settleResult(() => requestVaultApi(CONFIG.API.AUTH.NAMESPACES.LIST, 'GET', null));
     if (!listed.ok) {
+        if (!wizard.isCurrentOpen(generation)) return;
         showOpenFailure(listed.error, () => {
-            if (wizard.isOpen) wizard.close();
+            if (wizard.isCurrentOpen(generation)) wizard.close();
         });
         return;
     }
@@ -70,7 +72,7 @@ async function loadVaultCatalog(wizard) {
     assertCatalogShape(catalog);
     const profile = catalog.new_namespace_profile;
     assertProfileShape(profile);
-    if (!wizard.isOpen) return;
+    if (!wizard.isCurrentOpen(generation)) return;
     wizard.chooseMany({
         catalogLoaded: true, vaultNames: catalog.namespaces.map((entry) => entry.namespace),
         supportsHttps: Boolean(catalog.supports_https), httpPort: stringifyPort(profile.port),

@@ -1,4 +1,6 @@
-import { rethrowUnexpectedError, HttpRequestError } from '../expected-errors.js';
+import { ApplicationState } from '../application-state.js';
+import { rethrowUnexpectedError, HttpRequestError, withAuthRefusalContext } from '../expected-errors.js';
+import { signInGeneration } from '../excalidraw/excalidraw-editor-state.js';
 import { CONFIG } from '../config.js';
 import { buildSessionHeaders } from '../session-auth.js';
 import { parseAiChatNdjsonBuffer } from './ai-chat-panel-service.js';
@@ -26,9 +28,15 @@ export class AiChatRefusedError extends AiApiError {
 }
 
 
+// Sign-in generation active when each Response's request started, so late 401s can tell.
+const responseSignInGenerations = ApplicationState.createWeakCollection('ai-chat-api.responseSignInGenerations', 'map');
+
 async function fetchAi(url, options) {
+    const startedGeneration = signInGeneration();
     try {
-        return await fetch(url, options);
+        const response = await fetch(url, options);
+        responseSignInGenerations.set(response, startedGeneration);
+        return response;
     } catch (error) {
             rethrowUnexpectedError(error);
         if (options.signal instanceof AbortSignal && options.signal.aborted) {
@@ -70,7 +78,11 @@ async function readJsonResponse(response, fallbackMessage) {
     const responseText = await response.text();
     const isJson = isJsonResponse(response);
     if (!response.ok) {
-        throw new AiApiError(failedResponseMessage(response, responseText, isJson, fallbackMessage));
+        const error = new AiApiError(failedResponseMessage(response, responseText, isJson, fallbackMessage));
+        if (responseSignInGenerations.has(response)) {
+            throw withAuthRefusalContext(error, response.status, responseSignInGenerations.get(response));
+        }
+        throw error;
     }
     if (!isJson || responseText === '') {
         throw new Error(`${fallbackMessage}: response must be JSON`);

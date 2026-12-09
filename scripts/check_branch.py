@@ -20,6 +20,7 @@ scripts/release.py does; a job that ran and failed never is.
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import subprocess
@@ -34,6 +35,8 @@ WORKFLOWS = (PUBLISH, BROWSER_SUITES)
 # slices (the whole set of suites, ten slices, is the nightly run's size).
 SUITES_PER_REPEAT_SLICE = 12
 MOST_REPEAT_SLICES = 10
+SUITES_PER_BRANCH_SLICE = 24
+MOST_BRANCH_SLICES = 5
 # A job GitHub never started is started again at most this many times (scripts/release.py too).
 MOST_NEVER_STARTED_RERUNS = 3
 MAIN = "main"
@@ -101,16 +104,43 @@ def _never_started(job: dict[str, object]) -> bool:
     return job["conclusion"] == "cancelled" and len(steps) == 0
 
 
-def _touched_suites() -> str:
-    """The suites this branch touched since it left main, comma-separated (may be empty)."""
+def _merge_base() -> str:
     _output_of("git", "fetch", "--quiet", "origin", MAIN)
-    base = _output_of("git", "merge-base", f"origin/{MAIN}", "HEAD")
+    return _output_of("git", "merge-base", f"origin/{MAIN}", "HEAD")
+
+
+def _changed_files(base: str) -> list[str]:
+    raw = _output_of("git", "diff", "--name-only", f"{base}...HEAD")
+    return [line for line in raw.splitlines() if line != ""]
+
+
+def _touches_scale(changed: list[str]) -> bool:
+    return any(
+        path in ("scripts/browser-scale-regressions.mjs", "scripts/generate_large_vault.py")
+        or path.startswith("tests/fixtures/scripted-ai/")
+        for path in changed
+    )
+
+
+def _touched_suites(base: str) -> str:
+    """The suites this branch touched directly (for 5x repeat runs), comma-separated."""
     return _output_of("node", "scripts/changed-browser-suites.mjs", base)
+
+
+def _branch_suites(base: str) -> str:
+    """Suites to run once on a fast branch check (touched suites, or core on shared app changes)."""
+    return _output_of("node", "scripts/changed-browser-suites.mjs", "--mode", "branch", base)
 
 
 def _repeat_slices(suites: str) -> str:
     count = len([suite for suite in suites.split(",") if suite != ""])
     slices = min(MOST_REPEAT_SLICES, max(1, math.ceil(count / SUITES_PER_REPEAT_SLICE)))
+    return json.dumps(list(range(1, slices + 1)))
+
+
+def _branch_slices(suites: str) -> str:
+    count = len([suite for suite in suites.split(",") if suite != ""])
+    slices = min(MOST_BRANCH_SLICES, max(1, math.ceil(count / SUITES_PER_BRANCH_SLICE)))
     return json.dumps(list(range(1, slices + 1)))
 
 
@@ -166,7 +196,39 @@ def _reported_green(runs: dict[str, dict[str, object]]) -> bool:
     return is_green
 
 
+def _dispatch_arguments(*, branch: str, full: bool, repeat: bool, base: str, changed: list[str]) -> tuple[list[str], list[str], str, str]:
+    scope = "branch"
+    if full:
+        scope = "full"
+    touched = _touched_suites(base)
+    branch_suites = ""
+    if not full:
+        branch_suites = _branch_suites(base)
+    repeat_suites = ""
+    if full or repeat:
+        repeat_suites = touched
+    run_scale = "false"
+    if _touches_scale(changed):
+        run_scale = "true"
+    publish_cmd = ["gh", "workflow", "run", PUBLISH, "--ref", branch, "-f", f"scope={scope}"]
+    browser_cmd = [
+        "gh", "workflow", "run", BROWSER_SUITES, "--ref", branch,
+        "-f", f"scope={scope}",
+        "-f", f"branch_suites={branch_suites}",
+        "-f", f"branch_shards={_branch_slices(branch_suites)}",
+        "-f", f"run_scale={run_scale}",
+        "-f", f"repeat_suites={repeat_suites}",
+        "-f", f"repeat_shards={_repeat_slices(repeat_suites)}",
+    ]
+    return publish_cmd, browser_cmd, branch_suites, repeat_suites
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Run GitHub CI workflows for the current feature branch.")
+    parser.add_argument("--full", action="store_true", help="Run full multi-OS matrix and 5x repeats for touched suites.")
+    parser.add_argument("--repeat", action="store_true", help="Run 5x repeats for touched suites on Linux.")
+    args = parser.parse_args()
+
     branch = _output_of("git", "rev-parse", "--abbrev-ref", "HEAD")
     if branch == MAIN:
         print("This checks a feature branch before it merges; main is checked by its push.")
@@ -181,18 +243,27 @@ def main() -> int:
         print(f"origin/{branch} is not at {commit}: push the branch first (git push -u origin {branch}).")
         return EXIT_NOT_READY
 
-    suites = _touched_suites()
-    since = datetime.now(timezone.utc).replace(microsecond=0)
-    _output_of("gh", "workflow", "run", PUBLISH, "--ref", branch)
-    _output_of(
-        "gh", "workflow", "run", BROWSER_SUITES, "--ref", branch,
-        "-f", f"repeat_suites={suites}", "-f", f"repeat_shards={_repeat_slices(suites)}",
+    base = _merge_base()
+    changed = _changed_files(base)
+    publish_cmd, browser_cmd, branch_suites, repeat_suites = _dispatch_arguments(
+        branch=branch, full=args.full, repeat=args.repeat, base=base, changed=changed,
     )
-    print(f"Started {' and '.join(WORKFLOWS)} on {branch} at {commit}; waiting.")
-    if suites == "":
-        print("No browser suite touched: none is repeated.")
+    since = datetime.now(timezone.utc).replace(microsecond=0)
+    _output_of(*publish_cmd)
+    _output_of(*browser_cmd)
+    tier = "fast branch tier"
+    if args.full:
+        tier = "full matrix"
+    print(f"Started {' and '.join(WORKFLOWS)} ({tier}) on {branch} at {commit}; waiting.")
+    if not args.full:
+        if branch_suites == "":
+            print("No browser suite needed for fast branch tier.")
+        else:
+            print(f"Branch browser suites: {branch_suites.replace(',', ', ')}")
+    if repeat_suites == "":
+        print("No browser suite repeated 5x.")
     else:
-        print(f"Repeated five more times in each browser: {suites.replace(',', ', ')}")
+        print(f"Repeated five more times in each browser: {repeat_suites.replace(',', ', ')}")
 
     runs = _completed_with_reruns(branch, commit, since)
     if runs is None:

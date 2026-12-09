@@ -34,8 +34,23 @@ async function idle(page) {
 }
 
 async function untilReady(page) {
-  await page.waitForSelector('[data-app-ready="true"]');
+  await page.waitForSelector('[data-app-ready="true"]', {timeout: LOGIN_TIMEOUT_MS});
   await idle(page);
+}
+
+async function signInIfLoginShows(page) {
+  await page.waitForFunction(() => {
+    const appReady = document.querySelector('[data-app-ready="true"]') !== null;
+    const loginPage = document.getElementById('login-page');
+    const loginVisible = loginPage !== null && getComputedStyle(loginPage).display !== 'none';
+    return appReady || loginVisible;
+  }, {timeout: LOGIN_TIMEOUT_MS, polling: POLL_MS});
+  if (await loginShows(page)) {
+    await page.type('#login-password', PASSWORD);
+    await page.click('#login-form button[type="submit"]');
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('login-page')).display === 'none',
+      {timeout: LOGIN_TIMEOUT_MS, polling: POLL_MS});
+  }
 }
 
 // "Shopping", tagged.
@@ -524,6 +539,7 @@ export async function checkConnectionDrop(page, restartServer) {
       if (window.connectionDropTest) window.connectionDropTest.restore();
     });
     await page.reload();
+    await signInIfLoginShows(page);
     await untilReady(page);
     await search(page, '');
     await deleteFixture(page, ids);

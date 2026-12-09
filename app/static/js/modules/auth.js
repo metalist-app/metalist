@@ -26,7 +26,7 @@ import { MS_PER_SECOND } from './time-units.js';
 import { personActivity } from './person-activity.js';
 import { escapeHtml } from './html-escape.js';
 import { beginStartupTiming, enterStartupStage, finishStartupTiming } from './startup-timing.js';
-import { setLoginOverPage, setPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
+import { advanceSignInGeneration, setLoginOverPage, setPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
 import { NO_RUN_KNOWN, hasLostSignInToRestart } from './lost-sign-in.js';
 
 // Matches the 350 ms slide in main.css (.login-view-leaving).
@@ -255,6 +255,7 @@ export const Auth = {
             throw new Error('Returning to the page requires where it stood');
         }
         this.revealMainApp();
+        advanceSignInGeneration();
         setLoginOverPage(false);
         setPageFoundSignedOut(false);
         window.scrollTo(window.scrollX, before.scrollY);
@@ -284,6 +285,7 @@ export const Auth = {
         }
 
         const data = await response.json();
+        advanceSignInGeneration();
         console.log('[Auth] Passwordless session established');
         return data;
     },
@@ -1131,6 +1133,7 @@ export const Auth = {
     // instead of locking. A server that can't be reached fails this check as a lost connection,
     // which the status check shows, and handles once the server answers.
     async _lockUnlessServerRestarted(message) {
+        const runWhenAsked = this._signedInServerRunId;
         const response = await fetch(CONFIG.API.AUTH.STATUS, { headers: { 'X-Metalist-Tab-Id': getRequiredTabId() } })
             .finally(() => {
                 this._forcingLogout = false;
@@ -1140,8 +1143,8 @@ export const Auth = {
             return;
         }
         const status = await response.json();
-        // The status check found the restart first and is signing the page back in.
-        if (this._isSigningBackIn) return;
+        // The status check found the restart first and signed or is signing the page back in.
+        if (this._isSigningBackIn || this._signedInServerRunId !== runWhenAsked) return;
         if (!this.hasLostSignInToRestart(status)) {
             this._lockPage(message);
             return;

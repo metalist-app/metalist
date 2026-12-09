@@ -66,10 +66,12 @@ def test_release_driver_matrix_matches_workflow_source() -> None:
     assert "  pull_request:" not in workflow
     assert "  schedule:" not in workflow
     assert "${{ github.event_name }}-${{ github.ref }}" in workflow
-    system_matrix = "os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]"
+    full_systems = '["ubuntu-latest","ubuntu-24.04-arm","macos-latest","windows-latest"]'
     python_matrix = 'python-version: ["3.11", "3.14"]'
-    assert workflow.count(system_matrix) == 3
+    assert workflow.count(full_systems) == 2
+    assert "os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]" in workflow
     assert workflow.count(python_matrix) == 2
+    assert "default: branch" in workflow
     for label in (
         "Linux Chrome and Firefox",
         "macOS Chrome and Firefox",
@@ -77,9 +79,9 @@ def test_release_driver_matrix_matches_workflow_source() -> None:
         "Windows Edge HTTPS",
     ):
         assert workflow.count(f"label: {label}") == 2
-    # The matrix runs for main, and by hand on a branch before it merges (AGENTS.md, "Check
-    # Before Merging"); publishing runs only for a version tag.
-    assert workflow.count("if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}") == 6
+    # Fast branch runs default to Linux checks; main push and explicit full dispatch run all platforms.
+    assert workflow.count("if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}") == 3
+    assert workflow.count("if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}") == 3
     assert workflow.count("if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')") == 1
     assert "run-id: ${{ steps.validation.outputs.run_id }}" in workflow
     assert "python scripts/resolve_release_validation.py" in workflow

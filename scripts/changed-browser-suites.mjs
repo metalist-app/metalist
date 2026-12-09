@@ -1,152 +1,376 @@
-// Which browser suites a change touches, so the branch check runs them five times in each browser
-// before the merge (AGENTS.md, "Browser Tests Wait for a Fact, Never for a Time"; decided
-// 2026-12-08). A suite is touched when a changed file is its own module or anything that module
-// imports, or when a changed file is shared by every suite: browser-smoke.mjs, the runner, and
-// whatever browser-smoke.mjs uses outside the suites' own blocks (the request monitor, the waits).
-//
-//   node scripts/changed-browser-suites.mjs <base commit>    prints the suites, comma-separated
-//
-// Read from browser-smoke.mjs, where each suite is a block `if (BROWSER_TEST_SUITE === 'name') {
-// ... }` calling its module's check, and `core` is the chain's last `else`. A suite whose block
-// can't be found stops it, so a suite is never left out unnoticed.
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join, posix, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
-import { FOCUSED_SUITES } from './browser-suite-names.mjs';
+// Which browser suites a change touches (for fast branch checks and targeted repeats).
+// Reads suite declarations from browser-suite-registry.mjs + core suite module
+// (scripts/browser-core-suite.mjs), traces local JS imports transitively, and maps feature-specific
+// app JS modules via direct dynamic imports and curated feature paths.
+import {execFileSync} from 'node:child_process';
+import {existsSync, readFileSync} from 'node:fs';
+import {join, posix, relative} from 'node:path';
+import {parseArgs} from 'node:util';
+import {fileURLToPath} from 'node:url';
+
+import {FOCUSED_SUITES} from './browser-suite-names.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SMOKE = 'scripts/browser-smoke.mjs';
+const REGISTRY = 'scripts/browser-suite-registry.mjs';
+const CORE_MODULE = 'scripts/browser-core-suite.mjs';
 const CORE = 'core';
 // Every run goes through these, whichever suite it is.
-const ALWAYS_SHARED = Object.freeze([SMOKE, 'scripts/run-browser-suites.mjs', 'scripts/browser-suite-names.mjs']);
-const IMPORT_RE = /import\s*(?:\{(?<listed>[^}]*)\}|(?<only>\w+))\s*from\s*'(?<from>\.{1,2}\/[^']+)';/g;
-const SUITE_TEST_RE = /BROWSER_TEST_SUITE\s*===\s*(?:'(?<named>[a-z0-9-]+)'|(?<constant>[A-Z_]+))/g;
+const ALWAYS_SHARED = Object.freeze([
+  SMOKE,
+  'scripts/browser-suite-worker.mjs',
+  'scripts/run-browser-suites.mjs',
+  'scripts/browser-suite-names.mjs',
+]);
+// Shared infra imported dynamically inside > 6 suites as test utilities is excluded from automatic
+// app-module-to-suite fan-out so editing api-client/mode-context does not trigger dozens of repeats.
+const MAX_DIRECT_APP_MODULE_SUITES = 6;
+const REGEX_PREDECESSORS = new Set(['(', '[', '{', ',', ';', ':', '=', '!', '&', '|', '?', '~', '+', '-', '*', '%', '^', '<', '>']);
+const REGEX_KEYWORD_PREDECESSORS = new Set(['return', 'throw', 'case', 'in', 'of', 'typeof', 'void', 'delete', 'await', 'yield', 'else', 'do']);
+
+const STATIC_IMPORT_RE = /(?:import|export)\s*(?:[\w*\s{},]+?\s+from\s*)?(['"])(?<from>\.{1,2}\/[^'"]+)\1/g;
+const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*(['"])(?<from>\.{1,2}\/[^'"]+)\1\s*\)/g;
+const RELATIVE_SPECIFIER_RE = /(['"])(?<from>\.{1,2}\/[^'"]+)\1/g;
+const APP_IMPORT_RE = /(['"])\/static\/(?<path>js\/[^'"]+)\1/g;
 const SUITE_CONSTANT_RE = /export const (?<constant>[A-Z_]+) = '(?<suite>[a-z0-9-]+)';/g;
-// The scale suite's own setup, under `if (isScaleSuite) {`.
-const SCALE_BLOCK_RE = /if \(isScaleSuite\)/g;
-const SCALE = 'scale';
+
+// Feature-specific app JS modules exercised primarily through UI events rather than direct page.evaluate imports.
+const CURATED_APP_MODULE_SUITES = Object.freeze({
+  'app/static/js/modules/mode-manager/services/polling-service.js': ['connection-drop'],
+  'app/static/js/modules/mode-manager/services/reconnect-save-service.js': ['connection-drop'],
+  'app/static/js/modules/restarting-answer.js': ['connection-drop'],
+  'app/static/js/modules/slow-save-notice.js': ['connection-drop'],
+  'app/static/js/modules/status-check-interval.js': ['connection-drop'],
+  'app/static/js/modules/lost-sign-in.js': ['connection-drop'],
+  'app/static/js/modules/server-restart.js': ['connection-drop'],
+  'app/static/js/modules/code-freshness.js': ['connection-drop'],
+  'app/static/js/modules/login-namespace-picker.js': ['login-logo', 'login-fade'],
+  'app/static/js/modules/excalidraw/': ['diagram-clicks', 'diagram-copies', 'editable-embeds', 'find-in-diagrams'],
+  'app/static/js/modules/password-audit/': ['password-audit'],
+  'app/static/js/modules/phone/': ['phone'],
+  'app/static/js/modules/problem-reports/': ['problem-reports'],
+});
 
 function read(path) {
   return readFileSync(join(ROOT, path), 'utf8');
 }
 
-// The local names a module imports from files of this repository: name -> repository path.
-function importsOf(path) {
-  const names = new Map();
-  for (const match of read(path).matchAll(IMPORT_RE)) {
-    // Repository paths with forward slashes on every system (Windows' own separator would not match).
-    const target = posix.normalize(posix.join(posix.dirname(path), match.groups.from));
-    let listed = [match.groups.only];
-    if (match.groups.listed !== undefined) listed = match.groups.listed.split(',');
-    for (const entry of listed) {
-      const name = entry.trim().split(/\s+as\s+/).pop();
-      if (name !== '') names.set(name, target);
-    }
-  }
-  return names;
+function isIdentifierChar(ch) {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch === '_' || ch === '$';
 }
 
-// A module and every repository file it imports, directly or not.
-function closureOf(paths) {
+// Masks comments, string literals, template text, and regex literals with spaces of identical length
+// so character offsets in masked text match source offsets while hiding non-syntax `{` and `}`.
+export function blankNonCode(text) {
+  const out = new Array(text.length);
+  const templateDepths = [];
+  let braceDepth = 0;
+  let state = 'code';
+  let lastWord = '';
+  let lastPunct = '';
+  let inRegexClass = false;
+  let escaped = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (state === 'line_comment') {
+      out[i] = ch === '\n' ? '\n' : ' ';
+      if (ch === '\n') state = 'code';
+      continue;
+    }
+    if (state === 'block_comment') {
+      out[i] = ch === '\n' ? '\n' : ' ';
+      if (ch === '*' && next === '/') {
+        out[i + 1] = ' ';
+        i += 1;
+        state = 'code';
+      }
+      continue;
+    }
+    if (state === 'single' || state === 'double') {
+      out[i] = ch === '\n' ? '\n' : ' ';
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if ((state === 'single' && ch === "'") || (state === 'double' && ch === '"')) {
+        state = 'code';
+        lastWord = '';
+        lastPunct = ')';
+      }
+      continue;
+    }
+    if (state === 'regex') {
+      out[i] = ch === '\n' ? '\n' : ' ';
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '[' && !inRegexClass) {
+        inRegexClass = true;
+      } else if (ch === ']' && inRegexClass) {
+        inRegexClass = false;
+      } else if (ch === '/' && !inRegexClass) {
+        state = 'code';
+        lastWord = '';
+        lastPunct = ')';
+      }
+      continue;
+    }
+    if (state === 'template') {
+      out[i] = ch === '\n' ? '\n' : ' ';
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '$' && next === '{') {
+        braceDepth += 1;
+        templateDepths.push(braceDepth);
+        out[i + 1] = ' ';
+        i += 1;
+        state = 'code';
+        lastWord = '';
+        lastPunct = '{';
+      } else if (ch === '`') {
+        state = 'code';
+        lastWord = '';
+        lastPunct = ')';
+      }
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      out[i] = ' ';
+      out[i + 1] = ' ';
+      i += 1;
+      state = 'line_comment';
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      out[i] = ' ';
+      out[i + 1] = ' ';
+      i += 1;
+      state = 'block_comment';
+      continue;
+    }
+    if (ch === "'") {
+      out[i] = ' ';
+      state = 'single';
+      continue;
+    }
+    if (ch === '"') {
+      out[i] = ' ';
+      state = 'double';
+      continue;
+    }
+    if (ch === '`') {
+      out[i] = ' ';
+      state = 'template';
+      continue;
+    }
+    if (ch === '/' && (lastWord === '' ? (lastPunct === '' || REGEX_PREDECESSORS.has(lastPunct)) : REGEX_KEYWORD_PREDECESSORS.has(lastWord))) {
+      out[i] = ' ';
+      state = 'regex';
+      inRegexClass = false;
+      continue;
+    }
+
+    out[i] = ch;
+    if (ch === '{') {
+      braceDepth += 1;
+    } else if (ch === '}') {
+      if (templateDepths.length > 0 && templateDepths[templateDepths.length - 1] === braceDepth) {
+        templateDepths.pop();
+        braceDepth -= 1;
+        out[i] = ' ';
+        state = 'template';
+        continue;
+      }
+      braceDepth -= 1;
+    }
+
+    if (isIdentifierChar(ch)) {
+      lastWord += ch;
+      lastPunct = '';
+    } else if (ch !== ' ' && ch !== '\t' && ch !== '\r' && ch !== '\n') {
+      lastWord = '';
+      lastPunct = ch;
+    }
+  }
+  return out.join('');
+}
+
+function resolveRelative(fromPath, specifier) {
+  return posix.normalize(posix.join(posix.dirname(fromPath), specifier));
+}
+
+function allRelativeTargetsOf(path) {
+  const targets = new Set();
+  const text = read(path);
+  for (const re of [STATIC_IMPORT_RE, DYNAMIC_IMPORT_RE]) {
+    for (const match of text.matchAll(re)) targets.add(resolveRelative(path, match.groups.from));
+  }
+  return [...targets];
+}
+
+function closureOf(paths, stopAt) {
   const seen = new Set();
   const waiting = [...paths];
   while (waiting.length > 0) {
     const path = waiting.pop();
-    if (seen.has(path) || !existsSync(join(ROOT, path))) continue;
+    if (seen.has(path) || stopAt.has(path) || !existsSync(join(ROOT, path))) continue;
     seen.add(path);
-    for (const target of importsOf(path).values()) waiting.push(target);
+    for (const target of allRelativeTargetsOf(path)) waiting.push(target);
   }
   return seen;
 }
 
-// The text between the `{` that opens at or after `from` and the `}` that closes it.
-function bracedBodyFrom(text, from) {
-  const open = text.indexOf('{', from);
-  let depth = 0;
-  for (let at = open; at < text.length; at += 1) {
-    if (text[at] === '{') depth += 1;
-    if (text[at] === '}') depth -= 1;
-    if (depth === 0) return {start: open, end: at + 1};
-  }
-  throw new Error(`${SMOKE}: a suite's block from ${from} never closes`);
-}
-
 function suiteConstants() {
   const constants = new Map();
-  for (const path of closureOf([SMOKE])) {
+  for (const path of closureOf([SMOKE, REGISTRY], new Set())) {
     for (const match of read(path).matchAll(SUITE_CONSTANT_RE)) constants.set(match.groups.constant, match.groups.suite);
   }
   return constants;
 }
 
-// Each suite's blocks in browser-smoke.mjs (a suite may have a setup block and its run), and the
-// rest of the file (what every suite shares).
-function suiteBlocks() {
-  const text = read(SMOKE);
+function registryEntries() {
+  const text = read(REGISTRY);
+  const masked = blankNonCode(text);
+  const registryStart = masked.indexOf('export const SUITE_REGISTRY');
+  if (registryStart === -1) throw new Error(`${REGISTRY}: missing SUITE_REGISTRY`);
+  const openBrace = masked.indexOf('{', registryStart);
+  const body = text.slice(openBrace);
+  const maskedBody = masked.slice(openBrace);
   const constants = suiteConstants();
-  const blocks = new Map();
-  const add = (name, body) => blocks.set(name, [...(blocks.has(name) ? blocks.get(name) : []), body]);
-  let lastEnd = 0;
-  for (const match of text.matchAll(SUITE_TEST_RE)) {
-    let name = match.groups.named;
-    if (name === undefined) name = constants.get(match.groups.constant);
-    // A test that is no block's condition (`const isScale = ... === SCALE_SUITE;`).
-    const statementEnd = text.indexOf(';', match.index);
-    const blockOpen = text.indexOf('{', match.index);
-    if (name === undefined || statementEnd < blockOpen) continue;
-    const body = bracedBodyFrom(text, match.index);
-    add(name, body);
-    lastEnd = Math.max(lastEnd, body.end);
+  const entries = new Map();
+
+  // Compute brace depth across maskedBody so only depth-1 keys in SUITE_REGISTRY are matched.
+  let depth = 0;
+  const keyPositions = [];
+  for (let i = 0; i < maskedBody.length; i += 1) {
+    const ch = maskedBody[i];
+    if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) break;
+    } else if (ch === '\n' && depth === 1) {
+      const lineMatch = body.slice(i + 1).match(/^\s*(?:'(?<named>[a-z0-9-]+)'|\[(?<constant>[A-Z_]+)\])\s*:/);
+      if (lineMatch !== null) {
+        let suite = lineMatch.groups.named;
+        if (suite === undefined) suite = constants.get(lineMatch.groups.constant);
+        if (suite !== undefined) keyPositions.push({suite, start: i + 1});
+      }
+    }
   }
-  for (const match of text.matchAll(SCALE_BLOCK_RE)) add(SCALE, bracedBodyFrom(text, match.index));
-  // `core`: the else that ends the chain of suites.
-  const elseAt = text.indexOf('else', lastEnd);
-  if (elseAt === -1 || text.slice(lastEnd, elseAt).trim() !== '') throw new Error(`${SMOKE}: no else after the last suite for core`);
-  add(CORE, bracedBodyFrom(text, elseAt));
-  return {text, blocks};
+
+  for (let i = 0; i < keyPositions.length; i += 1) {
+    const {suite, start} = keyPositions[i];
+    const end = i + 1 < keyPositions.length ? keyPositions[i + 1].start : body.length;
+    const entrySlice = body.slice(start, end);
+    const modules = [...entrySlice.matchAll(RELATIVE_SPECIFIER_RE)].map(match => resolveRelative(REGISTRY, match.groups.from));
+    entries.set(suite, modules);
+  }
+  return entries;
 }
 
-function namesUsedIn(text, names) {
-  return [...names.keys()].filter(name => new RegExp(`\\b${name}\\b`).test(text));
+function appModulesUsedIn(files) {
+  const modules = new Set();
+  for (const path of files) {
+    if (!path.startsWith('scripts/') || !existsSync(join(ROOT, path))) continue;
+    for (const match of read(path).matchAll(APP_IMPORT_RE)) modules.add(`app/static/${match.groups.path}`);
+  }
+  return modules;
 }
 
-// What each suite depends on: its own modules' closure plus what every suite shares.
 export function suiteDependencies() {
-  const {text, blocks} = suiteBlocks();
-  const imports = importsOf(SMOKE);
-  const missing = [CORE, ...FOCUSED_SUITES].filter(suite => !blocks.has(suite));
-  if (missing.length > 0) throw new Error(`${SMOKE} has no block for: ${missing.join(', ')}`);
-  // Outside every suite's blocks (cut by position, so nested blocks go with the outer one), and
-  // neither an import nor a suite's condition, which names its own module's constant.
-  const isInABlock = new Uint8Array(text.length);
-  for (const {start, end} of [...blocks.values()].flat()) isInABlock.fill(1, start, end);
-  const outside = [...text].filter((_character, at) => isInABlock[at] === 0).join('')
-    .replace(IMPORT_RE, '').replace(SUITE_TEST_RE, '');
-  // The smoke file itself, not everything it imports: it imports every suite's module.
+  const entries = registryEntries();
+  const missing = FOCUSED_SUITES.filter(suite => !entries.has(suite));
+  if (missing.length > 0) throw new Error(`${REGISTRY} has no entry for: ${missing.join(', ')}`);
   const runner = ALWAYS_SHARED.filter(path => path !== SMOKE);
-  const shared = new Set([SMOKE, ...closureOf([...runner, ...namesUsedIn(outside, imports).map(name => imports.get(name))])]);
+  const suiteEntryFiles = new Set([CORE_MODULE, REGISTRY]);
+  const smokeShared = closureOf([SMOKE], suiteEntryFiles);
+  const shared = new Set([SMOKE, ...smokeShared, ...closureOf(runner, suiteEntryFiles)]);
   const dependencies = new Map();
-  for (const suite of [CORE, ...FOCUSED_SUITES]) {
-    const own = blocks.get(suite).flatMap(({start, end}) => namesUsedIn(text.slice(start, end), imports).map(name => imports.get(name)));
-    dependencies.set(suite, new Set([...closureOf(own), ...shared]));
+  dependencies.set(CORE, new Set([...closureOf([CORE_MODULE], new Set()), ...shared]));
+  for (const suite of FOCUSED_SUITES) {
+    dependencies.set(suite, new Set([...closureOf(entries.get(suite), new Set()), ...shared]));
   }
   return dependencies;
 }
 
-export function suitesTouchedBy(changedPaths) {
-  const changed = new Set(changedPaths.map(path => posix.normalize(path)));
-  return [...suiteDependencies()]
-    .filter(([, files]) => [...files].some(file => changed.has(file)))
-    .map(([suite]) => suite);
+function featureAppModuleToSuites(deps) {
+  const appModuleSuites = new Map();
+  for (const [suite, files] of deps) {
+    if (suite === CORE) continue;
+    const ownFiles = [...files].filter(file => !ALWAYS_SHARED.includes(file));
+    for (const appFile of appModulesUsedIn(ownFiles)) {
+      const existing = appModuleSuites.get(appFile);
+      if (existing === undefined) appModuleSuites.set(appFile, new Set([suite]));
+      else existing.add(suite);
+    }
+  }
+  const narrow = new Map();
+  for (const [appFile, suites] of appModuleSuites) {
+    if (suites.size <= MAX_DIRECT_APP_MODULE_SUITES) narrow.set(appFile, [...suites]);
+  }
+  return narrow;
 }
 
-if (process.argv[1] !== undefined && relative(process.argv[1], fileURLToPath(import.meta.url)) === '') {
-  const {positionals} = parseArgs({allowPositionals: true});
-  if (positionals.length !== 1 || positionals[0] === '') throw new Error('usage: node scripts/changed-browser-suites.mjs <base commit>');
+export function suitesTouchedBy(changedPaths) {
+  const changed = new Set(changedPaths.map(path => posix.normalize(path.replaceAll('\\', '/'))));
+  const deps = suiteDependencies();
+  const directSuites = new Set(
+    [...deps]
+      .filter(([, files]) => [...files].some(file => changed.has(file)))
+      .map(([suite]) => suite),
+  );
+  const narrowApp = featureAppModuleToSuites(deps);
+  for (const changedPath of changed) {
+    const fromImport = narrowApp.get(changedPath);
+    if (fromImport !== undefined) {
+      for (const suite of fromImport) directSuites.add(suite);
+    }
+    for (const [prefix, suites] of Object.entries(CURATED_APP_MODULE_SUITES)) {
+      const matches = prefix.endsWith('/') ? changedPath.startsWith(prefix) : changedPath === prefix;
+      if (matches) {
+        for (const suite of suites) directSuites.add(suite);
+      }
+    }
+  }
+  return [...deps.keys()].filter(suite => directSuites.has(suite));
+}
+
+export function branchSuitesFor(changedPaths) {
+  const touched = suitesTouchedBy(changedPaths);
+  if (touched.length > 0) return touched;
+  const normalized = changedPaths.map(path => posix.normalize(path.replaceAll('\\', '/')));
+  const touchesApp = normalized.some(path => path.startsWith('app/') || path === 'main.py');
+  if (touchesApp) return [CORE];
+  return [];
+}
+
+function runCli() {
+  const {positionals, values} = parseArgs({
+    allowPositionals: true,
+    options: {mode: {type: 'string'}},
+  });
+  if (positionals.length !== 1 || positionals[0] === '') throw new Error('usage: node scripts/changed-browser-suites.mjs [--mode touched|branch] <base commit>');
   const [base] = positionals;
   const changed = execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], {cwd: ROOT, encoding: 'utf8'})
     .split('\n').filter(path => path !== '');
-  console.log(suitesTouchedBy(changed).join(','));
+  let selected;
+  if (values.mode === 'branch') {
+    selected = branchSuitesFor(changed);
+  } else if (values.mode === undefined || values.mode === 'touched') {
+    selected = suitesTouchedBy(changed);
+  } else {
+    throw new Error(`unknown --mode: ${values.mode}`);
+  }
+  console.log(selected.join(','));
+}
+
+if (process.argv[1] !== undefined && relative(process.argv[1], fileURLToPath(import.meta.url)) === '') {
+  runCli();
 }

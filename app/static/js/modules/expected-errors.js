@@ -1,5 +1,6 @@
 import { ApplicationState } from './application-state.js';
 import { isNetworkTransportError } from './api-failure-classification-service.js';
+import { HTTP_STATUS } from './http-status.js';
 
 export class UserInputRejected extends Error {}
 
@@ -21,6 +22,19 @@ export class HttpRequestError extends Error {
         super(message);
         this.name = 'HttpRequestError';
     }
+}
+
+// Marks an HTTP 401 error with the sign-in generation active when the request started, so
+// a refusal that settles after a concurrent re-sign-in finishes is not shown as fatal.
+export function withAuthRefusalContext(error, status, startedSignInGeneration) {
+    if (!(error instanceof HttpRequestError)) {
+        throw new Error('withAuthRefusalContext requires an HttpRequestError');
+    }
+    if (status === HTTP_STATUS.UNAUTHORIZED && Number.isInteger(startedSignInGeneration)) {
+        error.httpStatus = status;
+        error.startedSignInGeneration = startedSignInGeneration;
+    }
+    return error;
 }
 
 // The server rejected what the user entered (e.g. a search that does not

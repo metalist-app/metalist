@@ -1,7 +1,8 @@
 import { findNoteElement, isEditingInWindow } from './editing-surface.js';
 import { localDateText, twoDigits, utcOffsetText } from './local-date-text.js';
 import { HTTP_STATUS } from './http-status.js';
-import { ChangeAlreadyApplied, NoteChangedElsewhereError, FileEditSessionExpiredError, FileRevisionConflictError, HttpRequestError, NoteLockedElsewhereError, ServerInputRejectedError, rethrowUnexpectedError } from './expected-errors.js';
+import { ChangeAlreadyApplied, NoteChangedElsewhereError, FileEditSessionExpiredError, FileRevisionConflictError, HttpRequestError, NoteLockedElsewhereError, ServerInputRejectedError, rethrowUnexpectedError, withAuthRefusalContext } from './expected-errors.js';
+import { signInGeneration } from './excalidraw/excalidraw-editor-state.js';
 import { isNetworkTransportError } from './api-failure-classification-service.js';
 import { CONFIG } from './config.js';
 import { DOMUtils } from './dom-utils.js';
@@ -282,6 +283,7 @@ export const NotesAPI = {
                 headers: headers,
                 keepalive: outlivesPage && fitsKeepalive(requestBody),
             };
+            const startedGeneration = signInGeneration();
             const response = isChange ? await fetchChange(url, init) : await fetch(url, init);
 
             if (response.status === HTTP_STATUS.BAD_REQUEST && response.headers.get('content-type')?.includes('application/json')) {
@@ -318,7 +320,7 @@ export const NotesAPI = {
             if (!response.ok) {
                 // Use centralized error handling
                 ErrorHandler.handleApiError(null, response);
-                throw new HttpRequestError(await describeApiFailure(response));
+                throw withAuthRefusalContext(new HttpRequestError(await describeApiFailure(response)), response.status, startedGeneration);
             }
 
             const data = await response.json();
@@ -2300,6 +2302,7 @@ async function remindersJsonRequest(url, options) {
     if (!options || typeof options !== 'object') {
         throw new Error('remindersJsonRequest requires options');
     }
+    const startedGeneration = signInGeneration();
     const response = await fetch(url, {
         ...options,
         headers: {
@@ -2309,7 +2312,11 @@ async function remindersJsonRequest(url, options) {
     });
     if (!response.ok) {
         ErrorHandler.handleApiError(null, response);
-        throw new HttpRequestError(`Reminder request failed: ${response.status} ${response.statusText}`);
+        throw withAuthRefusalContext(
+            new HttpRequestError(`Reminder request failed: ${response.status} ${response.statusText}`),
+            response.status,
+            startedGeneration,
+        );
     }
     return await response.json();
 }
