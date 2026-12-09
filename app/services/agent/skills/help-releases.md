@@ -5,6 +5,11 @@ What changed in each MetaList version, newest first, from its changelog
 Compare with installed_version from the help lookup to tell the user whether
 they already have a release. Version info offers updates (see the data topic).
 
+## 0.36.1
+
+- Fixed: on a phone, a sideways swipe at the edge of something that scrolls sideways (a wide table) could leave MetaList for the page before it, in Chrome on Android.
+- Fixed: deleting notes in another tab while this tab's list was loading more notes above could stop it with an error ("Infinite scroll blocked").
+
 ## 0.36.0
 
 - **One MetaList to another through the HTML export.** An HTML export now carries its notes, tags, tag rules and files inside the page. Drop it on MetaList, or choose it under Import… › Exported file, and the notes come back with their nesting, tags and files, folded as they were. Tags can come in as they are or with a prefix or suffix you choose. Importing the same export again leaves unchanged notes alone, and can replace the ones that changed, keeping any you edited here unless you tick them.
@@ -210,14 +215,5 @@ they already have a release. Version info offers updates (see the data topic).
 ## 0.24.2
 
 - ⇧⌘V pastes a copied note as a child again. Since 0.21.0, in Chrome, it put the copied note's text into the selected note instead.
-
-## 0.24.1
-
-- **Security updates.** pypdf 6.21.2 fixes three ways a crafted PDF could keep MetaList busy for a long time; MetaList reads PDFs only when the AI opens one on the web (web access is off unless you turn it on). Mako 1.4.2 fixes a Windows template-path issue MetaList does not reach. Tooling used only to build and test MetaList is updated too (filelock, setuptools, zod).
-- **Notes with files** (right-click menu, search box menu and command palette): show only the notes with an attached file, or with images, PDFs or Markdown files, each under the notes above it. Images also finds pictures pasted into a note. It works with a search (pick Images, then search, to find those notes with a picture); a chip in the search box names it and its `×` shows every note again. It stays with its tab.
-- Pasting text that carries formatting (an answer copied from Copilot or another AI chat, a web page) is now checked too: Markdown left in it (`##` headings, `**`), CSV, code or LaTeX is offered on the small card, and Apply puts in the plain text with the tag. Headings over paragraphs and plain ``` code blocks are offered as Markdown.
-- A collapsed embed of a note that only holds a link to another note now shows that note's first line in its own formatting, instead of a blank line and plain text. A link on a source's first line no longer breaks the embed.
-- A note that holds only a reference stays an embed even with an invisible character beside the reference (left by ⌘B with nothing selected, or pasted).
-- In a password-protected vault, PDFs and images attached before the last unlock are recognized again, for Notes with files, picture resizing and the image tag.
 
 Older versions are in the releases-2 help topic.
