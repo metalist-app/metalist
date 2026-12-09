@@ -134,11 +134,13 @@ def test_http_routes_read_an_email_and_its_attachments(tmp_path: Path) -> None:
     eml_path = tmp_path / "plan.eml"
     eml_path.write_bytes(PLAN)
     script = f'''
+import sys
 from fastapi.testclient import TestClient
 from app.main import app
 from app.config import API_PREFIX
 from app.services.tokens import token_service
 
+sys.modules["app.main"].start_namespace_runtime_guard = lambda **_kwargs: False
 token = token_service.create_token(client_info="fixture", dek=None)
 headers = {{"Authorization": "Bearer " + token, "X-Metalist-Tab-Id": "tab", "Origin": "http://localhost"}}
 with TestClient(app, base_url="http://localhost", raise_server_exceptions=False) as client:

@@ -383,3 +383,105 @@ test('palette opens and closes repeatedly when focus belongs to a non-HTML eleme
     }
     assert.equal(receiver._isOpen, false);
 });
+
+test('find showCurrent stops calmly when find is closed while refreshing view', async () => {
+    const raw = moduleSource('mode-manager/services/find-in-list-service.js')
+        .replace(/const \{ actionDeselectNote \} = await import\([^)]+\);/g, '')
+        .replace(/const \{ actionRefreshAndMaybeSelect \} = await import\([^)]+\);/g, '')
+        .replace(/^import \{[^}]+\} from '[^']+';\s*/gm, '');
+    let resolveRefresh;
+    const refreshStarted = new Promise(resolve => { resolveRefresh = resolve; });
+    let finishRefresh;
+    const refreshDone = new Promise(resolve => { finishRefresh = resolve; });
+    class InputEl { value = 'harbor'; focus() {} select() {} }
+    const bar = { hidden: true, style: {}, contains: () => false, querySelectorAll: () => [] };
+    const input = new InputEl();
+    const countEl = { textContent: '', hidden: true };
+    const controls = { getBoundingClientRect: () => ({ top: 0, bottom: 40, left: 0, right: 800 }) };
+    const probe = { style: {}, getBoundingClientRect: () => ({ right: 800 }), remove() {} };
+    const notesContainer = { children: [], querySelectorAll: () => [] };
+    const dependencies = {
+        ApplicationState,
+        stateValuesEqual,
+        HTMLInputElement: InputEl,
+        HTMLElement: InputEl,
+        CONFIG: { CLASSES: { NOTE: 'note', NOTE_CONTENT: 'note-content' }, API: { FILES: { VIEW: '/view' } } },
+        NotesAPI: {
+            async findInList() {
+                return {
+                    rootCount: 1,
+                    firstRootIndex: 0,
+                    endRootIndex: 1,
+                    matches: [{ noteId: 'n1', rootId: 'n1', rootIndex: 0, contentCount: 1, previewCount: 0, isUnderFoldedNote: true, fileIds: [] }],
+                };
+            },
+        },
+        ModeContext: {
+            isEditing: false,
+            activeTabId: 'tab-1',
+            isUntaggedView: false,
+            findRevealNoteId: null,
+            setFindRevealNoteId(id) { this.findRevealNoteId = id; },
+            getExecutedSearchQuery: () => '',
+            getVisibleRootRange: () => ({ topRootId: 'n1' }),
+            getLoadedRootIndex: () => 0,
+            getRootWindowStart: () => 0,
+            addListener() {},
+            removeListener() {},
+        },
+        CommandGate: { ...freeGate(), runWhenFree: (_name, fn) => fn() },
+        DIAGRAM_SELECTOR: '.mermaid',
+        phraseRangesIn: () => [],
+        phraseRangesInNoteText: () => [],
+        findPhraseMatches: () => [],
+        DELIBERATE_SCROLL_EVENT: 'scroll',
+        scrollWindowToYFastAnimated() {},
+        clampNumber: v => v,
+        getScrollMaxY: () => 0,
+        getViewportTopInset: () => 0,
+        VIEWPORT_TOP_BUFFER_PX: 10,
+        actionDeselectNote: async () => {},
+        actionRefreshAndMaybeSelect: async () => {
+            resolveRefresh();
+            await refreshDone;
+        },
+        CSS: { escape: s => s, highlights: new Map() },
+        document: {
+            activeElement: null,
+            body: { appendChild() {} },
+            createElement: () => probe,
+            querySelector: selector => {
+                if (selector === '.controls') return controls;
+                return null;
+            },
+            querySelectorAll: () => [],
+            getElementById: id => {
+                if (id === 'find-in-list-bar') return bar;
+                if (id === 'find-in-list-input') return input;
+                if (id === 'find-in-list-count') return countEl;
+                if (id === 'notes-container') return notesContainer;
+                return null;
+            },
+        },
+        window: { scrollY: 0, innerHeight: 800, scrollTo() {}, addEventListener() {}, removeEventListener() {}, cancelAnimationFrame() {}, requestAnimationFrame() { return 1; } },
+        requestAnimationFrame: () => 1,
+        cancelAnimationFrame() {},
+        setTimeout,
+        clearTimeout,
+        MutationObserver: class { observe() {} disconnect() {} },
+        Highlight: class {},
+        Range: { START_TO_START: 0 },
+    };
+    const { openFindBar, moveToMatch, closeFindBar } = new Function(
+        ...Object.keys(dependencies),
+        `${raw}\nreturn { openFindBar, moveToMatch, closeFindBar };`,
+    )(...Object.values(dependencies));
+
+    await openFindBar();
+    const pendingMove = moveToMatch('next');
+    await refreshStarted;
+    // User closes find while showView is refreshing; finishRefresh then resolves showCurrent's await.
+    const closing = closeFindBar();
+    finishRefresh();
+    await Promise.all([pendingMove, closing]);
+});

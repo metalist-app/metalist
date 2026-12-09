@@ -1024,18 +1024,33 @@ export async function moveToMatch(direction) {
 // moves; out of view, the minimum distance: below, to the window's bottom edge; above,
 // to just below the find bar. A match not loaded yet arrives from where it was asked
 // for (placement): below for the next one, above for the previous or a wrap.
+function isCurrentStill(match, occurrence, generation) {
+    if (generation !== moduleState.generation) {
+        return false;
+    }
+    if (match === null) {
+        return moduleState.current === null;
+    }
+    return currentMatch() === match && moduleState.current !== null && moduleState.current.occurrence === occurrence;
+}
+
 async function showCurrent(placement) {
+    const generation = moduleState.generation;
     const match = currentMatch();
+    let occurrence = null;
+    if (match !== null && moduleState.current !== null) {
+        occurrence = moduleState.current.occurrence;
+    }
     // A file's snippet is read before the view changes, so the page changes once: the note find
     // opened folding back and the new snippet showing together (a frame without one between).
     let fileId = null;
     let fileSnippetText = null;
-    if (match !== null) {
-        fileId = fileOfOccurrence(match, moduleState.current.occurrence);
+    if (match !== null && occurrence !== null) {
+        fileId = fileOfOccurrence(match, occurrence);
     }
     if (fileId !== null) {
         fileSnippetText = await fetchFileSnippet(fileId);
-        if (fileSnippetText === null) {
+        if (!isCurrentStill(match, occurrence, generation) || fileSnippetText === null) {
             return;
         }
     }
@@ -1045,7 +1060,7 @@ async function showCurrent(placement) {
         showFileSnippet(match, fileId, fileSnippetText);
     }
     let reveal = null;
-    if (match !== null && !isShownWithoutReveal(match, moduleState.current.occurrence)) {
+    if (match !== null && !isShownWithoutReveal(match, occurrence)) {
         reveal = match.noteId;
     }
     let isLoaded = true;
@@ -1053,6 +1068,9 @@ async function showCurrent(placement) {
         isLoaded = ModeContext.getLoadedRootIndex(match.rootId) !== -1;
     }
     await showView({ reveal, isLoaded, match });
+    if (!isCurrentStill(match, occurrence, generation)) {
+        return;
+    }
     if (match === null) {
         clearFindSnippet();
         paint();
@@ -1065,14 +1083,17 @@ async function showCurrent(placement) {
     } else {
         showFileSnippet(match, fileId, fileSnippetText);
     }
-    let range = pageRangeOf(match, moduleState.current.occurrence);
+    let range = pageRangeOf(match, occurrence);
     if (range === null && reveal === null) {
         // The folded note's first line shows less than the server read in it: open it.
         await showView({ reveal: match.noteId, isLoaded: true, match });
-        range = pageRangeOf(match, moduleState.current.occurrence);
+        if (!isCurrentStill(match, occurrence, generation)) {
+            return;
+        }
+        range = pageRangeOf(match, occurrence);
     }
     if (range === null) {
-        throw new Error(missingOccurrenceReport(match, moduleState.current.occurrence));
+        throw new Error(missingOccurrenceReport(match, occurrence));
     }
     // A loaded match is placed by where it is; one just loaded by where it was asked for,
     // at once: until it is placed the page shows the new notes' first one, and the list
