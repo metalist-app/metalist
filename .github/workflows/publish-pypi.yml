@@ -11,6 +11,14 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      scope:
+        description: "CI tier: fast Linux branch check or full multi-OS release matrix"
+        type: choice
+        options:
+          - branch
+          - full
+        default: branch
 
 concurrency:
   group: publish-pypi-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -75,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        os: ${{ fromJSON((github.ref == 'refs/heads/main' || inputs.scope == 'full') && '["ubuntu-latest","ubuntu-24.04-arm","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
         python-version: ["3.11", "3.14"]
     steps:
       - name: Check out repository
@@ -99,6 +107,13 @@ jobs:
           PYTHONFAULTHANDLER: "1"
         run: python -m pytest -q -rfE --tb=short --junitxml=pytest-report.xml tests/unit
 
+      - name: Run CI-tooling Python tests (Linux x64 only)
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        env:
+          PYTHONUTF8: "1"
+          PYTHONFAULTHANDLER: "1"
+        run: python -m pytest -q -rfE --tb=short tests/ci
+
       # The whole report as a file: the console's can be cut short (on Windows, 2026-11-11).
       - name: Keep the test report of a failed run
         if: ${{ failure() }}
@@ -116,7 +131,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        os: ${{ fromJSON((github.ref == 'refs/heads/main' || inputs.scope == 'full') && '["ubuntu-latest","ubuntu-24.04-arm","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -139,6 +154,10 @@ jobs:
       - name: Run JavaScript unit suite
         run: node --test tests/unit/*.mjs
 
+      - name: Run CI-tooling JavaScript tests (Linux x64 only)
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        run: node --test tests/ci/*.mjs
+
       - name: Run Python and JavaScript startup sanity gates
         run: >-
           python -c "from pathlib import Path;
@@ -151,7 +170,7 @@ jobs:
         run: python scripts/check_types.py check
 
   installed-package:
-    if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
     name: Package and update (${{ matrix.os }}, ${{ matrix.python-version }})
     needs: build
     runs-on: ${{ matrix.os }}
@@ -227,7 +246,7 @@ jobs:
           subprocess.check_call([sys.executable, '-I', str(root / 'scripts/smoke_self_update.py'), str(wheels[0])])"
 
   browser-smoke:
-    if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
     name: Browser smoke (${{ matrix.label }})
     needs: build
     runs-on: ${{ matrix.os }}
@@ -317,7 +336,7 @@ jobs:
 
   browser-soak:
     name: Browser soak (${{ matrix.label }})
-    if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
     needs: build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25

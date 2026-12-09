@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { suiteDependencies, suitesTouchedBy } from '../../scripts/changed-browser-suites.mjs';
+import { blankNonCode, branchSuitesFor, suiteDependencies, suitesTouchedBy } from '../../scripts/changed-browser-suites.mjs';
 import { FOCUSED_SUITES } from '../../scripts/browser-suite-names.mjs';
 
 const EVERY_SUITE = ['core', ...FOCUSED_SUITES];
@@ -29,6 +29,20 @@ test('what every run goes through touches every suite', () => {
   }
 });
 
-test("the app's own code touches no suite: every merge runs each suite once anyway", () => {
+test('generic app entrypoints do not fan out to all suites, while branchSuitesFor falls back to core', () => {
   assert.deepEqual(suitesTouchedBy(['app/static/js/main.js', 'app/main.py']), []);
+  assert.deepEqual(branchSuitesFor(['app/static/js/main.js', 'app/main.py']), ['core']);
+});
+
+test('feature app JS modules map to their covering browser suites', () => {
+  assert.ok(suitesTouchedBy(['app/static/js/modules/mode-manager/services/polling-service.js']).includes('connection-drop'));
+  assert.deepEqual(suitesTouchedBy(['app/static/js/modules/backup-reminder-service.js']), ['backup-reminder']);
+});
+
+test('blankNonCode hides braces in comments, strings, templates, and regexes without shifting offsets', () => {
+  const sample = "if (a) { /* } */ const s = '}'; const t = `x ${b} y {`; const r = /[{}]/; return 1; }";
+  const masked = blankNonCode(sample);
+  assert.equal(masked.length, sample.length);
+  assert.equal([...masked].filter(ch => ch === '{').length, 1);
+  assert.equal([...masked].filter(ch => ch === '}').length, 1);
 });

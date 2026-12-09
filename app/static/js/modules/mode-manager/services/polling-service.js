@@ -185,6 +185,7 @@ async function pingAuthStatus() {
         // heard before signing back in, so that text typed before the restart is not sent to a
         // vault that came back read-only (reconnect-save-service.js).
         noteVaultAccess(status.vault_access);
+        if (Auth.isSigningBackIn) return;
         // A sign-in lost to a server restart: the page signs back in and keeps its unsent text.
         if (Auth.hasLostSignInToRestart(status)) {
             await Auth.signBackInAfterRestart(status);

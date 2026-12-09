@@ -243,6 +243,47 @@ test('overlapping connectivity checks clear user activity once', async () => {
     assert.equal(ModeContext.userActivity, false);
 });
 
+test('connectivity check skips sign-back-in if another path started it mid-ping', async () => {
+    const source = moduleSource('mode-manager/services/polling-service.js');
+    let resolveFetch;
+    const fetch = () => new Promise(resolve => { resolveFetch = resolve; });
+    const Auth = {
+        isSigningBackIn: false,
+        hasLostSignInToRestart: status => status.authenticated === false,
+        noteSignedInServerRun() {},
+        async signBackInAfterRestart() {
+            if (this.isSigningBackIn) throw new Error('The page is already signing back in');
+            this.isSigningBackIn = true;
+        },
+    };
+    const dependencies = {
+        ApplicationState,
+        ModeContext: { userActivity: false, setUserActivity() {} },
+        fetch,
+        CONFIG: { API: { AUTH: { SESSIONS: '/sessions', STATUS: '/status' } } },
+        CommandGate: freeGate(),
+        Logger: { logDebug() {}, logError() {} },
+        ErrorHandler: { handleConnectionRestored() {}, handleApiError() {} },
+        Auth,
+        buildSessionHeaders: () => ({}),
+        noticeStatusRevisions() {},
+        noteVaultAccess() {},
+        ReadOnlyVault: { async followVaultAccess() {} },
+        sessionStorage: { getItem: () => null },
+        window: { setTimeout: () => 1, clearTimeout() {} },
+    };
+    const check = new Function(...Object.keys(dependencies), `${source}\nreturn checkConnectivityAndUpdates;`)(...Object.values(dependencies));
+    const pending = check();
+    // While the connectivity ping awaits fetch/json, a 401 handler starts signing back in.
+    Auth.isSigningBackIn = true;
+    resolveFetch({
+        ok: true,
+        json: async () => ({ authenticated: false, server_run_id: 'run-2', has_password: true }),
+    });
+    await pending;
+    assert.equal(Auth.isSigningBackIn, true);
+});
+
 test('tab-state persistence accepts a server echo of the state it already has', async () => {
     const source = moduleSource('mode-manager/services/tab-state-service.js');
     const serverState = {

@@ -1,70 +1,54 @@
 // Runs the whole browser smoke in parallel: `core` (the full smoke's own steps) and every
-// focused suite once, several at a time. Each run has its own server and temporary namespace
-// (browser-smoke.mjs) on ports this runner picks for it, never two runs the same
-// (free-ports.mjs), so runs cannot disturb one another or the user's own MetaList.
+// focused suite once, several at a time. Each suite has its own server and temporary namespace
+// on ports this runner picks for it (free-ports.mjs). Non-isolated single-page suites inside a
+// worker slot share one warm browser process (browser-suite-worker.mjs) with an isolated
+// BrowserContext per suite; isolated or multi-window suites spawn fresh processes.
 //
 //   node scripts/run-browser-suites.mjs --browser chrome --workers 6
 //   node scripts/run-browser-suites.mjs --browser firefox --workers 2 --shard 3/10
-//
-// --shard i/n runs only the i-th of n slices, so n machines can share the suites (the
-// browser-suites CI workflow). The suites are dealt out in turn, slowest first, so each
-// slice gets its share of the long ones.
-//
-// --suites a,b runs only those (the branch check's repeated runs of the suites a branch
-// touched, scripts/changed-browser-suites.mjs):
 //   node scripts/run-browser-suites.mjs --browser chrome --workers 2 --suites skin,phone
-//
-// Every output line is prefixed with the seconds since its run started, so slow steps show.
-// Exits non-zero when any run failed, after all runs have finished, and prints each failed
-// run's log path and last lines. The logs' folder is removed when every run passed and kept
-// when one failed (run-folders.mjs); earlier runners' folders a day old are removed at start.
-// Stopped by a signal, it stops its runs first (each stops its own MetaList server), so
-// none is left running.
 import {spawn} from 'node:child_process';
-import {writeFile} from 'node:fs/promises';
 import {createWriteStream} from 'node:fs';
+import {writeFile} from 'node:fs/promises';
 import {constants} from 'node:os';
 import {join} from 'node:path';
+import {createInterface} from 'node:readline';
 import {parseArgs} from 'node:util';
+
 import {FOCUSED_SUITES} from './browser-suite-names.mjs';
+import {SUITE_REGISTRY} from './browser-suite-registry.mjs';
 import {HTTP_PORT_VARIABLE, HTTPS_PORT_VARIABLE, pickPortPair} from './free-ports.mjs';
 import {makeRunFolder, removeRunFolder, stopAndWait, sweepStaleRunFolders} from './run-folders.mjs';
 
 const CORE = 'core';
-// The longest runs (from timed runs, 2026-10-18) start first, so no worker is left
-// running one of them alone at the end. Only the order depends on this list: a suite
-// missing from it still runs, after these.
-// Suites that measure how fast MetaList answers (input-target types 50 ms after a
-// click, faster than a person but slower than the ~20 ms in which a note switch takes
-// no keys) run alone after the others: sharing the CPU with other runs makes the app
-// slower than those budgets, and loosening them would let a real slowdown pass.
 const RUN_ALONE = ['input-target'];
 const SLOWEST_FIRST = ['exit-edit-scroll', 'click-caret', 'ai-note-tags', CORE, 'sorted-tabs',
   'delete-warning', 'list-edges', 'editable-embeds'];
-// A run that takes longer than this is stuck: it is stopped and reported as failed.
 const RUN_TIMEOUT_MS = 30 * 60 * 1000;
-// A timed-out run gets SIGTERM, so it stops its MetaList server (stop-children-on-exit.mjs),
-// then SIGKILL this much later if it is still running.
 const STOP_GRACE_MS = 10 * 1000;
 const MS_PER_SECOND = 1000;
-// How many of a failed run's last lines the summary prints.
 const FAILURE_TAIL_LINES = 25;
 const BROWSERS = ['chrome', 'firefox'];
-// Wide enough for the seconds prefix up to 9999.9s, so log lines stay aligned.
 const SECONDS_COLUMN_WIDTH = 6;
 const RUN_FOLDER_PREFIX = 'metalist-browser-suites-';
-// The signals that end the runner (stop-children-on-exit.mjs); it then exits as the signal
-// would have ended it, with 128 plus the signal's number.
 const EXIT_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 const SIGNAL_EXIT_BASE = 128;
+const JSON_INDENT_SPACES = 2;
 
-const {values: options} = parseArgs({options: {browser: {type: 'string'}, workers: {type: 'string'}, shard: {type: 'string'}, suites: {type: 'string'}}});
+const {values: options} = parseArgs({
+  options: {
+    browser: {type: 'string'},
+    workers: {type: 'string'},
+    shard: {type: 'string'},
+    suites: {type: 'string'},
+    report: {type: 'string'},
+  },
+});
 if (!BROWSERS.includes(options.browser)) throw new Error(`--browser must be one of ${BROWSERS.join(', ')}`);
 if (options.workers === undefined || !/^[1-9][0-9]*$/.test(options.workers)) {
   throw new Error('--workers must be a positive whole number (6 suits an 8-core machine)');
 }
 const workerCount = Number(options.workers);
-// Which slice of the suites to run: all of them unless --shard i/n says otherwise.
 let shard = {index: 1, count: 1};
 if (options.shard !== undefined) {
   const match = /^(?<index>[1-9][0-9]*)\/(?<count>[1-9][0-9]*)$/.exec(options.shard);
@@ -77,8 +61,6 @@ await sweepStaleRunFolders(RUN_FOLDER_PREFIX, Date.now());
 const directory = await makeRunFolder(RUN_FOLDER_PREFIX);
 const startedAt = performance.now();
 
-// On a signal, the runs going now (`running`) are stopped and waited for, so each stops its
-// own server, before the runner exits.
 function stopRunsOnExitSignals(running) {
   for (const signal of EXIT_SIGNALS) {
     process.once(signal, async () => {
@@ -92,17 +74,27 @@ function seconds(fromMs) {
   return ((performance.now() - fromMs) / MS_PER_SECOND).toFixed(1);
 }
 
-// Every port handed to a run so far; none is handed out twice (free-ports.mjs).
 const handedOutPorts = new Set();
 
-// Runs one suite to the end, in `running` while it goes; resolves with its outcome, never rejects.
-async function runSuite(suite, running) {
+function isIsolatedSuite(suite) {
+  if (suite === CORE) return true;
+  if (process.env.BROWSER_TEST_CPU_SLOWDOWN !== undefined && process.env.BROWSER_TEST_CPU_SLOWDOWN !== '') return true;
+  const entry = SUITE_REGISTRY[suite];
+  return entry === undefined || entry.isolated === true;
+}
+
+async function runIsolatedSuite(suite, running) {
   const logPath = join(directory, `${suite}.log`);
   const ports = await pickPortPair(handedOutPorts);
   const log = createWriteStream(logPath);
   const runStartedAt = performance.now();
-  const env = {...process.env, BROWSER_TEST_BROWSER: options.browser, BROWSER_TEST_SUITE: suite,
-    [HTTP_PORT_VARIABLE]: String(ports.http), [HTTPS_PORT_VARIABLE]: String(ports.https)};
+  const env = {
+    ...process.env,
+    BROWSER_TEST_BROWSER: options.browser,
+    BROWSER_TEST_SUITE: suite,
+    [HTTP_PORT_VARIABLE]: String(ports.http),
+    [HTTPS_PORT_VARIABLE]: String(ports.https),
+  };
   const child = spawn(process.execPath, ['scripts/browser-smoke.mjs'], {env, stdio: ['ignore', 'pipe', 'pipe']});
   running.add(child);
   child.once('exit', () => running.delete(child));
@@ -127,25 +119,150 @@ async function runSuite(suite, running) {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     }, STOP_GRACE_MS).unref();
   }, RUN_TIMEOUT_MS);
-  // Resolves once the log file is closed too: Windows cannot remove an open file.
   return new Promise(resolve => child.on('close', (code, signal) => {
     clearTimeout(timer);
     if (pending !== '') write('\n');
-    const outcome = {suite, passed: code === 0, code, signal, seconds: seconds(runStartedAt), logPath, tail};
+    const outcome = {
+      suite,
+      browser: options.browser,
+      isolated: true,
+      passed: code === 0,
+      code,
+      signal,
+      seconds: seconds(runStartedAt),
+      logPath,
+      tail,
+    };
     log.once('close', () => resolve(outcome));
     log.end();
   }));
 }
 
-// Runs the suites `workers` at a time, each worker taking the next waiting suite.
+function startWarmWorker(running) {
+  const env = {...process.env, BROWSER_TEST_BROWSER: options.browser};
+  const child = spawn(process.execPath, ['scripts/browser-suite-worker.mjs'], {env, stdio: ['pipe', 'pipe', 'pipe']});
+  running.add(child);
+  child.once('exit', () => running.delete(child));
+  const pending = new Map();
+  const stderrLines = [];
+  child.stderr.on('data', chunk => {
+    for (const line of String(chunk).split('\n')) {
+      if (line === '') continue;
+      stderrLines.push(line);
+      if (stderrLines.length > FAILURE_TAIL_LINES) stderrLines.shift();
+    }
+  });
+  const reader = createInterface({input: child.stdout, crlfDelay: Infinity});
+  reader.on('line', line => {
+    if (line.trim() === '') return;
+    const message = JSON.parse(line);
+    const entry = pending.get(message.id);
+    if (entry !== undefined) {
+      pending.delete(message.id);
+      entry.settle(message);
+    }
+  });
+  child.on('close', (code, signal) => {
+    for (const [id, entry] of pending) {
+      pending.delete(id);
+      entry.settle({
+        id,
+        passed: false,
+        code,
+        signal,
+        seconds: seconds(entry.started),
+        browserConnected: false,
+        tail: [...stderrLines],
+      });
+    }
+  });
+  return {
+    child,
+    isAlive: () => child.exitCode === null && child.signalCode === null && !child.stdin.destroyed,
+    runJob(job) {
+      return new Promise(resolve => {
+        const started = performance.now();
+        const timer = setTimeout(() => {
+          pending.delete(job.id);
+          child.kill('SIGTERM');
+          setTimeout(() => {
+            if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+          }, STOP_GRACE_MS).unref();
+          resolve({
+            id: job.id,
+            suite: job.suite,
+            browser: options.browser,
+            isolated: false,
+            passed: false,
+            code: null,
+            signal: 'SIGTERM',
+            seconds: seconds(started),
+            logPath: job.logPath,
+            tail: [...stderrLines, 'Timed out waiting for warm worker'],
+            browserConnected: false,
+          });
+        }, RUN_TIMEOUT_MS);
+        pending.set(job.id, {
+          started,
+          settle: outcome => {
+            clearTimeout(timer);
+            resolve({
+              suite: job.suite,
+              browser: options.browser,
+              isolated: false,
+              passed: outcome.passed,
+              code: outcome.passed ? 0 : 1,
+              signal: outcome.signal === undefined ? null : outcome.signal,
+              seconds: outcome.seconds,
+              logPath: job.logPath,
+              tail: outcome.tail,
+              browserConnected: outcome.browserConnected,
+            });
+          },
+        });
+        child.stdin.write(`${JSON.stringify(job)}\n`);
+      });
+    },
+    async close() {
+      if (!child.stdin.destroyed) child.stdin.end();
+      await stopAndWait(child, STOP_GRACE_MS);
+    },
+  };
+}
+
+// Runs the suites `workers` at a time, reusing one warm browser per worker slot across non-isolated suites.
 async function runAll(suites, workers, running) {
   const waiting = [...suites];
   const finished = [];
+  let nextJobId = 1;
   const worker = async () => {
-    while (waiting.length > 0) {
-      const result = await runSuite(waiting.shift(), running);
-      finished.push(result);
-      console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.suite} in ${result.seconds}s (${finished.length}/${suites.length})`);
+    let warmWorker = null;
+    try {
+      while (waiting.length > 0) {
+        const suite = waiting.shift();
+        let result;
+        if (isIsolatedSuite(suite)) {
+          result = await runIsolatedSuite(suite, running);
+        } else {
+          if (warmWorker === null || !warmWorker.isAlive()) {
+            if (warmWorker !== null) await warmWorker.close();
+            warmWorker = startWarmWorker(running);
+          }
+          const ports = await pickPortPair(handedOutPorts);
+          const logPath = join(directory, `${suite}.log`);
+          const id = nextJobId;
+          nextJobId += 1;
+          result = await warmWorker.runJob({id, suite, http: ports.http, https: ports.https, logPath});
+          if (result.browserConnected === false) {
+            await warmWorker.close();
+            warmWorker = null;
+          }
+        }
+        finished.push(result);
+        console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.suite} in ${result.seconds}s (${finished.length}/${suites.length})`);
+      }
+    } finally {
+      if (warmWorker !== null) await warmWorker.close();
     }
   };
   await Promise.all(Array.from({length: workers}, worker));
@@ -153,7 +270,6 @@ async function runAll(suites, workers, running) {
 }
 
 const knownSuites = [CORE, ...FOCUSED_SUITES];
-// All of them, or the ones --suites names (each must be one of them).
 let allSuites = knownSuites;
 if (options.suites !== undefined) {
   allSuites = options.suites.split(',').filter(suite => suite !== '');
@@ -163,7 +279,6 @@ if (options.suites !== undefined) {
 for (const suite of [...SLOWEST_FIRST, ...RUN_ALONE]) {
   if (!knownSuites.includes(suite)) throw new Error(`SLOWEST_FIRST or RUN_ALONE names an unknown suite: ${suite}`);
 }
-// Dealt out in turn from the slowest, so every slice gets its share of the long runs.
 const inShard = (_suite, position) => position % shard.count === shard.index - 1;
 const ordered = [...SLOWEST_FIRST.filter(suite => allSuites.includes(suite)), ...allSuites.filter(suite => !SLOWEST_FIRST.includes(suite))];
 const shardSuites = ordered.filter(inShard);
@@ -183,6 +298,33 @@ const summary = results
   .map(result => `${result.passed ? 'PASS' : 'FAIL'} ${result.suite} ${result.seconds}s`)
   .join('\n');
 await writeFile(join(directory, 'summary.txt'), `${summary}\n`);
+
+async function writeSuiteReport(reportPath, report) {
+  await writeFile(reportPath, `${JSON.stringify(report, null, JSON_INDENT_SPACES)}\n`);
+}
+
+const report = {
+  browser: options.browser,
+  shard: `${shard.index}/${shard.count}`,
+  durationSeconds: Number(seconds(startedAt)),
+  total: results.length,
+  passed: results.length - failed.length,
+  failed: failed.length,
+  results: results.map(({suite, browser, isolated, passed, seconds: elapsed, logPath}) => ({
+    suite,
+    browser,
+    isolated,
+    passed,
+    seconds: Number(elapsed),
+    logPath: passed ? null : logPath,
+  })),
+};
+if (options.report !== undefined && options.report !== '') {
+  await writeSuiteReport(options.report, report);
+} else if (process.env.BROWSER_SUITE_REPORT_PATH !== undefined && process.env.BROWSER_SUITE_REPORT_PATH !== '') {
+  await writeSuiteReport(process.env.BROWSER_SUITE_REPORT_PATH, report);
+}
+
 console.log(`\nAll runs finished in ${seconds(startedAt)}s; slowest first:\n${summary}`);
 for (const result of failed) {
   console.log(`\nFAILED ${result.suite} (exit code ${result.code}, signal ${result.signal}), log: ${result.logPath}\n${result.tail.join('\n')}`);

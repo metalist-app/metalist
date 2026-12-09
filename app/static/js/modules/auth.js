@@ -1131,6 +1131,7 @@ export const Auth = {
     // instead of locking. A server that can't be reached fails this check as a lost connection,
     // which the status check shows, and handles once the server answers.
     async _lockUnlessServerRestarted(message) {
+        const runWhenAsked = this._signedInServerRunId;
         const response = await fetch(CONFIG.API.AUTH.STATUS, { headers: { 'X-Metalist-Tab-Id': getRequiredTabId() } })
             .finally(() => {
                 this._forcingLogout = false;
@@ -1140,8 +1141,8 @@ export const Auth = {
             return;
         }
         const status = await response.json();
-        // The status check found the restart first and is signing the page back in.
-        if (this._isSigningBackIn) return;
+        // The status check found the restart first and signed or is signing the page back in.
+        if (this._isSigningBackIn || this._signedInServerRunId !== runWhenAsked) return;
         if (!this.hasLostSignInToRestart(status)) {
             this._lockPage(message);
             return;

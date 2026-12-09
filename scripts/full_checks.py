@@ -110,7 +110,7 @@ def _python_environment(version: str) -> Path:
 
 
 def _pytest(python: Path, cwd: Path) -> Command:
-    return Command((str(python), "-m", "pytest", "-q", "tests/unit", "-p", "no:cacheprovider"), cwd)
+    return Command((str(python), "-m", "pytest", "-q", "tests/unit", "tests/ci", "-p", "no:cacheprovider"), cwd)
 
 
 def _supported_python_check(version: str) -> Check:

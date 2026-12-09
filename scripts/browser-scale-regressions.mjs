@@ -217,13 +217,13 @@ async function checkImport(page) {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     await CommandPalette.openImportWizard();
   });
-  await page.waitForSelector(`${WIZARD} .wizard-choice[data-choice-value="markdown"]`, {visible: true});
+  await page.waitForSelector(`${WIZARD} .wizard-choice[data-choice-value="markdown"]`, {visible: true, timeout: PREVIEW_BUDGET_MS});
   await page.click(`${WIZARD} .wizard-choice[data-choice-value="markdown"]`);
   await clickNext(page);
   assert.equal(await screenTitle(page), 'Choose the folder');
   // The operating system's dialog, answered by the server with the generated folder.
   await page.click(`${WIZARD} .wizard-choose-folder`);
-  await page.waitForSelector(`${WIZARD} .wizard-folder-chosen.is-chosen`);
+  await page.waitForSelector(`${WIZARD} .wizard-folder-chosen.is-chosen`, {timeout: PREVIEW_BUDGET_MS});
   const counts = await page.$eval(`${WIZARD} .wizard-folder-counts`, element => element.textContent.trim());
   assert.equal(counts, `${SCALE_IMPORT_FILE_COUNT} Markdown files`);
   for (let next = 0; next < MOST_WIZARD_NEXTS && await screenTitle(page) !== 'Ready to import'; next += 1) {
@@ -267,14 +267,15 @@ async function showChat(page) {
   await page.waitForFunction(selector => {
     const send = document.querySelector(selector);
     return send !== null && !send.disabled && send.textContent.trim() === 'Send';
-  }, {}, CHAT_SEND);
+  }, {timeout: PREVIEW_BUDGET_MS, polling: POLL_MS}, CHAT_SEND);
 }
 
 async function ask(page) {
   await page.click(CHAT_INPUT);
   await page.type(CHAT_INPUT, QUESTION);
   await page.click(CHAT_SEND);
-  await page.waitForFunction(async () => (await import('/static/js/modules/ai-chat/ai-chat-panel-controller.js')).AiChatPanel._isBusy);
+  await page.waitForFunction(async () => (await import('/static/js/modules/ai-chat/ai-chat-panel-controller.js')).AiChatPanel._isBusy,
+    {timeout: PREVIEW_BUDGET_MS, polling: POLL_MS});
 }
 
 async function checkQuestionWithEmptySearch(page) {
