@@ -36,6 +36,11 @@ on:
         type: string
         required: false
         default: ""
+      branch_shards:
+        description: "The branch-suites slices as a JSON list, e.g. [1,2] (check_branch.py fills it)"
+        type: string
+        required: false
+        default: "[1]"
       run_scale:
         description: "Whether to run the scale job in branch mode"
         type: boolean
@@ -146,13 +151,14 @@ jobs:
 
   branch-suites:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.scope != 'full' && inputs.branch_suites != '' }}
-    name: branch suites (${{ matrix.browser }})
+    name: branch suites (${{ matrix.browser }} slice ${{ matrix.slice }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         browser: [chrome, firefox]
+        slice: ${{ fromJSON(inputs.branch_shards) }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -182,9 +188,11 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}/browser-suites
           BRANCH_SUITES: ${{ inputs.branch_suites }}
+          BRANCH_SHARD_COUNT: ${{ strategy.job-total }}
         run: |
           mkdir -p "$TMPDIR"
-          node scripts/run-browser-suites.mjs --browser ${{ matrix.browser }} --workers 2 --suites "$BRANCH_SUITES" --report "$TMPDIR/report.json"
+          shards=$(( BRANCH_SHARD_COUNT / 2 ))
+          node scripts/run-browser-suites.mjs --browser ${{ matrix.browser }} --workers 2 --suites "$BRANCH_SUITES" --shard ${{ matrix.slice }}/$shards --report "$TMPDIR/report.json"
 
       - name: Summarize touched browser suites
         if: always()
@@ -196,7 +204,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: browser-report-branch-${{ matrix.browser }}
+          name: browser-report-branch-${{ matrix.browser }}-${{ matrix.slice }}
           path: ${{ runner.temp }}/browser-suites/report.json
           if-no-files-found: warn
           retention-days: 14
@@ -205,7 +213,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: browser-suites-branch-${{ matrix.browser }}
+          name: browser-suites-branch-${{ matrix.browser }}-${{ matrix.slice }}
           path: ${{ runner.temp }}/browser-suites
           retention-days: 14
 

@@ -35,6 +35,8 @@ WORKFLOWS = (PUBLISH, BROWSER_SUITES)
 # slices (the whole set of suites, ten slices, is the nightly run's size).
 SUITES_PER_REPEAT_SLICE = 12
 MOST_REPEAT_SLICES = 10
+SUITES_PER_BRANCH_SLICE = 24
+MOST_BRANCH_SLICES = 5
 # A job GitHub never started is started again at most this many times (scripts/release.py too).
 MOST_NEVER_STARTED_RERUNS = 3
 MAIN = "main"
@@ -136,6 +138,12 @@ def _repeat_slices(suites: str) -> str:
     return json.dumps(list(range(1, slices + 1)))
 
 
+def _branch_slices(suites: str) -> str:
+    count = len([suite for suite in suites.split(",") if suite != ""])
+    slices = min(MOST_BRANCH_SLICES, max(1, math.ceil(count / SUITES_PER_BRANCH_SLICE)))
+    return json.dumps(list(range(1, slices + 1)))
+
+
 def _wait_until_completed(branch: str, commit: str, since: datetime, deadline: float) -> dict[str, dict[str, object]] | None:
     """Both runs once completed, or None at the deadline."""
     while True:
@@ -207,6 +215,7 @@ def _dispatch_arguments(*, branch: str, full: bool, repeat: bool, base: str, cha
         "gh", "workflow", "run", BROWSER_SUITES, "--ref", branch,
         "-f", f"scope={scope}",
         "-f", f"branch_suites={branch_suites}",
+        "-f", f"branch_shards={_branch_slices(branch_suites)}",
         "-f", f"run_scale={run_scale}",
         "-f", f"repeat_suites={repeat_suites}",
         "-f", f"repeat_shards={_repeat_slices(repeat_suites)}",

@@ -3,7 +3,7 @@
 import {SCALE_SUITE} from './browser-suite-names.mjs';
 
 export const SHARED_AI_CHAT_SUITE = 'shared-ai-chat';
-export const SHARED_AI_CHAT_SCRIPT_PATH = 'tests/fixtures/scripted-ai/shared-chat.json';
+export const SHARED_AI_CHAT_SCRIPT_PATH = 'tests/fixtures/scripted-ai/slow-answer.json';
 
 function simpleSuite(modulePath, exportName, label, isolated) {
   return {
