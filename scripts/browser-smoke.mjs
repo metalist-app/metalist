@@ -254,6 +254,14 @@ try {
   const page = await browser.newPage();
   await slowEveryPage(browser, page, cpuSlowdownFor(process.env, browserName, process.env.BROWSER_TEST_SUITE));
   await installRequestMonitor(page);
+  // Firefox hands a logged error over as a handle ("JSHandle@error"): the page writes errors it
+  // logs as text instead, name, message and stack, so a failure's log says what failed
+  // (2026-12-08: a red error after a restart, in connection-drop, showed only the handle).
+  await page.evaluateOnNewDocument(() => {
+    const pageConsoleError = console.error.bind(console);
+    const asText = value => (value instanceof Error ? `${value.name}: ${value.message}\n${value.stack}` : value);
+    console.error = (...values) => pageConsoleError(...values.map(asText));
+  });
   page.on('console', message => browserDiagnostics.push(`${new Date().toISOString()} ${message.type()} ${message.text()}`));
   page.on('framenavigated', frame => {
     if (frame === page.mainFrame()) browserDiagnostics.push(`${new Date().toISOString()} navigate ${frame.url()}`);
