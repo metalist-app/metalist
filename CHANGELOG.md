@@ -2,6 +2,11 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.36.1
+
+- Fixed: on a phone, a sideways swipe at the edge of something that scrolls sideways (a wide table) could leave MetaList for the page before it, in Chrome on Android.
+- Fixed: deleting notes in another tab while this tab's list was loading more notes above could stop it with an error ("Infinite scroll blocked").
+
 ## Changes in 0.36.0
 
 - **One MetaList to another through the HTML export.** An HTML export now carries its notes, tags, tag rules and files inside the page. Drop it on MetaList, or choose it under Import… › Exported file, and the notes come back with their nesting, tags and files, folded as they were. Tags can come in as they are or with a prefix or suffix you choose. Importing the same export again leaves unchanged notes alone, and can replace the ones that changed, keeping any you edited here unless you tick them.

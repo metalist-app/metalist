@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
+import { holdFor, pollUntil } from './browser-waits.mjs';
 
 // A change of what the view shows is a command, whatever asks for it (agreed with the maintainer
 // 2026-11-22, cases 1 to 5; docs/ui/command-gate.md, "Turns"). The list is sorted by Created.
@@ -14,9 +15,11 @@ import { waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
 const WINDOW = {width: 1200, height: 800};
 // Long enough for a change that does not wait to have asked the server.
 const WOULD_HAVE_ASKED_MS = 400;
+const NOTHING_ASKED = 'a window in which a change that does not wait would have asked the server';
+// How long the record may take to say a tab change sent with no turn taken.
+const SAID_WITHIN_MS = 5000;
 const ROWS_TO_LOOK_THROUGH = 12;
 const LATE_SEARCH = 'zqlateanswer';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -88,7 +91,7 @@ async function theChipsWaitForBackgroundWork(page, asked) {
   await hold(page, 'background');
   // The click this case is about: sent while background work has the turn.
   await whileBusy(page, () => page.click('#root-sort-indicator-clear'));
-  await pause(WOULD_HAVE_ASKED_MS);
+  await holdFor(WOULD_HAVE_ASKED_MS, NOTHING_ASKED);
   assert.deepEqual({asked: asked.length - before, ...await view(page)}, {asked: 0, sort: 'created', untagged: false},
     'the sort chip\'s ×: nothing is asked while background work has the turn');
   await letGo(page);
@@ -100,7 +103,7 @@ async function theChipsWaitForBackgroundWork(page, asked) {
   before = asked.length;
   await hold(page, 'background');
   await whileBusy(page, () => page.click('#untagged-view-indicator-clear'));
-  await pause(WOULD_HAVE_ASKED_MS);
+  await holdFor(WOULD_HAVE_ASKED_MS, NOTHING_ASKED);
   assert.deepEqual({asked: asked.length - before, untagged: (await view(page)).untagged}, {asked: 0, untagged: true},
     'the Untagged chip\'s ×: nothing is asked while background work has the turn');
   await letGo(page);
@@ -113,7 +116,7 @@ async function aPaletteEntryWaitsForBackgroundWork(page, asked) {
   const before = asked.length;
   await hold(page, 'background');
   await page.keyboard.press('Enter');
-  await pause(WOULD_HAVE_ASKED_MS);
+  await holdFor(WOULD_HAVE_ASKED_MS, NOTHING_ASKED);
   assert.deepEqual({asked: asked.length - before, sort: (await view(page)).sort}, {asked: 0, sort: 'normal'},
     'a palette entry: nothing is asked while background work has the turn');
   await letGo(page);
@@ -127,7 +130,7 @@ async function aPaletteEntryWaitsForACommand(page, asked) {
   const before = asked.length;
   await hold(page, 'command');
   await page.keyboard.press('Enter');
-  await pause(WOULD_HAVE_ASKED_MS);
+  await holdFor(WOULD_HAVE_ASKED_MS, NOTHING_ASKED);
   assert.deepEqual({asked: asked.length - before, sort: (await view(page)).sort}, {asked: 0, sort: 'created'},
     'a palette entry: nothing is asked while another command runs');
   await letGo(page);
@@ -164,22 +167,22 @@ async function twoQuickClicksAskOnce(page, asked) {
 // and in a command, and only the first is said.
 async function aChangeOutsideATurnIsSaid(page) {
   await idle(page);
+  await page.evaluate(async () => {
+    const {setTreeShownOnServer} = await import('/static/js/modules/mode-manager/services/tab-state-service.js');
+    const {isVirtualFoldersShown} = await import('/static/js/modules/mode-manager/services/virtual-folders-state.js');
+    window.__metalistRequests.outsideTurnsAskedFor = [];
+    // From a timer, as a control of the page's would send it: a change this script sent itself
+    // would be told by its own frame, and left out.
+    // The timer calls MetaList's function itself, so no frame of this script is on the way.
+    setTimeout(setTreeShownOnServer, 0, isVirtualFoldersShown());
+  });
+  // Asked until the record says it, up to SAID_WITHIN_MS; the assertions below say what was there.
+  await pollUntil(() => page.evaluate(() => window.__metalistRequests.outsideTurnsAskedFor.length), count => count > 0, SAID_WITHIN_MS);
   const said = await page.evaluate(async () => {
     const {setTreeShownOnServer} = await import('/static/js/modules/mode-manager/services/tab-state-service.js');
     const {isVirtualFoldersShown} = await import('/static/js/modules/mode-manager/services/virtual-folders-state.js');
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
     const requests = window.__metalistRequests;
-    requests.outsideTurnsAskedFor = [];
-    // From a timer, as a control of the page's would send it: a change this script sent itself
-    // would be told by its own frame, and left out.
-    // The timer calls MetaList's function itself, so no frame of this script is on the way.
-    setTimeout(setTreeShownOnServer, 0, isVirtualFoldersShown());
-    const SAID_WITHIN_MS = 5000;
-    const LOOK_EVERY_MS = 20;
-    const started = Date.now();
-    while (requests.outsideTurnsAskedFor.length === 0 && Date.now() - started < SAID_WITHIN_MS) {
-      await new Promise(resolve => setTimeout(resolve, LOOK_EVERY_MS));
-    }
     const outside = [...requests.outsideTurnsAskedFor];
     await setTreeShownOnServer(isVirtualFoldersShown());
     const afterOwnCall = [...requests.outsideTurnsAskedFor];
@@ -223,7 +226,7 @@ async function aLateAnswerChangesNothing(page, asked) {
   const versionBefore = await version();
   // Not awaited: it is done only once the search is answered.
   const chosen = setView(page, 'setIsUntaggedView', true);
-  await pause(WOULD_HAVE_ASKED_MS);
+  await holdFor(WOULD_HAVE_ASKED_MS, NOTHING_ASKED);
   assert.equal(asked.length - before, 0, 'a typed search not answered yet: the Untagged view is not asked for');
   await page.evaluate(() => window.__heldSearchAnswer.release());
   await chosen;

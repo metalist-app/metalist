@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 
 // Typing `[[` in a note opens a list of notes to reference (docs/ui/references.md,
@@ -35,9 +36,6 @@ const MASK = '••••••••';
 const HOVER_DELAY_MS = 300;
 // Between a link's line and its card.
 const HOVER_GAP_PX = 6;
-// Long enough for a card to have shown had it been going to.
-const CARD_WAIT_MS = 1000;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -454,13 +452,15 @@ async function suggestionCases(page, ids) {
     await reloadApp(page);
     await editAtEnd(page, ids.holder);
   };
+  // The pointer rests until MetaList has finished: the card's delay (a timer of its own, which
+  // waitForAppFinished waits out) has passed, and the card, if any, has shown.
   const restOn = async (point) => {
     await page.mouse.move(point.x, point.y);
-    await pause(HOVER_DELAY_MS);
+    await waitForAppFinished(page);
   };
   const moveAway = async () => {
     await page.mouse.move(1, 1);
-    await pause(CARD_WAIT_MS);
+    await waitForAppFinished(page);
   };
 
   await attempt('resting on [[UUID]] while editing shows its card below that line, moving nothing', async () => {
@@ -489,16 +489,16 @@ async function suggestionCases(page, ids) {
     await writeLinks();
     const link = await referenceBox(page, ids.holder, 0);
     await page.mouse.move(link.x, link.y);
-    await pause(HOVER_DELAY_MS / 3);
+    await holdFor(HOVER_DELAY_MS / 3, 'the pointer passes over the link, resting less than the card\'s delay');
     await page.mouse.move(1, 1);
-    await pause(CARD_WAIT_MS);
+    // A card that had been going to show would have by the time MetaList has finished.
+    await waitForAppFinished(page);
     assert.equal(await isCardShown(page), false);
     await page.evaluate(async id => {
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
       await NotesAPI.deleteNote(id);
     }, ids.gone);
     await restOn(await referenceBox(page, ids.holder, 2));
-    await pause(CARD_WAIT_MS);
     assert.equal(await isCardShown(page), false);
     await moveAway();
   });
@@ -524,7 +524,6 @@ async function suggestionCases(page, ids) {
     await typeAndSettle(page, ' [[garden');
     await shownPreview(page, ids.garden);
     await restOn(await referenceBox(page, ids.holder, 0));
-    await pause(CARD_WAIT_MS);
     const card = await shownPreview(page, ids.garden);
     assertAt(card, {left: card.listLeft, top: underOrOverList(card)});
     await page.keyboard.press('Escape');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { pollUntil } from './browser-waits.mjs';
 
 // The snippet under a PDF's card when a quoted phrase of the search is in the PDF's text
 // (docs/ui/references.md, "File text snippets"; the cases agreed 2026-11-01, interaction
@@ -20,9 +21,9 @@ const FRAMES_TO_SETTLE = 3;
 const FIXTURE_TAG = 'filetextsnippetfixture';
 const PHRASE = 'rent is due';
 const HIGHLIGHT_NAME = 'metalist-search';
-// A PDF's text is read in the background after it arrives: the search is run again until it is.
-const EXTRACTION_ATTEMPTS = 40;
-const EXTRACTION_RETRY_MS = 250;
+// A PDF's text is read in the background after it arrives: the search is run again until it is,
+// within the forty tries of a quarter second (each with two searches) it was once given.
+const EXTRACTED_WITHIN_MS = 20000;
 const LEASE_PAGES = [
   'Lease agreement between the landlord and Sam Rivera for the flat on Harbor Road.',
   'Rent is due on the first of each month, paid to the landlord account.',
@@ -127,14 +128,15 @@ function noteState(page, noteId) {
 
 // The search, once the PDFs' text has been read in the background.
 async function searchOnceExtracted(page, ids) {
-  for (let attempt = 0; attempt < EXTRACTION_ATTEMPTS; attempt += 1) {
+  const isExtracted = states => states.every(state => state.snippet !== null);
+  const searched = async () => {
     await search(page, `${FIXTURE_TAG} "${PHRASE}"`);
     const states = [await noteState(page, ids.cardNote), await noteState(page, ids.foldNote)];
-    if (states.every(state => state.snippet !== null)) return;
-    await search(page, '');
-    await new Promise(resolve => setTimeout(resolve, EXTRACTION_RETRY_MS));
-  }
-  assert.fail('the PDFs\' text was never searchable');
+    if (!isExtracted(states)) await search(page, '');
+    return states;
+  };
+  const states = await pollUntil(searched, isExtracted, EXTRACTED_WITHIN_MS);
+  assert.ok(isExtracted(states), 'the PDFs\' text was never searchable');
 }
 
 async function snippetShows(page, ids) {

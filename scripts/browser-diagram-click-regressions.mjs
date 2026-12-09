@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 // A rendered diagram is part of its note (docs/ui/excalidraw.md): a single
 // click on it edits the note, as a click on the note's text does; a
@@ -15,7 +16,6 @@ const DRAG_STEPS = 12;
 const DRAG_STEP_MS = 16;
 // Past the neighbor note's bottom edge, so the drop lands below it.
 const DROP_BELOW_PX = 6;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -123,7 +123,7 @@ async function dragCase(page, ids) {
   await page.mouse.down();
   for (let step = 1; step <= DRAG_STEPS; step += 1) {
     await page.mouse.move(center.x, center.y + (target.y - center.y) * step / DRAG_STEPS);
-    await pause(DRAG_STEP_MS);
+    await holdFor(DRAG_STEP_MS, 'a drag timed as a hand moves: one step a frame');
   }
   await page.mouse.up();
   await idle(page);

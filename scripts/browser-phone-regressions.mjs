@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {holdFor, pollUntil} from './browser-waits.mjs';
 
 // The phone (docs/ui/phone.md; docs/design/phone-same-app.md): under 640 px with touch,
 // the search contexts and the search bar on top (tags as text, view options as pills), rows below
@@ -16,6 +17,7 @@ const OUTSIDE_TAP_ABOVE_BAR_PX = 40;
 const FORBIDDEN = 403;
 // A 1×1 PNG: a photo for the picker.
 const ONE_PIXEL_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+// A slide's time (250 ms) and more: a swipe that switches nothing has shown it by then.
 const SLIDE_SETTLE_MS = 400;
 // A swipe across most of the screen, in a few moves.
 const SWIPE_FROM = 0.15;
@@ -29,6 +31,13 @@ async function settle(page) {
     const step = left => (left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
     step(frames);
   }), FRAMES_TO_SETTLE);
+}
+
+// Nothing is still moving: every transition and animation that runs to an end has reached it
+// (one that never ends, a spinner, is not waited for).
+async function waitForMotionEnded(page) {
+  await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'
+    || animation.effect === null || !Number.isFinite(animation.effect.getComputedTiming().endTime)));
 }
 
 async function waitQuiet(page) {
@@ -150,15 +159,16 @@ async function smallFields(page) {
 
 async function fieldsAndSearchBarCase(page) {
   assert.deepEqual(await smallFields(page), [], 'every field on the phone must be at least 16px');
-  const geometry = await page.evaluate(async () => {
+  await page.evaluate(() => {
     const input = document.getElementById('search-input');
     input.focus();
     input.value = 'phonet';
     input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  await page.waitForSelector('.controls .search-suggestions .search-suggestion');
+  const geometry = await page.evaluate(() => {
+    const input = document.getElementById('search-input');
     const list = document.querySelector('.controls .search-suggestions');
-    for (let tries = 0; tries < 40 && !list.querySelector('.search-suggestion'); tries += 1) {
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
     const first = list.querySelector('.search-suggestion');
     const words = [...first.querySelectorAll('*')].map(element => element.firstChild)
       .find(node => node !== null && node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== '');
@@ -626,7 +636,7 @@ async function movesWithKeyboardCase(page) {
   // The opened note's tag bar settles in over a moment: measured once it holds still.
   const editedHeight = () => page.$eval(`.note[data-note-id="${pair.id}"]`, note => note.getBoundingClientRect().height);
   for (let last = -1, now = await editedHeight(); now !== last; last = now, now = await editedHeight()) {
-    await new Promise(resolve => setTimeout(resolve, STILL_LOOK_MS));
+    await holdFor(STILL_LOOK_MS, 'a stated time in which the height must hold still');
   }
   const before = await tops();
   const scrolled = await page.evaluate(() => window.scrollY);
@@ -732,7 +742,6 @@ async function refusedRoutesCase(page) {
   assert.equal(status, FORBIDDEN, 'a phone creating a reminder is refused');
 }
 
-const LOOK_AGAIN_MS = 50;
 // The sort order chosen in the sheet is the one shown, and its command has ended. When it never
 // comes, the failure says what the page was doing: this wait timed out once in a whole-suite run
 // (2026-11-22, turns just built) and passed in every run alone, so the next time must explain itself.
@@ -748,14 +757,9 @@ async function waitForSortMode(page, sortMode) {
       turnRunning: turns.turnRunning(), sheetShown: sheet !== null && !sheet.hidden,
     };
   });
-  const startedAt = Date.now();
-  for (;;) {
-    const now = await doing();
-    if (now.sortMode === sortMode && !now.isLoading) return;
-    if (Date.now() - startedAt > page.getDefaultTimeout()) {
-      throw new Error(`the sort order never became ${sortMode}: ${JSON.stringify(now)}`);
-    }
-    await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS));
+  const now = await pollUntil(doing, state => state.sortMode === sortMode && !state.isLoading, page.getDefaultTimeout());
+  if (now.sortMode !== sortMode || now.isLoading) {
+    throw new Error(`the sort order never became ${sortMode}: ${JSON.stringify(now)}`);
   }
 }
 
@@ -867,7 +871,7 @@ async function pageReport(page) {
         .map(element => `${element.tagName}#${element.id} ${element.scrollWidth}>${element.clientWidth}`),
     });
   });
-  const silent = new Promise(resolve => { setTimeout(() => resolve('the page did not answer at all'), PAGE_REPORT_MS); });
+  const silent = holdFor(PAGE_REPORT_MS, 'the time the page gets to describe itself').then(() => 'the page did not answer at all');
   return Promise.race([asked, silent]);
 }
 
@@ -894,7 +898,7 @@ async function waitForScreen(page, screen) {
   }
   await waitQuiet(page);
   // The slide's end (250 ms, or at once with Reduce Motion).
-  await new Promise(resolve => setTimeout(resolve, SLIDE_SETTLE_MS));
+  await waitForMotionEnded(page);
 }
 
 function barLabels(page) {
@@ -1025,7 +1029,7 @@ async function zoomedSwipeCase(page) {
   await zoomTo(page, ZOOMED_IN);
   assert.equal((await sidewaysDragRules(page)).browserDrags, 'auto', 'zoomed in, every drag is the browser\'s');
   await sendSwipeToPage(page, width * SWIPE_TO, width * SWIPE_FROM);
-  await new Promise(resolve => setTimeout(resolve, SLIDE_SETTLE_MS));
+  await holdFor(SLIDE_SETTLE_MS, 'a slide\'s time, in which no screen may switch');
   assert.equal(await screenShown(page), 'notes', 'zoomed in, a sideways drag switches nothing');
   await zoomTo(page, NOT_ZOOMED);
   assert.equal((await sidewaysDragRules(page)).browserDrags, 'pan-y pinch-zoom', 'the zoom gone, sideways drags are MetaList\'s again');
@@ -1061,12 +1065,12 @@ async function swipeCase(page) {
     document.body.appendChild(wide);
   });
   await swipe(page, width * SWIPE_TO, width * SWIPE_FROM);
-  await new Promise(resolve => setTimeout(resolve, SLIDE_SETTLE_MS));
+  await holdFor(SLIDE_SETTLE_MS, 'a slide\'s time, in which no screen may switch');
   assert.equal(await screenShown(page), 'notes', 'a swipe in something that scrolls sideways switches nothing');
   // Back to its left edge, and on past it: the swipe has nothing left to scroll.
   await swipe(page, width * SWIPE_FROM, width * SWIPE_TO);
   await swipe(page, width * SWIPE_FROM, width * SWIPE_TO);
-  await new Promise(resolve => setTimeout(resolve, SLIDE_SETTLE_MS));
+  await holdFor(SLIDE_SETTLE_MS, 'a slide\'s time, in which no screen may switch and the page may not be left');
   assert.equal(page.url(), address, 'no swipe leaves MetaList');
   assert.equal(await screenShown(page), 'notes', 'a swipe past the edge of something that scrolls sideways switches nothing');
   await page.evaluate(() => document.getElementById('phone-wide-test').remove());
@@ -1422,23 +1426,25 @@ async function loginScreenCase(page) {
   await waitQuiet(page);
 }
 
+// Lock and Sign Out send their logout within this.
+const LOGOUT_SENT_WITHIN_MS = 5000;
+
 async function signOutCase(page) {
   for (const choice of ['lock', 'sign-out']) {
-    const loggedOut = new Promise(resolve => {
-      const watch = request => {
-        if (request.url().endsWith('/auth/logout') && request.method() === 'POST') {
-          page.off('request', watch);
-          resolve(true);
-        }
-      };
-      page.on('request', watch);
-    });
+    let isLogoutSent = false;
+    const watch = request => {
+      if (request.url().endsWith('/auth/logout') && request.method() === 'POST') {
+        page.off('request', watch);
+        isLogoutSent = true;
+      }
+    };
+    page.on('request', watch);
     await page.tap('#phone-menu-button');
     await page.waitForSelector('#phone-sheet', {visible: true});
     // Logging out reloads the page.
     const reloaded = page.waitForNavigation({waitUntil: 'load'});
     await tapSheetRow(page, `[data-phone-choice="${choice}"]`);
-    const sent = await Promise.race([loggedOut, new Promise(resolve => setTimeout(() => resolve(false), 5000))]);
+    const sent = await pollUntil(() => isLogoutSent, isSent => isSent, LOGOUT_SENT_WITHIN_MS);
     assert.equal(sent, true, `${choice} must log out`);
     await reloaded;
     await page.waitForSelector('[data-app-ready="true"]');

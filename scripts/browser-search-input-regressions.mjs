@@ -7,8 +7,6 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 // It never shows the fatal error overlay, also not when Enter then adds a
 // note while that search is active (notes take their tags from the search).
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
 function bannerText(page) {
   return page.evaluate(() => {
     const message = document.querySelector('#floating-messages .floating-message:last-child .floating-message-text');
@@ -62,7 +60,8 @@ export async function checkSearchInputRejected(page) {
   // runs (above all not "tag", the opposite of what was meant).
   await page.click('#search-input');
   await page.keyboard.type('- tag');
-  await pause(600);
+  // Finished: the typed search's delay has passed, and whatever it would start has run.
+  await idle(page);
   assert.match(await typingWarning(page), /no space \(for example -tag\)/, 'typing "- tag" explains the fix under the search field');
   assert.equal(await executedSearch(page), '', 'typing "- tag" runs no search');
 

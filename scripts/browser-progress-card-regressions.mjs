@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor, pollUntil } from './browser-waits.mjs';
 
 // Progress and lasting problems (docs/ui/modals.md, "Errors and status"; agreed
 // case by case 2026-10-25, step 5c):
@@ -9,8 +10,8 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 //   itself once the connection is back.
 
 const FRAMES_TO_SETTLE = 3;
-const OPEN_DIALOG_MS = 400;
-const POLL_MS = 100;
+// An action's progress card shows while its request is held: it has shown by this.
+const CARD_SHOWN_WITHIN_MS = 5000;
 // The status poll runs every 5 s; a lost or restored connection shows within two polls.
 const CONNECTION_WAIT_MS = 12000;
 // A lasting problem becomes a dialog after this long (floating-messages.js).
@@ -31,14 +32,12 @@ async function idle(page) {
   await settle(page);
 }
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-async function openFromPalette(page, method) {
+async function openFromPalette(page, method, modal) {
   await page.evaluate(async name => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     void CommandPalette[name]();
   }, method);
-  await pause(OPEN_DIALOG_MS);
+  await page.waitForSelector(modal, {visible: true});
   await idle(page);
 }
 
@@ -47,12 +46,8 @@ async function cardTexts(page) {
 }
 
 async function waitForCard(page, text, timeoutMs) {
-  const until = Date.now() + timeoutMs;
-  while (Date.now() < until) {
-    if ((await cardTexts(page)).includes(text)) return true;
-    await pause(POLL_MS);
-  }
-  return false;
+  const texts = await pollUntil(() => cardTexts(page), shown => shown.includes(text), timeoutMs);
+  return texts.includes(text);
 }
 
 async function layout(page, modalSelector) {
@@ -88,14 +83,14 @@ async function closeEverything(page) {
 }
 
 async function progressCase(page, {method, modal, prepare, button, suffix, text}) {
-  await openFromPalette(page, method);
+  await openFromPalette(page, method, modal);
   await prepare(page);
   await holdRequests(page, suffix);
   try {
     const before = await layout(page, modal);
     await page.click(button);
     await settle(page);
-    assert.equal(await waitForCard(page, text, OPEN_DIALOG_MS), true, `"${text}" shows in the corner while it runs`);
+    assert.equal(await waitForCard(page, text, CARD_SHOWN_WITHIN_MS), true, `"${text}" shows in the corner while it runs`);
     assert.deepEqual(await layout(page, modal), before, 'nothing in the dialog moves while it runs');
     await page.evaluate(() => window.progressTest.release());
     await idle(page);
@@ -119,7 +114,7 @@ async function portsCase(page) {
     prepare: async () => {},
     button: '#manage-namespace-ports-save-btn', suffix: '/namespaces/ports', text: 'Saving vault ports…',
   });
-  await openFromPalette(page, 'openManageNamespacePorts');
+  await openFromPalette(page, 'openManageNamespacePorts', '#manage-namespace-ports-modal');
   await page.click('#manage-namespace-ports-save-btn');
   await idle(page);
   assert.equal(await page.$$eval('#manage-namespace-ports-modal .namespace-modal-status', nodes =>
@@ -150,13 +145,12 @@ async function connectionCase(page) {
   try {
     assert.equal(await waitForCard(page, 'Not saved, reconnecting…', CONNECTION_WAIT_MS), true, 'the connection card shows');
     const lostAt = Date.now();
-    await pause(ESCALATE_MS - ESCALATE_MARGIN_MS - (Date.now() - lostAt));
+    await holdFor(ESCALATE_MS - ESCALATE_MARGIN_MS - (Date.now() - lostAt), 'the time before 30 s in which no dialog may open');
     assert.equal(await page.$('#error-dialog'), null, 'no dialog before 30 s');
-    await pause(ESCALATE_MARGIN_MS * 2);
-    const escalated = await page.evaluate(() => {
+    const escalated = await pollUntil(() => page.evaluate(() => {
       const text = document.querySelector('#error-dialog .error-dialog-text');
       return text === null ? null : text.textContent;
-    });
+    }), shown => shown !== null, ESCALATE_MARGIN_MS * 2);
     assert.equal(escalated, ESCALATION_TEXT, 'after 30 s the lost connection becomes a dialog');
     assert.equal((await cardTexts(page)).includes('Not saved, reconnecting…'), true, 'the card stays under it');
     await page.evaluate(() => window.progressTest.restore());

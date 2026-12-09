@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
-import { waitForAppFinished } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
 
 // Where a note's fold arrow (▾/▸) sits (agreed 2026-10-26, docs/ui/references.md and
 // docs/ui/controls.md): on the baseline of the note's first line of text, as a bullet
@@ -27,7 +27,6 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 // one placed before the first letter of the first line, one placed in the arrow.
 // They must agree to the pixel.
 
-const SETTLE_MS = 400;
 // A difference under one pixel is the same pixel row.
 const SAME_PIXEL = 1;
 // The arrow's place when the first line is not text: its top this far below the note's top.
@@ -297,7 +296,7 @@ async function textLineCount(page, id) {
 
 async function setTopLevelSize(page, size) {
   await page.evaluate(size => { document.body.dataset.topLevelNoteSize = size; }, size);
-  await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
+  await idle(page);
 }
 
 async function foldArrowCases(browser, page, ids) {
@@ -379,12 +378,10 @@ async function foldArrowCases(browser, page, ids) {
       const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
       return mode.isEditing && mode.currentNoteId === id;
     }, {}, ids.markdownHeading);
-    await idle(page);
-    await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
+    await waitForPageSettled(page);
     assertLevel(await baselines(page, noteArrow(ids.markdownHeading), noteContent(ids.markdownHeading)), 'editing');
     await page.keyboard.press('Escape');
-    await idle(page);
-    await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
+    await waitForPageSettled(page);
     assertLevel(await noteBaselines(page, ids.markdownHeading), 'after editing');
   });
   await attempt('9 and 10 a first line that is not text: the arrow at the top, as before', async () => {
@@ -429,7 +426,12 @@ async function foldArrowCases(browser, page, ids) {
     const file = await browser.newPage();
     try {
       await file.setContent(htmlText, {waitUntil: 'load'});
-      await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
+      // The export's own script places its arrows once its fonts have arrived and as its
+      // layout changes (a ResizeObserver, run in a frame): wait for the fonts, then two frames.
+      await file.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
       for (const name of ['plain', 'heading']) {
         assertLevel(await baselines(file, `#note-${ids[name]} > .note-collapse-toggle`, `#note-${ids[name]} > .note-content`), `export, ${name}`);
       }
@@ -526,11 +528,11 @@ async function foldArrowCases(browser, page, ids) {
       assert.equal(await textLineCount(page, ids.fitsWide), 2, 'narrow: the line wraps');
       assert.deepEqual(await arrowState(page, ids.fitsWide), {shown: true, folded: false}, 'narrow: an arrow');
       await page.setViewport(window);
-      await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
+      await idle(page);
       assert.equal(await textLineCount(page, ids.fitsWide), 1, 'wide: one line');
       assert.deepEqual(await arrowState(page, ids.fitsWide), {shown: false, folded: false}, 'wide: no arrow');
       await page.setViewport({width: NARROW_WIDTH_PX, height: window.height});
-      await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
+      await idle(page);
       assert.deepEqual(await arrowState(page, ids.fitsWide), {shown: true, folded: false}, 'narrow again: an arrow');
     } finally {
       await page.setViewport(window);

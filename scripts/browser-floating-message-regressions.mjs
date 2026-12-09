@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor, pollUntil } from './browser-waits.mjs';
 
 // Floating messages (docs/ui/modals.md, "Errors and status"; agreed case by
 // case 2026-10-24):
@@ -35,11 +36,9 @@ const CONNECTION_WAIT_MS = 12000;
 // The connection card is still there after longer than ordinary news would stay.
 const CONNECTION_HOLD_MS = NEWS_MS + 2000;
 const NOTE_COUNT = 30;
-const POLL_MS = 100;
 const SCROLL_TO_PX = 400;
 const CONNECTED_TEXT = 'Not saved, reconnecting…';
 const RECONNECTED_TEXT = 'Reconnected';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function settle(page) {
   await page.evaluate(frames => new Promise(resolve => {
@@ -88,12 +87,12 @@ async function hasCard(page, text) {
 
 // Waits up to `timeoutMs` for the card to show; whether it did.
 async function waitForCard(page, text, timeoutMs) {
-  const until = Date.now() + timeoutMs;
-  while (Date.now() < until) {
-    if (await hasCard(page, text)) return true;
-    await pause(POLL_MS);
-  }
-  return false;
+  return pollUntil(() => hasCard(page, text), isShown => isShown, timeoutMs);
+}
+
+// Waits up to `timeoutMs` for the card to leave; whether it is still there.
+async function waitForCardGone(page, text, timeoutMs) {
+  return pollUntil(() => hasCard(page, text), isShown => !isShown, timeoutMs);
 }
 
 async function closeCard(page, text) {
@@ -207,26 +206,24 @@ async function timerCase(page) {
   // The mouse rests away from the corner, so no hover holds the card.
   await page.mouse.move(1, WIDE_WINDOW.height - 1);
   await show(page, 'Timed news', 'info', {duration: NEWS_MS});
-  await pause(NEWS_MS - TIMER_MARGIN_MS);
+  await holdFor(NEWS_MS - TIMER_MARGIN_MS, "just before the card's 4 s run out, in which it must stay");
   assert.equal(await hasCard(page, 'Timed news'), true, 'ordinary news is still there just before 4 s');
-  await pause(TIMER_MARGIN_MS * 2);
-  assert.equal(await hasCard(page, 'Timed news'), false, 'ordinary news has left just after 4 s');
+  assert.equal(await waitForCardGone(page, 'Timed news', TIMER_MARGIN_MS * 2), false, 'ordinary news has left just after 4 s');
 }
 
 async function hoverCase(page) {
   await page.mouse.move(1, WIDE_WINDOW.height - 1);
   await show(page, 'Hovered news', 'info', {duration: NEWS_MS});
-  await pause(HOVER_AFTER_MS);
+  await holdFor(HOVER_AFTER_MS, "part of the card's 4 s runs before the hover, so the hover pauses its timer partway");
   const shown = await card(page, 'Hovered news');
   await page.mouse.move((shown.left + shown.right) / 2, (shown.top + shown.bottom) / 2);
-  await pause(HOVER_HOLD_MS);
+  await holdFor(HOVER_HOLD_MS, 'a hover held past the 4 s the card would have stayed without it');
   assert.equal(await hasCard(page, 'Hovered news'), true, 'hovering keeps the card past its 4 s');
   await page.mouse.move(1, WIDE_WINDOW.height - 1);
   const remaining = NEWS_MS - HOVER_AFTER_MS;
-  await pause(remaining - TIMER_MARGIN_MS);
+  await holdFor(remaining - TIMER_MARGIN_MS, "just before the card's resumed time runs out, in which it must stay");
   assert.equal(await hasCard(page, 'Hovered news'), true, 'after the hover, the timer resumes where it paused');
-  await pause(TIMER_MARGIN_MS * 2);
-  assert.equal(await hasCard(page, 'Hovered news'), false, 'after the hover, the card leaves when its time runs out');
+  assert.equal(await waitForCardGone(page, 'Hovered news', TIMER_MARGIN_MS * 2), false, 'after the hover, the card leaves when its time runs out');
 }
 
 async function editingLocked(page) {
@@ -258,7 +255,7 @@ async function connectionCase(page) {
     const lost = await card(page, CONNECTED_TEXT);
     assert.equal(lost.hasClose, false, 'the connection card has no ×');
     assert.equal(await editingLocked(page), true, 'editing is locked while the connection is lost');
-    await pause(CONNECTION_HOLD_MS);
+    await holdFor(CONNECTION_HOLD_MS, 'longer than ordinary news stays, in which the connection card must stay');
     assert.equal(await hasCard(page, CONNECTED_TEXT), true, 'the connection card stays while the connection is lost');
     assert.equal((await cards(page)).filter(entry => entry.text === CONNECTED_TEXT).length, 1,
       'later failed polls add no second connection card');

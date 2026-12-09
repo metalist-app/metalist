@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 // Sorted tabs: which new root notes may be added, the order staying frozen
 // while a note is edited, and the surrounding notes staying on screen when the
@@ -12,9 +13,14 @@ const ROOT_COUNT = 200;
 const TOLERANCE_PX = 2;
 // Long enough for a change that does not wait to have asked the server.
 const WOULD_HAVE_ASKED_MS = 400;
+// Longer than the infinite scroll's look (800 ms) and the scroll saver's: each has come round.
+const LOOKS_COME_ROUND_MS = 1500;
+// Long enough for a sort order that did not wait for the view request in flight to be saved.
+const WOULD_HAVE_SAVED_MS = 200;
+// The infinite scroll's look (POLL_INTERVAL_MS, infinite-scroll-service.js): a refresh it starts
+// would reorder the list.
+const SCROLL_LOOK_MS = 800;
 const BLOCKED_MESSAGE = 'sort order';
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function createFixture(page) {
   return page.evaluate(async count => {
@@ -105,10 +111,24 @@ function noteTop(page, noteId) {
   return page.evaluate(noteId => document.querySelector(`[data-note-id="${noteId}"]`).getBoundingClientRect().top, noteId);
 }
 
+// After a scroll: the infinite scroll has looked at the new position (the first root on screen is
+// the one it last saw at the top), and the band move it started, if any, has finished.
+async function waitForScrollLook(page) {
+  await page.waitForFunction(async () => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    const first = [...document.querySelectorAll('#notes-container > .note')].find(note => {
+      const rect = note.getBoundingClientRect();
+      return rect.bottom >= 0 && rect.top <= window.innerHeight;
+    });
+    return first !== undefined && mode.getVisibleRootRange().topRootId === first.dataset.noteId;
+  });
+  await waitForAppFinished(page);
+}
+
 // Hover the root at about a third down the screen (Enter outside edit mode acts there).
 async function hoverRoot(page, noteId) {
   await page.evaluate(noteId => document.querySelector(`[data-note-id="${noteId}"]`).scrollIntoView({block: 'center'}), noteId);
-  await pause(250);
+  await waitForScrollLook(page);
   const point = await page.evaluate(noteId => {
     const rect = document.querySelector(`[data-note-id="${noteId}"] .note-content`).getBoundingClientRect();
     return {x: rect.left + 30, y: rect.top + Math.min(10, rect.height / 2)};
@@ -136,10 +156,10 @@ async function assertBlocked(page, label, rootCountBefore) {
 async function scrollThroughBand(page) {
   for (let step = 0; step < 6; step += 1) {
     await page.evaluate(() => window.scrollBy(0, window.innerHeight));
-    await pause(700);
+    await waitForScrollLook(page);
   }
   await page.evaluate(() => window.scrollTo(0, 0));
-  await pause(1500);
+  await waitForScrollLook(page);
   await waitIdle(page);
   assert.equal(await fatalText(page), '', 'scrolling the sorted tab must not hit a fatal error');
 }
@@ -155,7 +175,7 @@ async function newNoteAtTopBlockedCase(page, ids, sortCommand, label) {
   if (state.isEditing) {
     // Not blocked: scroll while editing the new note (how the crash was hit).
     await page.evaluate(() => window.scrollTo(0, 0));
-    await pause(3000);
+    await waitForScrollLook(page);
     assert.equal(await fatalText(page), '', `${label}: a new note sorted outside the loaded band must not hit a fatal error`);
   }
   await scrollThroughBand(page);
@@ -207,34 +227,41 @@ async function sortWhileViewInFlightCase(page, ids) {
   // the order is being saved, the infinite scroll and a link-title refresh skip their round, so
   // no view can be asked for in the old order any more. The page holds the sort-mode POST and
   // the case checks exactly that, then that the list opens in the new order.
-  const whileSaving = await page.evaluate(async () => {
+  await page.evaluate(async () => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
-    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
     const pageFetch = window.fetch;
     let releaseSort = null;
     const sortHeld = new Promise(resolve => { releaseSort = resolve; });
+    let markSortAsked = null;
+    const sortAsked = new Promise(resolve => { markSortAsked = resolve; });
     let isSortAsked = false;
     let isSortSaved = false;
-    let viewsAsked = 0;
+    const held = {viewsAsked: 0, releaseSort, sorting: null, restore: () => { window.fetch = pageFetch; }};
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.url;
       if (url.endsWith('/tab-state/sort-mode') && !isSortAsked) {
         isSortAsked = true;
+        markSortAsked();
         await sortHeld;
         const answer = await pageFetch(input, init);
         isSortSaved = true;
         return answer;
       }
-      if (url.endsWith('/notes/view') && isSortAsked && !isSortSaved) viewsAsked += 1;
+      if (url.endsWith('/notes/view') && isSortAsked && !isSortSaved) held.viewsAsked += 1;
       return pageFetch(input, init);
     };
-    const sorting = CommandPalette.setSortMode('alphabetical');
-    while (!isSortAsked) await new Promise(resolve => setTimeout(resolve, 10));
-    // Longer than the infinite scroll's look and the scroll saver's: each has come round.
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    const seen = {isTurnTaken: CommandGate.isTurnTaken(), viewsAsked};
-    releaseSort();
-    await sorting.finally(() => { window.fetch = pageFetch; });
+    held.sorting = CommandPalette.setSortMode('alphabetical');
+    window.__sortWhileSaving = held;
+    await sortAsked;
+  });
+  await holdFor(LOOKS_COME_ROUND_MS, "a time in which no view may be asked for: the infinite scroll's look and the scroll saver's each come round");
+  const whileSaving = await page.evaluate(async () => {
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    const held = window.__sortWhileSaving;
+    delete window.__sortWhileSaving;
+    const seen = {isTurnTaken: CommandGate.isTurnTaken(), viewsAsked: held.viewsAsked};
+    held.releaseSort();
+    await held.sorting.finally(held.restore);
     return seen;
   });
   assert.deepEqual(whileSaving, {isTurnTaken: true, viewsAsked: 0}, 'no view is asked for while the order is being saved');
@@ -260,36 +287,48 @@ async function sortWhileViewReachesServerLateCase(page, ids) {
     const pageFetch = window.fetch;
     let releaseStray = null;
     const strayHeld = new Promise(resolve => { releaseStray = resolve; });
+    let markStraySeen = null;
+    const strayArrived = new Promise(resolve => { markStraySeen = resolve; });
     let straySeen = false;
-    let sortSaved = false;
+    const held = {isSortSaved: false, releaseStray, sorting: null, strayView: null, restore: () => { window.fetch = pageFetch; }};
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.url;
       if (url.endsWith('/tab-state/sort-mode')) {
         const answer = await pageFetch(input, init);
-        sortSaved = true;
+        held.isSortSaved = true;
         return answer;
       }
       if (url.endsWith('/notes/view') && !straySeen) {
         straySeen = true;
+        markStraySeen();
         await strayHeld;
       }
       return pageFetch(input, init);
     };
-    const until = async isDone => {
-      while (!isDone()) await new Promise(resolve => setTimeout(resolve, 10));
-    };
+    // The page's fetch comes back here if setting up fails; otherwise in the second half.
+    let isSetUp = false;
     try {
-      const strayView = actionRefreshAndMaybeSelect({context: 'stray view request', animateNoteChanges: false});
-      await until(() => straySeen);
-      const sorting = CommandPalette.setSortMode('alphabetical');
-      // The sort order waits for the view request in flight (turns.js, since 2026-11-22): it
-      // is not saved beside it, so that request is never answered in the new order.
-      await new Promise(resolve => setTimeout(resolve, 200));
-      if (sortSaved) throw new Error('the sort order was saved beside a view request in flight');
-      releaseStray();
-      await Promise.all([sorting, strayView]);
+      held.strayView = actionRefreshAndMaybeSelect({context: 'stray view request', animateNoteChanges: false});
+      await strayArrived;
+      held.sorting = CommandPalette.setSortMode('alphabetical');
+      window.__sortBesideStray = held;
+      isSetUp = true;
     } finally {
-      window.fetch = pageFetch;
+      if (!isSetUp) held.restore();
+    }
+  });
+  // The sort order waits for the view request in flight (turns.js, since 2026-11-22): it
+  // is not saved beside it, so that request is never answered in the new order.
+  await holdFor(WOULD_HAVE_SAVED_MS, 'a time in which the sort order must not be saved beside the view request in flight');
+  await page.evaluate(async () => {
+    const held = window.__sortBesideStray;
+    delete window.__sortBesideStray;
+    try {
+      if (held.isSortSaved) throw new Error('the sort order was saved beside a view request in flight');
+      held.releaseStray();
+      await Promise.all([held.sorting, held.strayView]);
+    } finally {
+      held.restore();
     }
   });
   await waitIdle(page);
@@ -306,38 +345,53 @@ async function sortWhileViewReachesServerLateCase(page, ids) {
 async function staleSnapshotAfterSortCase(page, ids) {
   await setSortModeAndWait(page, 'normal');
   assert.equal((await rootOrder(page))[0], ids[ids.length - 1], 'normal order: the newest root is first');
-  await page.evaluate(async (wouldHaveAskedMs) => {
+  await page.evaluate(async () => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
     const {persistTabStateSnapshot} = await import('/static/js/modules/mode-manager/services/tab-state-service.js');
     const pageFetch = window.fetch;
     let releaseSnapshot = null;
     const snapshotHeld = new Promise(resolve => { releaseSnapshot = resolve; });
+    let markSnapshotSeen = null;
+    const snapshotArrived = new Promise(resolve => { markSnapshotSeen = resolve; });
     let snapshotSeen = false;
-    let isSortAsked = false;
+    const held = {isSortAsked: false, releaseSnapshot, staleSave: null, sorting: null, restore: () => { window.fetch = pageFetch; }};
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.url;
       if (url.endsWith('/notes/tab-state/scroll') && init.method === 'POST' && !snapshotSeen) {
         snapshotSeen = true;
+        markSnapshotSeen();
         await snapshotHeld;
       }
-      if (url.endsWith('/tab-state/sort-mode')) isSortAsked = true;
+      if (url.endsWith('/tab-state/sort-mode')) held.isSortAsked = true;
       return pageFetch(input, init);
     };
+    // The page's fetch comes back here if setting up fails; otherwise in the second half.
+    let isSetUp = false;
     try {
       // A scroll the poll saves: it differs from the one sent last, so it is sent.
       mode.updateActiveTabScroll(1);
-      const staleSave = persistTabStateSnapshot();
-      while (!snapshotSeen) await new Promise(resolve => setTimeout(resolve, 10));
-      const sorting = CommandPalette.setSortMode('alphabetical');
-      await new Promise(resolve => setTimeout(resolve, wouldHaveAskedMs));
-      if (isSortAsked) throw new Error('the sort order was asked for beside a scroll save not yet answered');
-      releaseSnapshot();
-      await Promise.all([staleSave, sorting]);
+      held.staleSave = persistTabStateSnapshot();
+      await snapshotArrived;
+      held.sorting = CommandPalette.setSortMode('alphabetical');
+      window.__sortBesideSnapshot = held;
+      isSetUp = true;
     } finally {
-      window.fetch = pageFetch;
+      if (!isSetUp) held.restore();
     }
-  }, WOULD_HAVE_ASKED_MS);
+  });
+  await holdFor(WOULD_HAVE_ASKED_MS, 'a time in which the sort order must not be asked for beside the scroll save not yet answered');
+  await page.evaluate(async () => {
+    const held = window.__sortBesideSnapshot;
+    delete window.__sortBesideSnapshot;
+    try {
+      if (held.isSortAsked) throw new Error('the sort order was asked for beside a scroll save not yet answered');
+      held.releaseSnapshot();
+      await Promise.all([held.staleSave, held.sorting]);
+    } finally {
+      held.restore();
+    }
+  });
   await reload(page);
   const state = await page.evaluate(async () => {
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
@@ -384,7 +438,8 @@ async function frozenWhileEditingCase(page, sortCommand, label) {
     await actionRefreshAndMaybeSelect({startedAt: performance.now(), context: 'sorted-tab-test'});
   }, target);
   await waitIdle(page);
-  await pause(800);
+  await holdFor(SCROLL_LOOK_MS, "an infinite scroll look, in which the order frozen while editing must not change");
+  await waitIdle(page);
   const editingOrder = await rootOrder(page);
   const index = editingOrder.indexOf(target);
   assert.ok(index > 0, `${label}: the edited note is still loaded`);

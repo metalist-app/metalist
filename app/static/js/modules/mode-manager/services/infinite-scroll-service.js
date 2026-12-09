@@ -1,4 +1,5 @@
 import { ApplicationState, stateValuesEqual } from '../../application-state.js';
+import { listChangedDuringRequest } from './infinite-scroll-band-check.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { CommandGate } from './command-gate-service.js';
@@ -220,12 +221,15 @@ async function maybeMoveBand(state, { needsRootsAbove, needsRootsBelow }) {
     // Band shifts add and drop roots at the edges; animating those removals
     // would shrink content above the viewport over several frames.
     const notesBefore = ModeContext.lastUpdateUUID;
+    const totalBefore = currentTotalRoots();
     await actionRefreshAndMaybeSelect({ startedAt, context, animateNoteChanges: false });
     // Notes changed meanwhile (deleted or added here or in another view): the band edges this
     // measured belong to the list before, so the server's answer cannot be checked against them
     // (found 2026-11-15: deleting many notes while scrolled down was a fatal error in Firefox).
     // The next poll measures the new list.
-    if (ModeContext.lastUpdateUUID !== notesBefore) {
+    // So did a change this view never made itself (notes deleted in another tab or by a direct
+    // request): the count of roots tells it (GitHub's repeated runs, Firefox, 2026-12-08).
+    if (listChangedDuringRequest({ uuidBefore: notesBefore, uuidAfter: ModeContext.lastUpdateUUID, totalBefore, totalAfter: currentTotalRoots() })) {
         state.pendingFetch = false;
         return;
     }

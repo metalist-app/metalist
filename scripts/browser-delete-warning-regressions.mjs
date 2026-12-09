@@ -9,8 +9,6 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 // before, and one undo brings the note back. An unreferenced note is deleted
 // or cut at once, as before.
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
 async function idle(page) {
   await waitForAppFinished(page);
 }
@@ -267,7 +265,11 @@ async function searchFor(page, query) {
   await page.evaluate(() => document.getElementById('search-input').select());
   await page.keyboard.press('Backspace');
   if (query.length > 0) await page.keyboard.type(query);
-  await pause(1200);
+  // The typed search has run (after its typing delay), and what it started has finished.
+  await page.waitForFunction(async expected => {
+    const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return ModeContextInstance.getExecutedSearchQuery() === expected;
+  }, {}, query);
   await idle(page);
   await page.keyboard.press('Escape');
   await waitForAppFinished(page);

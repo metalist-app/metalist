@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
 import {answerNextLeaveBoxStay, leaveBoxesAnswered, waitForAppFinished} from './browser-app-idle.mjs';
+import {pollUntil} from './browser-waits.mjs';
 
 // Leaving the page (docs/ui/state-handling.md, "Leaving the page"; agreed 2026-11-27).
 // Hiding it saves the note being edited at once, and nothing on screen changes. Closing or
@@ -265,10 +266,7 @@ async function stayingKeepsEditingAndSaves(page, ids) {
   answerNextLeaveBoxStay(page);
   // The page's own reload: the driver's waits for a navigation that Stay calls off.
   await page.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
-  const deadline = Date.now() + STAY_WAIT_MS;
-  while (leaveBoxesAnswered(page) === boxesBefore && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, STAY_POLL_MS));
-  }
+  await pollUntil(() => leaveBoxesAnswered(page), answered => answered !== boxesBefore, STAY_WAIT_MS);
   assert.equal(leaveBoxesAnswered(page), boxesBefore + 1, 'stay: unsaved typing asks before the page is left');
   await idle(page);
   assert.equal(await page.evaluate(() => window.__leavingStayed), true, 'stay: the page is not reloaded');

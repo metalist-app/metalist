@@ -263,7 +263,8 @@ async function setPrivacyBlacklist(page, tags) {
 
 async function typeInTagBar(page, text) {
   await page.click('.note.editing .note-tag-bar-input');
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+  // The tag bar takes the typing.
+  await page.waitForFunction(() => document.activeElement !== null && document.activeElement.matches('.note.editing .note-tag-bar-input'));
   await page.keyboard.type(text);
   await waitForAppFinished(page);
 }

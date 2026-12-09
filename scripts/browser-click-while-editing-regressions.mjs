@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
 import {waitForAppFinished} from './browser-app-idle.mjs';
+import {holdFor} from './browser-waits.mjs';
 
 // One click on a control of the page while a note is being edited does what the control does,
 // saves what was typed, and drops no command (docs/ui/command-gate.md).
@@ -11,7 +12,8 @@ import {waitForAppFinished} from './browser-app-idle.mjs';
 // arrows left edit mode and did not scroll (found 2026-11-26, GitHub, Firefox, where a save took
 // 220 ms). Each control below is clicked once while a save takes longer than the click.
 
-// Longer than the few milliseconds between a click's press and its release.
+// How long after the click a slow save is answered: longer than the few milliseconds between a
+// click's press and its release.
 const SLOW_SAVE_MS = 300;
 const TAG = 'clickwhileeditingfixture';
 const FOLDER = 'Clickwhileediting/';
@@ -61,20 +63,29 @@ async function search(page, query) {
   await idle(page);
 }
 
+// Slow saves: a save's request waits until answerSlowSaves lets it go.
 async function slowSaves(page, isSlow) {
-  await page.evaluate(({isSlow, slowMs}) => {
+  await page.evaluate(isSlow => {
     if (!isSlow) {
+      if (window.__answerSlowSaves !== undefined) window.__answerSlowSaves();
       window.fetch = window.__fetchBeforeSlowSaves;
       return;
     }
     const pageFetch = window.fetch;
     window.__fetchBeforeSlowSaves = pageFetch;
+    const answered = new Promise(resolve => { window.__answerSlowSaves = resolve; });
     window.fetch = async (resource, options) => {
       const url = String(resource instanceof Request ? resource.url : resource);
-      if (url.endsWith('/save')) await new Promise(resolve => setTimeout(resolve, slowMs));
+      if (url.endsWith('/save')) await answered;
       return pageFetch(resource, options);
     };
-  }, {isSlow, slowMs: SLOW_SAVE_MS});
+  }, isSlow);
+}
+
+// The slow server answers the saves held since slowSaves, SLOW_SAVE_MS after the click.
+async function answerSlowSaves(page) {
+  await holdFor(SLOW_SAVE_MS, 'a slow server: the save is answered this long after the click, which lands while it runs');
+  await page.evaluate(() => window.__answerSlowSaves());
 }
 
 function droppedCommands(page) {
@@ -128,6 +139,7 @@ async function clickOnce(page, ids, {name, prepare, selector, after, typed}) {
   const droppedBefore = (await droppedCommands(page)).length;
   await slowSaves(page, true);
   await page.click(selector);
+  await answerSlowSaves(page);
   await idle(page);
   await slowSaves(page, false);
   const dropped = (await droppedCommands(page)).slice(droppedBefore);

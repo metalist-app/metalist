@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor, pollUntil } from './browser-waits.mjs';
 
 // The vault's one AI conversation, live in every view (multi-view editing step 5;
 // docs/design/multi-view-editing.md, "Step 5's cases"). Two browser tabs on one vault:
@@ -23,8 +24,6 @@ const ANSWERED_WITHIN_MS = 20000;
 
 // How often a wait on the background tab checks.
 const BACKGROUND_POLL_MS = 200;
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -105,22 +104,14 @@ function textSent(page) {
 // Asked from here, not in the page: the other tab is in the background, where the browser
 // pauses a wait that runs with the page's frames.
 async function untilTextSentIs(page, isShown) {
-  const deadline = Date.now() + ANSWERED_WITHIN_MS;
-  while ((await textSent(page)).isShown !== isShown) {
-    assert.ok(Date.now() < deadline, `text sent: the line should be ${isShown ? 'shown' : 'hidden'}`);
-    await pause(BACKGROUND_POLL_MS);
-  }
+  const line = await pollUntil(() => textSent(page), read => read.isShown === isShown, ANSWERED_WITHIN_MS);
+  assert.equal(line.isShown, isShown, `text sent: the line should be ${isShown ? 'shown' : 'hidden'}`);
 }
 
 // The line shows with the question's count and gains the answer's when it arrives (the other tab
 // may draw the first before the second: GitHub, Chrome, 2026-12-08), so wait for both.
 async function untilTextSentMatches(page, written, name) {
-  const deadline = Date.now() + ANSWERED_WITHIN_MS;
-  let line = await textSent(page);
-  while (!(line.isShown && written.test(line.text)) && Date.now() < deadline) {
-    await pause(BACKGROUND_POLL_MS);
-    line = await textSent(page);
-  }
+  const line = await pollUntil(() => textSent(page), read => read.isShown && written.test(read.text), ANSWERED_WITHIN_MS);
   assert.match(line.text, written, `text sent: ${name} says how much was sent and received`);
   return line;
 }
@@ -210,7 +201,7 @@ export async function checkSharedAiChat(here, browser) {
     await questionBoxCase(here, there);
     await waitingAndStopCase(here, there);
     await clearCase(here, there);
-    await pause(LATE_ERROR_MS);
+    await holdFor(LATE_ERROR_MS, 'a stated time in which no late error may arrive from the other tab');
     assert.deepEqual(errors, [], 'the other tab should raise no errors');
   } finally {
     await there.close();

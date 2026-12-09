@@ -88,8 +88,9 @@ async function startTyping(page, noteId) {
   await page.click('.note.editing .note-tag-bar-input');
   await page.waitForFunction(() => document.activeElement.classList.contains('note-tag-bar-input'));
   // A click in the tag bar tidies it on a zero-delay timer; typing before that
-  // timer runs (only a script types that fast) would get a space appended.
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+  // timer runs (only a script types that fast) would get a space appended. MetaList
+  // counts as finished once its timer has run.
+  await waitForAppFinished(page);
   assert.equal(await page.$eval('.note.editing .note-tag-bar-input', input => input.value), '', 'tag bar starts empty');
   await page.keyboard.type(TYPED);
   await page.waitForFunction(tag => document.querySelector(
@@ -322,7 +323,8 @@ async function enteredTagBarTagCase(page, noteId) {
   await idle(page);
   await page.click('.note.editing .note-tag-bar-input');
   await page.waitForFunction(() => document.activeElement.classList.contains('note-tag-bar-input'));
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+  // The tag bar's tidying after the click (a zero-delay timer) has run.
+  await waitForAppFinished(page);
   // Earlier cases leave "zorb" saved in this bar; the right-click must land on the tag typed now.
   await page.$eval('.note.editing .note-tag-bar-input', input => input.select());
   await page.keyboard.press('Backspace');

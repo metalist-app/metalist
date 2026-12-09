@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {runThenCleanUp} from './suite-outcome.mjs';
 import { showDragGhostAndDropLine } from './browser-drag-cues.mjs';
 import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 
 // Leaving edit mode keeps your place: the text you were working on (the caret,
@@ -20,7 +21,8 @@ function paragraphs(label, count) {
     `<p>${label} paragraph ${index + 1}: ordinary sentence text.</p>`).join('');
 }
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// A drag moves the mouse once a frame, as a hand does.
+const DRAG_STEP_MS = 16;
 
 async function createFixture(page) {
   return page.evaluate(async content => {
@@ -115,7 +117,7 @@ async function scrollParagraphTo(page, prefix, viewportY) {
   const y = await paragraphY(page, prefix);
   assert.notEqual(y, null, `paragraph "${prefix}" not found`);
   await page.evaluate(delta => window.scrollBy(0, delta), y - viewportY);
-  await pause(250);
+  await waitForAppFinished(page);
 }
 
 async function waitForEditing(page, noteId) {
@@ -260,7 +262,7 @@ async function createLateContentFixture(page) {
 
 async function editAndExit(page, noteId, clickSelector) {
   await page.evaluate(selector => document.querySelector(selector).scrollIntoView({block: 'center'}), clickSelector);
-  await pause(250);
+  await waitForAppFinished(page);
   const point = await page.evaluate(selector => {
     const rect = document.querySelector(selector).getBoundingClientRect();
     return {x: rect.left + 30, y: rect.top + Math.min(10, rect.height / 2)};
@@ -685,7 +687,7 @@ async function dragNoteTo(page, source, to) {
   await page.mouse.down();
   for (let step = 1; step <= 12; step += 1) {
     await page.mouse.move(from.x + (toX - from.x) * step / 12, from.y + (to.y - from.y) * step / 12);
-    await pause(16);
+    await holdFor(DRAG_STEP_MS, 'a drag timed as a hand moves: one step a frame');
   }
   const lineTop = await page.evaluate(() => {
     const line = document.querySelector('.note-drop-line');

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { pollUntil } from './browser-waits.mjs';
 import { runThenCleanUp } from './suite-outcome.mjs';
 
 // The Illuminated skin (docs/ui/skins.md), chosen under Theme: it takes over the page and goes
 // without a trace. Run in Chrome and Firefox: Firefox draws ::first-letter differently.
 
-const POINTER_SETTLE_MS = 120;
 // How long the skin's pointer may take to come back once a menu or editing has ended.
 const POINTER_BACK_WITHIN_MS = 5000;
 const LONG_TAIL = '<div>Another line</div><div>Another line</div><div>Another line</div>';
@@ -15,7 +15,6 @@ const OLD_ENGLISH = 'Ye birch waits for thee';
 const REAL_WORDS = NOTE_TEXTS[1];
 const SWAPPED_NOTE = 1;
 const FOLDED_NOTE = 2;
-const FOLD_SETTLE_MS = 500;
 const NOTES_PER_ORNAMENT = 4;
 const INITIAL_SIZE_PX = 40;
 const FOLDED_INITIAL_SIZE_PX = INITIAL_SIZE_PX;
@@ -178,12 +177,18 @@ async function oldEnglishCases(page, plainFont) {
   await reloadApp(page);
 }
 
+// Clicks the fold arrow of the note at `index` in the list, and waits until MetaList has finished
+// folding or unfolding it (its animation and what it put off).
+async function toggleFoldAt(page, index) {
+  await page.evaluate(index => document.querySelectorAll('#notes-container > .note')[index].querySelector(':scope > .note-collapse-toggle').click(), index);
+  await waitForAppFinished(page);
+}
+
 // A folded note's one line keeps the letters that hang below it (y, g), in the skin's script.
 async function foldedDescenderCase(page) {
-  const note = await page.evaluate(async ({index, settleMs}) => {
+  await toggleFoldAt(page, FOLDED_NOTE);
+  const note = await page.evaluate(index => {
     const element = document.querySelectorAll('#notes-container > .note')[index];
-    element.querySelector(':scope > .note-collapse-toggle').click();
-    await new Promise(resolve => setTimeout(resolve, settleMs));
     const content = element.querySelector(':scope > .note-content');
     const text = document.createTreeWalker(content, NodeFilter.SHOW_TEXT).nextNode();
     const range = document.createRange();
@@ -194,41 +199,34 @@ async function foldedDescenderCase(page) {
       contentBottom: content.getBoundingClientRect().bottom,
       font: getComputedStyle(text.parentElement).fontFamily.slice(0, 30),
     };
-    element.querySelector(':scope > .note-collapse-toggle').click();
-    await new Promise(resolve => setTimeout(resolve, settleMs));
     return result;
-  }, {index: FOLDED_NOTE, settleMs: FOLD_SETTLE_MS});
+  }, FOLDED_NOTE);
+  await toggleFoldAt(page, FOLDED_NOTE);
   assert.equal(note.isFolded, true);
   assert.ok(note.textBottom <= note.contentBottom, `letters are cut at the fold: text ends ${note.textBottom}, the note at ${note.contentBottom} (${note.font})`);
 }
 
 // An opening note's letter is the same size open and folded.
 async function foldedInitialCase(page) {
-  const offsets = await page.evaluate(async ({settleMs, secondLetter, afterTheLetter}) => {
+  const read = () => page.evaluate(({secondLetter, afterTheLetter}) => {
     const note = document.querySelector('#notes-container > .note');
-    const toggle = () => note.querySelector(':scope > .note-collapse-toggle').click();
-    const settle = () => new Promise(resolve => setTimeout(resolve, settleMs));
-    const read = () => {
-      const content = note.querySelector(':scope > .note-content');
-      const text = document.createTreeWalker(content, NodeFilter.SHOW_TEXT).nextNode();
-      const range = document.createRange();
-      range.setStart(text, secondLetter);
-      range.setEnd(text, afterTheLetter);
-      return {
-        isFolded: note.classList.contains('collapsed'),
-        initial: note.dataset.initial || null,
-        offset: range.getBoundingClientRect().left - content.getBoundingClientRect().left - parseFloat(getComputedStyle(content).paddingLeft),
-        height: content.getBoundingClientRect().height,
-      };
+    const content = note.querySelector(':scope > .note-content');
+    const text = document.createTreeWalker(content, NodeFilter.SHOW_TEXT).nextNode();
+    const range = document.createRange();
+    range.setStart(text, secondLetter);
+    range.setEnd(text, afterTheLetter);
+    return {
+      isFolded: note.classList.contains('collapsed'),
+      initial: note.dataset.initial || null,
+      offset: range.getBoundingClientRect().left - content.getBoundingClientRect().left - parseFloat(getComputedStyle(content).paddingLeft),
+      height: content.getBoundingClientRect().height,
     };
-    const shown = [read()];
-    for (let step = 0; step < 2; step += 1) {
-      toggle();
-      await settle();
-      shown.push(read());
-    }
-    return shown;
-  }, {settleMs: FOLD_SETTLE_MS, secondLetter: SECOND_LETTER, afterTheLetter: AFTER_THE_LETTER});
+  }, {secondLetter: SECOND_LETTER, afterTheLetter: AFTER_THE_LETTER});
+  const offsets = [await read()];
+  for (let step = 0; step < 2; step += 1) {
+    await toggleFoldAt(page, 0);
+    offsets.push(await read());
+  }
   assert.deepEqual(offsets.map(state => state.isFolded), [false, true, false]);
   for (const state of offsets) {
     if (state.isFolded) {
@@ -316,7 +314,7 @@ async function openingShapeCases(page) {
       return {x: left + width / 2, y: top + height / 2};
     }, OPENING_NOTE);
     await page.mouse.click(box.x, box.y);
-    await new Promise(resolve => setTimeout(resolve, FOLD_SETTLE_MS));
+    await waitForAppFinished(page);
     const {offset} = await readOpening(page);
     const expected = (step === 'fold' ? FOLDED_INITIAL_SIZE_PX : INITIAL_SIZE_PX) + INITIAL_GAP_PX;
     if (Math.abs(offset - expected) > PIXEL_ROUNDING) failures.push(`after a real ${step}: the second letter is at ${offset}, not ${expected}`);
@@ -324,10 +322,7 @@ async function openingShapeCases(page) {
   // One line with a child, the note that showed the bug: the letter open and small folded.
   await saveOpening(page, noteId, '<div>Elm tree</div>');
   for (const step of ['open', 'fold', 'unfold']) {
-    if (step !== 'open') {
-      await page.evaluate(index => document.querySelectorAll('#notes-container > .note')[index].querySelector(':scope > .note-collapse-toggle').click(), OPENING_NOTE);
-      await new Promise(resolve => setTimeout(resolve, FOLD_SETTLE_MS));
-    }
+    if (step !== 'open') await toggleFoldAt(page, OPENING_NOTE);
     const {offset} = await readOpening(page);
     const expected = (step === 'fold' ? FOLDED_INITIAL_SIZE_PX : INITIAL_SIZE_PX) + INITIAL_GAP_PX;
     if (Math.abs(offset - expected) > PIXEL_ROUNDING) failures.push(`one line with a child, ${step}: the second letter is at ${offset}, not ${expected}`);
@@ -336,16 +331,13 @@ async function openingShapeCases(page) {
   // as tall as a first line that does not wrap (2026-11-11: the next line's top showed).
   const foldedHeightOf = async html => {
     await saveOpening(page, noteId, html);
-    return page.evaluate(async ({index, settleMs}) => {
+    await toggleFoldAt(page, OPENING_NOTE);
+    const shown = await page.evaluate(index => {
       const note = document.querySelectorAll('#notes-container > .note')[index];
-      const toggle = () => note.querySelector(':scope > .note-collapse-toggle').click();
-      toggle();
-      await new Promise(resolve => setTimeout(resolve, settleMs));
-      const shown = {isFolded: note.classList.contains('collapsed'), height: note.querySelector(':scope > .note-content').getBoundingClientRect().height};
-      toggle();
-      await new Promise(resolve => setTimeout(resolve, settleMs));
-      return shown;
-    }, {index: OPENING_NOTE, settleMs: FOLD_SETTLE_MS});
+      return {isFolded: note.classList.contains('collapsed'), height: note.querySelector(':scope > .note-content').getBoundingClientRect().height};
+    }, OPENING_NOTE);
+    await toggleFoldAt(page, OPENING_NOTE);
+    return shown;
   };
   const shortFirstLine = await foldedHeightOf(longNote('Elm tree'));
   const wrapping = await foldedHeightOf(longNote(`Elm ${'tree '.repeat(WRAPPING_WORDS)}`));
@@ -402,22 +394,25 @@ async function shiftedWindowCase(page) {
 // Fold arrows are pictures dealt like cards: none repeats until all have been dealt, each note keeps
 // its card, and folding swaps the closed picture for the open one.
 async function arrowCardCase(page) {
-  const shown = await page.evaluate(async settleMs => {
+  const before = await page.evaluate(() => {
     const notes = [...document.querySelectorAll('#notes-container > .note')];
     const arrows = notes.filter(note => note.dataset.canCollapse === 'true');
-    const cards = arrows.map(note => note.dataset.arrowCard);
     const note = arrows[0];
     const toggle = note.querySelector(':scope > .note-collapse-toggle');
-    const picture = () => getComputedStyle(toggle, '::before').backgroundImage;
-    const open = picture();
-    toggle.click();
-    await new Promise(resolve => setTimeout(resolve, settleMs));
-    const closed = picture();
-    const cardWhileFolded = note.dataset.arrowCard;
-    toggle.click();
-    await new Promise(resolve => setTimeout(resolve, settleMs));
-    return {cards, open, closed, card: cards[0], cardWhileFolded};
-  }, FOLD_SETTLE_MS);
+    return {
+      cards: arrows.map(arrowNote => arrowNote.dataset.arrowCard),
+      index: notes.indexOf(note),
+      open: getComputedStyle(toggle, '::before').backgroundImage,
+    };
+  });
+  await toggleFoldAt(page, before.index);
+  const whileFolded = await page.evaluate(index => {
+    const note = document.querySelectorAll('#notes-container > .note')[index];
+    const toggle = note.querySelector(':scope > .note-collapse-toggle');
+    return {closed: getComputedStyle(toggle, '::before').backgroundImage, cardWhileFolded: note.dataset.arrowCard};
+  }, before.index);
+  await toggleFoldAt(page, before.index);
+  const shown = {cards: before.cards, open: before.open, closed: whileFolded.closed, card: before.cards[0], cardWhileFolded: whileFolded.cardWhileFolded};
   assert.ok(shown.cards.length >= 2, `there are arrows to compare: ${shown.cards.length}`);
   assert.equal(new Set(shown.cards).size, shown.cards.length, `no card repeats: ${shown.cards}`);
   assert.equal(shown.cardWhileFolded, shown.card);
@@ -436,9 +431,9 @@ async function saveOneLine(page, noteId, html) {
 
 // The text after the letter stands level with the bottom of the painted letter, open and folded.
 async function letterBaselineCase(page) {
-  const gaps = await page.evaluate(async ({settleMs, letterSize, foldedSize, letterInsetShare}) => {
+  const measureAt = size => page.evaluate(({size, letterInsetShare}) => {
     const note = document.querySelector('#notes-container > .note');
-    const measure = size => {
+    const measure = () => {
       const content = note.querySelector(':scope > .note-content');
       const text = document.createTreeWalker(content, NodeFilter.SHOW_TEXT).nextNode();
       const box = (start, end) => {
@@ -455,15 +450,13 @@ async function letterBaselineCase(page) {
       const letter = box(0, 1);
       return Math.abs((letter.top + letter.bottom) / 2 + size / 2 - size * letterInsetShare - baseline);
     };
-    const toggle = note.querySelector(':scope > .note-collapse-toggle');
-    const open = measure(letterSize);
-    toggle.click();
-    await new Promise(resolve => setTimeout(resolve, settleMs));
-    const folded = measure(foldedSize);
-    toggle.click();
-    await new Promise(resolve => setTimeout(resolve, settleMs));
-    return {open, folded};
-  }, {settleMs: FOLD_SETTLE_MS, letterSize: INITIAL_SIZE_PX, foldedSize: FOLDED_INITIAL_SIZE_PX, letterInsetShare: LETTER_INSET_SHARE});
+    return measure();
+  }, {size, letterInsetShare: LETTER_INSET_SHARE});
+  const open = await measureAt(INITIAL_SIZE_PX);
+  await toggleFoldAt(page, 0);
+  const folded = await measureAt(FOLDED_INITIAL_SIZE_PX);
+  await toggleFoldAt(page, 0);
+  const gaps = {open, folded};
   assert.ok(gaps.open <= BASELINE_ALLOWANCE_PX, `open: the letter's bottom is ${gaps.open} px from the text's baseline`);
   assert.ok(gaps.folded <= BASELINE_ALLOWANCE_PX, `folded: the letter's bottom is ${gaps.folded} px from the text's baseline`);
 }
@@ -555,7 +548,7 @@ async function drawnPointerCase(page) {
   });
   const moveTo = async (x, y) => {
     await page.mouse.move(x, y);
-    await new Promise(resolve => setTimeout(resolve, POINTER_SETTLE_MS));
+    await waitForAppFinished(page);
   };
   await moveTo(40, 300);
   const quill = await read();
@@ -593,15 +586,7 @@ async function drawnPointerCase(page) {
   const pageCursor = () => page.evaluate(() => getComputedStyle(document.elementFromPoint(40, 300)).cursor);
   // Back once the menu or the editing has ended: asked until it is, not after a fixed pause,
   // which a slow machine outran (GitHub, Chrome, 2026-12-08: the main menu's close).
-  const shownWithin = async () => {
-    const deadline = Date.now() + POINTER_BACK_WITHIN_MS;
-    let shown = await isShown();
-    while (!shown && Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, POINTER_SETTLE_MS));
-      shown = await isShown();
-    }
-    return shown;
-  };
+  const shownWithin = () => pollUntil(isShown, shown => shown, POINTER_BACK_WITHIN_MS);
   const failures = [];
   const expect = (label, actual, expected) => {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) failures.push(`${label}: ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
@@ -610,7 +595,7 @@ async function drawnPointerCase(page) {
     const {DOMUtils} = await import('/static/js/modules/dom-utils.js');
     DOMUtils.setNoteEditable(document.querySelectorAll('#notes-container > .note')[1], true);
   });
-  await new Promise(resolve => setTimeout(resolve, POINTER_SETTLE_MS));
+  await waitForAppFinished(page);
   expect('the moment a note is edited', await isShown(), false);
   expect('the page while a note is edited', (await pageCursor()).includes('cursor-blank'), false);
   await page.evaluate(async () => {

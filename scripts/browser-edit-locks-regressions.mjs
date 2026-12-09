@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
 import { installRequestMonitor, waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 // One editor per root note (multi-view editing step 4; docs/design/multi-view-editing.md,
 // "Step 4's cases"). Two browser tabs on one vault: "here" (the suite's page, in front) and "there"
@@ -21,8 +22,6 @@ const EXACT_PX = 1;
 const ROOT_COUNT = 12;
 const IN_ANOTHER_TAB = 'in another tab';
 const TYPED_THERE = ' typed in the other tab';
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function paragraphs(label, count) {
   return Array.from({length: count}, (_, index) =>
@@ -238,7 +237,7 @@ async function movedWhileEditedCase(here, there, ids) {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     await NotesAPI.moveNoteToTop(rootId, '');
   }, ids['Root 6']);
-  await pause(WAITS_AT_LEAST_MS);
+  await holdFor(WAITS_AT_LEAST_MS, 'a stated time in which the edited root must not move');
   await idle(here);
   assertAt('moved while edited', 'the edited "Root 6"', await noteTop(here, ids['Root 6']), editedTop);
   await here.keyboard.press('Escape');

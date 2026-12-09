@@ -13,7 +13,6 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 // - A dialog that fails to load shows the error, and closing it closes both.
 
 const FRAMES_TO_SETTLE = 3;
-const OPEN_DIALOG_MS = 400;
 // A port outside 1–65535.
 const LOW_PORT = '0';
 
@@ -29,14 +28,17 @@ async function idle(page) {
   await settle(page);
 }
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
 async function openFromPalette(page, method, argument) {
   await page.evaluate(async ({method, argument}) => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     void CommandPalette[method](...argument);
   }, {method, argument});
-  await pause(OPEN_DIALOG_MS);
+  // A dialog is open (the one asked for, or the error dialog of one that failed to load), or the
+  // page crashed to the red error screen; then MetaList has finished filling it.
+  await page.waitForFunction(async () => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return mode.modalStack.length > 0 || document.getElementById('fatal-error-overlay') !== null;
+  });
   await idle(page);
 }
 

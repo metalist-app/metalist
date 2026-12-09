@@ -32,8 +32,12 @@ export async function checkAiHistoryExport(page) {
     HTMLAnchorElement.prototype.click = function () { filename = this.download; };
     try {
       document.getElementById('ai-chat-export-history').click();
-      for (let attempt = 0; attempt < 100 && !filename; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 10));
+      // Asked each frame until the download starts, up to a second (here, not at the top of the
+      // file: this runs in the page).
+      const DOWNLOAD_STARTS_WITHIN_MS = 1000;
+      const deadline = performance.now() + DOWNLOAD_STARTS_WITHIN_MS;
+      while (!filename && performance.now() < deadline) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
       }
       if (!filename) throw new Error('Export button did not initiate a download');
       return {filename, pairs: JSON.parse(await blob.text())};

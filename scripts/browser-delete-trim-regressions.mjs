@@ -12,7 +12,6 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 // a person does it: right-click the folder, Delete Folder…, Delete Folder and Notes; or
 // search, the command palette's Delete Notes (Current View)…, confirm.
 
-const PALETTE_OPEN_MS = 400;
 // Wide enough for the tree beside the column (scripts/browser-edge-tab-regressions.mjs).
 const WINDOW = {width: 1440, height: 900};
 const MIB = 1024 * 1024;
@@ -26,7 +25,6 @@ const TAG = 'trimtestfiles';
 const KEPT_TAG = 'trimtestkept';
 const DELETE_IN_VIEW = 'Delete Notes (Current View)';
 const CARD = '#trim-reminder-notice';
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -191,7 +189,11 @@ async function checkDeleteInView(page) {
   await page.keyboard.down('Meta');
   await page.keyboard.press('/');
   await page.keyboard.up('Meta');
-  await pause(PALETTE_OPEN_MS);
+  // The palette is open and takes the typing.
+  await page.waitForFunction(() => {
+    const input = document.getElementById('command-palette-input');
+    return input !== null && input.getClientRects().length > 0 && document.activeElement === input;
+  });
   await page.keyboard.type(DELETE_IN_VIEW);
   await waitForAppFinished(page);
   await page.keyboard.press('Enter');

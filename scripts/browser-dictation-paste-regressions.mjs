@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import { waitForAppIdle } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForAppIdle } from './browser-app-idle.mjs';
+import { pollUntil } from './browser-waits.mjs';
 import { COMMAND_KEY } from './browser-command-key.mjs';
 
 // Dictated text (for example from Superwhisper) pasted into the search bar or
 // the tag bar becomes the user's existing tags; one undo brings back exactly
 // what was pasted (docs/ui/dictation-paste.md).
 
-// Long enough for a paste and the save it starts to finish.
-const PASTE_SETTLE_MS = 400;
 const DICTATED = 'Neural network, neural network. Neural-Dash Network.';
 
 // Synthetic paste of plain text into the focused element.
@@ -28,14 +27,11 @@ function valueOf(page, selector) {
 }
 
 const VALUE_WAIT_MS = 5000;
-const VALUE_POLL_MS = 50;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // Waits for read() to give the value, then asserts it: a miss reports the
 // value it actually gives.
 async function waitForEqual(read, expected, label) {
-  const deadline = Date.now() + VALUE_WAIT_MS;
-  while (Date.now() < deadline && await read() !== expected) await pause(VALUE_POLL_MS);
+  await pollUntil(read, value => value === expected, VALUE_WAIT_MS);
   assert.equal(await read(), expected, label);
 }
 
@@ -158,7 +154,7 @@ async function dictationAfterNoteCopyCase(page) {
     await page.keyboard.down(COMMAND_KEY);
     await page.keyboard.press('v', {commands: ['paste']});
     await page.keyboard.up(COMMAND_KEY);
-    await new Promise(resolve => setTimeout(resolve, PASTE_SETTLE_MS));
+    await waitForAppFinished(page);
     await waitForEqual(() => noteText(page, ids.target), `Dictating into this note${words}`, 'D7: the dictated words go into the note being edited');
     await waitForAppIdle(page);
     assert.deepEqual(await shownNoteIds(page), notesBefore, 'D7: no copy of the copied note appears');
@@ -168,10 +164,13 @@ async function dictationAfterNoteCopyCase(page) {
     const tagBar = `[data-note-id="${ids.target}"] .note-tag-bar-input`;
     await page.waitForFunction(selector => document.activeElement === document.querySelector(selector), {}, tagBar);
     await page.evaluate(text => navigator.clipboard.writeText(text), 'At heading.');
+    const tagsBeforePaste = await valueOf(page, tagBar);
     await page.keyboard.down(COMMAND_KEY);
     await page.keyboard.press('v', {commands: ['paste']});
     await page.keyboard.up(COMMAND_KEY);
-    await new Promise(resolve => setTimeout(resolve, PASTE_SETTLE_MS));
+    // The paste has landed once the tag bar changes; then MetaList finishes what it started.
+    await pollUntil(() => valueOf(page, tagBar), value => value !== tagsBeforePaste, VALUE_WAIT_MS);
+    await waitForAppFinished(page);
     await waitForAppIdle(page);
     assert.deepEqual(await shownNoteIds(page), notesBefore, 'D7 tag bar: no copy of the copied note appears');
     await waitForValue(page, tagBar, '@heading', 'D7 tag bar: the dictated words become the tag');

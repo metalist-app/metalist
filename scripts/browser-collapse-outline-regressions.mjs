@@ -7,10 +7,6 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 // exactly the color they had before the press, on every frame of the
 // animation and after it, and the arrow stays visible under the pointer.
 
-// Longer than the collapse animation (140ms) plus its fallback (200ms).
-const SAMPLE_MS = 700;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
 async function idle(page) {
   await waitForAppFinished(page);
 }
@@ -80,7 +76,7 @@ async function pressAndSample(page, point, watchedIds) {
   }, {point, watchedIds});
   await page.mouse.down();
   await page.mouse.up();
-  await pause(SAMPLE_MS);
+  // Sampled until MetaList has finished: the collapse animation and its fallback timer have ended.
   await idle(page);
   return page.evaluate(() => {
     const samples = window.__collapseOutlineSamples;

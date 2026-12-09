@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { pollUntil } from './browser-waits.mjs';
 
 // The AI tagging dialogs on MetaList's own dialogs (agreed case by case 2026-10-25): AI-Proposed
 // Tags opens like every other dialog (a × at the top right, the shared button row), 560 px wide;
@@ -10,9 +11,9 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 const WINDOW = {width: 1280, height: 900};
 const DIALOG_WIDTH_PX = 560;
 const FRAMES_TO_SETTLE = 3;
-const POLL_MS = 100;
 const CARD_WAIT_MS = 3000;
-const OPEN_DIALOG_MS = 400;
+// The command opens its dialog within this.
+const OPENS_WITHIN_MS = 3000;
 
 async function settle(page) {
   await page.evaluate(frames => new Promise(resolve => {
@@ -26,15 +27,14 @@ async function idle(page) {
   await settle(page);
 }
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-// Runs the palette command itself, as choosing it in the palette does.
-async function runCommand(page, endpointId) {
+// Runs the palette command itself, as choosing it in the palette does, and waits for the dialog
+// it opens (`modalSelector`) to show.
+async function runCommand(page, endpointId, modalSelector) {
   await page.evaluate(id => {
     void import('/static/js/modules/command-palette/command-palette-controller.js')
       .then(({CommandPalette}) => CommandPalette._endpoints.find(endpoint => endpoint.id === id).execute());
   }, endpointId);
-  await pause(OPEN_DIALOG_MS);
+  await pollUntil(() => dialogState(page, modalSelector), state => state.shown, OPENS_WITHIN_MS);
   await idle(page);
 }
 
@@ -93,13 +93,10 @@ async function errorText(page) {
 }
 
 async function waitForCard(page, text) {
-  const until = Date.now() + CARD_WAIT_MS;
-  while (Date.now() < until) {
-    const texts = await page.$$eval('.floating-message .floating-message-text', nodes => nodes.map(node => node.textContent));
-    if (texts.includes(text)) return true;
-    await pause(POLL_MS);
-  }
-  return false;
+  const texts = await pollUntil(
+    () => page.$$eval('.floating-message .floating-message-text', nodes => nodes.map(node => node.textContent)),
+    shown => shown.includes(text), CARD_WAIT_MS);
+  return texts.includes(text);
 }
 
 async function modalStackDepth(page) {
@@ -121,12 +118,12 @@ async function closeEverything(page) {
 const PROPOSALS = '#ai-proposed-tags-modal';
 
 async function openProposals(page) {
-  await runCommand(page, 'form.proposals');
+  await runCommand(page, 'form.proposals', PROPOSALS);
   assert.equal((await dialogState(page, PROPOSALS)).shown, true, 'AI-Proposed Tags opens as a MetaList dialog');
 }
 
 async function proposalsLookCase(page) {
-  await runCommand(page, 'form.proposals');
+  await runCommand(page, 'form.proposals', PROPOSALS);
   const state = await dialogState(page, PROPOSALS);
   assert.equal(state.shown, true, 'AI-Proposed Tags opens as a MetaList dialog');
   assert.equal(state.isNativeDialog, false, 'not the browser\'s own dialog');

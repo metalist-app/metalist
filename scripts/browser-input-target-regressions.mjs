@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { holdFor } from './browser-waits.mjs';
 
 // Typing reaches only the note being edited. A note is editable only while it
 // is edited, so typing into another one is a bug the input handler reports
@@ -18,7 +19,6 @@ const CLICK_TO_TYPING_MS = 50;
 // A slow connection: every request takes this long, so the clicked note opens well after
 // the keys are typed (Chrome only; Puppeteer cannot slow Firefox's network).
 const SLOW_CONNECTION = {offline: false, download: 1_000_000, upload: 1_000_000, latency: 150};
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -48,7 +48,7 @@ async function clickAndType(page, noteId) {
     return {x: rect.right - 1, y: rect.top + rect.height / 2};
   }, noteId);
   await page.mouse.click(point.x, point.y);
-  await pause(CLICK_TO_TYPING_MS);
+  await holdFor(CLICK_TO_TYPING_MS, 'typing timed from the click, quicker than a person, before the note has opened');
   await page.keyboard.type(TYPED);
   await idle(page);
 }

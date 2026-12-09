@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { pollUntil } from './browser-waits.mjs';
 
 // Previews while editing (docs/ui/content-formatting.md, "Previews while editing"; agreed
 // 2026-10-29): with the caret inside a formula of the note being edited, a panel 6 px below
@@ -39,10 +40,8 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 
 const WINDOW = {width: 1100, height: 800};
 const FRAMES_TO_SETTLE = 3;
-// Longer than the wait after typing (150 ms) and the answer: no panel by then means none.
-const NO_PANEL_WAIT_MS = 600;
-// Longer than the pause after which a broken formula shows why (1.5 s).
-const BROKEN_PAUSE_WAIT_MS = 2500;
+// A broken formula shows why after a pause of 1.5 s: it has shown by this, even on a slow machine.
+const REASON_SHOWN_WITHIN_MS = 5000;
 const PANEL_WAIT_MS = 2000;
 // Between the caret's line and the panel (paste-format-offer-service.js, CARD_GAP_PX).
 const GAP_PX = 6;
@@ -82,9 +81,14 @@ async function idle(page) {
   await settle(page);
 }
 
-async function pause(milliseconds) {
-  await new Promise(resolve => setTimeout(resolve, milliseconds));
+// The preview once the pause after typing has passed: polled until `isDone(measured)`, then
+// returned for the caller's assertion. The pause's timer (1.5 s) is longer than the timers
+// waitForAppFinished counts, so it is waited for by what it shows.
+async function afterThePause(page, isDone) {
+  return pollUntil(() => measure(page), isDone, REASON_SHOWN_WITHIN_MS);
 }
+
+const showsWhy = measured => measured.panel !== null && measured.panel.hasError && measured.panel.opacity === FULL_OPACITY;
 
 async function seedNotes(page) {
   return page.evaluate(async ({fillerCount, rowCount, tallSteps, png}) => {
@@ -231,8 +235,10 @@ async function waitForPanel(page, label) {
   await settle(page);
 }
 
+// MetaList has finished what the caret's move started (the wait after typing, the request for
+// the preview and its drawing): no panel then means none.
 async function assertNoPanel(page, label) {
-  await pause(NO_PANEL_WAIT_MS);
+  await idle(page);
   assert.equal(await page.$(PANEL), null, `${label}: no preview`);
 }
 
@@ -281,8 +287,7 @@ async function brokenFormulaFades(page) {
   const faded = await measure(page);
   assert.equal(faded.panel.html, good.panel.html, 'broken: the last good drawing stays');
   assert.equal(faded.panel.hasError, false, 'broken: no reason while typing');
-  await pause(BROKEN_PAUSE_WAIT_MS);
-  const paused = await measure(page);
+  const paused = await afterThePause(page, showsWhy);
   assert.deepEqual([paused.panel.text, paused.panel.hasError, paused.panel.opacity], ['Invalid LaTeX', true, FULL_OPACITY],
     'broken after a pause: why');
   await page.keyboard.press('Backspace');
@@ -293,8 +298,7 @@ async function brokenFormulaFades(page) {
 
   await page.keyboard.type(' + \\fra');
   assert.ok(await becomes(page, 'opacity', GHOST_OPACITY), 'a command not finished: the last good drawing fades');
-  await pause(BROKEN_PAUSE_WAIT_MS);
-  const unknown = await measure(page);
+  const unknown = await afterThePause(page, measured => measured.panel !== null && measured.panel.opacity === FULL_OPACITY);
   assert.equal(unknown.panel.opacity, FULL_OPACITY, 'a command not finished, after a pause: full strength');
   assert.ok(unknown.panel.html.includes('<mi>\\fra</mi>') && unknown.panel.hasFraction,
     `a command not finished, after a pause: drawn as the note draws it (${unknown.panel.html})`);
@@ -367,7 +371,7 @@ async function scrollSelectionAndSetting(page) {
   await page.mouse.down();
   await page.mouse.move(drag.to.x - 1, drag.to.y, {steps: 5});
   await page.mouse.up();
-  await pause(NO_PANEL_WAIT_MS);
+  await idle(page);
   const selecting = await page.evaluate(selector => {
     const panel = document.querySelector(selector);
     return {
@@ -457,8 +461,7 @@ async function tableNote(page, ids) {
   await page.keyboard.type(',x');
   assert.ok(await becomes(page, 'opacity', GHOST_OPACITY), 'broken: the last good table fades');
   assert.equal(await panelTable(page), drawn, 'broken: the last good table stays');
-  await pause(BROKEN_PAUSE_WAIT_MS);
-  const paused = await measure(page);
+  const paused = await afterThePause(page, showsWhy);
   assert.deepEqual([paused.panel.text, paused.panel.hasError, paused.panel.opacity],
     [`Invalid CSV: Row ${CARET_ROW + 1} has 5 columns, expected 4`, true, FULL_OPACITY], 'broken after a pause: why');
   await page.keyboard.press('Backspace');
@@ -476,8 +479,9 @@ async function regionInMarkdown(page, ids) {
   await waitForPanel(page, 'caret in the region');
   assert.equal(await panelTable(page), drawn, 'the region\'s table as the note draws it');
   await placeCaret(page, 'mc^2', 3);
-  await pause(NO_PANEL_WAIT_MS);
-  const formula = await page.$eval(PANEL, panel => ({math: panel.querySelector('math') !== null, table: panel.querySelector('table') !== null}));
+  const formula = await pollUntil(
+    () => page.$eval(PANEL, panel => ({math: panel.querySelector('math') !== null, table: panel.querySelector('table') !== null})),
+    shown => shown.math && !shown.table, PANEL_WAIT_MS);
   assert.deepEqual(formula, {math: true, table: false}, 'caret in the formula: the formula');
   await placeCaret(page, 'Groceries', 3);
   await assertNoPanel(page, 'caret before the region');
@@ -518,8 +522,7 @@ async function mermaidCases(page, ids) {
   await page.keyboard.type(' -->');
   assert.ok(await becomes(page, 'opacity', GHOST_OPACITY), 'a dangling arrow: the last good diagram fades');
   assert.equal((await measure(page)).panel.html, good.panel.html, 'a dangling arrow: the last good diagram stays');
-  await pause(BROKEN_PAUSE_WAIT_MS);
-  const paused = await measure(page);
+  const paused = await afterThePause(page, showsWhy);
   assert.deepEqual([paused.panel.text, paused.panel.hasError, paused.panel.opacity], ['Invalid Mermaid diagram', true, FULL_OPACITY],
     'broken after a pause');
   for (let index = 0; index < ' -->'.length; index += 1) await page.keyboard.press('Backspace');
@@ -551,8 +554,7 @@ async function jsonCases(page, ids) {
   await placeCaret(page, '8443', '8443'.length);
   await page.keyboard.type(' "x"');
   assert.ok(await becomes(page, 'opacity', GHOST_OPACITY), 'broken: the last good drawing fades');
-  await pause(BROKEN_PAUSE_WAIT_MS);
-  const paused = await measure(page);
+  const paused = await afterThePause(page, showsWhy);
   assert.deepEqual([paused.panel.text, paused.panel.hasError, paused.panel.opacity],
     ["Invalid JSON: Expecting ',' delimiter: line 1 column 64 (char 63)", true, FULL_OPACITY], 'broken after a pause: why and where');
   for (let index = 0; index < ' "x"'.length; index += 1) await page.keyboard.press('Backspace');
@@ -608,7 +610,7 @@ async function cardAndReference(page, needle) {
 async function referenceCases(page, ids) {
   await enterEditing(page, ids.plan);
   await placeCaret(page, 'Plan:', 2);
-  await pause(NO_PANEL_WAIT_MS);
+  await idle(page);
   assert.ok(await cardBecomes(page, 'hidden', null), 'caret in plain text: no card');
   await placeCaret(page, ids.kyoto, 5);
   assert.ok(await cardBecomes(page, 'showing', 'Kyoto trip plan'), 'caret in a note link: its note\'s card');
@@ -616,7 +618,7 @@ async function referenceCases(page, ids) {
   assert.ok(Math.abs(placed.card.left - placed.reference.left) <= ROUNDING_PX && Math.abs(placed.card.top - (placed.reference.bottom + GAP_PX)) <= ROUNDING_PX,
     `the card ${GAP_PX} px below the line from the reference's left edge (${JSON.stringify(placed)})`);
   await placeCaret(page, ids.kyoto, 20);
-  await pause(NO_PANEL_WAIT_MS);
+  await idle(page);
   assert.ok(await cardBecomes(page, 'showing', 'Kyoto trip plan'), 'moving within the reference keeps the card');
   await placeCaret(page, 'and the photo', 3);
   assert.ok(await cardBecomes(page, 'hidden', null), 'leaving the reference hides the card');
@@ -628,10 +630,10 @@ async function referenceCases(page, ids) {
   assert.ok(await cardBecomes(page, 'hidden', null), 'Escape hides the card');
   assert.notEqual(await page.$('.note.editing'), null, 'Escape leaves editing alone');
   await placeCaret(page, '|lease', 4);
-  await pause(NO_PANEL_WAIT_MS);
+  await idle(page);
   assert.ok(await cardBecomes(page, 'hidden', null), 'after Escape, inside the same reference: still hidden');
   await placeCaret(page, ' end', 2);
-  await pause(NO_PANEL_WAIT_MS);
+  await idle(page);
   await placeCaret(page, ids.kyoto, 5);
   assert.ok(await cardBecomes(page, 'showing', 'Kyoto trip plan'), 'leaving and coming back shows a card again');
   await leaveEditing(page);

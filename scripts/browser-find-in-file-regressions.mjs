@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
+import { pollUntil } from './browser-waits.mjs';
 
 // Find (Cmd+F) inside files (docs/ui/find.md, "Inside files"; the cases agreed 2026-11-01):
 //   1. typing counts a file whose text holds the words as one stop of its note, however often
@@ -21,30 +22,24 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 //      stopped on words that were not there and find failed (2026-11-02)
 
 const WINDOW = {width: 1100, height: 1400};
-const TYPING_SETTLE_MS = 500;
-const GATE_HELD_SETTLE_MS = 400;
 const FIXTURE_TAG = 'findinfilefixture';
 const LEASE_PAGES = [
   'Lease agreement between the landlord and Sam Rivera for the flat on Harbor Road.',
   'Rent is due on the first of each month. Rent is due even in holidays. Rent is due always.',
   'The deposit is returned within thirty days of the lease ending.',
 ];
-const EXTRACTION_ATTEMPTS = 40;
-const EXTRACTION_RETRY_MS = 250;
+// The server extracts an uploaded PDF's text in the background: searchable by then.
+const EXTRACTION_WITHIN_MS = 20000;
 // 9: a file match below the loaded notes, under fillers of its own tag.
 const FAR_FILLERS = 200;
 const FAR_TAG = 'findfarfixture';
 const FAR_WORD = 'zqfarpdf';
 const FAR_PAGES = ['Ledger zqfarpdf ledger entries for the harbor office.'];
 const FAR_FIND_TIMEOUT_MS = 15000;
-// Each letter's find and the view it asks for, with the scroll check skipping.
-const FAR_TYPED_ON_SETTLE_MS = 2500;
 
 // Positions are multiples of a layout unit: Firefox lays out in 1/60 px, Chrome in 1/64 px.
 const LAYOUT_UNITS_PER_PX = 60;
 const layoutUnits = px => Math.round(px * LAYOUT_UNITS_PER_PX);
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // A small PDF whose pages hold these lines (Helvetica), with a correct cross-reference table.
 function pdf(pages) {
@@ -120,14 +115,13 @@ async function seedNotes(page) {
 }
 
 async function waitUntilSearchable(page) {
-  for (let attempt = 0; attempt < EXTRACTION_ATTEMPTS; attempt += 1) {
+  const shown = await pollUntil(async () => {
     await search(page, `${FIXTURE_TAG} "thirty days"`);
-    const shown = await page.$$eval('.note-file-text-snippet', snippets => snippets.length);
-    if (shown >= 1) return;
-    await search(page, '');
-    await pause(EXTRACTION_RETRY_MS);
-  }
-  assert.fail('the PDFs\' text was never searchable');
+    const snippets = await page.$$eval('.note-file-text-snippet', found => found.length);
+    if (snippets === 0) await search(page, '');
+    return snippets;
+  }, snippets => snippets >= 1, EXTRACTION_WITHIN_MS);
+  assert.ok(shown >= 1, 'the PDFs\' text was never searchable');
 }
 
 async function openFind(page) {
@@ -141,7 +135,6 @@ async function typeFind(page, text) {
   await clickAndSelectAll(page, '#find-in-list-input');
   await page.keyboard.press('Backspace');
   await page.keyboard.type(text);
-  await pause(TYPING_SETTLE_MS);
   await idle(page);
 }
 
@@ -295,7 +288,8 @@ async function snippetStaysWhileTyping(page, ids) {
   });
   for (const letter of ' days') {
     await page.keyboard.type(letter);
-    await pause(TYPING_SETTLE_MS);
+    // This letter's find has run (its wait after typing, then the find) before the next.
+    await idle(page);
   }
   await idle(page);
   const missing = await page.evaluate(() => {
@@ -343,7 +337,8 @@ async function loadingWordsAreNoText(page, ids) {
   await openFind(page);
   for (const letter of 'loading') {
     await page.keyboard.type(letter);
-    await pause(TYPING_SETTLE_MS);
+    // This letter's find has run (its wait after typing, then the find) before the next.
+    await idle(page);
   }
   await idle(page);
   const shown = await state(page, ids);
@@ -386,12 +381,23 @@ async function typingOnAfterAFarFileMatch(page) {
       isFarOnPage: document.querySelector(`#notes-container .note[data-note-id="${far}"]`) !== null,
     };
   }, ids.far);
+  // The gate is held busy for this case, so waitForAppFinished never counts MetaList finished:
+  // find has marked `text` as the current match, and no request of MetaList's is in flight and
+  // no work of its own put off (the view the find asked for included).
+  const findMarked = text => pollUntil(() => page.evaluate(() => {
+    const requests = window.__metalistRequests;
+    const current = CSS.highlights.get('metalist-find-current');
+    return {
+      isQuiet: requests.inFlight === 0 && requests.waiting.size === 0,
+      currentText: current === undefined || current.size === 0 ? null : [...current][0].toString().toLowerCase(),
+    };
+  }), seen => seen.isQuiet && seen.currentText === text, FAR_FIND_TIMEOUT_MS);
   await runThenCleanUp('typing on after a far file match', async () => {
-    for (let attempt = 0; attempt < EXTRACTION_ATTEMPTS; attempt += 1) {
+    // Searchable once the server has extracted the file's text (an attempt that finds it ends the wait).
+    await pollUntil(async () => {
       await search(page, `${FAR_TAG} "${FAR_WORD}"`);
-      if (await page.$$eval('.note-file-text-snippet', snippets => snippets.length) >= 1) break;
-      await pause(EXTRACTION_RETRY_MS);
-    }
+      return page.$$eval('.note-file-text-snippet', snippets => snippets.length);
+    }, snippets => snippets >= 1, EXTRACTION_WITHIN_MS);
     await search(page, FAR_TAG);
     // The scroll check has recorded the notes at the top of the window, as it had before ⌘F.
     await page.waitForFunction(async () => {
@@ -413,11 +419,10 @@ async function typingOnAfterAFarFileMatch(page) {
     await page.keyboard.type(FAR_WORD);
     await page.waitForFunction(far => document.getElementById('find-in-list-count').textContent === '1 of 1'
       && document.querySelector(`#notes-container .note[data-note-id="${far}"] .note-find-snippet`) !== null, {timeout: FAR_FIND_TIMEOUT_MS}, ids.far);
-    // A pause on purpose: the gate says busy for this whole case, so MetaList never counts as finished.
-    await pause(GATE_HELD_SETTLE_MS);
+    await findMarked(FAR_WORD);
     assert.deepEqual(await shown(), {count: '1 of 1', isCurrentTheFar: true, isFarOnPage: true}, 'find loads the far match and shows it');
     await page.keyboard.type(' l');
-    await pause(FAR_TYPED_ON_SETTLE_MS);
+    await findMarked(`${FAR_WORD} l`);
     assert.deepEqual(await shown(), {count: '1 of 1', isCurrentTheFar: true, isFarOnPage: true}, 'typed on, the far match stays shown');
   }, async () => {
     await page.evaluate(async () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
-import { waitForAppFinished } from './browser-app-idle.mjs';
+import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
 import { COMMAND_KEY } from './browser-command-key.mjs';
 
 
@@ -16,7 +16,6 @@ import { COMMAND_KEY } from './browser-command-key.mjs';
 
 // How long a click on a note may take to start editing it.
 const EDIT_START_TIMEOUT_MS = 10_000;
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 const MARKDOWN = '# Shopping\n\n- milk\n- eggs\n- bread';
 const CSV = 'name,age,city\nAda,36,London\nAlan,41,Wilmslow';
@@ -51,7 +50,8 @@ async function deleteNotes(page, ids) {
 // The page keeps its scroll across reloads: bring the note out from under the search bar first.
 async function edit(page, noteId) {
   await page.$eval(`[data-note-id="${noteId}"] > .note-content`, content => content.scrollIntoView({block: 'center'}));
-  await pause(200);
+  // The note has stopped moving, so the click lands on it.
+  await waitForPageSettled(page);
   await page.click(`[data-note-id="${noteId}"] > .note-content`);
   // Waits a frame at a time for editing to start; if it never does, reports what the click met,
   // to tell a covered note from one that ignored the click.
