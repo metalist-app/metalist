@@ -98,7 +98,12 @@ async function main() {
       if (line.trim() === '') continue;
       const job = JSON.parse(line);
       if (!browser.connected) browser = await launchSmokeBrowser(browserName, process.env);
-      const outcome = await runAssignedSuite(job, browserName, browser, activeServers);
+      let outcome = await runAssignedSuite(job, browserName, browser, activeServers);
+      // A warm browser process can crash on startup before a suite runs; relaunch once.
+      if (!outcome.passed && !browser.connected) {
+        browser = await launchSmokeBrowser(browserName, process.env);
+        outcome = await runAssignedSuite(job, browserName, browser, activeServers);
+      }
       process.stdout.write(`${JSON.stringify(outcome)}\n`);
     }
   } finally {

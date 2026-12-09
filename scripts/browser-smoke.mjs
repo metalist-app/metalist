@@ -130,6 +130,9 @@ export async function runSingleSuiteWithBrowser({
   let context = null;
   let page = null;
   let succeeded = false;
+  let onBrowserDisconnected = null;
+  let onTargetDestroyed = null;
+  let onTargetCreated = null;
   try {
     assert(await waitUntilServerReady(), 'Server did not become ready');
     if (useBrowserContext) {
@@ -154,9 +157,9 @@ export async function runSingleSuiteWithBrowser({
     page.on('error', error => lifecycle(`page crashed: ${error.message}`));
     page.on('close', () => lifecycle('page closed'));
     page.on('framedetached', frame => lifecycle(`frame detached ${frame.url()} main=${frame === page.mainFrame()}`));
-    const onBrowserDisconnected = () => lifecycle('browser disconnected');
-    const onTargetDestroyed = target => lifecycle(`target destroyed ${target.type()} ${target.url()}`);
-    const onTargetCreated = target => lifecycle(`target created ${target.type()} ${target.url()}`);
+    onBrowserDisconnected = () => lifecycle('browser disconnected');
+    onTargetDestroyed = target => lifecycle(`target destroyed ${target.type()} ${target.url()}`);
+    onTargetCreated = target => lifecycle(`target created ${target.type()} ${target.url()}`);
     browser.on('disconnected', onBrowserDisconnected);
     browser.on('targetdestroyed', onTargetDestroyed);
     browser.on('targetcreated', onTargetCreated);
@@ -206,9 +209,6 @@ export async function runSingleSuiteWithBrowser({
     if (browserName === 'chrome') {
       assert.deepEqual(tabChangesOutsideTurns(browserDiagnostics), [], 'the page changed its tabs only in a command or a background turn (docs/ui/command-gate.md)');
     }
-    browser.off('disconnected', onBrowserDisconnected);
-    browser.off('targetdestroyed', onTargetDestroyed);
-    browser.off('targetcreated', onTargetCreated);
     succeeded = true;
     return {passed: true, directory};
   } catch (error) { // shockharness: ignore[EXC001] reason="the server and browser logs of the failed run are written, then reported or rethrown unchanged"
@@ -219,8 +219,11 @@ export async function runSingleSuiteWithBrowser({
     console.error(error);
     return {passed: false, directory};
   } finally {
-    if (context !== null) await context.close();
-    else if (page !== null && !page.isClosed()) await page.close();
+    if (onBrowserDisconnected !== null) browser.off('disconnected', onBrowserDisconnected);
+    if (onTargetDestroyed !== null) browser.off('targetdestroyed', onTargetDestroyed);
+    if (onTargetCreated !== null) browser.off('targetcreated', onTargetCreated);
+    if (context !== null && browser.connected) await context.close();
+    else if (page !== null && !page.isClosed() && browser.connected) await page.close();
     await stopAndWait(servers[0], SERVER_STOP_GRACE_MS);
     if (succeeded) await removeRunFolder(directory, RUN_FOLDER_PREFIX);
   }
