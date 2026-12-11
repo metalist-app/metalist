@@ -189,13 +189,17 @@ async function refreshWindow(id) {
     ensureAnchorsOpenInNewTabs(entry.tree);
 }
 
+async function refreshOpenWindows() {
+    await Promise.all([...moduleState.order].map(refreshWindow));
+}
+
 export async function refreshFloatingNotes() {
     // Hidden tabs skip refreshes; the next visible tick catches up.
     if (document.hidden) return;
     if (moduleState.refreshing || CommandGate.isTurnTaken() || moduleState.order.length === 0) return;
     moduleState.refreshing = true;
     // In a turn: a command (a drag in a window, a note edited there) runs after the windows are drawn.
-    await CommandGate.runBackground('floatingNotes.refresh', () => Promise.all([...moduleState.order].map(refreshWindow))).finally(() => {
+    await CommandGate.runBackground('floatingNotes.refresh', refreshOpenWindows).finally(() => {
         moduleState.refreshing = false;
     });
 }
@@ -222,9 +226,15 @@ function handleWindowClick(event, target, id) {
         const folded = fold.closest('.note[data-note-id]');
         const noteId = folded.dataset.noteId;
         if (folded.classList.contains('collapsed')) {
-            void CommandGate.run('floatingNote.expand', () => expandNote(noteId));
+            void CommandGate.run('floatingNote.expand', async () => {
+                await expandNote(noteId);
+                await refreshOpenWindows();
+            });
         } else {
-            void CommandGate.run('floatingNote.collapse', () => collapseNote(noteId));
+            void CommandGate.run('floatingNote.collapse', async () => {
+                await collapseNote(noteId);
+                await refreshOpenWindows();
+            });
         }
         return;
     }

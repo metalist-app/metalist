@@ -32,6 +32,8 @@ function harness() {
         setInterval() { const id = ++sequence; intervals.add(id); return id; },
         clearInterval(id) { intervals.delete(id); },
     };
+    const expanded = [];
+    const collapsed = [];
     const dependencies = {
         BackgroundScheduler: {
             isRegistered: () => intervals.size > 0,
@@ -42,7 +44,7 @@ function harness() {
         window, document: {getElementById: () => new Element()}, HTMLElement: Element,
         crypto: {randomUUID: () => String(++sequence)},
         NotesAPI: {getFloatingNote: (noteId, revision) => new Promise((resolve, reject) => requests.push({noteId, revision, resolve, reject}))},
-        CommandGate: freeGate(),
+        CommandGate: { ...freeGate(), run: (_name, fn) => fn() },
         rethrowUnexpectedError: error => { throw error; },
         createFloatingNoteElements() {
             const entry = Object.fromEntries(['element', 'tree', 'title', 'status', 'scroll'].map(key => [key, new Element()]));
@@ -58,14 +60,17 @@ function harness() {
         editedWindowHost: () => null, recordPress() {}, editNoteInWindow: async () => {}, actionDeselectNote: async () => {},
         // The notes as the list draws them (floating-note-editing.js): here, the root's text.
         drawWindowNotes(container, structure, notes) { container.html = notes[structure[0].id].content; container.draws++; },
-        watchFoldability() {}, captureClickAnchor() {}, findNoteContentElement: () => null, collapseNote: async () => {}, expandNote: async () => {},
+        watchFoldability() {}, captureClickAnchor() {}, findNoteContentElement: () => null,
+        collapseNote: async (noteId) => { collapsed.push(noteId); },
+        expandNote: async (noteId) => { expanded.push(noteId); },
+        handleValueButtonClick: () => false,
         galleryElementOf() {}, galleryNoteIdOf() {}, toggleGalleryOutline: async () => {},
         // No note is dragged in a window here (mouse-events.js).
         beginMoveDragInWindow() {}, continueMoveDragInWindow() {}, finishMoveDragInWindow() {}, takeClickAfterMoveDrag: () => false,
     };
     const build = new Function(...Object.keys(dependencies), source.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '')
-        + '\nreturn {openFloatingNote, closeFloatingNote, closeAllFloatingNotes, refreshFloatingNotes};');
-    return {service: build(...Object.values(dependencies)), requests, elements, intervals};
+        + '\nreturn {openFloatingNote, closeFloatingNote, closeAllFloatingNotes, refreshFloatingNotes, handleWindowClick};');
+    return {service: build(...Object.values(dependencies)), requests, elements, intervals, expanded, collapsed};
 }
 
 test('closing all windows discards in-flight plaintext and releases the refresh timer', async () => {
@@ -133,5 +138,35 @@ test('malformed responses and internal failures still throw', async () => {
     const refreshing = h.service.refreshFloatingNotes();
     h.requests.shift().reject(new Error('Internal bug'));
     await assert.rejects(refreshing, /Internal bug/);
+    h.service.closeAllFloatingNotes();
+});
+
+test('clicking a fold toggle refreshes open floating windows without waiting for background polling', async () => {
+    const h = harness();
+    const opened = h.service.openFloatingNote('root');
+    h.requests.shift().resolve(ready('a', '<p>Folded</p>'));
+    const windowId = await opened;
+    assert.equal(h.elements[0].tree.html, '<p>Folded</p>');
+
+    const foldedNote = {
+        dataset: { noteId: 'tickets' },
+        classList: { contains: (name) => name === 'collapsed' },
+    };
+    const toggle = {
+        closest: (selector) => {
+            if (selector === '.note-collapse-toggle') return toggle;
+            if (selector === '.note[data-note-id]') return foldedNote;
+            return null;
+        },
+    };
+    h.service.handleWindowClick({ preventDefault() {} }, toggle, windowId);
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.deepEqual(h.expanded, ['tickets']);
+    assert.equal(h.requests.length, 1);
+    h.requests.shift().resolve(ready('b', '<p>Unfolded</p>'));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(h.elements[0].tree.html, '<p>Unfolded</p>');
     h.service.closeAllFloatingNotes();
 });
