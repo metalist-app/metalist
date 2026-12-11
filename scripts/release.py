@@ -287,15 +287,28 @@ class GitHubClient:
         self._session = github_session()
 
     def _request(self, path: str, *, parameters: dict[str, str]) -> requests.Response:
-        response = self._session.get(
-            f"{self._base_url}/{path}",
-            params=parameters,
-            auth=self._authentication,
-            headers=self._headers,
-            timeout=HTTP_REQUEST_TIMEOUT_SECONDS,
-        )
-        response.raise_for_status()
-        return response
+        """One read of GitHub's API. An answer cut off while its body arrives is asked again: the
+        session's own retries end once the headers are in (2026-12-09, a release stopped on
+        "Connection broken: IncompleteRead" eleven seconds into waiting for main's run)."""
+        cut_off: requests.exceptions.ChunkedEncodingError | None = None
+        for attempt in range(1, GITHUB_REQUEST_RETRIES + 1):
+            # lint: allow-PY001 rationale="GitHub's answer can be cut off mid-body; it is asked again a limited number of times, then the release stops with that error as its cause"
+            try:
+                response = self._session.get(
+                    f"{self._base_url}/{path}",
+                    params=parameters,
+                    auth=self._authentication,
+                    headers=self._headers,
+                    timeout=HTTP_REQUEST_TIMEOUT_SECONDS,
+                )
+            # lint: allow-PY001 rationale="GitHub's answer can be cut off mid-body; it is asked again a limited number of times, then the release stops with that error as its cause"
+            except requests.exceptions.ChunkedEncodingError as error:
+                cut_off = error
+                time.sleep(GITHUB_RETRY_BACKOFF_SECONDS * attempt)
+                continue
+            response.raise_for_status()
+            return response
+        raise ReleaseError(f"GitHub's answer to {path} was cut off {GITHUB_REQUEST_RETRIES} times in a row") from cut_off
 
     def rerun_failed_jobs(self, *, run_id: int) -> None:
         """Asks GitHub to run the run's unsuccessful jobs again, as a new attempt."""

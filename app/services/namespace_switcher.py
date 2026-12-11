@@ -20,6 +20,7 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import app.server_runtime as server_runtime
 from app.server_runtime import NamespaceLaunchProfile
+from app.utils.detached_process import detached_process_options
 from app.server_runtime import load_all_namespace_launch_profiles
 from app.server_runtime import load_all_namespace_launch_profiles_read_only
 from app.server_runtime import is_vault_shared_on_network
@@ -1833,7 +1834,8 @@ def _launch_namespace_process(
             env=child_environ,
             stdout=log_handle,
             stderr=log_handle,
-            start_new_session=True,
+            # Outlives the terminal `metalist` was typed in (app/utils/detached_process.py).
+            **detached_process_options(platform=sys.platform),
         )
     finally:
         log_handle.close()
@@ -2178,7 +2180,7 @@ def _spawn_namespace_deletion_worker(
             env=dict(os.environ),
             stdout=log_handle,
             stderr=log_handle,
-            start_new_session=True,
+            **detached_process_options(platform=sys.platform),
         )
     finally:
         log_handle.close()
@@ -2234,7 +2236,7 @@ def _spawn_namespace_rename_worker(
             env=dict(environ),
             stdout=log_handle,
             stderr=log_handle,
-            start_new_session=True,
+            **detached_process_options(platform=sys.platform),
         )
     finally:
         log_handle.close()

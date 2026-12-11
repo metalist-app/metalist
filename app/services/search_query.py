@@ -360,7 +360,8 @@ COMMENT_TERM_CLOSE = "*/"
 
 def comment_term(words: str) -> str:
     """The comment term for a comment's words (`help` gives `/*help*/`)."""
-    assert words != "" and words == words.strip(), words
+    if words == "" or words != words.strip():
+        raise ValueError(f"a comment term needs words with no space around them: {words!r}")
     return f"{COMMENT_TERM_OPEN}{words}{COMMENT_TERM_CLOSE}"
 
 

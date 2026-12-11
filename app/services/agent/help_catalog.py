@@ -39,7 +39,8 @@ def _release_notes_topics() -> dict[str, tuple[str, str]]:
     while skills.joinpath(f'help-{release_notes_topic(page_number)}.md').is_file():
         topic = release_notes_topic(page_number)
         versions = RELEASE_HEADING_RE.findall(skills.joinpath(f'help-{topic}.md').read_text(encoding='utf-8'))
-        assert versions, f'help-{topic}.md lists no release'
+        if not versions:
+            raise RuntimeError(f'help-{topic}.md lists no release')
         pages.append((topic, versions[0], versions[-1]))
         page_number += 1
     assert pages and pages[0][0] == RELEASES_TOPIC, 'help-releases.md is packaged'
@@ -55,5 +56,6 @@ def _release_notes_topics() -> dict[str, tuple[str, str]]:
 HELP_TOPICS.update(_release_notes_topics())
 HelpTopic = Literal[tuple(HELP_TOPICS)]
 MENU_ACTIONS = json.loads(files('app').joinpath('static/config/agent-menu-actions.json').read_text(encoding='utf-8'))
-assert len({entry['id'] for entry in MENU_ACTIONS}) == len(MENU_ACTIONS)
+if len({entry['id'] for entry in MENU_ACTIONS}) != len(MENU_ACTIONS):
+    raise RuntimeError('agent-menu-actions.json lists a menu action id twice')
 MENU_BY_ID = {entry['id']: entry for entry in MENU_ACTIONS}

@@ -189,7 +189,8 @@ def _spawn_update_worker(*, log_path: Path, job_id: str, options: dict[str, obje
 
 def launch_update_job(job_id: str) -> None:
     record = read_job(job_id)
-    assert record['status'] == 'queued'
+    if record['status'] != 'queued':
+        raise RuntimeError(f"update job {job_id} is {record['status']}, not queued: it was launched already")
     environment = dict(os.environ)
     # Restart every saved namespace, preserving TLS/data settings; each vault chooses again where
     # it listens.

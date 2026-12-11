@@ -6,3 +6,16 @@ export function listChangedDuringRequest({ uuidBefore, uuidAfter, totalBefore, t
     if (uuidAfter !== uuidBefore) return true;
     return totalAfter !== totalBefore;
 }
+
+// Runs a band request with its context's "request under way" mark set, and takes the mark off
+// however the request ends. Left on after a rejected request (a refusal once the server has
+// restarted and the page is signed out), no more notes loaded in that context until a new search
+// or another context (an audit, 2026-12-09). A dropped connection is no rejection: the request
+// waits and is sent again (list-edges, "failed band request").
+export function whileMarkedPending(state, request) {
+    if (state === null || typeof state !== 'object' || typeof request !== 'function') {
+        throw new Error('whileMarkedPending requires the context\'s poll state and a request function');
+    }
+    state.pendingFetch = true;
+    return Promise.resolve().then(request).finally(() => { state.pendingFetch = false; });
+}

@@ -31,7 +31,7 @@ class _Titles:
         self.revision += 1
 
     def get_ok_title(self, url: str) -> str | None:
-        if url not in self.titles:  # shockharness: ignore[DEF002] reason="a title not fetched yet is unknown, as in the store"
+        if url not in self.titles:
             return None
         return self.titles[url]
 

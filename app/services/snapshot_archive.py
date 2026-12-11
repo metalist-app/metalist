@@ -227,7 +227,8 @@ def packed_snapshot_pieces(
     started, stops it before its manifest: what came out by then is not an archive."""
     snapshot = _snapshot_in(snapshot_folder)
     taken = _stored_files_taken(snapshot)
-    assert set(missing_now) <= set(taken), "only a file the snapshot was taken with can be missing now"
+    if not set(missing_now) <= set(taken):
+        raise RuntimeError("only a file the snapshot was taken with can be missing now")
     source = hosted_snapshot_for_archive(
         namespace=snapshot.vault,
         notes_path=snapshot_folder / snapshot.notes.path,
