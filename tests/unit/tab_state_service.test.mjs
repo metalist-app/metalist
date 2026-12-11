@@ -48,6 +48,10 @@ async function harness() {
         setTimeout() { timers += 1; return timers; }, clearTimeout() {},
     };
     const dependencies = {
+        BackgroundScheduler: {
+            isRegistered: () => polls.length > 0,
+            register(spec) { polls.push(spec.run); return () => {}; },
+        },
         ApplicationState, ModeContext: context, window, document: { hidden: false },
         CONFIG: { API: { NOTES: { TAB_STATE: '/tabs', TAB_STATE_SEARCH: '/tabs/search', TAB_STATE_SHOWN: '/tabs/shown', TAB_STATE_MOVE: '/tabs/move', TAB_STATE_SCROLL: '/tabs/scroll', TAB_STATE_REFERENCE_PAGE: '/tabs/reference-page', TAB_STATE_UNTAGGED_VIEW: '/tabs/untagged' }, VIRTUAL_FOLDERS: { FOLDER_CONTEXT: '/folder-context', TREE_SHOWN: '/tree-shown' } } },
         CommandGate: freeGate(), buildSessionHeaders: () => ({}),
@@ -62,23 +66,25 @@ async function harness() {
         recordSearchLocks: () => {},
         ErrorHandler: { handleApiError(_error, response) { apiErrors.push(response.status); } },
         HttpRequestError, AuthenticationRequiredError,
-        fetch: async (endpoint, options) => {
-            if (options.method === 'GET' && holdsReads) {
-                return await new Promise(resolve => reads.push({
-                    answer: version => resolve({ ok: true, json: async () => ({ ...structuredClone(payload), referenceViews: {}, version }) }),
+        AppTransport: {
+            fetch: async (endpoint, options) => {
+                if (options.method === 'GET' && holdsReads) {
+                    return await new Promise(resolve => reads.push({
+                        answer: version => resolve({ ok: true, json: async () => ({ ...structuredClone(payload), referenceViews: {}, version }) }),
+                    }));
+                }
+                if (options.method === 'GET') return { ok: true, json: async () => ({ ...structuredClone(payload), referenceViews: {} }) };
+                const sent = JSON.parse(options.body);
+                // A change asked for by name is answered with the tabs, as every tab-state request is.
+                const answered = endpoint === '/tabs' ? sent : structuredClone(payload);
+                if (endpoint === '/tabs/shown') serverShown = sent.tabId;
+                const shownWhenAsked = serverShown;
+                return await new Promise((resolve, reject) => requests.push({
+                    endpoint, sent, reject,
+                    complete: () => resolve({ ok: true, json: async () => ({ ...answered, referenceViews: {}, activeTabId: shownWhenAsked, version: ++serverVersion }) }),
+                    answer: status => resolve({ ok: false, status, json: async () => ({ detail: 'refused' }) }),
                 }));
-            }
-            if (options.method === 'GET') return { ok: true, json: async () => ({ ...structuredClone(payload), referenceViews: {} }) };
-            const sent = JSON.parse(options.body);
-            // A change asked for by name is answered with the tabs, as every tab-state request is.
-            const answered = endpoint === '/tabs' ? sent : structuredClone(payload);
-            if (endpoint === '/tabs/shown') serverShown = sent.tabId;
-            const shownWhenAsked = serverShown;
-            return await new Promise((resolve, reject) => requests.push({
-                endpoint, sent, reject,
-                complete: () => resolve({ ok: true, json: async () => ({ ...answered, referenceViews: {}, activeTabId: shownWhenAsked, version: ++serverVersion }) }),
-                answer: status => resolve({ ok: false, status, json: async () => ({ detail: 'refused' }) }),
-            }));
+            },
         },
     };
     const service = new Function(...Object.keys(dependencies), `${source}

@@ -1,3 +1,4 @@
+import { AppTransport } from '../../app-transport.js';
 import { parseDecimalInteger } from '../../decimal-integer.js';
 import { ApplicationState } from '../../application-state.js';
 import { HttpRequestError } from '../../expected-errors.js';
@@ -127,7 +128,7 @@ async function fetchInlineImageBlob(sourceUrl) {
     if (sourceUrl.length === 0) {
         throw new Error('fetchInlineImageBlob requires sourceUrl');
     }
-    const response = await fetch(sourceUrl);
+    const response = await AppTransport.fetch(sourceUrl);
     if (!response.ok) {
         throw new HttpRequestError(`Image fetch failed: ${response.status} ${response.statusText}`);
     }

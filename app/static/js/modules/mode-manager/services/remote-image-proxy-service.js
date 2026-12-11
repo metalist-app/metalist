@@ -1,3 +1,4 @@
+import { AppTransport } from '../../app-transport.js';
 import { ApplicationState } from '../../application-state.js';
 import { HttpRequestError, rethrowUnexpectedError } from '../../expected-errors.js';
 import { buildSessionHeaders } from '../../session-auth.js';
@@ -48,7 +49,7 @@ export async function prepareRemoteImageElementsForEditing(rootNode) {
     if (sourceUrls.length > MAX_REGISTRATION_IMAGES) {
         throw new Error(`A paste may contain at most ${MAX_REGISTRATION_IMAGES} remote images`);
     }
-    const response = await fetch(REGISTRATION_PATH, {
+    const response = await AppTransport.fetch(REGISTRATION_PATH, {
         method: 'POST',
         headers: buildSessionHeaders(true),
         credentials: 'same-origin',
@@ -162,7 +163,7 @@ async function fetchObjectUrl(proxyPath) {
     }
 
     ensureCleanupHandlerRegistered();
-    const request = fetch(proxyPath, {
+    const request = AppTransport.fetch(proxyPath, {
         method: 'GET',
         headers: buildSessionHeaders(false),
         credentials: 'same-origin',

@@ -47,9 +47,9 @@ function harness({ secondsSinceTyping }) {
         },
     };
     const { checkAndSaveContent } = new Function(
-        'ApplicationState', 'ModeContext', 'Logger', 'actionSaveNoteOnIdle', 'CommandGate', 'TypeAhead',
+        'AppClock', 'BackgroundScheduler', 'ApplicationState', 'ModeContext', 'Logger', 'actionSaveNoteOnIdle', 'CommandGate', 'TypeAhead',
         'prefetchEditingLinkTitles', moduleSource('events/inactivity-events.js', 'checkAndSaveContent'),
-    )(ApplicationState, ModeContext, Logger, actionSaveNoteOnIdle, CommandGate, TypeAhead, async () => {});
+    )({ now: Date.now }, { isRegistered: () => false, register: () => () => {} }, ApplicationState, ModeContext, Logger, actionSaveNoteOnIdle, CommandGate, TypeAhead, async () => {});
     return { checkAndSaveContent, inserted, saves, keptDuringSave, pressed, running, ModeContext };
 }
 

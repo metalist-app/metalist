@@ -1,3 +1,4 @@
+import { AppTransport } from '../../app-transport.js';
 import { HttpRequestError } from '../../expected-errors.js';
 import { CONFIG } from '../../config.js';
 
@@ -312,7 +313,7 @@ async function dataUrlToBlob(dataUrl) {
     if (typeof fetch !== 'function') {
         throw new Error('fetch is required for data URL decoding');
     }
-    const response = await fetch(dataUrl);
+    const response = await AppTransport.fetch(dataUrl);
     if (!response || response.ok !== true) {
         throw new HttpRequestError('Failed decoding embedded data image URL');
     }

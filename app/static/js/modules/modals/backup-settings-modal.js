@@ -1,3 +1,4 @@
+import { AppTransport } from '../app-transport.js';
 import { parseDecimalInteger } from '../decimal-integer.js';
 import { ApplicationState } from '../application-state.js';
 import { FieldInputRejected, HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
@@ -407,7 +408,7 @@ export class BackupSettingsModal extends BaseModal {
             throw new Error('_authRequest requires method');
         }
         const includeContentType = payload !== null;
-        const response = await fetch(url, {
+        const response = await AppTransport.fetch(url, {
             method,
             headers: this._buildAuthHeaders(includeContentType),
             body: payload === null ? undefined : JSON.stringify(payload),

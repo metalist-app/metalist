@@ -1,3 +1,4 @@
+import { AppClock } from '../../clock.js';
 import { ApplicationState } from '../../application-state.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
@@ -12,8 +13,6 @@ const moduleState = ApplicationState.createFields('command-gate-service', {
     busyName: null,
     busyStartedAt: null,
     watchdogId: null,
-    // What asked for a list refresh outside any turn, each once (refreshesOutsideTurns).
-    refreshesOutsideTurns: [],
 });
 
 
@@ -21,7 +20,7 @@ function clearWatchdog() {
     if (moduleState.watchdogId === null) {
         return;
     }
-    clearTimeout(moduleState.watchdogId);
+    AppClock.clearTimeout(moduleState.watchdogId);
     moduleState.watchdogId = null;
 }
 
@@ -30,11 +29,11 @@ function armWatchdog(timeoutMs) {
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
         return;
     }
-    moduleState.watchdogId = setTimeout(() => {
+    moduleState.watchdogId = AppClock.setTimeout(() => {
         if (!moduleState.busy) {
             return;
         }
-        const elapsedMs = moduleState.busyStartedAt === null ? null : performance.now() - moduleState.busyStartedAt;
+        const elapsedMs = moduleState.busyStartedAt === null ? null : AppClock.monotonicNow() - moduleState.busyStartedAt;
         // The turn whose work runs says whether the command is slow itself or waits behind
         // something that never finished (turns.js).
         throw new Error(
@@ -72,23 +71,6 @@ export const CommandGate = {
     },
 
     /**
-     * A list refresh asked for with no turn taken takes one of its own (ui-actions.js), so it is
-     * safe; it is also noted here by what asked, each asker once. Many controls still do their
-     * work outside the gate (a sort order, a filter, folding a note): the list says which, for
-     * the day they become commands (docs/future-plans/one-writer-refactoring.md, idea 4).
-     */
-    noteRefreshOutsideTurns(context) {
-        if (typeof context !== 'string' || context === '') throw new Error('noteRefreshOutsideTurns requires what asked');
-        if (!moduleState.refreshesOutsideTurns.includes(context)) {
-            moduleState.refreshesOutsideTurns = [...moduleState.refreshesOutsideTurns, context];
-        }
-    },
-
-    refreshesOutsideTurns() {
-        return [...moduleState.refreshesOutsideTurns];
-    },
-
-    /**
      * Background work that must not be skipped (the server closed a reference page; a refresh
      * asked for outside any turn): it runs when its turn comes, after whatever runs now.
      * asyncFn must not be awaited from inside a turn: it would wait for the turn awaiting it.
@@ -109,7 +91,7 @@ export const CommandGate = {
     // command, calling an operation that becomes one) finds the gate free.
     async whenFree() {
         while (moduleState.busy || ModeContext.isLoading) {
-            await new Promise((resolve) => setTimeout(resolve, FREE_POLL_MS));
+            await AppClock.sleep(FREE_POLL_MS);
         }
     },
 
@@ -167,7 +149,7 @@ export const CommandGate = {
         }
         moduleState.busy = true;
         moduleState.busyName = name;
-        moduleState.busyStartedAt = performance.now();
+        moduleState.busyStartedAt = AppClock.monotonicNow();
         let watchdogTimeoutMs = WATCHDOG_TIMEOUT_MS;
         if (resolvedOptions !== null && resolvedOptions.disableWatchdog === true) {
             watchdogTimeoutMs = 0;
@@ -178,7 +160,7 @@ export const CommandGate = {
 
         Logger.logAction('command_gate.start', { name });
 
-        const startedAt = performance.now();
+        const startedAt = AppClock.monotonicNow();
         // Failed unless the command finishes: the outcome is recorded without catching anything.
         let outcome = 'failed';
         // The command's work starts once background work in progress has finished (turns.js);
@@ -190,7 +172,7 @@ export const CommandGate = {
                 return value;
             })
             .finally(() => {
-                recordCommand(name, performance.now() - startedAt, outcome);
+                recordCommand(name, AppClock.monotonicNow() - startedAt, outcome);
                 Logger.logAction('command_gate.finish', { name });
                 moduleState.busy = false;
                 moduleState.busyName = null;

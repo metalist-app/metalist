@@ -1,3 +1,4 @@
+import { AppTransport } from './app-transport.js';
 // Waits while this vault's server restarts (Manage Vault Ports, after its ports or sharing
 // changed): first for the old server to stop answering, then for the new one to answer, at the
 // address it comes back on. Waiting only for an answer could catch the old server in the moment
@@ -17,7 +18,7 @@ const STATUS_PATH = '/maintenance';
 async function settledFetch(url, options) {
     const abortController = new AbortController();
     const timeoutId = setTimeout(() => abortController.abort(), REQUEST_TIMEOUT_MS);
-    const [outcome] = await Promise.allSettled([fetch(url, {
+    const [outcome] = await Promise.allSettled([AppTransport.fetch(url, {
         ...options, method: 'GET', cache: 'no-store', signal: abortController.signal,
     })]);
     clearTimeout(timeoutId);

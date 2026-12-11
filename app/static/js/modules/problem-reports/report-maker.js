@@ -1,3 +1,4 @@
+import { AppTransport } from '../app-transport.js';
 import { CONFIG } from '../config.js';
 import { HTTP_STATUS } from '../http-status.js';
 import { HttpRequestError, ServerInputRejectedError } from '../expected-errors.js';
@@ -120,7 +121,7 @@ function draftWithNothingFromTheVault(draft) {
 }
 
 function sendUnsaved(draft) {
-    return fetch(CONFIG.API.PROBLEM_REPORTS.MAKE_UNSAVED, {
+    return AppTransport.fetch(CONFIG.API.PROBLEM_REPORTS.MAKE_UNSAVED, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
     });
 }
@@ -130,7 +131,7 @@ export async function makeReport(draft) {
     if (!isLoggedIn()) {
         return (await answerOf(await sendUnsaved(draft))).report;
     }
-    const response = await fetch(CONFIG.API.PROBLEM_REPORTS.MAKE, {
+    const response = await AppTransport.fetch(CONFIG.API.PROBLEM_REPORTS.MAKE, {
         method: 'POST', headers: buildSessionHeaders(true), body: JSON.stringify(draft),
     });
     // The page shows a vault, but its session has ended (after a restore, the maintainer's dad,
@@ -142,12 +143,12 @@ export async function makeReport(draft) {
 }
 
 export async function keptReports() {
-    const response = await fetch(CONFIG.API.PROBLEM_REPORTS.LIST, { headers: buildSessionHeaders(false) });
+    const response = await AppTransport.fetch(CONFIG.API.PROBLEM_REPORTS.LIST, { headers: buildSessionHeaders(false) });
     return (await answerOf(response)).reports;
 }
 
 export async function exportKeptReports(reportIds) {
-    const response = await fetch(CONFIG.API.PROBLEM_REPORTS.EXPORT, {
+    const response = await AppTransport.fetch(CONFIG.API.PROBLEM_REPORTS.EXPORT, {
         method: 'POST', headers: buildSessionHeaders(true), body: JSON.stringify({ reportIds }),
     });
     return (await answerOf(response)).reports;

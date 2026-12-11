@@ -1,3 +1,4 @@
+import { AppTransport } from './app-transport.js';
 import { ApplicationState } from './application-state.js';
 import { MS_PER_SECOND } from './time-units.js';
 import { appNoticeStack } from './app-notice-stack.js';
@@ -20,7 +21,7 @@ export async function updateRequest(path, body) {
     const controller = new AbortController();
     options.signal = controller.signal;
     const timeout = setTimeout(() => controller.abort(), UPDATE_REQUEST_TIMEOUT_SECONDS * MS_PER_SECOND);
-    return fetch(`${updateUrl}${path}`, options).then(async response => {
+    return AppTransport.fetch(`${updateUrl}${path}`, options).then(async response => {
         if (!response.ok) {
             const payload = await response.json();
             const detail = typeof payload.detail === 'string' ? payload.detail : `HTTP ${response.status}`;

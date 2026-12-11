@@ -1,3 +1,4 @@
+import { AppTransport } from '../app-transport.js';
 import { HttpRequestError } from '../expected-errors.js';
 
 // At most this many near-miss tags are suggested for one token.
@@ -38,7 +39,7 @@ export function validateCommandPaletteTagMappings(endpoints, tagMap) {
 }
 
 export async function loadCommandPaletteTagMap() {
-    const response = await fetch('/static/config/command_palette_tags.json', {
+    const response = await AppTransport.fetch('/static/config/command_palette_tags.json', {
         method: 'GET',
         headers: { 'Accept': 'application/json' },
         cache: 'no-store',

@@ -2,6 +2,7 @@ import { AI_CHAT_COMPOSER_MAXIMUM_HEIGHT, AI_CHAT_COMPOSER_MINIMUM_HEIGHT, AI_CH
 import { twoDigits } from '../local-date-text.js';
 import { MS_PER_MINUTE, MS_PER_SECOND, SECONDS_PER_MINUTE } from '../time-units.js';
 import { executeAgentMenuRequest } from './agent-menu-actions.js';
+import { AppClock } from '../clock.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
 import { HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
 import { isNetworkTransportError } from '../api-failure-classification-service.js';
@@ -1940,8 +1941,8 @@ class AiChatPanelController {
         if (this._thinkingTimerId !== 0 || this._thinkingStartedAtMs !== 0) {
             throw new Error('Thinking feedback timer is already running');
         }
-        this._thinkingStartedAtMs = Date.now();
-        this._thinkingTimerId = window.setInterval(() => {
+        this._thinkingStartedAtMs = AppClock.now();
+        this._thinkingTimerId = AppClock.setInterval(() => {
             this._syncThinkingElapsed();
         }, MS_PER_SECOND);
     }
@@ -1949,7 +1950,7 @@ class AiChatPanelController {
     _stopThinkingFeedback() {
         // First content ends the timer; later deltas and request cleanup find it stopped.
         if (this._thinkingTimerId === 0) return;
-        window.clearInterval(this._thinkingTimerId);
+        AppClock.clearInterval(this._thinkingTimerId);
         this._thinkingTimerId = 0;
         this._thinkingStartedAtMs = 0;
     }
@@ -1958,7 +1959,7 @@ class AiChatPanelController {
         if (this._thinkingStartedAtMs === 0) {
             return '';
         }
-        const elapsedSeconds = Math.floor((Date.now() - this._thinkingStartedAtMs) / MS_PER_SECOND);
+        const elapsedSeconds = Math.floor((AppClock.now() - this._thinkingStartedAtMs) / MS_PER_SECOND);
         return elapsedSeconds < 1 ? '' : `${elapsedSeconds}s`;
     }
 

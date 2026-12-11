@@ -1,3 +1,5 @@
+import { AppClock } from '../../clock.js';
+import { BackgroundScheduler } from '../../background-scheduler.js';
 import { ApplicationState } from '../../application-state.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
@@ -12,13 +14,23 @@ const CHECK_INTERVAL = 500;
 const CONTENT_INACTIVITY_THRESHOLD = 10000;
 
 const moduleState = ApplicationState.createFields('inactivity-events', {
-    contentCheckTimer: null,
+    initialized: false,
 });
 
 function initContentAutoSave() {
-    
-    moduleState.contentCheckTimer = setInterval(checkAndSaveContent, CHECK_INTERVAL);
-    
+    if (!BackgroundScheduler.isRegistered('inactivity-autosave')) {
+        BackgroundScheduler.register({
+            name: 'inactivity-autosave',
+            intervalMs: CHECK_INTERVAL,
+            run: checkAndSaveContent,
+            requiresFreeTurn: false,
+            runWhenHidden: true,
+        });
+    }
+    if (!moduleState.initialized) {
+        moduleState.initialized = true;
+    }
+
     Logger.logInit('Content auto-save initialized');
 }
 
@@ -33,7 +45,7 @@ function checkAndSaveContent() {
     
     const lastChangeTime = ModeContext.lastContentChangeTime;
 
-    const timeSinceLastChange = Date.now() - lastChangeTime;
+    const timeSinceLastChange = AppClock.now() - lastChangeTime;
 
     if (timeSinceLastChange >= CONTENT_INACTIVITY_THRESHOLD) {
         Logger.logDebug('Auto-saving content after inactivity', {

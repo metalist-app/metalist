@@ -1,3 +1,4 @@
+import { AppClock } from '../../clock.js';
 import { findNoteContentElement } from '../../editing-surface.js';
 import { ApplicationState, stateValuesEqual } from '../../application-state.js';
 import { rethrowUnexpectedError } from '../../expected-errors.js';
@@ -95,7 +96,7 @@ function triggerAtCaret(content) {
 
 function cancelRequest() {
     if (moduleState.pendingTimer !== null) {
-        clearTimeout(moduleState.pendingTimer);
+        AppClock.clearTimeout(moduleState.pendingTimer);
         moduleState.pendingTimer = null;
     }
     if (moduleState.requestController !== null) {
@@ -128,7 +129,7 @@ export function closeReferenceSuggestions() {
     setState('triggerStart', NO_SELECTION);
     setState('query', null);
     if (moduleState.editCheckTimer !== null) {
-        clearInterval(moduleState.editCheckTimer);
+        AppClock.clearInterval(moduleState.editCheckTimer);
         moduleState.editCheckTimer = null;
     }
 }
@@ -446,9 +447,9 @@ function askForList(trigger, noteId) {
     setState('triggerStart', trigger.start);
     setState('query', trigger.query);
     if (moduleState.editCheckTimer === null) {
-        moduleState.editCheckTimer = setInterval(checkStillEditing, EDIT_CHECK_INTERVAL_MS);
+        moduleState.editCheckTimer = AppClock.setInterval(checkStillEditing, EDIT_CHECK_INTERVAL_MS);
     }
-    moduleState.pendingTimer = setTimeout(async () => {
+    moduleState.pendingTimer = AppClock.setTimeout(async () => {
         moduleState.pendingTimer = null;
         await requestSuggestions(trigger.query, noteId);
     }, REQUEST_DELAY_MS);

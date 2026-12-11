@@ -1,3 +1,4 @@
+import { AppTransport } from '../app-transport.js';
 import { AI_CHAT_COMPOSER_MAXIMUM_HEIGHT, AI_CHAT_COMPOSER_MINIMUM_HEIGHT, AI_CHAT_MAXIMUM_WIDTH, AI_CHAT_MINIMUM_WIDTH } from '../ai-chat/ai-chat-size-limits.js';
 import { openAgentMenu } from '../ai-chat/agent-menu-actions.js';
 import { addDiagramToNote } from '../excalidraw/excalidraw-actions.js';
@@ -2669,7 +2670,7 @@ class CommandPaletteController {
         }
 
         const hasBody = bodyObject !== null;
-        const response = await fetch(url, {
+        const response = await AppTransport.fetch(url, {
             method,
             headers: this._buildAuthHeaders(hasBody),
             body: hasBody ? JSON.stringify(bodyObject) : undefined,
@@ -2878,7 +2879,7 @@ class CommandPaletteController {
                 await actionSaveAndExitEditingWithoutRefreshing();
             }
 
-            await fetch(CONFIG.API.AUTH.LOGOUT, {
+            await AppTransport.fetch(CONFIG.API.AUTH.LOGOUT, {
                 method: 'POST',
                 headers: buildSessionHeaders(true),
                 body: JSON.stringify({ every_device: everyDevice }),

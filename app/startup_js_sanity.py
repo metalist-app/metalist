@@ -337,6 +337,8 @@ class _StartupJsChecker:
             self._check_defaulting_assignment(node)
         elif node.type == "call_expression":
             self._check_native_browser_dialog(node)
+            self._check_raw_fetch(node)
+            self._check_raw_interval(node)
             self._check_promise_handler(node)
             self._check_state_observation(node)
         elif node.type == "assignment_expression":
@@ -596,6 +598,28 @@ class _StartupJsChecker:
                 node=node,
                 rule_id="JS005",
                 message="native browser dialogs are forbidden",
+            )
+
+    def _check_raw_fetch(self, node: Node) -> None:
+        if self._path.name == "app-transport.js":
+            return
+        callee_name = self._call_expression_name(node)
+        if callee_name in {"fetch", "globalThis.fetch", "window.fetch"}:
+            self._add(
+                node=node,
+                rule_id="JS008",
+                message="raw fetch() is forbidden outside app-transport.js; use AppTransport.fetch",
+            )
+
+    def _check_raw_interval(self, node: Node) -> None:
+        if self._path.name == "clock.js":
+            return
+        callee_name = self._call_expression_name(node)
+        if callee_name in {"setInterval", "globalThis.setInterval", "window.setInterval"}:
+            self._add(
+                node=node,
+                rule_id="JS009",
+                message="raw setInterval() is forbidden outside clock.js; use BackgroundScheduler or AppClock.setInterval",
             )
 
     def _binary_operator(self, node: Node) -> str | None:

@@ -1,3 +1,4 @@
+import { AppTransport } from './modules/app-transport.js';
 import { HttpRequestError, rethrowUnexpectedError } from './modules/expected-errors.js';
 const RENAME_JOB_POLL_INTERVAL_MS = 500;
 
@@ -31,7 +32,7 @@ function requirePageState() {
 
 
 async function fetchRenameJob(jobId) {
-    const response = await fetch(`/api2/auth/namespaces/rename-jobs/${jobId}`, { cache: 'no-store' });
+    const response = await AppTransport.fetch(`/api2/auth/namespaces/rename-jobs/${jobId}`, { cache: 'no-store' });
     if (!response.ok) {
         throw new HttpRequestError(`Vault rename job request failed with ${response.status}`);
     }

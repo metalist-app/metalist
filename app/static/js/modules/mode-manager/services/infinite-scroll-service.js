@@ -1,4 +1,5 @@
 import { ApplicationState, stateValuesEqual } from '../../application-state.js';
+import { BackgroundScheduler } from '../../background-scheduler.js';
 import { listChangedDuringRequest } from './infinite-scroll-band-check.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
@@ -9,8 +10,6 @@ const POLL_INTERVAL_MS = 800;
 
 const moduleState = ApplicationState.createFields('infinite-scroll-service', {
     tabPollState: {},
-
-    pollTimer: null,
 });
 
 
@@ -62,10 +61,16 @@ function getActiveTabState() {
 }
 
 export function startInfiniteScrollMonitor() {
-    if (moduleState.pollTimer) {
+    if (BackgroundScheduler.isRegistered('infinite-scroll')) {
         return;
     }
-    moduleState.pollTimer = setInterval(handlePoll, POLL_INTERVAL_MS);
+    BackgroundScheduler.register({
+        name: 'infinite-scroll',
+        intervalMs: POLL_INTERVAL_MS,
+        run: handlePoll,
+        requiresFreeTurn: true,
+        runWhenHidden: false,
+    });
     Logger.logInit('Infinite scroll poller started');
 }
 

@@ -1,3 +1,4 @@
+import { AppTransport } from '../../app-transport.js';
 import { findNoteElement } from '../../editing-surface.js';
 import { ApplicationState } from '../../application-state.js';
 import { CONFIG } from '../../config.js';
@@ -76,7 +77,7 @@ function whileCleaningUp(insertCleanedText) {
 // The server holds the tag list, so it cleans the text. Called with fetch, not
 // api-client.js, so dialogs that load before the app (and their tests) can use it.
 async function cleanDictation(text, target, currentValue) {
-    const response = await fetch(CONFIG.API.NOTES.DICTATION_PASTE, {
+    const response = await AppTransport.fetch(CONFIG.API.NOTES.DICTATION_PASTE, {
         method: 'POST',
         headers: buildSessionHeaders(true),
         body: JSON.stringify({

@@ -13,8 +13,6 @@ export function freeGate() {
             return takeTurn(name, work);
         },
         queueBackground: takeTurn,
-        noteRefreshOutsideTurns() {},
-        refreshesOutsideTurns: () => [],
     };
 }
 

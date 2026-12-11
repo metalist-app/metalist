@@ -1,4 +1,6 @@
 import { ApplicationState } from '../application-state.js';
+import { ScopeAbortedError } from '../expected-errors.js';
+import { UiScope } from '../ui-scope.js';
 /**
  * BaseModal - Foundation class for all modal dialogs
  * 
@@ -29,6 +31,7 @@ export class BaseModal {
         }
         this.isOpen = false;
         this._openGeneration = 0;
+        this._scope = new UiScope(modalName);
         
         // Bind event handlers
         this.handleKeyDown = this.handleKeyDown.bind(this);
@@ -54,6 +57,7 @@ export class BaseModal {
         this.initializeModalState();
         
         // Before the first screen is drawn: work it starts belongs to this opening.
+        this._scope.begin();
         this._openGeneration += 1;
 
         // Show modal UI
@@ -73,6 +77,22 @@ export class BaseModal {
     /**
      * Close the modal - cleanup and restore state
      */
+    get scope() {
+        return this._scope;
+    }
+
+    get openSignal() {
+        return this._scope.signal;
+    }
+
+    registerCleanup(cleanup) {
+        return this._scope.onDispose(cleanup);
+    }
+
+    scheduleTimeout(callback, delayMs) {
+        return this._scope.setTimeout(callback, delayMs);
+    }
+
     isCurrentOpen(generation) {
         return this.isOpen && this._openGeneration === generation;
     }
@@ -82,8 +102,9 @@ export class BaseModal {
             throw new Error(`[BaseModal] ${this.modalName} is not open`);
         }
         
-        // Call subclass hook
+        // Call subclass hook and abort all scoped async work, timers, and cleanups.
         this.onClose();
+        this._scope.abort(new ScopeAbortedError(this.modalName));
         
         // Clean up event listeners
         this.cleanupEventListeners();
@@ -191,7 +212,7 @@ export class BaseModal {
         // Focus first focusable element
         const firstFocusable = modalElement.querySelector('input, button, textarea, select');
         if (firstFocusable) {
-            setTimeout(() => firstFocusable.focus(), FIRST_FIELD_FOCUS_DELAY_MS);
+            this._scope.setTimeout(() => firstFocusable.focus(), FIRST_FIELD_FOCUS_DELAY_MS);
         }
     }
     

@@ -1,3 +1,4 @@
+import { AppTransport } from '../app-transport.js';
 import { ApplicationState } from '../application-state.js';
 import { checkRelease, updateRequest, rememberUpdateJob, currentUpdateJob, clearFailedUpdateJob } from '../app-update-service.js';
 import { rethrowUnexpectedError } from '../expected-errors.js';
@@ -88,7 +89,6 @@ export class VersionInfoModal extends BaseModal {
     constructor() {
         super('versionInfoModal', 'version-info-modal');
         this._loadGeneration = 0;
-        this._updateTimer = null;
         this.handleUpdateClick = this.handleUpdateClick.bind(this);
 
         ApplicationState.own(this, 'VersionInfoModal', new.target === VersionInfoModal);
@@ -196,9 +196,19 @@ export class VersionInfoModal extends BaseModal {
     }
 
     async loadVersionInfo(loadGeneration) {
-        const response = await fetch(CONFIG.API.AUTH.STATUS, {
+        const response = await AppTransport.fetch(CONFIG.API.AUTH.STATUS, {
             headers: buildSessionHeaders(false),
+            signal: this.openSignal,
+        }).catch((error) => {
+            rethrowUnexpectedError(error);
+            if (error instanceof DOMException && error.name === 'AbortError') {
+                return null;
+            }
+            throw error;
         });
+        if (response === null) {
+            return;
+        }
         const payload = await response.json();
         if (!response.ok) {
             const detail = payload && typeof payload.detail === 'string'
@@ -230,10 +240,6 @@ export class VersionInfoModal extends BaseModal {
     }
 
     onClose() {
-        if (this._updateTimer !== null) {
-            clearTimeout(this._updateTimer);
-            this._updateTimer = null;
-        }
     }
 
     buildUpdateControls(state) {
@@ -298,9 +304,8 @@ export class VersionInfoModal extends BaseModal {
     }
 
     scheduleUpdatePoll(generation, job) {
-        if (['complete', 'failed'].includes(job.status)) return;
-        this._updateTimer = setTimeout(async () => {
-            this._updateTimer = null;
+        if (['complete', 'failed'].includes(job.status) || !this.isOpen) return;
+        this.scheduleTimeout(async () => {
             await this.pollUpdate(generation, job);
         }, UPDATE_POLL_INTERVAL_SECONDS * MS_PER_SECOND);
     }

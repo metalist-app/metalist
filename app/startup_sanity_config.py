@@ -44,6 +44,7 @@ JS_ALLOWED_TRY_CALLEE_NAMES = (
     "updateRequest",
     "persistUpdateNotice",
     "fetch",
+    "AppTransport.fetch",
     "JSON.parse",
     "clearAiChatSession",
     "copyAiChatResponse",

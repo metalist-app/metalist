@@ -1,3 +1,4 @@
+import { AppTransport } from './app-transport.js';
 // An open page runs the code it loaded. Brought back into view (another app or tab before, a phone
 // unlocked), it asks which code MetaList hands out now and loads it when that changed since: an
 // update, or a change to the files (2026-12-04, the maintainer, after an iPhone kept running code
@@ -32,7 +33,7 @@ export function codeVersionIn(text) {
 const OWN_VERSION = codeVersionIn(import.meta.url);
 
 async function servedVersion() {
-    const response = await fetch(PAGE_ADDRESS, { cache: 'no-store', credentials: 'same-origin' });
+    const response = await AppTransport.fetch(PAGE_ADDRESS, { cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) {
         throw new HttpRequestError(`Reading which code MetaList hands out failed: ${response.status}`);
     }
