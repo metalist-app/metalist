@@ -130,7 +130,7 @@ async def _make_summary(
         {"role": "user", "content": replaced},
     ]
     content = ""
-    async for event in send_text_stream(  # shockharness: ignore[EXC003] reason="each pull from the provider's stream is the external operation; the body collects the text"
+    async for event in send_text_stream(
         inference, base_url=base_url, model=model, thinking_level=thinking_level, messages=messages,
         on_request=lambda wire_request: None,
         # A summary sends back only turns that were counted when they were first sent.

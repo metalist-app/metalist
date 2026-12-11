@@ -399,7 +399,7 @@ class AnthropicInferenceAdapter:
         # lint: allow-PY001 rationale="Claude API and transport failures are external provider failures"
         try:
             async with client.messages.stream(**request, timeout=claude_silence_limit_seconds(thinking_level)) as stream:  # shockharness: ignore[EXC003] reason="opening Claude's stream is the external operation; its body reads that stream"
-                async for event in stream:  # shockharness: ignore[EXC003] reason="each pull from Claude's stream is the external operation; the body records the event"
+                async for event in stream:
                     record_provider_chunk(event)
                     if event.type == "text":
                         attempts.record_text(event.text)
@@ -504,7 +504,7 @@ class AnthropicInferenceAdapter:
         # lint: allow-PY001 rationale="Claude streaming and transport failures are external provider failures"
         try:
             async with client.messages.stream(**request, timeout=claude_silence_limit_seconds(thinking_level)) as stream:  # shockharness: ignore[EXC003] reason="opening Claude's stream is the external operation; its body reads that stream"
-                async for event in stream:  # shockharness: ignore[EXC003] reason="each pull from Claude's stream is the external operation; the body forwards the event"
+                async for event in stream:
                     if not has_provider_started:
                         # Claude's first signal: the request was received (the chat stops showing "Waiting").
                         has_provider_started = True

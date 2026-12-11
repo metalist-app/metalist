@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
-import { holdFor } from './browser-waits.mjs';
+import { holdFor, pollUntil } from './browser-waits.mjs';
 
 
 // The up and down arrows (docs/ui/interaction-principles.md, docs/ui/controls.md):
@@ -136,6 +136,43 @@ async function unloadedEndsCase(page) {
   assertAtBottom('down arrow, end unloaded', await pageState(page), 'Short 3');
   await clickArrow(page, 'up');
   assertAtTop('up arrow, start unloaded', await pageState(page), 'Edge 1');
+}
+
+// A request for more notes that meets a dropped connection (scrolling on a phone) does not stop
+// the list loading more: the request waits and is sent again once requests work (checked
+// 2026-12-11, after an audit asked whether the "request under way" mark could stay set; it can
+// only after a rejected request: whileMarkedPending, infinite-scroll-band-check.js).
+const BAND_MOVES_WITHIN_MS = 15000;
+
+async function failedBandRequestCase(page) {
+  await search(page, '');
+  await reload(page);
+  if (!(await pageState(page)).upDisabled) await clickArrow(page, 'up');
+  const start = await pageState(page);
+  assert.notEqual(start.lastRoot, 'Short 3', 'failed band request: the end of the list should start unloaded');
+  // The next requests for the list fail as a dropped connection does.
+  await page.evaluate(() => {
+    const pageFetch = window.fetch;
+    window.__failedBandRequests = 0;
+    window.__restoreBandFetch = () => { window.fetch = pageFetch; };
+    window.fetch = (resource, options) => {
+      const address = String(resource instanceof Request ? resource.url : resource);
+      if (!address.includes('/notes/view')) return pageFetch(resource, options);
+      window.__failedBandRequests += 1;
+      return Promise.reject(new TypeError('Failed to fetch'));
+    };
+  });
+  // To the bottom of the loaded notes: the list asks for the notes below, and is failed.
+  await page.evaluate(() => window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'}));
+  await page.waitForFunction(() => window.__failedBandRequests > 0, {timeout: BAND_MOVES_WITHIN_MS});
+  await page.evaluate(() => window.__restoreBandFetch());
+  // Requests work again: scrolled to the bottom of what is loaded, the notes below come.
+  const loaded = await pollUntil(async () => {
+    await page.evaluate(() => window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'}));
+    return (await pageState(page)).lastRoot;
+  }, lastRoot => lastRoot !== start.lastRoot, BAND_MOVES_WITHIN_MS);
+  assert.notEqual(loaded, start.lastRoot, 'failed band request: once requests work again, scrolling down loads the notes below');
+  await idle(page);
 }
 
 // The end is loaded (a search for the twenty tall notes): the page scrolls
@@ -291,6 +328,7 @@ export async function checkListEdges(page) {
   };
   await runThenCleanUp('list edge', async () => {
     await check('unloaded ends', () => unloadedEndsCase(page));
+    await check('failed band request', () => failedBandRequestCase(page));
     await check('loaded end', () => loadedEndCase(page));
     await check('short list', () => shortListCase(page));
     await check('editing', () => editingCases(page));

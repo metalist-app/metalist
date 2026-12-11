@@ -17,18 +17,27 @@ function isRunning(pid) {
   return spawnSync('ps', ['-p', String(pid)], {stdio: 'ignore'}).status === 0;
 }
 
+// Before the run has said which child it started.
+const NO_CHILD = null;
+
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   test(`a run stopped by ${signal} stops the server it started`, {skip: process.platform === 'win32' && 'no POSIX signals on Windows'}, async () => {
     const run = spawn(process.execPath, [FIXTURE.pathname], {stdio: ['ignore', 'pipe', 'inherit']});
-    const [firstOutput] = await once(run.stdout, 'data');
-    const childPid = Number(String(firstOutput).trim());
-    assert.ok(Number.isInteger(childPid) && isRunning(childPid), `the child started: ${firstOutput}`);
+    let childPid = NO_CHILD;
+    // Whatever fails, neither the run nor its child outlives the test: left running, an early
+    // failure (the child never started) held the test's process open (an audit, 2026-12-09).
+    try {
+      const [firstOutput] = await once(run.stdout, 'data');
+      childPid = Number(String(firstOutput).trim());
+      assert.ok(Number.isInteger(childPid) && isRunning(childPid), `the child started: ${firstOutput}`);
 
-    run.kill(signal);
-    await once(run, 'exit');
-    for (let poll = 0; poll < CHILD_EXIT_POLLS && isRunning(childPid); poll += 1) await delay(CHILD_EXIT_POLL_MS);
-    const leftRunning = isRunning(childPid);
-    if (leftRunning) process.kill(childPid, 'SIGKILL');
-    assert.equal(leftRunning, false, `the child ${childPid} was left running after ${signal}`);
+      run.kill(signal);
+      await once(run, 'exit');
+      for (let poll = 0; poll < CHILD_EXIT_POLLS && isRunning(childPid); poll += 1) await delay(CHILD_EXIT_POLL_MS);
+      assert.equal(isRunning(childPid), false, `the child ${childPid} was left running after ${signal}`);
+    } finally {
+      if (run.exitCode === null && run.signalCode === null) run.kill('SIGKILL');
+      if (Number.isInteger(childPid) && isRunning(childPid)) process.kill(childPid, 'SIGKILL');
+    }
   });
 }

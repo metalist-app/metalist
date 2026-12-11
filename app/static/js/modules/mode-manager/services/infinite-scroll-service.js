@@ -1,5 +1,5 @@
 import { ApplicationState, stateValuesEqual } from '../../application-state.js';
-import { listChangedDuringRequest } from './infinite-scroll-band-check.js';
+import { listChangedDuringRequest, whileMarkedPending } from './infinite-scroll-band-check.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { CommandGate } from './command-gate-service.js';
@@ -194,9 +194,12 @@ async function maybeMoveBand(state, { needsRootsAbove, needsRootsBelow }) {
     const now = Date.now();
     if (now - state.lastFetchTime < POLL_INTERVAL_MS) return;
 
-    state.pendingFetch = true;
     state.lastFetchTime = now;
+    await whileMarkedPending(state, () => moveBandOnce({ needsRootsAbove, needsRootsBelow }));
+}
 
+// One band request, and the check that the server moved the edge asked for.
+async function moveBandOnce({ needsRootsAbove, needsRootsBelow }) {
     const startedAt = performance.now();
     const tabOrder = ModeContext.tabOrder;
     if (!Array.isArray(tabOrder) || tabOrder.length === 0) {
@@ -214,10 +217,7 @@ async function maybeMoveBand(state, { needsRootsAbove, needsRootsBelow }) {
     // While another view request is on its way the poll skips a round: it comes again in
     // POLL_INTERVAL_MS, and its checks below assume its own request ran. Asked in the same
     // task as the call, so no request can start in between.
-    if (isViewRequestInFlight()) {
-        state.pendingFetch = false;
-        return;
-    }
+    if (isViewRequestInFlight()) return;
     // Band shifts add and drop roots at the edges; animating those removals
     // would shrink content above the viewport over several frames.
     const notesBefore = ModeContext.lastUpdateUUID;
@@ -229,10 +229,7 @@ async function maybeMoveBand(state, { needsRootsAbove, needsRootsBelow }) {
     // The next poll measures the new list.
     // So did a change this view never made itself (notes deleted in another tab or by a direct
     // request): the count of roots tells it (GitHub's repeated runs, Firefox, 2026-12-08).
-    if (listChangedDuringRequest({ uuidBefore: notesBefore, uuidAfter: ModeContext.lastUpdateUUID, totalBefore, totalAfter: currentTotalRoots() })) {
-        state.pendingFetch = false;
-        return;
-    }
+    if (listChangedDuringRequest({ uuidBefore: notesBefore, uuidAfter: ModeContext.lastUpdateUUID, totalBefore, totalAfter: currentTotalRoots() })) return;
     const startAfter = ModeContext.getRootWindowStart();
     const endAfter = startAfter + ModeContext.knownRootCount;
     if (needsRootsAbove && !(startAfter < startBefore) && ModeContext.hasRootsAboveWindow()) {
@@ -241,5 +238,4 @@ async function maybeMoveBand(state, { needsRootsAbove, needsRootsBelow }) {
     if (needsRootsBelow && !(endAfter > endBefore) && ModeContext.hasRootsBelowWindow(currentTotalRoots())) {
         throw new Error('Infinite scroll blocked: near the band end but the server loaded no roots below');
     }
-    state.pendingFetch = false;
 }

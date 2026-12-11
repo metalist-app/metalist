@@ -578,7 +578,7 @@ test('a file text snippet under a card does not make the note foldable', async (
     globalThis.document = {
         createTreeWalker() {
             const nodes = [cardName, snippetLine];
-            return { nextNode: () => nodes.shift() ?? null };  // shockharness: ignore[DEF003] reason="a tree walker answers null when done"
+            return { nextNode: () => nodes.shift() ?? null };
         },
         createRange() {
             let selected = null;

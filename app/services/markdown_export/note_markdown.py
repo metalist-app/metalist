@@ -318,7 +318,7 @@ def fenced_code(language: str, code: str) -> str:
 
 
 def _longest_backtick_run(text: str) -> int:
-    return max((len(run) for run in _BACKTICK_RUN_RE.findall(text)), default=0)  # shockharness: ignore[DEF002] reason="text with no backtick has no run: its longest is none"
+    return max((len(run) for run in _BACKTICK_RUN_RE.findall(text)), default=0)
 
 
 def link_destination(address: str) -> str:

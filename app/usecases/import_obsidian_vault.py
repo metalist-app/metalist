@@ -673,7 +673,8 @@ def _file_list_key(path: PurePosixPath) -> Tuple[Tuple[int, str], ...]:
 
 def first_root_id(roots: List[WrittenRoot]) -> str:
     """The import's first root note: a drop's view shows it (import-wizard-steps.js)."""
-    assert roots, "An import writes at least one root note"
+    if not roots:
+        raise RuntimeError("An import writes at least one root note")
     return roots[0].node.note_id
 
 

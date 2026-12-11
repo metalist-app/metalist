@@ -8,7 +8,8 @@ from importlib.resources import files
 def load_prompt(name: str) -> str:
     assert isinstance(name, str) and name != ""
     prompt = files(__package__).joinpath(name).read_text(encoding="utf-8")
-    assert prompt.strip() != "", f"Agent prompt resource is empty: {name}"
+    if prompt.strip() == "":
+        raise RuntimeError(f"Agent prompt resource is empty: {name}")
     return prompt.rstrip("\n")
 
 

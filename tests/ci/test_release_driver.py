@@ -252,6 +252,40 @@ def test_github_requests_ask_again_when_githubs_side_fails() -> None:
     assert retry.backoff_factor > 0
 
 
+class _CutOffSession:
+    """A session whose first answers are cut off while their body arrives, as GitHub's was on
+    2026-12-09 ("Connection broken: IncompleteRead"), stopping the 0.36.1 release."""
+
+    def __init__(self, *, cut_off_answers: int) -> None:
+        self.cut_off_answers = cut_off_answers
+        self.asked = 0
+
+    def get(self, url: str, **_request: object) -> SimpleNamespace:
+        self.asked += 1
+        if self.asked <= self.cut_off_answers:
+            raise release.requests.exceptions.ChunkedEncodingError("Connection broken: IncompleteRead(0 bytes read)")
+        return SimpleNamespace(raise_for_status=lambda: None, url=url)
+
+
+def test_an_answer_cut_off_mid_body_is_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(release.time, "sleep", lambda _seconds: None)
+    client = release.GitHubClient(username="u", password="p")
+    client._session = _CutOffSession(cut_off_answers=2)
+    response = client._request("actions/runs", parameters={})
+    assert response.url.endswith("/actions/runs")
+    assert client._session.asked == 3
+
+
+def test_answers_cut_off_every_time_stop_the_release_with_the_cause(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(release.time, "sleep", lambda _seconds: None)
+    client = release.GitHubClient(username="u", password="p")
+    client._session = _CutOffSession(cut_off_answers=release.GITHUB_REQUEST_RETRIES)
+    with pytest.raises(release.ReleaseError, match="cut off") as stopped:
+        client._request("actions/runs", parameters={})
+    assert isinstance(stopped.value.__cause__, release.requests.exceptions.ChunkedEncodingError)
+    assert client._session.asked == release.GITHUB_REQUEST_RETRIES
+
+
 def distribution_zip(version: str, files: dict[str, bytes]) -> bytes:
     stream = BytesIO()
     with zipfile.ZipFile(stream, "w") as archive:

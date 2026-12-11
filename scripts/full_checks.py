@@ -94,11 +94,13 @@ def _run(check: Check, log_directory: Path) -> Outcome:
                 failed_exit = completed.returncode
                 break
     lines = [line for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
-    assert lines, f"{check.name} wrote no output"
+    if not lines:
+        raise RuntimeError(f"{check.name} wrote no output")
     summaries = [line for line in lines if line.startswith(check.summary_prefix)]
     seconds = time.monotonic() - started
     if failed_exit == 0:
-        assert summaries, f"{check.name} passed without a line starting with {check.summary_prefix!r}"
+        if not summaries:
+            raise RuntimeError(f"{check.name} passed without a line starting with {check.summary_prefix!r}")
         return Outcome(name=check.name, passed=True, seconds=seconds, last_line=summaries[-1], log=log)
     if not summaries:
         summaries = lines

@@ -478,7 +478,8 @@ def build_notes_export_document(
         include_files=False, include_data=include_data, include_rules=include_rules,
         include_linked_notes=include_linked_notes,
     )
-    assert not page.carried
+    if page.carried:
+        raise RuntimeError("a page exported without its files carries none")
     return page.before + _LINE_END + _finished_data_block(page, carried_checksums={}) + page.after
 
 

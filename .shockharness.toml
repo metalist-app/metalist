@@ -271,12 +271,6 @@ exceptions = ["app.services.input_errors.InputRejected", "app.services.input_err
 reason = "Translate explicitly validated domain input/resource rejection."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
-path = "app/api/transactions.py"
-language = "python"
-exception = "app.services.bulk_operation.BulkOperationBusy"
-reason = "translate expected request-admission contention to HTTP 409"
-
-[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/db/live_recovery.py"
 language = "python"
 exception = "BaseException"
@@ -577,12 +571,6 @@ exception = "json.JSONDecodeError"
 reason = "an uploaded Excalidraw scene is user input: invalid JSON is rejected as invalid file content"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
-path = "app/services/file_text_search.py"
-language = "python"
-exceptions = ["ValueError", "pypdf.errors.PyPdfError"]
-reason = "A PDF is the user's file: one that can't be read keeps no searchable text and matches by name only."
-
-[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/file_text_worker.py"
 language = "python"
 exceptions = ["pypdfium2.PdfiumError", "ValueError", "app.services.document_text.UnreadableDocument"]
@@ -665,6 +653,12 @@ path = "app/services/structured_note_renderers.py"
 language = "python"
 exceptions = ["json.JSONDecodeError", "RecursionError"]
 reason = "A JSON note's text is the user's: text that is not JSON, or JSON nested past the parser, draws as Invalid JSON with why."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "scripts/release.py"
+language = "python"
+exception = "requests.exceptions.ChunkedEncodingError"
+reason = "GitHub's answer cut off while its body arrives is asked again, a limited number of times, then the release stops with that error as its cause"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/exchange_import.py"

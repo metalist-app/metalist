@@ -119,7 +119,8 @@ def _is_authority(certificate: x509.Certificate) -> bool:
 def root_replace_reason(root: IssuedPair, *, now: datetime) -> str | None:
     """Why a readable root must be made anew, or None while it serves. A new root has to be
     installed on each phone again, so only an expiring one is replaced."""
-    assert key_matches(root.certificate, root.private_key), "a root is loaded with its own key"
+    if not key_matches(root.certificate, root.private_key):
+        raise RuntimeError("a root is loaded with its own key")
     if not _has_extension(root.certificate, x509.BasicConstraints):
         return "root is not an authority"
     if not _is_authority(root.certificate):
