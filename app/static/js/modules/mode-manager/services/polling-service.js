@@ -1,5 +1,3 @@
-import { AppTransport } from '../../app-transport.js';
-import { BackgroundScheduler } from '../../background-scheduler.js';
 import { parseDecimalInteger } from '../../decimal-integer.js';
 import { ApplicationState } from '../../application-state.js';
 import { rethrowUnexpectedError } from '../../expected-errors.js';
@@ -21,6 +19,7 @@ import { noteVaultAccess } from '../../deployment-profile.js';
 import { ReadOnlyVault } from '../../read-only-vault.js';
 
 const moduleState = ApplicationState.createFields('polling-service', {
+    pollingInterval: null,
     lastTokenRefreshAt: 0,
     lastLinkTitleRevision: 0,
     lastFirstPageRevision: 0,
@@ -85,20 +84,12 @@ export function releaseRootsNotEdited() {
 export function startPolling() {
     // Unified polling: check connectivity and updates. Status polls do not
     // extend sessions, so pausing them in hidden tabs changes no timeouts.
-    if (!BackgroundScheduler.isRegistered('status-poll')) {
-        BackgroundScheduler.register({
-            name: 'status-poll',
-            intervalMs: statusCheckIntervalMs(),
-            run: () => {
-                // A hidden tab editing a note still checks in (browsers slow it to about once a minute), so
-                // its lock on that root lasts (multi-view editing step 4).
-                if (document.hidden && !ModeContext.isEditing) return;
-                runConnectivityCheck();
-            },
-            requiresFreeTurn: false,
-            runWhenHidden: true,
-        });
-    }
+    moduleState.pollingInterval = setInterval(() => {
+        // A hidden tab editing a note still checks in (browsers slow it to about once a minute), so
+        // its lock on that root lasts (multi-view editing step 4).
+        if (document.hidden && !ModeContext.isEditing) return;
+        runConnectivityCheck();
+    }, statusCheckIntervalMs());
     // Once at once: work the server started with the page (reading files' text after a restart)
     // shows its card while it runs, not only from the first poll on (the maintainer, 2026-11-03).
     runConnectivityCheck();
@@ -113,7 +104,7 @@ export function startPolling() {
 }
 
 async function refreshTokenOnActivity() {
-    const response = await AppTransport.fetch(CONFIG.API.AUTH.SESSIONS, {
+    const response = await fetch(CONFIG.API.AUTH.SESSIONS, {
         method: 'GET',
         headers: buildSessionHeaders(false),
     });
@@ -183,7 +174,7 @@ function editingHeader() {
 }
 
 async function pingAuthStatus() {
-    const response = await AppTransport.fetch(CONFIG.API.AUTH.STATUS, {
+    const response = await fetch(CONFIG.API.AUTH.STATUS, {
         method: 'GET',
         headers: { ...buildSessionHeaders(false), 'X-Metalist-Editing': editingHeader() },
     });

@@ -1,5 +1,4 @@
 import { watchFoldArrows } from './fold-arrow-alignment-service.js';
-import { BackgroundScheduler } from '../../background-scheduler.js';
 import { ApplicationState, stateValuesEqual } from '../../application-state.js';
 import { NotesAPI } from '../../api-client.js';
 import { rethrowUnexpectedError } from '../../expected-errors.js';
@@ -24,6 +23,7 @@ import { actionDeselectNote } from '../actions/selection-actions.js';
 const moduleState = ApplicationState.createFields('floating-note-service', {
     windows: Object.create(null),
     order: [],
+    timer: null,
     refreshing: false,
     gesture: null,
     listening: false,
@@ -80,7 +80,8 @@ export function closeFloatingNote(id) {
     delete moduleState.windows[id];
     moduleState.order = moduleState.order.filter(existing => existing !== id);
     if (moduleState.order.length === 0) {
-        BackgroundScheduler.unregister('floating-notes');
+        window.clearInterval(moduleState.timer);
+        moduleState.timer = null;
         window.removeEventListener('pointerdown', recordPress, { capture: true });
         for (const type of ISOLATED_EVENTS) window.removeEventListener(type, handleWindowEvent, { capture: true });
         window.removeEventListener('resize', fitWindows);
@@ -107,15 +108,7 @@ function startWindowEvents() {
     window.addEventListener('resize', fitWindows);
     window.addEventListener('blur', finishGesture);
     moduleState.listening = true;
-    if (!BackgroundScheduler.isRegistered('floating-notes')) {
-        BackgroundScheduler.register({
-            name: 'floating-notes',
-            intervalMs: FLOATING_NOTE_REFRESH_INTERVAL_MS,
-            run: () => { void refreshFloatingNotes(); },
-            requiresFreeTurn: false,
-            runWhenHidden: false,
-        });
-    }
+    moduleState.timer = window.setInterval(() => { void refreshFloatingNotes(); }, FLOATING_NOTE_REFRESH_INTERVAL_MS);
 }
 
 export async function openFloatingNote(noteId) {

@@ -738,8 +738,8 @@ test('streaming thinking renders honest progress and only discloses real reasoni
     assert.match(controller, /thinking\.addEventListener\('toggle'[\s\S]*?rememberOpenState\(this\._expandedThinkingMessageIds, message\.id, thinking\.open\)/);
     assert.match(controller, /ai-chat-thinking-content meta-markdown/);
     assert.match(controller, /thinkingText\.innerHTML = serverRenderedHtml\(message\.rendered_thinking\)/);
-    assert.match(controller, /AppClock\.setInterval/);
-    assert.match(controller, /AppClock\.clearInterval/);
+    assert.match(controller, /window\.setInterval/);
+    assert.match(controller, /window\.clearInterval/);
     assert.match(controller, /`\$\{elapsedSeconds\}s`/);
     assert.doesNotMatch(controller, /Waiting for reasoning/);
     assert.match(controller, /message\.role === 'assistant' && message\.thinking !== ''/);

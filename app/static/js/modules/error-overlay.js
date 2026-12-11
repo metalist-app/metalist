@@ -1,7 +1,6 @@
-import { AppTransport } from './app-transport.js';
 import { ApplicationState } from './application-state.js';
 import { isNetworkTransportError } from './api-failure-classification-service.js';
-import { ChangeAlreadyApplied, HttpRequestError, KeptWhileDisconnected, NoteChangedElsewhereError, NoteLockedElsewhereError, ServerInputRejectedError, SupersededAuthError } from './expected-errors.js';
+import { ChangeAlreadyApplied, HttpRequestError, KeptWhileDisconnected, NoteChangedElsewhereError, NoteLockedElsewhereError, ServerInputRejectedError } from './expected-errors.js';
 import { isRestoringOpenVault } from './restore-session-end.js';
 import { isLoginOverPage, isPageFoundSignedOut, signInGeneration } from './excalidraw/excalidraw-editor-state.js';
 import { CONFIG } from './config.js';
@@ -67,7 +66,7 @@ const OLDER_SERVER_STATUSES = Object.freeze([HTTP_STATUS.UNAUTHORIZED, HTTP_STAT
 
 export function checkServerCodeIsStale() {
   if (moduleState.serverCodeCheck === null) {
-    moduleState.serverCodeCheck = AppTransport.fetch(CONFIG.API.AUTH.SERVER_CODE, undefined).then(async (response) => {
+    moduleState.serverCodeCheck = fetch(CONFIG.API.AUTH.SERVER_CODE).then(async (response) => {
       if (OLDER_SERVER_STATUSES.includes(response.status)) {
         return true;
       }
@@ -157,9 +156,6 @@ function isRefusedWhileLoginIsOverPage(reason) {
 // the new session (for example an AI chat or reminder poll finishing just after a
 // passwordless server restart re-claimed its session).
 function isSupersededAuthRefusal(reason) {
-  if (reason instanceof SupersededAuthError) {
-    return true;
-  }
   return reason instanceof HttpRequestError
     && reason.httpStatus === HTTP_STATUS.UNAUTHORIZED
     && Number.isInteger(reason.startedSignInGeneration)
@@ -341,7 +337,7 @@ export function showFatalError(message, details, className) {
 // check brings the login screen. Only a refusal while signed in is shown (2026-12-04, an iPhone:
 // "Authentication required" and "Reminder request failed: 401" over the login screen).
 async function isPageSignedIn() {
-  const response = await AppTransport.fetch(CONFIG.API.AUTH.STATUS, {
+  const response = await fetch(CONFIG.API.AUTH.STATUS, {
     headers: { 'X-Metalist-Tab-Id': getRequiredTabId() },
     cache: 'no-store',
   });

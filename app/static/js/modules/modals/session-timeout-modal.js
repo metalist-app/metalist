@@ -1,4 +1,3 @@
-import { AppTransport } from '../app-transport.js';
 import { parseDecimalInteger } from '../decimal-integer.js';
 import { HTTP_STATUS } from '../http-status.js';
 import { ApplicationState } from '../application-state.js';
@@ -217,7 +216,7 @@ export class SessionTimeoutModal extends BaseModal {
             requestInit.body = JSON.stringify(payload);
         }
 
-        const response = await AppTransport.fetch(url, requestInit);
+        const response = await fetch(url, requestInit);
         if (response.status === HTTP_STATUS.NO_CONTENT) {
             return null;
         }

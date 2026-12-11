@@ -1,4 +1,3 @@
-import { AppTransport } from '../app-transport.js';
 import { PORT_RANGE_TEXT, isTcpPort } from '../tcp-ports.js';
 import { parseDecimalInteger } from '../decimal-integer.js';
 import { isAnsweredStatus } from '../http-status.js';
@@ -564,7 +563,7 @@ ${backupListHtml}
         }
 
         const hasBody = bodyObject !== null;
-        const response = await AppTransport.fetch(url, {
+        const response = await fetch(url, {
             method,
             headers: this._buildAuthHeaders(hasBody),
             body: hasBody ? JSON.stringify(bodyObject) : undefined,
@@ -1025,7 +1024,7 @@ ${backupListHtml}
     async _checkServerReachability() {
         const abortController = new AbortController();
         const timeoutId = setTimeout(() => abortController.abort(), SERVER_REACHABILITY_REQUEST_TIMEOUT_MS);
-        const [outcome] = await Promise.allSettled([AppTransport.fetch('/maintenance', {
+        const [outcome] = await Promise.allSettled([fetch('/maintenance', {
             method: 'GET',
             cache: 'no-store',
             signal: abortController.signal,

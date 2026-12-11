@@ -1,4 +1,3 @@
-import { AppTransport } from './app-transport.js';
 import { parseDecimalInteger } from './decimal-integer.js';
 import { ApplicationState } from './application-state.js';
 import { HttpRequestError } from './expected-errors.js';
@@ -268,7 +267,7 @@ function buildSanitizer(policy, purifier) {
 }
 
 async function loadPolicy() {
-    const response = await AppTransport.fetch(POLICY_URL, {
+    const response = await fetch(POLICY_URL, {
         credentials: 'same-origin',
         cache: 'no-store',
     });

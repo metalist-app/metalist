@@ -1,5 +1,4 @@
 import { NOT_IN_TAB_ORDER } from '../../dom-focus.js';
-import { AppClock } from '../../clock.js';
 import { ApplicationState } from '../../application-state.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { NotesAPI } from '../../api-client.js';
@@ -39,7 +38,7 @@ export function closePasteFormatOffer() {
     moduleState.previews = null;
     moduleState.noteId = null;
     moduleState.contentElement = null;
-    AppClock.clearInterval(moduleState.editCheckTimer);
+    clearInterval(moduleState.editCheckTimer);
     moduleState.editCheckTimer = null;
     window.removeEventListener('keydown', handleKeyDown, { capture: true });
     document.removeEventListener('mousedown', handleMouseDown, { capture: true });
@@ -201,7 +200,7 @@ export function offerPasteFormat({ noteId, contentElement, kind, options, pasted
     moduleState.previews = new Map();
     moduleState.noteId = noteId;
     moduleState.contentElement = contentElement;
-    moduleState.editCheckTimer = AppClock.setInterval(checkStillEditing, EDIT_CHECK_INTERVAL_MS);
+    moduleState.editCheckTimer = setInterval(checkStillEditing, EDIT_CHECK_INTERVAL_MS);
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     document.addEventListener('mousedown', handleMouseDown, { capture: true });
     document.addEventListener('wheel', closePasteFormatOffer, { capture: true, passive: true });

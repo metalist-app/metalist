@@ -1,4 +1,3 @@
-import { AppTransport } from '../app-transport.js';
 import { ApplicationState } from '../application-state.js';
 import { HttpRequestError, UserInputRejected } from '../expected-errors.js';
 import { BaseModal } from './base-modal.js';
@@ -517,7 +516,7 @@ export class DeleteNamespaceModal extends BaseModal {
         }
 
         const hasBody = bodyObject !== null;
-        const response = await AppTransport.fetch(url, {
+        const response = await fetch(url, {
             method,
             headers: this._buildAuthHeaders(hasBody),
             body: hasBody ? JSON.stringify(bodyObject) : undefined,

@@ -105,37 +105,3 @@ def test_uppercase_collection_cannot_hide_unowned_mutable_state(tmp_path: Path):
     (tmp_path / "probe.js").write_text('const CACHE = new Map(); export function cache(key, value) { CACHE.set(key, value); }')
     _, violations = collect_startup_js_sanity_violations(tmp_path)
     assert any(v.rule_id == "JS007" for v in violations)
-
-
-@pytest.mark.parametrize("source", [
-    'fetch("/api2/notes", { method: "GET" });',
-    'window.fetch("/api2/auth/status", undefined);',
-    'globalThis.fetch("/api2/auth/status", undefined);',
-])
-def test_javascript_gate_rejects_raw_fetch_outside_transport(tmp_path: Path, source: str):
-    (tmp_path / "probe.js").write_text(source)
-    _, violations = collect_startup_js_sanity_violations(tmp_path)
-    assert any(v.rule_id == "JS008" for v in violations)
-
-
-def test_javascript_gate_allows_raw_fetch_in_app_transport(tmp_path: Path):
-    (tmp_path / "app-transport.js").write_text('export async function send(url, init) { return fetch(url, init); }')
-    _, violations = collect_startup_js_sanity_violations(tmp_path)
-    assert not any(v.rule_id == "JS008" for v in violations)
-
-
-@pytest.mark.parametrize("source", [
-    'setInterval(() => {}, 500);',
-    'window.setInterval(() => {}, 500);',
-    'globalThis.setInterval(() => {}, 500);',
-])
-def test_javascript_gate_rejects_raw_interval_outside_clock(tmp_path: Path, source: str):
-    (tmp_path / "probe.js").write_text(source)
-    _, violations = collect_startup_js_sanity_violations(tmp_path)
-    assert any(v.rule_id == "JS009" for v in violations)
-
-
-def test_javascript_gate_allows_raw_interval_in_clock(tmp_path: Path):
-    (tmp_path / "clock.js").write_text('export function every(fn, ms) { return globalThis.setInterval(fn, ms); }')
-    _, violations = collect_startup_js_sanity_violations(tmp_path)
-    assert not any(v.rule_id == "JS009" for v in violations)

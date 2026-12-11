@@ -3,10 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ApplicationState, stateValuesEqual } from '../../app/static/js/modules/application-state.js';
-import { ScopeAbortedError, rethrowUnexpectedError } from '../../app/static/js/modules/expected-errors.js';
-import { UiScope } from '../../app/static/js/modules/ui-scope.js';
 import { settleResult } from '../../app/static/js/modules/async-result.js';
-import { AppClock } from '../../app/static/js/modules/clock.js';
 import { MS_PER_SECOND } from '../../app/static/js/modules/time-units.js';
 import * as AI_CHAT_SIZE_LIMITS from '../../app/static/js/modules/ai-chat/ai-chat-size-limits.js';
 import * as AI_CHAT_REFUSED_TURNS from '../../app/static/js/modules/ai-chat/ai-chat-refused-turns.js';
@@ -58,7 +55,6 @@ function chatHarness(events) {
     const bulk = bulkHarness();
     const dependencies = {
         ApplicationState, stateValuesEqual,
-        AppClock,
         CommandGate: freeGate(),
         ModeContext: {isEditing: false},
         window: {
@@ -222,7 +218,7 @@ test('overlapping connectivity checks clear user activity once', async () => {
     const responses = [];
     const fetch = () => new Promise(resolve => { responses.push(resolve); });
     const dependencies = {
-        ApplicationState, ModeContext, AppTransport: { fetch },
+        ApplicationState, ModeContext, fetch,
         CONFIG: { API: { AUTH: { SESSIONS: '/sessions', STATUS: '/status' } } },
         CommandGate: freeGate(),
         Logger: { logDebug() {}, logError() {} },
@@ -264,7 +260,7 @@ test('connectivity check skips sign-back-in if another path started it mid-ping'
     const dependencies = {
         ApplicationState,
         ModeContext: { userActivity: false, setUserActivity() {} },
-        AppTransport: { fetch },
+        fetch,
         CONFIG: { API: { AUTH: { SESSIONS: '/sessions', STATUS: '/status' } } },
         CommandGate: freeGate(),
         Logger: { logDebug() {}, logError() {} },
@@ -317,7 +313,7 @@ test('tab-state persistence accepts a server echo of the state it already has', 
         recordTreeShownFromServer: () => {},
         noticeOwnContextsChange: () => {},
         recordSearchLocks: () => {},
-        AppTransport: { fetch: async () => ({ ok: true, json: async () => structuredClone(serverState) }) },
+        fetch: async () => ({ ok: true, json: async () => structuredClone(serverState) }),
     };
     const { takeServerAnswer, persistTabStateSnapshot } = new Function(
         ...Object.keys(dependencies),
@@ -341,7 +337,7 @@ for (const kind of ['file', 'remote']) {
             window: { addEventListener: (name, callback) => { cleanup = callback; } },
             URL: { createObjectURL: () => { createdUrls += 1; return 'blob:test'; }, revokeObjectURL() {} },
             FilesAPI: { downloadFile: () => response },
-            AppTransport: { fetch: () => response }, buildSessionHeaders: () => ({}),
+            fetch: () => response, buildSessionHeaders: () => ({}),
         };
         const path = kind === 'file' ? 'file-image-preview-service.js' : 'remote-image-proxy-service.js';
         const fetchName = kind === 'file' ? 'fetchPreviewObjectUrl' : 'fetchObjectUrl';
@@ -473,9 +469,6 @@ test('find showCurrent stops calmly when find is closed while refreshing view', 
         cancelAnimationFrame() {},
         setTimeout,
         clearTimeout,
-        UiScope,
-        ScopeAbortedError,
-        rethrowUnexpectedError,
         MutationObserver: class { observe() {} disconnect() {} },
         Highlight: class {},
         Range: { START_TO_START: 0 },
@@ -518,9 +511,9 @@ test('wizard chooseMany ignores identical array values and loadVaultCatalog drop
         isLoading: false,
     };
     const { BaseModal } = new Function(
-        'ApplicationState', 'ModeContext', 'escapeHtml', 'ScopeAbortedError', 'UiScope',
+        'ApplicationState', 'ModeContext', 'escapeHtml',
         `${moduleSource('modals/base-modal.js')}\nreturn { BaseModal };`,
-    )(ApplicationState, ModeContext, value => String(value), ScopeAbortedError, UiScope);
+    )(ApplicationState, ModeContext, value => String(value));
     const { WizardModal } = new Function(
         'ApplicationState', 'BaseModal', 'escapeHtml', 'showErrorDialog', 'stateValuesEqual',
         `${rawWizard}\nreturn { WizardModal };`,

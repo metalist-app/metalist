@@ -1,4 +1,3 @@
-import { AppTransport } from '../app-transport.js';
 import { NEXT_ROW, NO_SELECTION, PREVIOUS_ROW } from '../list-selection.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
 import { HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
@@ -463,7 +462,7 @@ export class PrioritizeModal extends BaseModal {
         }
 
         await (async () => {
-            const payload = await AppTransport.fetch(CONFIG.API.NOTES.PRIORITIZE_TAG_SUGGESTIONS, {
+            const payload = await fetch(CONFIG.API.NOTES.PRIORITIZE_TAG_SUGGESTIONS, {
                 method: 'POST',
                 headers: buildSessionHeaders(true),
                 body: JSON.stringify({

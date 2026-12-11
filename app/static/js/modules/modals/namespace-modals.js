@@ -1,4 +1,3 @@
-import { AppTransport } from '../app-transport.js';
 import { parseDecimalInteger } from '../decimal-integer.js';
 import { MS_PER_SECOND } from '../time-units.js';
 import { HIGHEST_PORT, LOWEST_PORT, PORT_RANGE_TEXT, isTcpPort } from '../tcp-ports.js';
@@ -200,7 +199,7 @@ export async function requestVaultApi(url, method, bodyObject) {
     }
 
     const hasBody = bodyObject !== null;
-    const response = await AppTransport.fetch(url, {
+    const response = await fetch(url, {
         method,
         headers: buildSessionHeaders(hasBody),
         body: hasBody ? JSON.stringify(bodyObject) : undefined,
@@ -338,7 +337,7 @@ class NamespaceModalBase extends BaseModal {
 // Whether there is a namespace besides this one (the menu's Open/Switch namespace offers
 // Create namespace when there is not).
 export async function fetchHasOtherNamespace() {
-    const response = await AppTransport.fetch(CONFIG.API.AUTH.NAMESPACES.LIST, {
+    const response = await fetch(CONFIG.API.AUTH.NAMESPACES.LIST, {
         method: 'GET',
         headers: buildSessionHeaders(false),
     });

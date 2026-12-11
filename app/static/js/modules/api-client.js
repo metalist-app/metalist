@@ -1,4 +1,3 @@
-import { AppTransport } from './app-transport.js';
 import { findNoteElement, isEditingInWindow } from './editing-surface.js';
 import { localDateText, twoDigits, utcOffsetText } from './local-date-text.js';
 import { HTTP_STATUS } from './http-status.js';
@@ -87,7 +86,7 @@ function pause(ms) {
 // the caller cancelled (AbortError) is not sent again.
 async function fetchChange(url, init) {
     for (const pauseMs of [...CHANGE_RETRY_PAUSES_MS, null]) {
-        const [outcome] = await Promise.allSettled([AppTransport.fetch(url, init)]);
+        const [outcome] = await Promise.allSettled([fetch(url, init)]);
         if (outcome.status === 'fulfilled') return outcome.value;
         const isLostOnTheWay = isNetworkTransportError(outcome.reason) && outcome.reason.name !== 'AbortError';
         if (!isLostOnTheWay || pauseMs === null) throw outcome.reason;
@@ -136,7 +135,7 @@ function requireSessionId(sessionId, methodName) {
 
 // Diagram editing sessions answer with the sync UUID, which this window adopts as its own change.
 async function postFileEditSession(url, body, description) {
-    const response = await AppTransport.fetch(url, {
+    const response = await fetch(url, {
         method: 'POST',
         headers: buildSessionHeaders(true),
         body: JSON.stringify(body),
@@ -285,7 +284,7 @@ export const NotesAPI = {
                 keepalive: outlivesPage && fitsKeepalive(requestBody),
             };
             const startedGeneration = signInGeneration();
-            const response = isChange ? await fetchChange(url, init) : await AppTransport.fetch(url, init);
+            const response = isChange ? await fetchChange(url, init) : await fetch(url, init);
 
             if (response.status === HTTP_STATUS.BAD_REQUEST && response.headers.get('content-type')?.includes('application/json')) {
                 const rejection = await response.clone().json();
@@ -827,7 +826,7 @@ export const NotesAPI = {
             formData.append('path', path);
             formData.append('modified', String(file.lastModified));
             formData.append('file', file);
-            const sent = await AppTransport.fetch(CONFIG.API.IMPORT.UPLOAD_FILE(uploadId), {
+            const sent = await fetch(CONFIG.API.IMPORT.UPLOAD_FILE(uploadId), {
                 method: 'POST', headers: buildAuthHeaders(false), body: formData,
             });
             if (!sent.ok) return { response: sent, answer: null };
@@ -1246,7 +1245,7 @@ export const NotesAPI = {
 
     // One step of find in the list (docs/ui/find.md): the notes text occurs in, from a
     // root position forward or before it backward.
-    async findInList({ tabId, search, isUntaggedView, text, fromRootIndex, direction, signal }) {
+    async findInList({ tabId, search, isUntaggedView, text, fromRootIndex, direction }) {
         if (typeof tabId !== 'string' || tabId.length === 0) {
             throw new Error('NotesAPI.findInList requires tabId');
         }
@@ -1259,29 +1258,21 @@ export const NotesAPI = {
         if (direction !== 'forward' && direction !== 'backward') {
             throw new Error('NotesAPI.findInList direction must be forward or backward');
         }
-        const requestInit = {
+        return this._apiCall(CONFIG.API.NOTES.FIND, {
             method: 'POST',
             body: JSON.stringify({ tabId, search, isUntaggedView, text, fromRootIndex, direction }),
-        };
-        if (signal !== undefined) {
-            requestInit.signal = signal;
-        }
-        return this._apiCall(CONFIG.API.NOTES.FIND, requestInit);
+        });
     },
 
     // The snippet find shows under a file's card when it stops on the file: { snippet }.
-    async fetchFindFileSnippet(fileId, text, signal) {
+    async fetchFindFileSnippet(fileId, text) {
         if (typeof fileId !== 'string' || fileId.length === 0) {
             throw new Error('NotesAPI.fetchFindFileSnippet requires fileId');
         }
         if (typeof text !== 'string' || text.trim() === '') {
             throw new Error('NotesAPI.fetchFindFileSnippet requires text');
         }
-        const requestInit = { method: 'POST', body: JSON.stringify({ fileId, text }) };
-        if (signal !== undefined) {
-            requestInit.signal = signal;
-        }
-        return this._apiCall(CONFIG.API.NOTES.FIND_FILE_SNIPPET, requestInit);
+        return this._apiCall(CONFIG.API.NOTES.FIND_FILE_SNIPPET, { method: 'POST', body: JSON.stringify({ fileId, text }) });
     },
 
     async fetchSearchSuggestions(query, windowDays) {
@@ -1815,7 +1806,7 @@ export const NotesAPI = {
         }
         params.set('editing_note_id', editingNoteId);
 
-        const response = await AppTransport.fetch(`${CONFIG.API.NOTES.EXPORT_HTML}?${params.toString()}`, {
+        const response = await fetch(`${CONFIG.API.NOTES.EXPORT_HTML}?${params.toString()}`, {
             method: 'GET',
             headers: buildAuthHeaders(false),
         });
@@ -1887,7 +1878,7 @@ export const NotesAPI = {
         const params = this._markdownExportScope(noteId);
         for (const [name, value] of Object.entries(options)) params.set(name, value);
         params.set('title', title);
-        const response = await AppTransport.fetch(`${CONFIG.API.NOTES.EXPORT_MARKDOWN}?${params.toString()}`, {
+        const response = await fetch(`${CONFIG.API.NOTES.EXPORT_MARKDOWN}?${params.toString()}`, {
             method: 'GET',
             headers: buildAuthHeaders(false),
         });
@@ -1978,7 +1969,7 @@ export const FilesAPI = {
         const { response, answer, refusal } = await inTransferSlot(async () => {
             const formData = new FormData();
             formData.append('file', file);
-            const sent = await AppTransport.fetch(CONFIG.API.FILES.UPLOAD, {
+            const sent = await fetch(CONFIG.API.FILES.UPLOAD, {
                 method: 'POST',
                 headers: buildAuthHeaders(false),
                 body: formData,
@@ -2007,7 +1998,7 @@ export const FilesAPI = {
 
         // A few at a time (file-transfer-slots.js), the body read too.
         const { response, blob } = await inTransferSlot(async () => {
-            const answered = await AppTransport.fetch(CONFIG.API.FILES.DOWNLOAD(fileId), {
+            const answered = await fetch(CONFIG.API.FILES.DOWNLOAD(fileId), {
                 method: 'GET',
                 headers: buildAuthHeaders(false),
             });
@@ -2034,7 +2025,7 @@ export const FilesAPI = {
             throw new Error('FilesAPI.downloadFirstPage requires fileId string');
         }
         const { response, blob } = await inTransferSlot(async () => {
-            const answered = await AppTransport.fetch(CONFIG.API.FILES.FIRST_PAGE(fileId), {
+            const answered = await fetch(CONFIG.API.FILES.FIRST_PAGE(fileId), {
                 method: 'GET',
                 headers: buildAuthHeaders(false),
             });
@@ -2051,7 +2042,7 @@ export const FilesAPI = {
     // An email file as its card shows it: { isReadable, from, to, cc, date, subject, html, text, attachments, revision }.
     async getEmail(fileId) {
         requireFileId(fileId, 'getEmail');
-        const response = await AppTransport.fetch(CONFIG.API.FILES.EMAIL(fileId), {
+        const response = await fetch(CONFIG.API.FILES.EMAIL(fileId), {
             method: 'GET',
             headers: buildAuthHeaders(false),
         });
@@ -2068,7 +2059,7 @@ export const FilesAPI = {
         if (!Number.isInteger(index) || index < 0) {
             throw new Error('FilesAPI.downloadEmailAttachment requires an attachment index');
         }
-        const response = await AppTransport.fetch(CONFIG.API.FILES.EMAIL_ATTACHMENT(fileId, index), {
+        const response = await fetch(CONFIG.API.FILES.EMAIL_ATTACHMENT(fileId, index), {
             method: 'GET',
             headers: buildAuthHeaders(false),
         });
@@ -2096,7 +2087,7 @@ export const FilesAPI = {
         const formData = new FormData();
         formData.append('file', contentBlob, filename);
         formData.append('expected_revision', String(expectedRevision));
-        const response = await AppTransport.fetch(CONFIG.API.FILES.CONTENT(fileId), {
+        const response = await fetch(CONFIG.API.FILES.CONTENT(fileId), {
             method: 'PUT',
             headers: buildAuthHeaders(false),
             body: formData,
@@ -2124,7 +2115,7 @@ export const FilesAPI = {
             formData.append(variant, new Blob([svgText], { type: 'image/svg+xml' }), `${variant}.svg`);
         }
         formData.append('content_revision', String(contentRevision));
-        const response = await AppTransport.fetch(CONFIG.API.FILES.PREVIEWS(fileId), {
+        const response = await fetch(CONFIG.API.FILES.PREVIEWS(fileId), {
             method: 'PUT',
             headers: buildAuthHeaders(false),
             body: formData,
@@ -2193,7 +2184,7 @@ export const FilesAPI = {
         if (!FILE_PREVIEW_VARIANTS.includes(variant)) {
             throw new Error(`FilesAPI.downloadFilePreview unknown variant: ${variant}`);
         }
-        const response = await AppTransport.fetch(CONFIG.API.FILES.PREVIEW(fileId, variant), {
+        const response = await fetch(CONFIG.API.FILES.PREVIEW(fileId, variant), {
             method: 'GET',
             headers: buildAuthHeaders(false),
         });
@@ -2211,7 +2202,7 @@ export const FilesAPI = {
     // (docs/ready-to-build/files-shown-not-copied.md §4).
     async viewFile(fileId) {
         requireFileId(fileId, 'viewFile');
-        const response = await AppTransport.fetch(CONFIG.API.FILES.VIEW(fileId), {
+        const response = await fetch(CONFIG.API.FILES.VIEW(fileId), {
             method: 'GET',
             headers: buildAuthHeaders(false),
         });
@@ -2231,7 +2222,7 @@ export const FilesAPI = {
     // The file's name, extension included (what its cards show and its downloads use).
     async getFileName(fileId) {
         requireFileId(fileId, 'getFileName');
-        const response = await AppTransport.fetch(CONFIG.API.FILES.NAME(fileId), {
+        const response = await fetch(CONFIG.API.FILES.NAME(fileId), {
             method: 'GET',
             headers: buildAuthHeaders(false),
         });
@@ -2253,7 +2244,7 @@ export const FilesAPI = {
         if (typeof name !== 'string' || name.trim() === '') {
             throw new Error('FilesAPI.renameFile requires a name');
         }
-        const response = await AppTransport.fetch(CONFIG.API.FILES.NAME(fileId), {
+        const response = await fetch(CONFIG.API.FILES.NAME(fileId), {
             method: 'PUT',
             headers: buildAuthHeaders(true),
             body: JSON.stringify({ name }),
@@ -2277,7 +2268,7 @@ export const FilesAPI = {
 
     // What Trim Unused Files would delete now: { count, size_bytes }.
     async fetchUnusedFiles() {
-        const response = await AppTransport.fetch(CONFIG.API.FILES.UNUSED, { method: 'GET', headers: buildAuthHeaders(false) });
+        const response = await fetch(CONFIG.API.FILES.UNUSED, { method: 'GET', headers: buildAuthHeaders(false) });
         if (!response.ok) {
             ErrorHandler.handleApiError(null, response);
             throw new HttpRequestError(`Reading unused files failed: ${response.status} ${response.statusText}`);
@@ -2290,7 +2281,7 @@ export const FilesAPI = {
     },
 
     async trimUnusedFiles() {
-        const response = await AppTransport.fetch(CONFIG.API.FILES.TRIM_UNUSED, {
+        const response = await fetch(CONFIG.API.FILES.TRIM_UNUSED, {
             method: 'POST',
             headers: buildAuthHeaders(true),
             body: JSON.stringify({}),
@@ -2312,7 +2303,7 @@ async function remindersJsonRequest(url, options) {
         throw new Error('remindersJsonRequest requires options');
     }
     const startedGeneration = signInGeneration();
-    const response = await AppTransport.fetch(url, {
+    const response = await fetch(url, {
         ...options,
         headers: {
             ...buildAuthHeaders(true),

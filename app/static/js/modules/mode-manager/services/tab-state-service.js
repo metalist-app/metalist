@@ -1,5 +1,3 @@
-import { AppTransport } from '../../app-transport.js';
-import { BackgroundScheduler } from '../../background-scheduler.js';
 import { ApplicationState } from '../../application-state.js';
 import { HttpRequestError } from '../../expected-errors.js';
 import { CONFIG } from '../../config.js';
@@ -41,6 +39,7 @@ const moduleState = ApplicationState.createFields('tab-state-service', {
     pendingScrollFrame: null,
     lastScrollY: null,
     pendingTabId: null,
+    scrollPollId: null,
     pendingPersistTimeout: null,
     pendingPersistRequest: null,
     // The search typed in each tab and not yet sent, newest only (sendPendingSearches).
@@ -439,7 +438,7 @@ async function callTabStateApiAt(endpoint, method, body) {
 }
 
 async function requestTabState(endpoint, method, body) {
-    const response = await AppTransport.fetch(endpoint, {
+    const response = await fetch(endpoint, {
         method,
         headers: buildSessionHeaders(true),
         body: body ? JSON.stringify(body) : undefined,
@@ -647,16 +646,10 @@ function handleScrollEvent() {
 }
 
 function startScrollPolling() {
-    if (BackgroundScheduler.isRegistered('scroll-poll')) {
+    if (moduleState.scrollPollId !== null) {
         return;
     }
-    BackgroundScheduler.register({
-        name: 'scroll-poll',
-        intervalMs: SCROLL_POLL_INTERVAL_MS,
-        run: pollPersistScroll,
-        requiresFreeTurn: true,
-        runWhenHidden: false,
-    });
+    moduleState.scrollPollId = window.setInterval(pollPersistScroll, SCROLL_POLL_INTERVAL_MS);
 }
 
 async function pollPersistScroll() {

@@ -1,4 +1,3 @@
-import { AppTransport } from './app-transport.js';
 import { HTTP_STATUS } from './http-status.js';
 import { HttpRequestError } from './expected-errors.js';
 import { CONFIG } from './config.js';
@@ -53,7 +52,7 @@ async function readResponsePayload(response, fallbackMessage) {
 
 
 export async function loadClientState() {
-    const response = await AppTransport.fetch(CONFIG.API.AUTH.CLIENT_STATE, {
+    const response = await fetch(CONFIG.API.AUTH.CLIENT_STATE, {
         method: 'GET',
         headers: buildSessionHeaders(false),
     });
@@ -65,7 +64,7 @@ export async function persistClientPreferences(preferences) {
     if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) {
         throw new Error('persistClientPreferences requires preferences object');
     }
-    const response = await AppTransport.fetch(CONFIG.API.AUTH.CLIENT_PREFERENCES, {
+    const response = await fetch(CONFIG.API.AUTH.CLIENT_PREFERENCES, {
         method: 'PUT',
         headers: buildSessionHeaders(true),
         body: JSON.stringify({ preferences }),
@@ -78,7 +77,7 @@ export async function persistCommandPaletteUsage(commandPaletteUsage) {
     if (!commandPaletteUsage || typeof commandPaletteUsage !== 'object' || Array.isArray(commandPaletteUsage)) {
         throw new Error('persistCommandPaletteUsage requires usage object');
     }
-    const response = await AppTransport.fetch(CONFIG.API.AUTH.COMMAND_PALETTE_USAGE, {
+    const response = await fetch(CONFIG.API.AUTH.COMMAND_PALETTE_USAGE, {
         method: 'PUT',
         headers: buildSessionHeaders(true),
         body: JSON.stringify({ command_palette_usage: commandPaletteUsage }),

@@ -1,4 +1,3 @@
-import { AppTransport } from '../app-transport.js';
 import { HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
 
 // Dialog destinations open their forms; operation destinations only highlight a menu entry.
@@ -21,7 +20,7 @@ async function presentMenuEntry(target, endpoints, showMenuEntry, isOffered) {
 }
 
 export async function openAgentMenu({ menuId, endpoints, isCurrent, hasOpenModal, queryElement, showMenuEntry, isOffered, signal }) {
-    const response = await AppTransport.fetch('/static/config/agent-menu-actions.json', { signal });
+    const response = await fetch('/static/config/agent-menu-actions.json', { signal });
     if (!response.ok) throw new HttpRequestError('Could not load menu catalog');
     const catalog = await response.json();
     const target = catalog.find((entry) => entry.id === menuId);

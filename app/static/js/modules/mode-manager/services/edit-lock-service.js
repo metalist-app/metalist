@@ -1,4 +1,3 @@
-import { AppTransport } from '../../app-transport.js';
 // One editor per root note (multi-view editing step 4; docs/design/multi-view-editing.md,
 // "Step 4's cases"). Every view answer lists the roots other views edit (lockedRoots, with where);
 // each shows a pencil on its top-left corner whose tooltip says where (case 3). A click in such a
@@ -159,7 +158,7 @@ export function recordRefusal(rootId, where) {
 }
 
 async function askToTakeOver(noteId, isForChange) {
-    const response = await AppTransport.fetch(CONFIG.API.NOTES.TAKE_OVER_EDITING, {
+    const response = await fetch(CONFIG.API.NOTES.TAKE_OVER_EDITING, {
         method: 'POST',
         headers: buildSessionHeaders(true),
         body: JSON.stringify({ noteId, isForChange }),
@@ -343,7 +342,7 @@ export async function releaseTypedSearch() {
         return;
     }
     lockState.hasTypedSearch = false;
-    const response = await AppTransport.fetch(CONFIG.API.NOTES.TAB_STATE_SEARCH_LOCK_RELEASE, {
+    const response = await fetch(CONFIG.API.NOTES.TAB_STATE_SEARCH_LOCK_RELEASE, {
         method: 'POST',
         headers: buildSessionHeaders(true),
     });

@@ -1,6 +1,5 @@
 import { pagePasswordRequests } from './password-requests.js';
 import { isServerErrorStatus } from './http-status.js';
-import { AppClock } from './clock.js';
 import { ApplicationState } from './application-state.js';
 import { HttpRequestError, UserInputRejected, rethrowUnexpectedError } from './expected-errors.js';
 import { settleResult } from './async-result.js';
@@ -26,9 +25,8 @@ import { formatElapsedDuration } from './elapsed-time.js';
 import { MS_PER_SECOND } from './time-units.js';
 import { personActivity } from './person-activity.js';
 import { escapeHtml } from './html-escape.js';
-import { AppTransport } from './app-transport.js';
-import { AuthStateMachine } from './auth-state-machine.js';
 import { beginStartupTiming, enterStartupStage, finishStartupTiming } from './startup-timing.js';
+import { advanceSignInGeneration, setLoginOverPage, setPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
 import { NO_RUN_KNOWN, hasLostSignInToRestart } from './lost-sign-in.js';
 
 // Matches the 350 ms slide in main.css (.login-view-leaving).
@@ -132,7 +130,7 @@ export const Auth = {
         const headers = {};
         headers['X-Metalist-Tab-Id'] = getRequiredTabId();
 
-        const response = await AppTransport.fetch(CONFIG.API.AUTH.STATUS, { headers });
+        const response = await fetch(CONFIG.API.AUTH.STATUS, { headers });
         if (!response.ok) {
             throw new HttpRequestError(`Status request failed with ${response.status}`);
         }
@@ -202,7 +200,6 @@ export const Auth = {
             throw new Error('Auth.noteSignedInServerRun requires the server run id');
         }
         if (this._signedInServerRunId !== runId) this._signedInServerRunId = runId;
-        AuthStateMachine.noteSignedIn(runId);
     },
 
     get isSigningBackIn() {
@@ -233,12 +230,13 @@ export const Auth = {
         }
         console.log('[Auth] The server restarted; signing back in');
         this._isSigningBackIn = true;
-        AuthStateMachine.beginRestartRecovery(status);
+        setPageFoundSignedOut(true);
         if (status.has_password !== true) {
             await this.claimPasswordlessSession().finally(() => {
                 this._isSigningBackIn = false;
             });
             this.noteSignedInServerRun(status.server_run_id);
+            setPageFoundSignedOut(false);
             this._app.resumeAfterSigningBackIn();
             return;
         }
@@ -246,6 +244,7 @@ export const Auth = {
         const ranges = [];
         for (let index = 0; index < selection.rangeCount; index++) ranges.push(selection.getRangeAt(index));
         this._pageBeforeSigningBackIn = { scrollY: window.scrollY, focused: document.activeElement, ranges };
+        setLoginOverPage(true);
         this._showLoginScreen();
     },
 
@@ -256,7 +255,9 @@ export const Auth = {
             throw new Error('Returning to the page requires where it stood');
         }
         this.revealMainApp();
-        AuthStateMachine.completeLoginOverPage();
+        advanceSignInGeneration();
+        setLoginOverPage(false);
+        setPageFoundSignedOut(false);
         window.scrollTo(window.scrollX, before.scrollY);
         if (before.focused instanceof HTMLElement && before.focused.isConnected) {
             before.focused.focus({ preventScroll: true });
@@ -271,7 +272,7 @@ export const Auth = {
 
     async claimPasswordlessSession() {
         console.log('[Auth] Claiming passwordless session');
-        const response = await AppTransport.fetch(CONFIG.API.AUTH.SESSION, {
+        const response = await fetch(CONFIG.API.AUTH.SESSION, {
             method: 'POST',
             headers: {
                 'X-Metalist-Tab-Id': getRequiredTabId()
@@ -284,7 +285,7 @@ export const Auth = {
         }
 
         const data = await response.json();
-        AuthStateMachine.advanceGenerationAfterSessionEstablished();
+        advanceSignInGeneration();
         console.log('[Auth] Passwordless session established');
         return data;
     },
@@ -423,7 +424,7 @@ export const Auth = {
         select.disabled = true;
         this._setLoginNamespaceStatus('Loading vaults...', 'info');
 
-        const response = await AppTransport.fetch(CONFIG.API.AUTH.LOGIN_NAMESPACES.LIST, undefined);
+        const response = await fetch(CONFIG.API.AUTH.LOGIN_NAMESPACES.LIST);
         if (!response.ok) {
             throw new HttpRequestError(await this._readResponseDetail(response, 'Failed to load vaults'));
         }
@@ -468,15 +469,15 @@ export const Auth = {
         if (this._loadingStartedAt === null) {
             throw new Error('The loading time has not started');
         }
-        const elapsed = AppClock.monotonicNow() - this._loadingStartedAt;
+        const elapsed = window.performance.now() - this._loadingStartedAt;
         this._requireElement('login-loading-elapsed').textContent = formatElapsedDuration(elapsed);
     },
 
     _startLoadingElapsed() {
         this._stopLoadingElapsed();
-        this._loadingStartedAt = AppClock.monotonicNow();
+        this._loadingStartedAt = window.performance.now();
         this._showLoadingElapsed();
-        this._loadingTimerId = AppClock.setInterval(() => this._showLoadingElapsed(), MS_PER_SECOND);
+        this._loadingTimerId = window.setInterval(() => this._showLoadingElapsed(), MS_PER_SECOND);
     },
 
     // Stops counting; the last time stays shown (it stays visible after a failure).
@@ -484,7 +485,7 @@ export const Auth = {
         if (this._loadingTimerId === null) {
             return;
         }
-        AppClock.clearInterval(this._loadingTimerId);
+        window.clearInterval(this._loadingTimerId);
         this._loadingTimerId = null;
     },
 
@@ -686,7 +687,7 @@ export const Auth = {
 
     /** The server's caches built ahead of use wait for this, so they don't slow the page's start. */
     async announceWorkspaceReady() {
-        const response = await AppTransport.fetch(CONFIG.API.AUTH.WORKSPACE_READY, { headers: { 'X-Metalist-Tab-Id': getRequiredTabId() } });
+        const response = await fetch(CONFIG.API.AUTH.WORKSPACE_READY, { headers: { 'X-Metalist-Tab-Id': getRequiredTabId() } });
         // Read to the end: a browser counts a request as open until its reply is read.
         await response.text();
         if (!response.ok) {
@@ -731,7 +732,7 @@ export const Auth = {
             'X-Metalist-Tab-Id': getRequiredTabId(),
         };
 
-        const startResponse = await AppTransport.fetch(CONFIG.API.AUTH.HYDRATE, {
+        const startResponse = await fetch(CONFIG.API.AUTH.HYDRATE, {
             method: 'POST',
             headers,
         });
@@ -758,7 +759,7 @@ export const Auth = {
                 throw new Error(`Hydration failed during ${failedPhase}: ${failedMessage}`);
             }
             await new Promise((resolve) => setTimeout(resolve, HYDRATION_POLL_INTERVAL_MS));
-            const pollResponse = await AppTransport.fetch(CONFIG.API.AUTH.HYDRATION_STATUS, { headers });
+            const pollResponse = await fetch(CONFIG.API.AUTH.HYDRATION_STATUS, { headers });
             if (!pollResponse.ok) {
                 const detail = await pollResponse.text();
                 throw new HttpRequestError(`Hydration status failed: ${pollResponse.status} ${detail}`);
@@ -784,7 +785,7 @@ export const Auth = {
         await this.runPasswordChange(async () => {
             // The password itself, or what this page derived from it (password-requests.js).
             const request = await pagePasswordRequests().create(password, true);
-            const response = await AppTransport.fetch(request.url, {
+            const response = await fetch(request.url, {
                 method: request.method,
                 headers: buildSessionHeaders(true),
                 body: JSON.stringify(request.body),
@@ -826,7 +827,7 @@ export const Auth = {
         this._hideLoginPanelForSwitch(buildLoginNamespaceStartingNote(namespace));
 
         try {
-            const response = await AppTransport.fetch(CONFIG.API.AUTH.LOGIN_NAMESPACES.OPEN, {
+            const response = await fetch(CONFIG.API.AUTH.LOGIN_NAMESPACES.OPEN, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -920,7 +921,7 @@ export const Auth = {
         const request = await pagePasswordRequests().login(password);
         let response;
         try {
-            response = await AppTransport.fetch(request.url, {
+            response = await fetch(request.url, {
                 method: request.method,
                 headers: {
                     'Content-Type': 'application/json',
@@ -991,7 +992,7 @@ export const Auth = {
             this._rejectFirstPassword(built.error.message);
             return;
         }
-        const response = await AppTransport.fetch(built.value.url, {
+        const response = await fetch(built.value.url, {
             method: built.value.method,
             headers,
             body: JSON.stringify(built.value.body),
@@ -1112,7 +1113,7 @@ export const Auth = {
             console.log('[Auth] Session ended by the restore; closing its dialog reloads the page');
             return;
         }
-        AuthStateMachine.markSignedOutPendingCheck();
+        setPageFoundSignedOut(true);
         if (this._isSigningBackIn) {
             console.log('[Auth] Not signed in while signing back in after a restart');
             return;
@@ -1133,7 +1134,7 @@ export const Auth = {
     // which the status check shows, and handles once the server answers.
     async _lockUnlessServerRestarted(message) {
         const runWhenAsked = this._signedInServerRunId;
-        const response = await AppTransport.fetch(CONFIG.API.AUTH.STATUS, { headers: { 'X-Metalist-Tab-Id': getRequiredTabId() } })
+        const response = await fetch(CONFIG.API.AUTH.STATUS, { headers: { 'X-Metalist-Tab-Id': getRequiredTabId() } })
             .finally(() => {
                 this._forcingLogout = false;
             });
@@ -1154,7 +1155,6 @@ export const Auth = {
     _lockPage(message) {
         // Later answers that the page is signed out find it locking already.
         if (!this._forcingLogout) this._forcingLogout = true;
-        AuthStateMachine.markLocked();
         console.warn('[Auth] Forcing logout:', message);
         this.clearSessionState();
 

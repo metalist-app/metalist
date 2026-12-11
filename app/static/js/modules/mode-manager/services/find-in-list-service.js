@@ -1,6 +1,4 @@
 import { ApplicationState, stateValuesEqual } from '../../application-state.js';
-import { ScopeAbortedError, rethrowUnexpectedError } from '../../expected-errors.js';
-import { UiScope } from '../../ui-scope.js';
 import { CONFIG } from '../../config.js';
 import { NotesAPI } from '../../api-client.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
@@ -52,8 +50,6 @@ const moduleState = ApplicationState.createFields('find-in-list-service', {
     observer: null,
     isPaintRequested: false,
 });
-
-const findScope = new UiScope('find-in-list');
 
 // ApplicationState refuses a write that changes nothing; find's writes often do not.
 function update(target, key, value) {
@@ -157,11 +153,7 @@ function mergeWindow(window) {
 }
 
 async function readWindow(fromRootIndex, direction) {
-    if (!findScope.isActive) {
-        return false;
-    }
     const generation = moduleState.generation;
-    const signal = findScope.activeSignal;
     const answer = await NotesAPI.findInList({
         tabId: ModeContext.activeTabId,
         search: ModeContext.getExecutedSearchQuery(),
@@ -169,15 +161,8 @@ async function readWindow(fromRootIndex, direction) {
         text: moduleState.text,
         fromRootIndex,
         direction,
-        signal,
-    }).catch((error) => {
-        rethrowUnexpectedError(error);
-        if (error instanceof ScopeAbortedError || (error instanceof DOMException && error.name === 'AbortError')) {
-            return null;
-        }
-        throw error;
     });
-    if (answer === null || generation !== moduleState.generation || !findScope.isActive) {
+    if (generation !== moduleState.generation) {
         return false;
     }
     if (!Array.isArray(answer.matches) || !Number.isInteger(answer.rootCount)) {
@@ -341,24 +326,12 @@ function placeFindSnippet() {
 
 // The file's snippet text for the find text; null when a newer find began meanwhile.
 async function fetchFileSnippet(fileId) {
-    if (!findScope.isActive) {
-        return null;
-    }
     const generation = moduleState.generation;
-    const answer = await NotesAPI.fetchFindFileSnippet(fileId, moduleState.text, findScope.activeSignal).catch((error) => {
-        rethrowUnexpectedError(error);
-        if (error instanceof ScopeAbortedError || (error instanceof DOMException && error.name === 'AbortError')) {
-            return null;
-        }
-        throw error;
-    });
-    if (answer === null) {
-        return null;
-    }
+    const answer = await NotesAPI.fetchFindFileSnippet(fileId, moduleState.text);
     if (typeof answer.snippet !== 'string') {
         throw new Error('A file snippet answer needs its snippet');
     }
-    if (generation !== moduleState.generation || !findScope.isActive) {
+    if (generation !== moduleState.generation) {
         return null;
     }
     return answer.snippet;
@@ -722,13 +695,10 @@ function createBar() {
 }
 
 function scheduleFind() {
-    if (!findScope.isActive) {
-        return;
-    }
     if (moduleState.typingTimer !== null) {
-        findScope.clearTimeout(moduleState.typingTimer);
+        clearTimeout(moduleState.typingTimer);
     }
-    moduleState.typingTimer = findScope.setTimeout(() => {
+    moduleState.typingTimer = setTimeout(() => {
         update(moduleState, 'typingTimer', null);
         void CommandGate.runWhenFree('find.start', () => startFind(inputElement().value));
     }, TYPING_PAUSE_MS);
@@ -768,7 +738,6 @@ export async function openFindBar() {
         paint();
     }
     if (!moduleState.isOpen) {
-        findScope.begin();
         update(moduleState, 'isOpen', true);
         bar.hidden = false;
         ModeContext.addListener(onModeChange);
@@ -816,7 +785,6 @@ export async function showLinkedText(text) {
     }
     bar.hidden = true;
     inputElement().value = text;
-    findScope.begin();
     update(moduleState, 'isQuiet', true);
     update(moduleState, 'isOpen', true);
     ModeContext.addListener(onModeChange);
@@ -843,11 +811,13 @@ export async function closeFindBar() {
     stopWaitingToUnmark();
     update(moduleState, 'isQuiet', false);
     moduleState.generation += 1;
-    findScope.abort(new ScopeAbortedError('find-in-list'));
     update(moduleState, 'windows', []);
     update(moduleState, 'current', null);
     clearFindSnippet();
-    update(moduleState, 'typingTimer', null);
+    if (moduleState.typingTimer !== null) {
+        clearTimeout(moduleState.typingTimer);
+        update(moduleState, 'typingTimer', null);
+    }
     ModeContext.removeListener(onModeChange);
     stopWatchingList();
     const bar = barElement();
@@ -891,10 +861,6 @@ function topVisibleRootIndex() {
 // Typing: the first match at or below the top of the usable screen becomes the current
 // one, else (none below) the first in the list.
 async function startFind(text) {
-    if (!findScope.isActive) {
-        return;
-    }
-    findScope.replaceTask('search');
     moduleState.generation += 1;
     update(moduleState, 'text', text);
     update(moduleState, 'windows', []);
@@ -931,9 +897,6 @@ async function startFind(text) {
     if (target === null) {
         target = await firstOfList();
         placement = 'above';
-        if (generation !== moduleState.generation || !findScope.isActive) {
-            return;
-        }
     }
     update(moduleState, 'current', target);
     renderCount();

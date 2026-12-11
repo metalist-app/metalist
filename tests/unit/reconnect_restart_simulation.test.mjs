@@ -103,7 +103,7 @@ function buildPollingHarness(auth, fetchImpl) {
   const dependencies = {
     ApplicationState,
     ModeContext: {userActivity: false, setUserActivity() {}},
-    AppTransport: {fetch: fetchImpl},
+    fetch: fetchImpl,
     CONFIG: {API: {AUTH: {SESSIONS: '/sessions', STATUS: '/status'}}},
     CommandGate: freeGate(),
     Logger: {logDebug() {}, logError() {}},
@@ -208,12 +208,10 @@ test('error-overlay suppresses 401 refusals when signed out or login is over pag
   let authenticated = false;
   let scheduledThrows = [];
   const dependencies = {
-    AppTransport: {fetch: async () => ({ok: true, json: async () => ({authenticated})})},
     ApplicationState,
     isNetworkTransportError: err => err instanceof TypeError,
     ChangeAlreadyApplied,
     HttpRequestError,
-    SupersededAuthError: class SupersededAuthError extends HttpRequestError {},
     KeptWhileDisconnected,
     NoteChangedElsewhereError,
     NoteLockedElsewhereError: class NoteLockedElsewhereError extends Error {},

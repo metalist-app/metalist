@@ -1,4 +1,3 @@
-import { AppTransport } from '../app-transport.js';
 import { ApplicationState } from '../application-state.js';
 import { rethrowUnexpectedError, HttpRequestError, withAuthRefusalContext } from '../expected-errors.js';
 import { signInGeneration } from '../excalidraw/excalidraw-editor-state.js';
@@ -35,7 +34,7 @@ const responseSignInGenerations = ApplicationState.createWeakCollection('ai-chat
 async function fetchAi(url, options) {
     const startedGeneration = signInGeneration();
     try {
-        const response = await AppTransport.fetch(url, options);
+        const response = await fetch(url, options);
         responseSignInGenerations.set(response, startedGeneration);
         return response;
     } catch (error) {

@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Dict, TextIO
 
 from app.services.exception_capture import CapturedExceptionContext
-from app.services.runtime_clock import RuntimeClock, ScheduledTask, SystemRuntimeClock
 from app.services.windows_process_control import stop_process_tree as stop_windows_process
 from app.utils.byte_sizes import KIB
 from app.utils.time_units import MS_PER_SECOND
@@ -101,14 +100,13 @@ class _ShellRunRecord:
     timeout_seconds: int
     started_at_monotonic: float
     output_bytes: int
-    expiration_timer: ScheduledTask | None
+    expiration_timer: threading.Timer | None
     stdout_chunks: list[str]
     stderr_chunks: list[str]
     status: str
     exit_code: int
     error_message: str
     finished_at_monotonic: float
-    clock: RuntimeClock
     lock: threading.RLock
     stdout_thread: threading.Thread | None
     stderr_thread: threading.Thread | None
@@ -117,7 +115,7 @@ class _ShellRunRecord:
     def snapshot(self) -> Dict[str, object]:
         with self.lock:
             if self.status == _STATUS_RUNNING:
-                duration_ms = int((self.clock.monotonic() - self.started_at_monotonic) * MS_PER_SECOND)
+                duration_ms = int((time.monotonic() - self.started_at_monotonic) * MS_PER_SECOND)
             else:
                 duration_ms = int((self.finished_at_monotonic - self.started_at_monotonic) * MS_PER_SECOND)
             return {
@@ -135,14 +133,6 @@ class ShellSessionService:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._runs: dict[str, _ShellRunRecord] = {}
-        self._clock: RuntimeClock = SystemRuntimeClock()
-
-    @classmethod
-    def with_clock(cls, clock: RuntimeClock) -> ShellSessionService:
-        """Build a ShellSessionService bound to an explicit clock for deterministic tests."""
-        service = cls()
-        service._clock = clock
-        return service
 
     @_serialized_start
     def reset(self) -> None:
@@ -173,7 +163,7 @@ class ShellSessionService:
         if not isinstance(timeout_seconds, int) or timeout_seconds < 0:
             raise TypeError("timeout_seconds must be a non-negative integer")
 
-        self._prune_completed_runs(now=self._clock.monotonic())
+        self._prune_completed_runs(now=time.monotonic())
         if sum(record.status == _STATUS_RUNNING for record in self._runs.values()) >= SHELL_RUNS:
             raise ShellCapacityError('Maximum simultaneous shell commands reached')
         if timeout_seconds == 0:
@@ -181,7 +171,7 @@ class ShellSessionService:
         if timeout_seconds > SHELL_SECONDS:
             raise ValueError(f'Shell duration cannot exceed {SHELL_SECONDS} seconds')
         command = _resolve_shell_command(script_text=script_text)
-        started_at = self._clock.monotonic()
+        started_at = time.monotonic()
         process = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,
@@ -210,7 +200,6 @@ class ShellSessionService:
             exit_code=NO_EXIT_CODE,
             error_message="",
             finished_at_monotonic=0.0,
-            clock=self._clock,
             lock=threading.RLock(),
             stdout_thread=None,
             stderr_thread=None,
@@ -246,7 +235,7 @@ class ShellSessionService:
 
     def get_snapshot(self, *, note_id: str, run_id: str) -> Dict[str, object]:
         record = self._require_run(note_id=note_id, run_id=run_id)
-        self._prune_completed_runs(now=self._clock.monotonic())
+        self._prune_completed_runs(now=time.monotonic())
         return record.snapshot()
 
     def _require_run(self, *, note_id: str, run_id: str) -> _ShellRunRecord:
@@ -323,12 +312,10 @@ class ShellSessionService:
 
         with record.lock:
             record.exit_code = int(return_code)
-            record.finished_at_monotonic = self._clock.monotonic()
-            record.expiration_timer = self._clock.schedule(
-                delay_seconds=_COMPLETED_RETENTION_SECONDS,
-                callback=lambda: self._expire_run(record.run_id),
-                daemon=True,
-            )
+            record.finished_at_monotonic = time.monotonic()
+            record.expiration_timer = threading.Timer(_COMPLETED_RETENTION_SECONDS, self._expire_run, args=(record.run_id,))
+            record.expiration_timer.daemon = True
+            record.expiration_timer.start()
             if record.error_message:
                 record.status = _STATUS_ERROR
                 return

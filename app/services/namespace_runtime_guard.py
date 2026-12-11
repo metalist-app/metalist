@@ -9,6 +9,7 @@ import os
 import signal
 import sqlite3
 import threading
+import time
 
 from app.services import safe_log
 
@@ -16,7 +17,6 @@ from app.db.schema import NAMESPACE_LAUNCH_PROFILE_TABLE
 from app.server_runtime import resolve_namespaced_database_path
 from app.server_runtime import validate_namespace
 from app.services.exception_capture import CapturedExceptionContext
-from app.services.runtime_clock import RuntimeClock, SystemRuntimeClock
 
 
 _CHECK_INTERVAL_SECONDS = 5.0
@@ -92,16 +92,6 @@ def _terminate_current_process() -> None:
     os.kill(os.getpid(), signal.SIGTERM)
 
 
-def _check_once(*, namespace: str, on_failure: Callable[[], None]) -> bool:
-    legitimacy = inspect_namespace_runtime_legitimacy(namespace=namespace)
-    if legitimacy.is_legitimate:
-        return True
-    # The reason names the vault: the log says only that the check failed.
-    safe_log.log_event("CRITICAL", "namespace_guard.failed")
-    on_failure()
-    return False
-
-
 def _run_namespace_runtime_guard(
     *,
     namespace: str,
@@ -112,28 +102,13 @@ def _run_namespace_runtime_guard(
         raise ValueError("check_interval_seconds must be positive")
     while True:
         sleep(check_interval_seconds)
-        if not _check_once(namespace=namespace, on_failure=_terminate_current_process):
-            return
-
-
-def run_watchdog_with_clock(
-    *,
-    namespace: str,
-    interval_seconds: float,
-    clock: RuntimeClock,
-    on_failure: Callable[[], None],
-    max_checks: int,
-) -> bool:
-    """Run up to ``max_checks`` watchdog intervals using an injected clock; returns True if all passed."""
-    if interval_seconds <= 0.0:
-        raise ValueError("interval_seconds must be positive")
-    if max_checks < 1:
-        raise ValueError("max_checks must be at least 1")
-    for _ in range(max_checks):
-        clock.sleep(interval_seconds)
-        if not _check_once(namespace=namespace, on_failure=on_failure):
-            return False
-    return True
+        legitimacy = inspect_namespace_runtime_legitimacy(namespace=namespace)
+        if legitimacy.is_legitimate:
+            continue
+        # The reason names the vault: the log says only that the check failed.
+        safe_log.log_event("CRITICAL", "namespace_guard.failed")
+        _terminate_current_process()
+        return
 
 
 def start_namespace_runtime_guard(*, namespace: str | None, enabled: bool) -> bool:
@@ -144,7 +119,6 @@ def start_namespace_runtime_guard(*, namespace: str | None, enabled: bool) -> bo
     if namespace is None:
         raise RuntimeError("Namespace runtime guard requires an active namespace")
     normalized_namespace = validate_namespace(namespace=namespace)
-    clock = SystemRuntimeClock()
     with _guard_lock:
         if _guard_started:
             return False
@@ -153,7 +127,7 @@ def start_namespace_runtime_guard(*, namespace: str | None, enabled: bool) -> bo
             kwargs={
                 "namespace": normalized_namespace,
                 "check_interval_seconds": _CHECK_INTERVAL_SECONDS,
-                "sleep": clock.sleep,
+                "sleep": time.sleep,
             },
             name="metalist-namespace-runtime-guard",
             daemon=True,

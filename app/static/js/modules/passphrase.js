@@ -1,4 +1,3 @@
-import { AppTransport } from './app-transport.js';
 import { ApplicationState } from './application-state.js';
 import { pickRandomIndexes } from './password-generator.js';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_ZXCVBN_SCORE } from './password-policy.js';
@@ -48,7 +47,7 @@ export function parseWordlist(text) {
 
 export function loadPassphraseWords() {
     if (moduleState.wordsPromise === null) {
-        moduleState.wordsPromise = AppTransport.fetch(WORDLIST_URL).then((response) => {
+        moduleState.wordsPromise = fetch(WORDLIST_URL).then((response) => {
             if (!response.ok) {
                 throw new Error(`The passphrase wordlist did not load (${response.status})`);
             }

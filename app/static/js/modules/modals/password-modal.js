@@ -1,6 +1,4 @@
-import { AppTransport } from '../app-transport.js';
 import { pagePasswordRequests } from '../password-requests.js';
-import { AppClock } from '../clock.js';
 import { ApplicationState } from '../application-state.js';
 import { HttpRequestError, UserInputRejected, rethrowUnexpectedError } from '../expected-errors.js';
 /** Three explicit password-management modals backed by shared behavior. */
@@ -91,7 +89,7 @@ class PasswordOperationModal extends BaseModal {
     async onOpen() {
         const generation = this._openGeneration;
         await (async () => {
-            const response = await AppTransport.fetch(this.apiEndpoints.status, {
+            const response = await fetch(this.apiEndpoints.status, {
                 headers: buildSessionHeaders(false),
             });
             if (!response.ok) {
@@ -839,7 +837,7 @@ class PasswordOperationModal extends BaseModal {
                 throw new Error(`Unknown password operation mode: ${mode}`);
         }
 
-        const response = await AppTransport.fetch(request.url, {
+        const response = await fetch(request.url, {
             method: request.method,
             headers: buildSessionHeaders(true),
             body: JSON.stringify(request.body)
@@ -886,17 +884,14 @@ class PasswordOperationModal extends BaseModal {
         if (!progressFill) return;
         
         let progress = 0;
-        let stopCleanup = () => {};
-        const interval = AppClock.setInterval(() => {
+        const interval = setInterval(() => {
             progress += Math.random() * SIMULATED_PROGRESS_MAX_STEP_PERCENT;
             if (progress >= SIMULATED_PROGRESS_CEILING_PERCENT) {
                 progress = SIMULATED_PROGRESS_CEILING_PERCENT;
-                AppClock.clearInterval(interval);
-                stopCleanup();
+                clearInterval(interval);
             }
             progressFill.style.width = `${progress}%`;
         }, SIMULATED_PROGRESS_STEP_INTERVAL_MS);
-        stopCleanup = this.registerCleanup(() => AppClock.clearInterval(interval));
     }
     
 }
@@ -904,7 +899,7 @@ class PasswordOperationModal extends BaseModal {
 
 // Whether this namespace has a password (the menu picks Add or Change from it).
 export async function fetchHasPassword() {
-    const response = await AppTransport.fetch(CONFIG.API.AUTH.STATUS, {
+    const response = await fetch(CONFIG.API.AUTH.STATUS, {
         headers: buildSessionHeaders(false),
     });
     if (!response.ok) {

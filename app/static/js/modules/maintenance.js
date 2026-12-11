@@ -1,11 +1,10 @@
-import { AppTransport } from './app-transport.js';
 import { rethrowUnexpectedError } from './expected-errors.js';
 
 // How often the maintenance page asks whether MetaList is back.
 const MAINTENANCE_POLL_INTERVAL_MS = 200;
 
 function checkMaintenanceStatus() {
-    AppTransport.fetch('/', {method: 'GET', cache: 'no-cache'}).then(response => {
+    fetch('/', {method: 'GET', cache: 'no-cache'}).then(response => {
         if (response.ok && !response.redirected) {
             window.location.href = '/';
         } else {

@@ -33,11 +33,6 @@ function harness() {
         clearInterval(id) { intervals.delete(id); },
     };
     const dependencies = {
-        BackgroundScheduler: {
-            isRegistered: () => intervals.size > 0,
-            register(spec) { intervals.add(spec.name); return () => intervals.delete(spec.name); },
-            unregister(name) { intervals.delete(name); },
-        },
         ApplicationState, stateValuesEqual, constrainFloatingNoteRect, moveFloatingNoteRect,
         window, document: {getElementById: () => new Element()}, HTMLElement: Element,
         crypto: {randomUUID: () => String(++sequence)},

@@ -1,4 +1,3 @@
-import { AppTransport } from '../app-transport.js';
 import { NO_SELECTION } from '../list-selection.js';
 import { parseDecimalInteger } from '../decimal-integer.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
@@ -394,7 +393,7 @@ async function fetchJson(url, options) {
         throw new Error('fetchJson requires options object');
     }
 
-    const response = await AppTransport.fetch(url, options);
+    const response = await fetch(url, options);
     if (response.ok) {
         return response.json();
     }
@@ -852,7 +851,7 @@ export class OntologyModal extends BaseModal {
         const url = `${ONTOLOGY_BASE}/tags?q=${encodeURIComponent(query)}&limit=${limit}&focus=&relation=none`;
 
         await (async () => {
-            const response = await AppTransport.fetch(url, {
+            const response = await fetch(url, {
                 method: 'GET',
                 headers: buildAuthHeaders(),
                 signal: controller.signal,
@@ -1777,7 +1776,7 @@ export class OntologyModal extends BaseModal {
         }
         const url = `${ONTOLOGY_BASE}/tags?q=${encodeURIComponent(query)}&limit=${DIALOG_SUGGESTION_LIMIT}`
             + `&focus=${encodeURIComponent(focus)}&relation=${relation}`;
-        const response = await AppTransport.fetch(url, {
+        const response = await fetch(url, {
             method: 'GET',
             headers: buildAuthHeaders(),
             signal: controller.signal,
@@ -1932,7 +1931,7 @@ export class OntologyModal extends BaseModal {
                     input.blur();
                 }
             }
-            const response = await AppTransport.fetch(url, {
+            const response = await fetch(url, {
                 method: 'GET',
                 headers: buildAuthHeaders(),
             });

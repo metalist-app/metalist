@@ -1,4 +1,3 @@
-import { AppTransport } from './app-transport.js';
 // The vault's key, derived in the page (docs/future-plans/browser-derives-vault-key.md). Where
 // a vault's password must not leave the device, the page derives from it what the server would
 // have: the key that wraps the vault's data key, and, for a new password, the verifier too.
@@ -117,7 +116,7 @@ export function readKeySettings(payload) {
 }
 
 export async function fetchKeySettings(url) {
-    const response = await AppTransport.fetch(url, { method: 'GET', cache: 'no-store' });
+    const response = await fetch(url, { method: 'GET', cache: 'no-store' });
     if (!response.ok) {
         throw new Error(`The vault's key settings could not be read: HTTP ${response.status}`);
     }

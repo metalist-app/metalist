@@ -1,4 +1,3 @@
-import { AppTransport } from './modules/app-transport.js';
 import { HttpRequestError, rethrowUnexpectedError } from './modules/expected-errors.js';
 const DELETE_JOB_POLL_INTERVAL_MS = 500;
 
@@ -26,7 +25,7 @@ async function fetchDeleteJob(jobId) {
     if (typeof jobId !== 'string' || jobId.length === 0) {
         throw new Error('fetchDeleteJob requires jobId');
     }
-    const response = await AppTransport.fetch(`/api2/auth/namespaces/delete-jobs/${jobId}`, {
+    const response = await fetch(`/api2/auth/namespaces/delete-jobs/${jobId}`, {
         cache: 'no-store',
     });
     if (!response.ok) {

@@ -24,15 +24,6 @@ export class HttpRequestError extends Error {
     }
 }
 
-// Marks an HTTP 401 error from a session generation superseded by a concurrent re-sign-in
-// so callers and error-overlay.js never treat stale refusals as fatal.
-export class SupersededAuthError extends HttpRequestError {
-    constructor(message) {
-        super(message);
-        this.name = 'SupersededAuthError';
-    }
-}
-
 // Marks an HTTP 401 error with the sign-in generation active when the request started, so
 // a refusal that settles after a concurrent re-sign-in finishes is not shown as fatal.
 export function withAuthRefusalContext(error, status, startedSignInGeneration) {
@@ -114,19 +105,9 @@ export class ChangeAlreadyApplied extends Error {
     }
 }
 
-// Aborting a scoped UI task (closing a modal, cancelling a stale search or panel reload)
-// is expected lifecycle control flow rather than an unexpected defect.
-export class ScopeAbortedError extends Error {
-    constructor(scopeName) {
-        super(`UI scope aborted: ${scopeName}`);
-        this.name = 'ScopeAbortedError';
-    }
-}
-
 // This whitelist covers expected platform failures, not arbitrary Error,
 // TypeError, or errors whose message merely happens to mention fetch.
 export function rethrowUnexpectedError(error) {
-    if (error instanceof ScopeAbortedError) return;
     if (error instanceof UserInputRejected || error instanceof HttpRequestError || isNetworkTransportError(error)) return;
     if (error instanceof KeptWhileDisconnected || error instanceof ChangeAlreadyApplied) return;
     if (error instanceof DOMException && ['NotAllowedError', 'AbortError', 'NotSupportedError'].includes(error.name)) return;

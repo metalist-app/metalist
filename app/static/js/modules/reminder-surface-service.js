@@ -8,7 +8,6 @@ import {
     MS_PER_SECOND,
     SECONDS_PER_MINUTE,
 } from './time-units.js';
-import { AppClock } from './clock.js';
 import { ApplicationState } from './application-state.js';
 import { ReminderStore } from './reminder-store.js';
 import { loadClientState, persistClientPreferences } from './client-state-api.js';
@@ -1137,7 +1136,7 @@ class ReminderSurfaceService {
         if (!(textElement instanceof HTMLElement)) {
             throw new Error('reminder surface text element missing');
         }
-        const timerId = AppClock.setInterval(() => {
+        const timerId = window.setInterval(() => {
             textElement.textContent = this._surfaceEventText(event);
         }, ELAPSED_UPDATE_MS);
         this._elapsedTimers.set(item, timerId);
@@ -1277,14 +1276,14 @@ class ReminderSurfaceService {
         }
         const timerId = this._elapsedTimers.get(item);
         if (timerId !== undefined) {
-            AppClock.clearInterval(timerId);
+            window.clearInterval(timerId);
             this._elapsedTimers.delete(item);
         }
     }
 
     _clearElapsedTimers() {
         for (const timerId of this._elapsedTimers.values()) {
-            AppClock.clearInterval(timerId);
+            window.clearInterval(timerId);
         }
         if (this._elapsedTimers.size > 0) this._elapsedTimers.clear();
     }

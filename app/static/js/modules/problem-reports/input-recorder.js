@@ -1,4 +1,3 @@
-import { AppTransport } from '../app-transport.js';
 import { ApplicationState } from '../application-state.js';
 
 // What a problem report knows of the last 10 minutes (docs/ready-to-build/error-reports.md §1):
@@ -233,7 +232,7 @@ function wrapFetch() {
 }
 
 async function loadSpec() {
-    const response = await AppTransport.fetch(SPEC_URL);
+    const response = await fetch(SPEC_URL);
     if (!response.ok) throw new Error(`Problem report spec failed to load (${response.status})`);
     const spec = await response.json();
     state.syntaxCharacters = spec.syntaxCharacters;

@@ -1,5 +1,3 @@
-import { AppClock } from '../clock.js';
-import { AppTransport } from '../app-transport.js';
 import { ApplicationState } from '../application-state.js';
 import { rethrowUnexpectedError } from '../expected-errors.js';
 import { AiApiError } from './ai-chat-api.js';
@@ -83,7 +81,7 @@ export async function releaseChangeQuestionHold() {
 export async function proposalRequest(path, payload, signal) {
     let response;
     try {
-        response = await AppTransport.fetch(`${baseUrl}/${path}`, {
+        response = await fetch(`${baseUrl}/${path}`, {
             method: 'POST', headers: buildSessionHeaders(true), body: JSON.stringify(payload), signal,
         });
     } catch (error) {
@@ -120,8 +118,8 @@ function openProgress(abortController, chatHost, initialEvent) {
         if (!dialog.querySelector('[data-cancel]').disabled) abortController.abort();
     };
     dialog.querySelector('[data-cancel]').addEventListener('click', cancel);
-    const clock = createBulkElapsedClock(() => AppClock.monotonicNow());
-    const timer = AppClock.setInterval(() => {
+    const clock = createBulkElapsedClock(() => performance.now());
+    const timer = setInterval(() => {
         dialog.querySelector('[data-elapsed]').textContent = formatBulkElapsed(clock.seconds());
     }, MS_PER_SECOND);
     let release;
@@ -272,7 +270,7 @@ export async function closeBulkProgress() {
         return;
     }
     const { dialog, timer, completion, release, gate, inertSiblings } = moduleState.active;
-    AppClock.clearInterval(timer);
+    clearInterval(timer);
     dialog.remove();
     unfreezeApp(inertSiblings);
     moduleState.active = null;

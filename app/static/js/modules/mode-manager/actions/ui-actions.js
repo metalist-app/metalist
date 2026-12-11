@@ -191,6 +191,7 @@ export async function actionRefreshAndMaybeSelect(options) {
     if (!CommandGate.isTurnTaken()) {
         let asker = 'refresh';
         if (typeof options.context === 'string' && options.context !== '') asker = options.context;
+        CommandGate.noteRefreshOutsideTurns(asker);
         return CommandGate.queueBackground(`refresh.${asker}`, () => actionRefreshAndMaybeSelect(options));
     }
     Logger.logAction('refresh_and_maybe_select', { 
