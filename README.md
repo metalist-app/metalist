@@ -103,6 +103,7 @@ The installed entrypoint starts or restarts every known namespace, prints their 
 ```bash
 metalist
 ```
+The vaults' servers keep running after that, on every system: the terminal window can be closed (on Windows too since 2026-12-11; before, closing it stopped them).
 For source-checkout compatibility, `python main.py` performs the same orchestration. Use `metalist work`, `python main.py --namespace work`, or `python main.py work` when you want one foreground namespace process.
 
 Shell execution is disabled by default. To enable `@shell` for every namespace

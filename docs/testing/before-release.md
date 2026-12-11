@@ -511,3 +511,16 @@ Built 2026-12-02 and tried then on a throwaway vault in the built-in browser; no
 5. **Edit one imported note in the second vault, drop the file again,** Replace the old notes, tick Also replace, press Back Up First and cancel Back Up Now.
 
    Expected: "1 of them is different in the file. 1 of those may have been edited here."; "Replacing can't be undone." beside Back Up First only once something will be replaced; after Back Up Now closes, the Summary is back as you left it. Import puts the note back as the file has it.
+
+## MetaList keeps running when the terminal is closed (Windows, 2026-12-11)
+
+On a Windows computer (the maintainer's dad's, or Joe's):
+
+1. Open a terminal (no administrator rights needed), type `metalist`, and wait for the list of addresses.
+   Expected: each vault with its addresses, then the prompt again.
+2. Close the terminal window.
+3. Open a vault's address in the browser.
+   Expected: MetaList opens as before. No console window appeared or flashed on the screen.
+4. In MetaList, restore a backup (or change a vault's port in Manage Vault Ports…), so the server restarts.
+   Expected: the page comes back by itself; still no console window on screen.
+
