@@ -134,27 +134,37 @@ class BackgroundSchedulerRegistry {
 
     runDueNow() {
         const nowMs = AppClock.monotonicNow();
+        const isVirtual = AppClock.isVirtual();
         const dueTasks = [];
         for (const task of this._tasks.values()) {
             if (nowMs >= task.nextDueAtMs) {
-                task.nextDueAtMs = nowMs + task.intervalMs;
                 dueTasks.push(task);
             }
-        }
-        if (AppClock.isVirtual()) {
-            this._reschedule();
         }
         for (const task of dueTasks) {
             if (!this._tasks.has(task.name)) {
                 continue;
             }
             if (!task.runWhenHidden && isDocumentHidden()) {
+                task.nextDueAtMs = nowMs + task.intervalMs;
                 continue;
             }
             if (task.requiresFreeTurn && isTurnTaken()) {
+                // In live mode, keep the task due for the next heartbeat tick so it cannot
+                // phase-lock behind an earlier task that takes a turn on the same tick.
+                if (isVirtual) {
+                    task.nextDueAtMs = nowMs + task.intervalMs;
+                }
                 continue;
             }
+            task.nextDueAtMs = nowMs + task.intervalMs;
+            // Rotate the task that just ran to the back for fair round-robin ordering.
+            this._tasks.delete(task.name);
+            this._tasks.set(task.name, task);
             task.run();
+        }
+        if (isVirtual) {
+            this._reschedule();
         }
     }
 }
