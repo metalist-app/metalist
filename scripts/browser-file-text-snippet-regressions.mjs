@@ -126,17 +126,28 @@ function noteState(page, noteId) {
   }, noteId, HIGHLIGHT_NAME);
 }
 
+// Which of the notes show a snippet. A note whose PDF's text isn't read yet doesn't match the
+// phrase, so it is not in the search's list at all (GitHub's nightly run, 2026-12-12: the search
+// ran half a second before the reading ended, and reading the missing note's state threw).
+function notesShowingSnippet(page, noteIds) {
+  return page.evaluate(
+    noteIds => noteIds.filter(noteId => document.querySelector(`.note[data-note-id="${noteId}"] .note-file-text-snippet`) !== null),
+    noteIds,
+  );
+}
+
 // The search, once the PDFs' text has been read in the background.
 async function searchOnceExtracted(page, ids) {
-  const isExtracted = states => states.every(state => state.snippet !== null);
+  const noteIds = [ids.cardNote, ids.foldNote];
+  const isExtracted = showing => showing.length === noteIds.length;
   const searched = async () => {
     await search(page, `${FIXTURE_TAG} "${PHRASE}"`);
-    const states = [await noteState(page, ids.cardNote), await noteState(page, ids.foldNote)];
-    if (!isExtracted(states)) await search(page, '');
-    return states;
+    const showing = await notesShowingSnippet(page, noteIds);
+    if (!isExtracted(showing)) await search(page, '');
+    return showing;
   };
-  const states = await pollUntil(searched, isExtracted, EXTRACTED_WITHIN_MS);
-  assert.ok(isExtracted(states), 'the PDFs\' text was never searchable');
+  const showing = await pollUntil(searched, isExtracted, EXTRACTED_WITHIN_MS);
+  assert.deepEqual(showing, noteIds, 'the PDFs\' text was never searchable');
 }
 
 async function snippetShows(page, ids) {
