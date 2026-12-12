@@ -2,6 +2,14 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.36.2
+
+- Fixed: on Windows, closing the terminal that started MetaList stopped it. MetaList now keeps running after the window is closed, as on macOS and Linux.
+- Fixed: after an error while the list was loading more notes, it loaded no more until the page was reloaded.
+- Fixed in 0.36.1, left out of its notes: just after MetaList restarted, the page could show an error, or lock, though it had already signed itself back in.
+- Fixed in 0.36.1, left out of its notes: in Find, moving on to another match while one was still being brought into view could show an error.
+- Fixed in 0.36.1, left out of its notes: a walkthrough (Import…, New Vault…) closed and opened again could be closed by the earlier one finishing late.
+
 ## Changes in 0.36.1
 
 - Fixed: on a phone, a sideways swipe at the edge of something that scrolls sideways (a wide table) could leave MetaList for the page before it, in Chrome on Android.
