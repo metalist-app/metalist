@@ -170,6 +170,8 @@ Ending the session under a running app: a suite that gives the vault its first p
 
 Restarting the server under a running app: `browser-smoke.mjs` hands the `connection-drop` suite `restartServer`, which stops the run's server and starts a new one on the same vault and port, as an update does; the page then meets a new server run (`docs/ui/state-handling.md`, "A lost connection or a server restart").
 
+The stale-save case in `connection-drop` forces a list refresh between another view's save and Escape. It checks the stored note first, then the editor and the Copy card. This reproduces the order that once let Firefox overwrite the other view's work without depending on polling speed.
+
 The browser smoke waits for `data-app-ready`, verifies rendered edit/undo results and sibling move/delete/undo ordering after reload, uploads/downloads an attachment, creates a password, logs in, creates and restores an encrypted backup, observes the actual server restart, reauthenticates, verifies restored content and the unchanged archive hash, then logs out. HTTPS streaming has a separate deterministic real-TLS test in `test_phase_two_http.py`; the browser suite requires no AI provider.
 
 ### CI reliability

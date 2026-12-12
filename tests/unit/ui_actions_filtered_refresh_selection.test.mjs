@@ -14,7 +14,7 @@ const refreshStart = uiSource.indexOf('export async function actionRefreshAndMay
 assert.ok(refreshStart >= 0);
 const refreshSource = uiSource.slice(refreshStart).replace(/^export /gm, '');
 
-function refreshHarness({ isRemoved, isAnimated, isFullSnapshot }) {
+function refreshHarness({ isRemoved, isAnimated, isFullSnapshot, editor = null }) {
     const calls = [];
     const noteElement = { id: 'edited-note' };
     const hashes = new Set(['edited-note']);
@@ -56,12 +56,22 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot }) {
         // No note is edited in a floating window here (editing-surface.js).
         isEditingInWindow: () => false, markNoteEditedInWindow() {},
         noticeRefusedEdit() {},
-        editedNoteTextBeforeRefresh: () => null,
+        editedNoteTextBeforeRefresh: () => editor === null ? null : editor.before,
+        recordNoteRevision(element, revision) {
+            assert.equal(element, noteElement);
+            editor.baseRevision = revision;
+        },
         recordTextEditorKeptThroughRefresh() {},
         tellOtherTabsWhatIsEdited() {},
         moduleState: ApplicationState.createFields("test.refresh", { viewRequestInFlight: false }),
         Logger: { logAction() {}, logDebug() {} },
-        NotesAPI: { async fetchView() { return { snapshot }; } },
+        NotesAPI: { async fetchView() {
+            if (editor !== null) {
+                snapshot.editingNoteId = noteElement.id;
+                snapshot.editingNoteRevision = editor.serverRevision;
+            }
+            return { snapshot };
+        } },
         CONFIG: { DEBUG: { LOG_API_CALLS: false }, EDITOR: { DEFAULT_CURSOR_POSITION: 'START' } },
         document: { querySelector: () => isElementPresent ? noteElement : null },
         findListNoteElement: () => isElementPresent ? noteElement : null,
@@ -71,7 +81,10 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot }) {
                 hashes.delete('edited-note');
                 isElementPresent = isAnimated;
             }
-            return { notesContainer: {}, editingNoteElement: isElementPresent ? noteElement : null };
+            return {
+                notesContainer: {}, editingNoteElement: isElementPresent ? noteElement : null,
+                renderedEditingNote: editor !== null && editor.redrawn,
+            };
         },
         syncTagBar(element) { if (element) calls.push('sync-editor'); },
         clearTagBar() { calls.push('clear-tags'); },
@@ -95,6 +108,23 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot }) {
 }
 
 for (const isFullSnapshot of [false, true]) {
+    test(`the save revision follows the editor through opening, refresh and redraw (full=${isFullSnapshot})`, async () => {
+        const editor = {before: null, redrawn: false, serverRevision: 4, baseRevision: 2};
+        const { refresh } = refreshHarness({ isRemoved: false, isAnimated: false, isFullSnapshot, editor });
+        await refresh({});
+        assert.equal(editor.baseRevision, 4, 'opening a reused element starts a fresh edit');
+
+        editor.before = '<p>saved</p>';
+        editor.serverRevision = 5;
+        await refresh({});
+        await refresh({});
+        assert.equal(editor.baseRevision, 4, 'retaining the editor keeps its base even across repeated refreshes');
+
+        editor.redrawn = true;
+        await refresh({});
+        assert.equal(editor.baseRevision, 5, 'taking the server copy takes its revision even when the HTML looks the same');
+    });
+
     for (const isAnimated of [false, true]) {
         test(`refresh clears removed edit selection before animation completes (full=${isFullSnapshot}, animated=${isAnimated})`, async () => {
             const { refresh, ModeContext, calls } = refreshHarness({

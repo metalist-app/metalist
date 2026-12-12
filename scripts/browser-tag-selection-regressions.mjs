@@ -10,18 +10,18 @@ export async function checkTagDoubleClickSelection(page) {
   });
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
+  await waitForAppFinished(page);
   await page.click(`[data-note-id="${noteId}"] > .note-content`);
   await page.waitForSelector('.note.editing .note-tag-bar-input');
-  await page.waitForFunction(async () => {
-    const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
-    return !ModeContextInstance.isLoading;
-  });
+  // The selection command finishes before the tag bar has expanded to its full height.
+  await waitForAppFinished(page);
   await page.click('.note.editing .note-tag-bar-input');
   await page.waitForFunction(() => document.activeElement.classList.contains('note-tag-bar-input'));
   // A click that leaves the caret at the end adds a space for the next tag, a moment later.
   await page.waitForFunction(() => document.activeElement.value === 'foo-bar @red alpha_beta a/b.c ');
   await checkInput(page, '.note.editing .note-tag-bar-input');
   await page.keyboard.press('Escape');
+  await waitForAppFinished(page);
   await page.click('#search-input');
   await page.keyboard.type('foo-bar @red alpha_beta a/b.c');
   await checkInput(page, '#search-input');

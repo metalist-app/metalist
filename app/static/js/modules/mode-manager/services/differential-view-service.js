@@ -219,6 +219,7 @@ function applyServerDiffOps(payload, animateNoteChanges) {
             editingNoteElement: payload.editingNoteId
                 ? findListNoteElement(payload.editingNoteId)
                 : null,
+            renderedEditingNote: false,
             vdomOperations: 0,
         };
     }
@@ -229,6 +230,7 @@ function applyServerDiffOps(payload, animateNoteChanges) {
     const noteElements = new Map();
     let vdomOperations = 0;
     let didRenderContent = false;
+    let renderedEditingNote = false;
     const insertedIds = new Set();
 
     for (const op of payload.diffOps) {
@@ -338,6 +340,7 @@ function applyServerDiffOps(payload, animateNoteChanges) {
             if (contentChanged) {
                 vdomOperations += 1;
                 didRenderContent = true;
+                if (op.noteId === payload.editingNoteId) renderedEditingNote = true;
             }
             if (noteData) {
                 delete noteUpdates[op.noteId];
@@ -386,6 +389,7 @@ function applyServerDiffOps(payload, animateNoteChanges) {
         if (contentChanged) {
             vdomOperations += 1;
             didRenderContent = true;
+            if (noteId === payload.editingNoteId) renderedEditingNote = true;
         }
     });
 
@@ -415,6 +419,7 @@ function applyServerDiffOps(payload, animateNoteChanges) {
         editingNoteElement: payload.editingNoteId
             ? findListNoteElement(payload.editingNoteId)
             : null,
+        renderedEditingNote,
         vdomOperations,
     };
 }
@@ -638,6 +643,7 @@ export function applyDifferentialView(payload, options) {
 
     const diffResults = diffNoteForest(currentForest, desired.roots, null, []);
     let vdomOperations = 0;
+    let renderedEditingNote = false;
     const insertedIds = new Set();
     const touchedParentIds = new Set();
     const affordanceDirtyElements = new Set();
@@ -967,6 +973,7 @@ export function applyDifferentialView(payload, options) {
 
         if (shouldRenderContent) {
             drawNoteContent(contentElement, noteData.content, { keepsUnsavedFolds: !editingByCurrentClient && !wasBeingEdited });
+            if (noteId === payload.editingNoteId) renderedEditingNote = true;
             ensureAnchorsOpenInNewTabs(contentElement);
             // The edited note's images show at their size from the first frame.
             if (Array.isArray(noteData.flags.editingImageSizes)) {
@@ -1010,6 +1017,7 @@ export function applyDifferentialView(payload, options) {
     return {
         notesContainer,
         editingNoteElement: payload.editingNoteId ? findListNoteElement(payload.editingNoteId) : null,
+        renderedEditingNote,
         vdomOperations,
     };
 }

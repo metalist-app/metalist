@@ -432,17 +432,24 @@ async function staleSaveIsRefused(page, ids) {
     const shopping = document.querySelector(`#notes-container .note[data-note-id="${noteId}"]`);
     // Sent past the page's own saves: its element keeps the revision it opened Shopping at.
     await NotesAPI.saveNote(noteId, '<p>Changed elsewhere</p>', tag, Number(shopping.dataset.noteRevision), crypto.randomUUID());
+    // Force the refresh that sometimes came between the other view's save and Escape in CI.
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    const {actionRefreshAndMaybeSelect} = await import('/static/js/modules/mode-manager/actions/ui-actions.js');
+    await CommandGate.runWhenFree('test.refresh', () => actionRefreshAndMaybeSelect({
+      context: 'test-stale-refresh', keepEditingFocus: true,
+    }));
   }, {noteId: ids.shopping, tag: TAG});
   await page.keyboard.press('Escape');
   await idle(page);
+  const kept = await saved(page, ids.shopping);
+  assert.equal(kept, 'Changed elsewhere', 'stale save: what was saved elsewhere stays');
   assert.equal(await waitForCard(page, NOT_SAVED_TEXT), true, `stale save: "${NOT_SAVED_TEXT}" shows`);
   await idle(page);
   assert.equal((await editor(page, ids.shopping)).editedNoteId, null, 'stale save: edit mode ends');
-  const kept = await saved(page, ids.shopping);
-  assert.equal(kept, 'Changed elsewhere', 'stale save: what was saved elsewhere stays');
   assert.equal((await editor(page, ids.shopping)).text, 'Changed elsewhere', 'stale save: Shopping shows as saved elsewhere');
   const hasCopy = await page.evaluate(text => [...document.querySelectorAll('.floating-message')]
-    .some(card => card.querySelector('.floating-message-text').textContent === text && card.querySelector('button') !== null), NOT_SAVED_TEXT);
+    .some(card => card.querySelector('.floating-message-text').textContent === text
+      && card.querySelector('.floating-message-action')?.textContent === 'Copy'), NOT_SAVED_TEXT);
   assert.equal(hasCopy, true, 'stale save: the card offers the typing for copying');
 }
 

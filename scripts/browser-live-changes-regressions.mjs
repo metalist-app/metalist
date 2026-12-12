@@ -203,7 +203,16 @@ async function unrecordedTypingCase(here, ids) {
   }, {id: ids['Root 12'], html: paragraphs('Root 12', 3) + paragraphs('Saved meanwhile', 1)});
   assert.ok(kept.includes('UNRECORDED'), `unrecorded typing: the text in the editor should stay, got "${kept.slice(0, 120)}"`);
   await here.keyboard.press('Escape');
-  await idle(here);
+  // The simulated save bypassed this editor. Leaving must preserve that save and offer
+  // the unrecorded typing for copying. Dismiss only this card before the next case.
+  await waitForText(here, ids['Root 12'], 'Saved meanwhile');
+  const conflict = await here.waitForFunction(() => [...document.querySelectorAll('.floating-message-error')]
+    .find(card => card.querySelector('.floating-message-text').textContent === 'Not saved: changed elsewhere'),
+  {timeout: SHOWS_WITHIN_MS});
+  assert.equal(await conflict.evaluate(card => card.querySelector('.floating-message-action')?.textContent), 'Copy');
+  await conflict.evaluate(card => card.querySelector('.floating-message-close').click());
+  await here.waitForFunction(card => !card.isConnected, {timeout: SHOWS_WITHIN_MS}, conflict);
+  await conflict.dispose();
 }
 
 // A scroll made while a change from another view is being fetched stays: the refresh keeps still
@@ -621,10 +630,9 @@ async function askedOfADeletedContextCase(here, there) {
     // A time on purpose: the reading is held, so MetaList is not finished until it is let go.
     await holdFor(ASKED_WHILE_HELD_MS, 'long enough for what was asked to have shown an error, had it raised one');
     const messages = await here.evaluate(() => [...document.querySelectorAll('.floating-message-error')].map(card => card.textContent));
-    assert.deepEqual(messages, [], `${name} of a context deleted there: no error should show`);
-
     await releaseContextsReading(here);
     await asking;
+    assert.deepEqual(messages, [], `${name} of a context deleted there: no error should show`);
     await here.waitForFunction(async gone => {
       const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
       return !ModeContextInstance.tabOrder.includes(gone);

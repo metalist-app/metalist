@@ -386,14 +386,14 @@ export async function actionRefreshAndMaybeSelect(options) {
         if (!notesContainer) {
             throw new Error('Notes container not found after diff application');
         }
-        // The edited note's revision, which its saves start from (note-revision.js); null when
-        // this view edits no note in the list.
+        // The revision belongs to the text the editor took. A refresh that kept the draft
+        // must keep its base too, even when the server reports another view's newer save.
         if (snapshot.editingNoteRevision === undefined) {
             throw new Error('notes.view answer missing editingNoteRevision');
         }
-        if (snapshot.editingNoteRevision !== null) {
-            const editedInList = findListNoteElement(snapshot.editingNoteId);
-            if (editedInList !== null) recordNoteRevision(editedInList, snapshot.editingNoteRevision);
+        if (snapshot.editingNoteRevision !== null && diffResult.editingNoteElement !== null
+            && (editedTextBefore === null || diffResult.renderedEditingNote)) {
+            recordNoteRevision(diffResult.editingNoteElement, snapshot.editingNoteRevision);
         }
         // A source view's chip shows its note's first line, read from the render.
         updateReferenceSourceIndicator();
