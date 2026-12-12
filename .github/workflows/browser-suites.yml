@@ -68,6 +68,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   suites:
@@ -76,7 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' }}
       matrix:
         browser: [chrome, firefox]
         # Ten slices per browser: about six suites each, two at a time on four cores.
@@ -116,6 +117,12 @@ jobs:
           google-chrome --version
           firefox --version
 
+      - name: Load optional browser priorities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timeout 12s python -m scripts.browser_priorities ${{ matrix.browser }} || echo "::warning::Using the standard suite order"
+
       - name: Run slice ${{ matrix.slice }} of the suites in ${{ matrix.browser }}
         env:
           # Where the runner and each suite write their logs, to keep them on failure. Set
@@ -124,7 +131,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}/browser-suites
         run: |
           mkdir -p "$TMPDIR"
-          node scripts/run-browser-suites.mjs --browser ${{ matrix.browser }} --workers 2 --shard ${{ matrix.slice }}/10 --report "$TMPDIR/report.json"
+          node scripts/run-browser-suites.mjs --browser ${{ matrix.browser }} --workers 2 --shard ${{ matrix.slice }}/10 --report "$TMPDIR/report.json" ${{ strategy.fail-fast && '--fail-fast' || '' }}
 
       - name: Summarize browser suite timings and flakes
         if: always()
@@ -155,7 +162,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' }}
       matrix:
         browser: [chrome, firefox]
         slice: ${{ fromJSON(inputs.branch_shards) }}
@@ -184,6 +191,12 @@ jobs:
       - name: Install the browser driver
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      - name: Load optional browser priorities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timeout 12s python -m scripts.browser_priorities ${{ matrix.browser }} || echo "::warning::Using the standard suite order"
+
       - name: Run touched suites in ${{ matrix.browser }}
         env:
           TMPDIR: ${{ runner.temp }}/browser-suites
@@ -192,7 +205,7 @@ jobs:
         run: |
           mkdir -p "$TMPDIR"
           shards=$(( BRANCH_SHARD_COUNT / 2 ))
-          node scripts/run-browser-suites.mjs --browser ${{ matrix.browser }} --workers 2 --suites "$BRANCH_SUITES" --shard ${{ matrix.slice }}/$shards --report "$TMPDIR/report.json"
+          node scripts/run-browser-suites.mjs --browser ${{ matrix.browser }} --workers 2 --suites "$BRANCH_SUITES" --shard ${{ matrix.slice }}/$shards --report "$TMPDIR/report.json" ${{ strategy.fail-fast && '--fail-fast' || '' }}
 
       - name: Summarize touched browser suites
         if: always()
@@ -228,7 +241,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' }}
       matrix:
         os: ${{ fromJSON((github.ref == 'refs/heads/main' || github.event_name == 'schedule' || inputs.scope == 'full') && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
         round: ${{ fromJSON(github.event_name == 'schedule' && '[1,2,3,4,5]' || '[1]') }}
@@ -292,7 +305,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
-      fail-fast: false
+      fail-fast: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' }}
       matrix:
         browser: [chrome, firefox]
         round: [1, 2, 3, 4, 5]
@@ -322,6 +335,12 @@ jobs:
       - name: Install the browser driver
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      - name: Load optional browser priorities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timeout 12s python -m scripts.browser_priorities ${{ matrix.browser }} || echo "::warning::Using the standard suite order"
+
       - name: Run the touched suites again in ${{ matrix.browser }}
         env:
           TMPDIR: ${{ runner.temp }}/browser-suites
@@ -331,7 +350,7 @@ jobs:
         run: |
           mkdir -p "$TMPDIR"
           shards=$(( REPEAT_SHARD_COUNT / 10 ))
-          node scripts/run-browser-suites.mjs --browser ${{ matrix.browser }} --workers 2 --suites "$REPEAT_SUITES" --shard ${{ matrix.slice }}/$shards --report "$TMPDIR/report.json"
+          node scripts/run-browser-suites.mjs --browser ${{ matrix.browser }} --workers 2 --suites "$REPEAT_SUITES" --shard ${{ matrix.slice }}/$shards --report "$TMPDIR/report.json" ${{ strategy.fail-fast && '--fail-fast' || '' }}
 
       - name: Summarize repeat timings and flakes
         if: always()

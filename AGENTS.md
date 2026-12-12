@@ -640,6 +640,10 @@ Core product behavior must receive the same regression coverage on every support
 - Every required OS/Python leg must pass for the exact candidate commit. A passing result on another OS, Python version, earlier commit, or narrower smoke path cannot stand in for a missing or failed leg.
 - When changing CI, compare the tests and gates executed by each matrix leg. Any asymmetry must be intentional, documented, and limited to genuinely platform-specific additions.
 
+## Browser suite scheduling
+
+Use the [daily priorities](docs/testing/harness.md#ci-reliability) only to reorder suites **within an already selected slice**. Preserve the normal order when history is unavailable, the measured suite's solo run and all release gates. Keep fail-fast limited to feature branch checks. A failed branch slice must stay red. Its queued suites and cancelled siblings are unobserved, never passes or evidence of a runner shortage. Main and nightly runs must complete all suites and rounds after a test failure.
+
 ## Investigating CI failures
 
 1. **Start with the failed job.** Preserve its log and artifacts. In **Actions → CI reliability**, open the report matching the source workflow, run ID and attempt. If the report is missing or still running, continue with the source logs. The original workflows decide whether a change passes.

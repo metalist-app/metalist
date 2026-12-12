@@ -65,11 +65,19 @@ jobs:
       - name: Summarize the last 30 days
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python -m scripts.ci_reliability history history.json
+        run: python -m scripts.ci_reliability history history.json --priorities priorities.json
       - name: Keep the detailed history
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ci-history
           path: history.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Keep browser priorities for the next checks
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-priorities
+          path: priorities.json
           if-no-files-found: error
           retention-days: 7

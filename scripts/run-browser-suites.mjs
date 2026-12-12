@@ -16,14 +16,12 @@ import {createInterface} from 'node:readline';
 import {parseArgs} from 'node:util';
 
 import {FOCUSED_SUITES} from './browser-suite-names.mjs';
+import {runPlan, slicePlan} from './browser-suite-scheduling.mjs';
 import {SUITE_REGISTRY} from './browser-suite-registry.mjs';
 import {HTTP_PORT_VARIABLE, HTTPS_PORT_VARIABLE, pickPortPair} from './free-ports.mjs';
 import {makeRunFolder, removeRunFolder, stopAndWait, sweepStaleRunFolders} from './run-folders.mjs';
 
 const CORE = 'core';
-const RUN_ALONE = ['input-target'];
-const SLOWEST_FIRST = ['exit-edit-scroll', 'click-caret', 'ai-note-tags', CORE, 'sorted-tabs',
-  'delete-warning', 'list-edges', 'editable-embeds'];
 const RUN_TIMEOUT_MS = 30 * 60 * 1000;
 const STOP_GRACE_MS = 10 * 1000;
 const MS_PER_SECOND = 1000;
@@ -42,6 +40,7 @@ const {values: options} = parseArgs({
     shard: {type: 'string'},
     suites: {type: 'string'},
     report: {type: 'string'},
+    'fail-fast': {type: 'boolean'},
   },
 });
 if (!BROWSERS.includes(options.browser)) throw new Error(`--browser must be one of ${BROWSERS.join(', ')}`);
@@ -230,43 +229,29 @@ function startWarmWorker(running) {
   };
 }
 
-// Runs the suites `workers` at a time, reusing one warm browser per worker slot across non-isolated suites.
-async function runAll(suites, workers, running) {
-  const waiting = [...suites];
-  const finished = [];
+// Each slot owns its warm browser. A disconnected browser is retired before the next job.
+function createSlot() {
+  let warmWorker = null;
   let nextJobId = 1;
-  const worker = async () => {
-    let warmWorker = null;
-    try {
-      while (waiting.length > 0) {
-        const suite = waiting.shift();
-        let result;
-        if (isIsolatedSuite(suite)) {
-          result = await runIsolatedSuite(suite, running);
-        } else {
-          if (warmWorker === null || !warmWorker.isAlive()) {
-            if (warmWorker !== null) await warmWorker.close();
-            warmWorker = startWarmWorker(running);
-          }
-          const ports = await pickPortPair(handedOutPorts);
-          const logPath = join(directory, `${suite}.log`);
-          const id = nextJobId;
-          nextJobId += 1;
-          result = await warmWorker.runJob({id, suite, http: ports.http, https: ports.https, logPath});
-          if (result.browserConnected === false) {
-            await warmWorker.close();
-            warmWorker = null;
-          }
-        }
-        finished.push(result);
-        console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.suite} in ${result.seconds}s (${finished.length}/${suites.length})`);
-      }
-    } finally {
-      if (warmWorker !== null) await warmWorker.close();
-    }
-  };
-  await Promise.all(Array.from({length: workers}, worker));
-  return finished;
+  let disconnected = false;
+  async function close() {
+    if (warmWorker !== null) await warmWorker.close();
+    warmWorker = null;
+    disconnected = false;
+  }
+  async function run(suite) {
+    if (warmWorker !== null && (disconnected || !warmWorker.isAlive())) await close();
+    if (isIsolatedSuite(suite)) return runIsolatedSuite(suite, runningSuites);
+    if (warmWorker === null) warmWorker = startWarmWorker(runningSuites);
+    const ports = await pickPortPair(handedOutPorts);
+    const logPath = join(directory, `${suite}.log`);
+    const id = nextJobId;
+    nextJobId += 1;
+    const result = await warmWorker.runJob({id, suite, http: ports.http, https: ports.https, logPath});
+    if (result.browserConnected === false) disconnected = true;
+    return result;
+  }
+  return {run, close};
 }
 
 const knownSuites = [CORE, ...FOCUSED_SUITES];
@@ -276,21 +261,26 @@ if (options.suites !== undefined) {
   const unknown = allSuites.filter(suite => !knownSuites.includes(suite));
   if (allSuites.length === 0 || unknown.length > 0) throw new Error(`--suites names no suite or an unknown one: ${options.suites}`);
 }
-for (const suite of [...SLOWEST_FIRST, ...RUN_ALONE]) {
-  if (!knownSuites.includes(suite)) throw new Error(`SLOWEST_FIRST or RUN_ALONE names an unknown suite: ${suite}`);
+function suiteScores() {
+  if (process.env.BROWSER_TEST_PRIORITIES === undefined) return new Map();
+  return new Map(Object.entries(JSON.parse(process.env.BROWSER_TEST_PRIORITIES)));
 }
-const inShard = (_suite, position) => position % shard.count === shard.index - 1;
-const ordered = [...SLOWEST_FIRST.filter(suite => allSuites.includes(suite)), ...allSuites.filter(suite => !SLOWEST_FIRST.includes(suite))];
-const shardSuites = ordered.filter(inShard);
-const parallelSuites = shardSuites.filter(suite => !RUN_ALONE.includes(suite));
-const aloneSuites = shardSuites.filter(suite => RUN_ALONE.includes(suite));
-let aloneNote = '';
-if (aloneSuites.length > 0) aloneNote = ` and then ${aloneSuites.join(', ')} alone`;
-console.log(`Running ${shardSuites.length} of ${allSuites.length} browser runs (slice ${shard.index}/${shard.count}) `
-  + `in ${options.browser}, ${workerCount} at a time${aloneNote}; logs in ${directory}`);
+
+const plan = slicePlan(knownSuites, allSuites, shard, suiteScores());
+const scheduled = plan.parallel.length + plan.alone.length;
+const failFast = options['fail-fast'] === true;
+console.log(`Running ${scheduled} of ${allSuites.length} browser runs (slice ${shard.index}/${shard.count}) `
+  + `in ${options.browser}, ${workerCount} at a time, fail fast ${failFast}; logs in ${directory}`);
+console.log(`Queue: ${plan.parallel.join(', ')}`);
+if (plan.alone.length > 0) console.log(`Then alone: ${plan.alone.join(', ')}`);
 const runningSuites = new Set();
 stopRunsOnExitSignals(runningSuites);
-const results = [...await runAll(parallelSuites, workerCount, runningSuites), ...await runAll(aloneSuites, 1, runningSuites)];
+const {results, notRun} = await runPlan(plan, workerCount, failFast, createSlot, (result, count) => {
+  console.log(`${result.passed ? 'PASS' : 'FAIL'} ${result.suite} in ${result.seconds}s (${count}/${scheduled})`);
+  if (!result.passed && process.env.GITHUB_ACTIONS === 'true') {
+    console.log(`::error::${options.browser} failed ${result.suite} after ${result.seconds}s`);
+  }
+});
 
 const failed = results.filter(result => !result.passed);
 const summary = results
@@ -308,6 +298,8 @@ const report = {
   browser: options.browser,
   shard: `${shard.index}/${shard.count}`,
   durationSeconds: Number(seconds(startedAt)),
+  scheduled,
+  notRun,
   total: results.length,
   passed: results.length - failed.length,
   failed: failed.length,
@@ -326,7 +318,8 @@ if (options.report !== undefined && options.report !== '') {
   await writeSuiteReport(process.env.BROWSER_SUITE_REPORT_PATH, report);
 }
 
-console.log(`\nAll runs finished in ${seconds(startedAt)}s; slowest first:\n${summary}`);
+if (notRun.length > 0) console.log(`Stopped early. Not run: ${notRun.join(', ')}`);
+console.log(`\n${results.length} of ${scheduled} runs finished in ${seconds(startedAt)}s; slowest first:\n${summary}`);
 for (const result of failed) {
   console.log(`\nFAILED ${result.suite} (exit code ${result.code}, signal ${result.signal}), log: ${result.logPath}\n${result.tail.join('\n')}`);
 }

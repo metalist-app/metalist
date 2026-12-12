@@ -102,7 +102,18 @@ def _failure_tables(flaky: list[SuiteAggregate], consistent_failures: list[Suite
     return lines
 
 
-def format_markdown_summary(reports: list[dict[str, object]]) -> str:
+def count_not_run(reports: list[dict]) -> int:
+    return sum(len(report["notRun"]) for report in reports if "notRun" in report)
+
+
+def _early_stop(reports: list[dict]) -> list[str]:
+    skipped = count_not_run(reports)
+    if not skipped:
+        return []
+    return [f"**Stopped early.** {skipped} queued executions did not run. See each slice report for names.", ""]
+
+
+def format_markdown_summary(reports: list[dict]) -> str:
     if not reports:
         return "No browser suite report files found.\n"
     aggregates = aggregate_reports(reports)
@@ -125,6 +136,7 @@ def format_markdown_summary(reports: list[dict[str, object]]) -> str:
         "",
     ]
 
+    lines.extend(_early_stop(reports))
     lines.extend(_failure_tables(flaky, consistent_failures, singles))
 
     lines.extend(["#### Slowest Suites", "", "| Suite | Browser | OS | Mode | Runs | Max (s) |",
@@ -145,6 +157,7 @@ def suite_records(reports: list[dict]) -> list[dict]:
             "runs": entry.runs, "passes": entry.passes, "failures": entry.failures,
             "flaky": entry.passes > 0 and entry.failures > 0,
             "maxSeconds": round(entry.max_seconds, MILLISECONDS_PRECISION),
+            "totalSeconds": round(entry.total_seconds, MILLISECONDS_PRECISION),
             "isolated": entry.isolated,
         }
         for _, entry in sorted(aggregate_reports(reports).items())

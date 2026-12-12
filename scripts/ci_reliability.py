@@ -12,9 +12,10 @@ import os
 from pathlib import Path
 from zipfile import ZipFile
 
+from scripts.browser_priorities import priorities
 from scripts.check_branch import github_read_bytes
 from scripts.resolve_release_validation import BROWSER_SUITES, PUBLISH, never_started
-from scripts.summarize_browser_report import format_markdown_summary, load_reports, publish_summary, suite_records
+from scripts.summarize_browser_report import count_not_run, format_markdown_summary, load_reports, publish_summary, suite_records
 
 WINDOW_DAYS = 30
 REPOSITORY = "metalist-app/metalist"
@@ -65,8 +66,28 @@ def scale_reports(jobs: list[dict]) -> list[dict]:
     return reports
 
 
+def _matrix(job: dict) -> tuple[int, str]:
+    for prefix in ("branch suites (", "repeat ", "scale on "):
+        if job["name"].startswith(prefix):
+            return job["run_attempt"], prefix
+    if job["name"].startswith(("chrome slice ", "firefox slice ")):
+        return job["run_attempt"], "suites"
+    return job["run_attempt"], job["name"]
+
+
 def _record(run: dict, jobs: list[dict]) -> dict:
-    issues = [problem(j) for j in jobs if j["conclusion"] not in ("success", "skipped")]
+    failed_matrices = set()
+    if run["name"] == BROWSER_SUITES.name and run["event"] == "workflow_dispatch" and run["head_branch"] != "main":
+        failed_matrices = {_matrix(j) for j in jobs if j["conclusion"] == "failure"}
+    issues = []
+    for job in jobs:
+        if job["conclusion"] in ("success", "skipped"):
+            continue
+        issue = problem(job)
+        # Matrix fail-fast can cancel a queued sibling before it ever gets a runner.
+        if issue["category"] == "No runner" and _matrix(job) in failed_matrices:
+            issue["category"] = "Interrupted"
+        issues.append(issue)
     return {**{field: run[field] for field in RUN_FIELDS}, "problems": issues, "suites": [], "missing": None}
 
 
@@ -92,6 +113,7 @@ def observe(run: dict, jobs: list[dict], folder: Path) -> tuple[dict, str]:
         if missing < 0:
             raise ValueError("More browser artifacts than slice jobs")
         record["missing"] = missing
+        record["notRun"] = count_not_run(reports)
         lines.extend(["", f"Slice reports received **{len(reports)}/{len(expected)}**."])
         if missing:
             lines.append("**Incomplete coverage.** Counts below include only observed results.")
@@ -187,7 +209,9 @@ def history_markdown(records: list[dict]) -> str:
     browser = [r for r in records if r["name"] == BROWSER_SUITES.name]
     absent = sum(r["missing"] is None for r in browser)
     missing = sum(r["missing"] for r in browser if r["missing"] is not None)
-    lines.extend(["", f"Coverage gaps · browser runs without a summary **{absent}** · missing slice reports **{missing}**",
+    not_run = sum(r["notRun"] for r in browser if "notRun" in r)
+    lines.extend(["", f"Coverage gaps · browser runs without a summary **{absent}** · missing slice reports **{missing}**"
+                  f" · queued executions stopped early **{not_run}**",
                   "", *_suite_history(browser), "", f"### Latest affected jobs (up to {MAX_LINKS})", ""])
     links = [line for r in sorted(records, key=lambda r: r["created_at"], reverse=True) for line in _issues(r)]
     lines.extend(links[:MAX_LINKS])
@@ -270,6 +294,7 @@ def main() -> None:
     current.add_argument("output", type=Path)
     rolling = commands.add_parser("history")
     rolling.add_argument("output", type=Path)
+    rolling.add_argument("--priorities", type=Path, help="Write browser suite priorities for future checks")
     rolling.add_argument("--jobs-only", action="store_true", help="Read job metadata before the reporting workflow exists")
     args = parser.parse_args()
     if args.command == "observe":
@@ -282,6 +307,9 @@ def main() -> None:
         records = history(now, jobs_only=args.jobs_only)
         markdown = history_markdown(records)
         args.output.write_text(json.dumps(dict(asOf=now.isoformat(), runs=records)), encoding="utf-8")
+        if args.priorities is not None:
+            scores = priorities(records, now)
+            args.priorities.write_text(json.dumps(scores, allow_nan=False), encoding="utf-8")
     publish_summary(markdown + '\n')
 
 
