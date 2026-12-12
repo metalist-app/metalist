@@ -197,7 +197,7 @@ def _reported_green(runs: dict[str, dict[str, object]]) -> bool:
         if run["conclusion"] != "success":
             is_green = False
             for job in _jobs_not_passed(run["databaseId"]):
-                print(f"         failed: {job['name']}")
+                print(f"         {job['conclusion']}: {job['name']}")
     return is_green
 
 

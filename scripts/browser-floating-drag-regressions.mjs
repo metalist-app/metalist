@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
+import { leaveEditorIfOpen } from './browser-leave-editor.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import { showDragGhostAndDropLine } from './browser-drag-cues.mjs';
 
@@ -219,12 +220,10 @@ export async function checkFloatingDrag(page) {
     await aDragNearTheBottomEdgeScrollsTheWindow(page, ids);
     await aPressWithoutMovingEditsTheNote(page, ids);
   }, async () => {
+    await leaveEditorIfOpen(page);
     await page.evaluate(async (tripId) => {
-      const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
-      const {actionDeselectNote} = await import('/static/js/modules/mode-manager/actions/selection-actions.js');
       const {closeAllFloatingNotes} = await import('/static/js/modules/mode-manager/services/floating-note-service.js');
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
-      if (mode.isEditing) await actionDeselectNote();
       closeAllFloatingNotes();
       await NotesAPI.deleteNote(tripId);
     }, ids.trip);

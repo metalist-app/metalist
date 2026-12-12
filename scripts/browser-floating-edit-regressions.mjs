@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
+import { leaveEditorIfOpen } from './browser-leave-editor.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import { holdFor } from './browser-waits.mjs';
 
@@ -79,11 +80,9 @@ async function openWindow(page, noteId) {
 }
 
 async function closeWindows(page) {
+  await leaveEditorIfOpen(page);
   await page.evaluate(async () => {
-    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
-    const {actionDeselectNote} = await import('/static/js/modules/mode-manager/actions/selection-actions.js');
     const {closeAllFloatingNotes} = await import('/static/js/modules/mode-manager/services/floating-note-service.js');
-    if (mode.isEditing) await actionDeselectNote();
     closeAllFloatingNotes();
   });
   await idle(page);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
+import { leaveEditorIfOpen } from './browser-leave-editor.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // Files not aimed at a note get one note each; files aimed at a note go in it (the maintainer,
@@ -146,13 +147,7 @@ async function startEditing(page, noteId) {
 
 // Saved and closed, the list drawn again, so a note's files show as files.
 async function leaveEditing(page) {
-  await page.evaluate(async () => {
-    const {actionSaveAndExitEditingWithoutRefreshing: leave} = await import('/static/js/modules/mode-manager/actions/selection-actions.js');
-    const {actionRefreshAndMaybeSelect: refresh} = await import('/static/js/modules/mode-manager/actions/ui-actions.js');
-    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
-    if (mode.isEditing) await leave();
-    await refresh({startedAt: performance.now(), context: 'tests.leaveEditing'});
-  });
+  await leaveEditorIfOpen(page);
   await idle(page);
 }
 

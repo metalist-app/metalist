@@ -9,6 +9,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { blankNonCode } from '../../scripts/changed-browser-suites.mjs';
 
 const SCRIPTS = fileURLToPath(new URL('../../scripts/', import.meta.url));
 const WAITS_MODULE = 'browser-waits.mjs';
@@ -49,4 +50,17 @@ test('the shapes of a fixed wait are recognized', () => {
 test('no browser suite waits a fixed time except through pollUntil or holdFor', () => {
   const offenders = suiteFiles().flatMap(file => fixedWaitsIn(readFileSync(join(SCRIPTS, file), 'utf8')).map(where => `${file} ${where}`));
   assert.deepEqual(offenders, [], `wait for a fact, or use pollUntil or holdFor (scripts/${WAITS_MODULE}):\n${offenders.join('\n')}`);
+});
+
+test('browser fixtures use the gated helper for direct editor exits', () => {
+  const offenders = [];
+  for (const name of suiteFiles()) {
+    if (name === 'browser-leave-editor.mjs') continue;
+    const code = blankNonCode(readFileSync(join(SCRIPTS, name), 'utf8'));
+    if (/\baction(?:SaveAndExitEditingWithoutRefreshing|ExitEditingWithoutSavingOrRefreshing)\b/.test(code)
+        || /\bawait\s+actionDeselectNote\s*\(/.test(code)) {
+      offenders.push(name);
+    }
+  }
+  assert.deepEqual(offenders, [], 'Use leaveEditorIfOpen(page) so a refresh finishes before an editing pass ends.');
 });

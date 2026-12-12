@@ -133,3 +133,18 @@ def test_same_suite_on_different_platforms_or_browsers_is_never_combined() -> No
     assert "**Flaky suites (mixed pass/fail)**: 0" in markdown
     assert "**Single failures**: 1" in markdown
     assert len(report_summary.aggregate_reports(reports)) == 3
+
+
+def test_failed_matrix_reports_actual_failure_and_cancelled_siblings_separately(monkeypatch, capsys):
+    runs = {
+        check_branch.PUBLISH: {"databaseId": 1, "conclusion": "success"},
+        check_branch.BROWSER_SUITES: {"databaseId": 2, "conclusion": "failure"},
+    }
+    monkeypatch.setattr(check_branch, "_jobs_not_passed", lambda run_id: [
+        {"name": "chrome slice 2", "conclusion": "failure"},
+        {"name": "firefox slice 1", "conclusion": "cancelled"},
+    ])
+    assert not check_branch._reported_green(runs)
+    output = capsys.readouterr().out
+    assert "failure: chrome slice 2" in output
+    assert "cancelled: firefox slice 1" in output
