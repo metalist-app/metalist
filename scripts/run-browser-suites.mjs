@@ -304,6 +304,7 @@ async function writeSuiteReport(reportPath, report) {
 }
 
 const report = {
+  platform: process.platform,
   browser: options.browser,
   shard: `${shard.index}/${shard.count}`,
   durationSeconds: Number(seconds(startedAt)),

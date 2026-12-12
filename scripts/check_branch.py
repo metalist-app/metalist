@@ -65,17 +65,22 @@ SUCCEEDED = 0
 
 
 def _github_read(*command: str) -> str:
+    return github_read_bytes(*command).decode("utf-8").strip()
+
+
+def github_read_bytes(*command: str) -> bytes:
     """The output of a gh command that only reads, asked again while GitHub drops it."""
     pause = GITHUB_READ_FIRST_PAUSE_SECONDS
     for attempt in range(1, GITHUB_READ_TRIES + 1):
-        result = subprocess.run(command, check=False, capture_output=True, text=True)
+        result = subprocess.run(command, check=False, capture_output=True)
         if result.returncode == SUCCEEDED:
-            return result.stdout.strip()
+            return result.stdout
+        error = result.stderr.decode("utf-8", errors="replace").strip()
         if attempt < GITHUB_READ_TRIES:
-            print(f"GitHub did not answer ({result.stderr.strip()[:SHOWN_ERROR_CHARACTERS]}); asking again in {pause} s.")
+            print(f"GitHub did not answer ({error[:SHOWN_ERROR_CHARACTERS]}); asking again in {pause} s.")
             time.sleep(pause)
             pause *= GITHUB_READ_PAUSE_GROWTH
-    raise RuntimeError(f"GitHub did not answer {' '.join(command)} after {GITHUB_READ_TRIES} tries: {result.stderr.strip()}")
+    raise RuntimeError(f"GitHub did not answer {' '.join(command)} after {GITHUB_READ_TRIES} tries: {error}")
 
 
 def _runs_started_since(branch: str, commit: str, since: datetime) -> dict[str, dict[str, object]]:
