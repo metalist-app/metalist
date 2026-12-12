@@ -38,6 +38,7 @@
 ## Testing
 - [Mandatory refactor compatibility and automated release gates](testing/compatibility-gates.md)
 - Current testing status: `docs/testing/harness.md`
+- [CI reliability, combined browser rounds and 30-day failure history](testing/harness.md#ci-reliability)
 - What to try before the next release, by hand: `docs/testing/before-release.md`
 - Self-hosting, community-supported (one short page, no packaging; why: `ready-to-build/deployment-profiles.md`, "Self-hosting is community-only"): `docs/self-hosting.md`
 

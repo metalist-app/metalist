@@ -84,6 +84,7 @@ def test_dispatch_arguments_use_fast_branch_tier_by_default(monkeypatch) -> None
 def test_summarize_browser_report_distinguishes_flaky_vs_consistent_failures() -> None:
     reports = [
         {
+            "browser": "chrome", "platform": "Linux",
             "results": [
                 {"suite": "skin", "passed": True, "seconds": 12.0, "isolated": False, "logPath": None},
                 {"suite": "connection-drop", "passed": True, "seconds": 40.0, "isolated": True, "logPath": None},
@@ -91,6 +92,7 @@ def test_summarize_browser_report_distinguishes_flaky_vs_consistent_failures() -
             ],
         },
         {
+            "browser": "chrome", "platform": "Linux",
             "results": [
                 {"suite": "skin", "passed": True, "seconds": 10.0, "isolated": False, "logPath": None},
                 {"suite": "connection-drop", "passed": False, "seconds": 41.0, "isolated": True, "logPath": "/tmp/b.log"},
@@ -103,3 +105,31 @@ def test_summarize_browser_report_distinguishes_flaky_vs_consistent_failures() -
     assert "**Consistent failures**: 1" in markdown
     assert "| `connection-drop` | 1/2 |" in markdown
     assert "| `broken-test` | 0/2 |" in markdown
+
+
+def _snippet(browser, platform, passed):
+    return {
+        "browser": browser, "platform": platform,
+        "results": [{"suite": "file-text-snippets", "passed": passed, "seconds": 7.8,
+                     "isolated": False, "logPath": None}],
+    }
+
+
+def test_nightly_snippet_failure_needs_the_other_four_firefox_rounds() -> None:
+    failure = _snippet("firefox", "Linux", False)
+    alone = report_summary.format_markdown_summary([failure])
+    assert "**Consistent failures**: 0" in alone
+    assert "**Single failures**: 1" in alone
+    rounds = [_snippet("firefox", "Linux", True) for _ in range(4)]
+    markdown = report_summary.format_markdown_summary([*rounds, failure])
+    assert "**Flaky suites (mixed pass/fail)**: 1" in markdown
+    assert "| `file-text-snippets` | 4/5 | firefox | Linux |" in markdown
+
+
+def test_same_suite_on_different_platforms_or_browsers_is_never_combined() -> None:
+    reports = [_snippet("chrome", "Linux", True), _snippet("firefox", "Linux", False),
+               _snippet("firefox", "Windows", True)]
+    markdown = report_summary.format_markdown_summary(reports)
+    assert "**Flaky suites (mixed pass/fail)**: 0" in markdown
+    assert "**Single failures**: 1" in markdown
+    assert len(report_summary.aggregate_reports(reports)) == 3
