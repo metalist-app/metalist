@@ -18,10 +18,6 @@ function createStorage() {
     };
 }
 
-function settle() {
-    return new Promise((resolve) => setTimeout(resolve, PAST_THE_DEBOUNCE_MS));
-}
-
 test('typing while suggestions are asked for sends only the latest text, once the answer comes', async (t) => {
     const originals = {
         document: globalThis.document, window: globalThis.window,
@@ -44,33 +40,37 @@ test('typing while suggestions are asked for sends only the latest text, once th
     );
     const asked = [];
     const answers = [];
-    NotesAPI.fetchSearchSuggestions = (query) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    t.mock.method(NotesAPI, 'fetchSearchSuggestions', (query) => {
         asked.push(query);
         return new Promise((resolve) => {
             answers.push(() => resolve({ suggestions: [], personalizedSuggestions: [], reasons: {}, labels: {} }));
         });
-    };
-    function type(text) {
+    });
+    function typeAndPause(text) {
         input.value = text;
         input.selectionStart = text.length;
         updateSearchSuggestions(input, { source: 'input' });
+        t.mock.timers.tick(PAST_THE_DEBOUNCE_MS);
     }
 
-    type('w');
-    await settle();
+    typeAndPause('w');
     assert.deepEqual(asked, ['w'], 'the first pause asks');
 
     for (const text of ['wo', 'wor', 'work']) {
-        type(text);
-        await settle();
+        typeAndPause(text);
     }
     assert.deepEqual(asked, ['w'], 'nothing more is asked while that answer is out');
 
     answers[0]();
-    await settle();
+    // The answer's promise chain schedules the next debounce. Let it finish before
+    // advancing the clock, even when the event loop stalls during that chain.
+    await new Promise(setImmediate);
+    t.mock.timers.tick(PAST_THE_DEBOUNCE_MS);
     assert.deepEqual(asked, ['w', 'work'], 'the latest text is asked for when the answer comes');
 
     answers[1]();
-    await settle();
+    await new Promise(setImmediate);
+    t.mock.timers.tick(PAST_THE_DEBOUNCE_MS);
     assert.deepEqual(asked, ['w', 'work'], 'nothing is left to ask');
 });
