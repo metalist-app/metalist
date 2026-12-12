@@ -5,7 +5,7 @@ At the start of EVERY conversation/context:
 1. **Check if `docs/AI-SUMMARY.md` exists** – If it does, read it immediately to understand the project. If neither the `docs/` directory nor the summary file exist, ask: "No docs/AI-SUMMARY.md found. Would you like me to create one with SUMMARIZE to help me better understand your project?"
 2. **Check PLAN.md** – If PLAN.md exists, ask whether to use it as-is or replace it. If it doesn’t exist, do nothing unless the user explicitly invokes PLAN.
 3. **Empty `inbox/`** – If notes are sitting in it, process every one (see "Design Inbox" below) before other work, so the inbox is empty when you report on it. Tell the user what you filed where and which questions are open. An empty inbox needs no mention; ignore OS files such as `.DS_Store` (delete them).
-4. **Last night's browser run** – `gh run list --workflow "Browser suites" --event schedule --limit 1`. If it failed, its cause and fix are the first work, before anything else (a test that fails one run in five fails some night; see "Browser Tests Wait for a Fact" below). A green run needs no mention.
+4. **Last night's browser run** – `gh run list --workflow "Browser suites" --event schedule --limit 1`. If it failed, investigate and fix it first. Follow [Investigating CI failures](#investigating-ci-failures) below. Check whether a later commit already fixed the failure and verify its result before changing code. A green run needs no mention.
 
 Each action below follows a structured workflow with clear steps and success criteria.
 
@@ -135,7 +135,7 @@ Decided 2026-11-18, replacing "the full matrix runs once, on main": the push of 
 Agreed 2026-11-15, after GitHub's "Browser suites" run had been red since 2026-11-04 while 0.26 to 0.30 shipped: the release gate ("Publish to PyPI") runs only a browser smoke, and a run already red hides every new failure behind it. Reaching a release found about sixteen tests left behind by intended changes, a Puppeteer version that differed between this Mac and GitHub for eleven days, and six real bugs, one of them erasing typing.
 
 - **Both workflows count.** Main is green only when the exact commit's "Publish to PyPI" and "Browser suites" runs both pass. Never create a PyPI release tag while that commit's "Browser suites" run is red, pending or missing, as for "Publish to PyPI" above. `scripts/release.py` waits for both runs, and the tag's own check (`scripts/resolve_release_validation.py`) refuses to publish without both.
-- **Red is fixed next.** A red run on main is the next work: nothing else merges into `main` until it is green again. Never stack a merge on a red run, and never rerun a failed job to get green (as above).
+- **Red is fixed next.** Follow [Investigating CI failures](#investigating-ci-failures) immediately. Nothing else merges into `main` until it is green again. Never rerun a failed job to get green.
 - **Whoever pushes reads the result.** After every push to `main`, follow both runs to the end (`gh run watch`), and bring the user every failure while it is fresh and one change deep: what failed, why, and the fix.
 - **GitHub before merging.** GitHub runs the browser suites on Linux, whose fonts, Puppeteer and npm differ from this Mac's, and on slower machines. COMMIT FEATURE runs the fast Linux branch check by default (`.venv/bin/python scripts/check_branch.py`) or the full cross-platform matrix and 5× repeats (`--full`) before merging ("Check Before Merging" above). Docker stays for reproducing a GitHub failure the way GitHub runs it: `scripts/linux-ci/run-suites.sh <browser> --shard <i>/10`, or `scripts/linux-ci/run-suites.sh chrome <suites>` (Docker Desktop must be running).
 - **Tooling is pinned and checked.** The browser driver is pinned exactly; `tests/unit/browser_driver_pin.test.mjs` and `scripts/browser-driver-pin.mjs` fail when this checkout, the lockfile or the release checks disagree. Install with `npm ci`, never with an unpinned `npm install`.
@@ -630,6 +630,20 @@ Core product behavior must receive the same regression coverage on every support
 - Every required OS/Python leg must pass for the exact candidate commit. A passing result on another OS, Python version, earlier commit, or narrower smoke path cannot stand in for a missing or failed leg.
 - When changing CI, compare the tests and gates executed by each matrix leg. Any asymmetry must be intentional, documented, and limited to genuinely platform-specific additions.
 
+## Investigating CI failures
+
+1. **Start with the failed job.** Preserve its log and artifacts. In **Actions → CI reliability**, open the report matching the source workflow, run ID and attempt. If the report is missing or still running, continue with the source logs. The original workflows decide whether a change passes.
+2. **Establish what ran.** Only a cancelled job with no runner ID, no runner name and no steps qualifies for the existing no-runner retry. Keep interrupted jobs, failed test steps and other failed checks separate. A failed test step alone cannot tell you whether the app or the test is wrong. Never rerun a failure just to get green.
+3. **Compare like with like.** For the same suite, browser and OS within one run, a pass and a failure mean mixed results. Call a failure consistent only after at least two executions all failed. Report a lone failure separately and flag any missing results.
+4. **Use the [30-day CI history](docs/testing/harness.md#ci-reliability)** to find previous occurrences and prioritize recurring problems after the current red run. Rank by affected runs so a single setup failure across many jobs counts once. Check how many executions were observed before comparing failure rates.
+5. **Reproduce the failing order of events before fixing it.** For example, hold the first response while more input arrives, then release it. Show the failure on unchanged code, fix the responsible layer and verify the same sequence passes. Keep the original assertions. If reproduction is still elusive, record the evidence and what remains uncertain. A passing local run alone does not establish a fix.
+
+## JavaScript unit tests control time
+
+- Await the operation, event or request that proves the expected state. Use a promise the test can resolve to control when a reply arrives. Never use a fixed sleep to guess when asynchronous work has finished.
+- When testing a debounce, retry or timeout, use Node's mock timers (`t.mock.timers.enable({ apis: ['setTimeout'] })` and `t.mock.timers.tick(ms)`). Let the code that schedules a timer run before advancing the clock. Keep real elapsed time for tests that actually measure it.
+- In the [search suggestions test](tests/unit/search_suggestions_one_request_at_a_time.test.mjs), the first reply schedules another debounce. The test lets the reply's promise chain finish, advances the mock clock and checks that only the latest text was requested. Increasing the old 120 ms sleep would have left the race in place.
+
 ## CRITICAL: Browser Tests Wait for a Fact, Never for a Time
 
 Decided 2026-12-08, after one release took a day of red GitHub runs: each run failed a different check that had read the page a moment too early on GitHub's slower machines (a fixed 120 ms pause, a click while the wizard was still sliding, a read right after an answer was sent). The method was written only in `docs/testing/harness.md`, and nothing enforced it.
@@ -640,7 +654,7 @@ Decided 2026-12-08, after one release took a day of red GitHub runs: each run fa
 - **Slow-machine mode before a checkpoint:** a browser suite written or changed is run once in Chrome with `BROWSER_TEST_CPU_SLOWDOWN=4` (`scripts/browser-cpu-slowdown.mjs`: every page four times slower, as GitHub's runners can be) and must pass. A test that reads the page too early fails here, then. It caught the phone bug of 2026-12-08 in the code as it was before the fix, every time, where full speed passed.
 - **Targeted on branches, repeated nightly and on request:** the default branch check (`scripts/check_branch.py`) runs the touched suites (`scripts/changed-browser-suites.mjs --mode branch`) once in Chrome and Firefox; `--repeat` or `--full` runs the suites the branch touched (`scripts/changed-browser-suites.mjs`) five more times in each browser. Any failure blocks the merge.
 - **Five times every night:** "Browser suites" runs every suite five times over at 09:00 UTC. A failed night is the next session's first work (Startup Checklist).
-- **A check that fails on GitHub but not here is a test reading too early until shown otherwise:** find the fact it should have waited for, and make the test wait for it. If what it reveals is a real bug, reproduce the slow machine's order of events in the test (a frame passing where a person would pause, the note drawn again while a menu is open) so it fails every time before the fix, as for the phone and Remove Formatting bugs of 2026-12-08.
+- **For a failure seen only on GitHub**, follow [Investigating CI failures](#investigating-ci-failures). Check whether the test read the page too early or the app mishandled a valid sequence, such as a note being drawn again while a menu is open. If the app lost input or showed an error, preserve that failure in a regression test and fix the app.
 
 ## CRITICAL: LLM Regression Tests Must Exercise Current Production Prompts
 
