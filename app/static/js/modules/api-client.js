@@ -231,6 +231,7 @@ export const NotesAPI = {
             delete fetchOptions.hasTakenOver;
             delete fetchOptions.outlivesPage;
             delete fetchOptions.repeatsSafely;
+            delete fetchOptions.editorSaveId;
 
             // Add sync context to request body for non-GET requests
             let requestBody = fetchOptions.body;
@@ -313,7 +314,7 @@ export const NotesAPI = {
                 const refusal = await response.clone().json();
                 if (refusal.noteChangedElsewhere === true) {
                     const { leaveNoteChangedElsewhere } = await import('./mode-manager/services/edit-lock-service.js');
-                    leaveNoteChangedElsewhere();
+                    leaveNoteChangedElsewhere(options.editorSaveId);
                     throw new NoteChangedElsewhereError(refusal.detail);
                 }
             }
@@ -412,10 +413,11 @@ export const NotesAPI = {
         });
     },
 
-    // baseRevision: the note's revision this save starts from (note-revision.js); a save from an
+    // baseRevision: the note's revision this save starts from (ModeContext.beginEditorSave); a save from an
     // older one is refused (NoteChangedElsewhereError). editPass: the editing pass it belongs to
     // (ModeContext.editPassId): the saves of one pass make one undo step.
-    async saveNote(noteId, content, tags, baseRevision, editPass) {
+    // editorSaveId identifies the exact request for local conflict handling only.
+    async saveNote(noteId, content, tags, baseRevision, editPass, editorSaveId) {
         if (!Number.isInteger(baseRevision) || baseRevision < 1) {
             throw new Error('NotesAPI.saveNote requires the note revision it starts from');
         }
@@ -431,6 +433,7 @@ export const NotesAPI = {
             outlivesPage: true,
             // The whole note: sent again, it changes nothing more (the server checks the revision).
             repeatsSafely: true,
+            editorSaveId,
             body: JSON.stringify({ content: sanitizedContent, tags, baseRevision, editPass })
         }));
     },

@@ -29,11 +29,6 @@ const NOT_SAVED_KEY = 'edit-lock-not-saved';
 const lockState = ApplicationState.createFields('edit-lock-service', {
     // Root id → where another view edits it ("on your phone", "in another tab", …).
     lockedRoots: {},
-    // The root a click is taking over (waiting for the other view to let go), and the root being
-    // entered once it has: a stale view answer still listing it as locked does not stop that.
-    takingOverRootId: '',
-    enteringRootId: '',
-    isEditedRootMovedElsewhere: false,
     // Search context id → where another view types its search (case 10).
     searchLocks: {},
     hasTypedSearch: false,
@@ -99,16 +94,11 @@ export function recordLockedRoots(lockedRoots) {
 // Every view answer while editing: another view moved the edited root, so leaving edit mode keeps
 // the note at the window's top still rather than following the edited one (case 9).
 export function recordEditedRootMovedElsewhere(isMoved) {
-    if (typeof isMoved !== 'boolean') {
-        throw new Error('editedRootMovedElsewhere must be true or false');
-    }
-    if (lockState.isEditedRootMovedElsewhere !== isMoved) {
-        lockState.isEditedRootMovedElsewhere = isMoved;
-    }
+    ModeContext.receiveEditedRootMove(isMoved);
 }
 
 export function isEditedRootMovedElsewhere() {
-    return lockState.isEditedRootMovedElsewhere;
+    return ModeContext.editedRootMovedElsewhere;
 }
 
 // Editing a note in a root another view edits: the root is taken over and enter goes on once the
@@ -118,11 +108,11 @@ export function takeOverInsteadOfEditing(noteId, enter) {
         throw new Error('takeOverInsteadOfEditing requires what to do once the root is taken over');
     }
     const rootId = rootIdOfNote(noteId);
-    if (rootId === '' || rootId === lockState.enteringRootId) {
+    if (rootId === '' || ModeContext.isEnteringRoot(rootId)) {
         return false;
     }
     // A second click while the first waits: the first goes on.
-    if (lockState.takingOverRootId !== '') {
+    if (ModeContext.isTakingOverRoot) {
         return true;
     }
     if (!Object.hasOwn(lockState.lockedRoots, rootId)) {
@@ -139,7 +129,7 @@ export function takeOverRefusedEdit(rootId, where, enter) {
         throw new Error('takeOverRefusedEdit requires the root, where it is edited and what to do then');
     }
     recordRefusal(rootId, where);
-    if (lockState.takingOverRootId !== '') {
+    if (ModeContext.isTakingOverRoot) {
         return;
     }
     startTakeOver(rootId, enter);
@@ -192,27 +182,20 @@ async function waitUntilTakenOver(rootId, isForChange) {
     renderMarkers();
 }
 
-function endTakeOver() {
-    if (lockState.takingOverRootId !== '') lockState.takingOverRootId = '';
-    if (lockState.enteringRootId !== '') lockState.enteringRootId = '';
-}
-
 async function takeOverThenEnter(rootId, enter) {
-    lockState.takingOverRootId = rootId;
     await waitUntilTakenOver(rootId, TAKEN_TO_EDIT);
-    lockState.enteringRootId = rootId;
+    ModeContext.enterTakenRoot(rootId);
     await CommandGate.runWhenFree('editLock.takeOver', enter);
-    endTakeOver();
 }
 
 // The wait for the other view to let go is no command: the page stays usable meanwhile, and only
 // what was clicked, once the root is free, is one. A failed request ends the take-over (its
 // message is shown); anything else is a bug.
 function startTakeOver(rootId, enter) {
-    void takeOverThenEnter(rootId, enter).catch((error) => {
+    ModeContext.startRootTakeover(rootId);
+    void takeOverThenEnter(rootId, enter).finally(() => ModeContext.endRootTakeover()).catch((error) => {
         rethrowUnexpectedError(error);
         if (!(error instanceof HttpRequestError)) throw error;
-        endTakeOver();
     });
 }
 
@@ -239,10 +222,11 @@ export function leaveTakenOverEditing(lock) {
         || typeof lock.isForChange !== 'boolean') {
         throw new Error('A taken-over lock says where editing went, why, and whether this view may save');
     }
+    const passId = ModeContext.editPassId;
     void CommandGate.runWhenFree('editLock.takenOver', async () => {
         // Taken for a fold or a tick there: editing went nowhere, it ended.
         const message = lock.isForChange ? `Editing ended: changed ${lock.takenWhere}` : `Editing moved ${movedTo(lock.takenWhere)}`;
-        if (!ModeContext.isEditing) {
+        if (!ModeContext.isEditing || passId !== ModeContext.editPassId) {
             FloatingMessages.show({ text: message, type: 'info', detail: '', isClosable: true, isLasting: false, key: null, action: null });
             return;
         }
@@ -274,8 +258,9 @@ export function leaveTakenOverEditing(lock) {
 // A save refused because another view changed the note since this one opened it (step 4;
 // commit-and-shutdown-protocol.md §3.4): edit mode ends without saving, the note shows as it is
 // now, and the typing waits on a card for copying, as when editing is taken over too late to save.
-export function leaveNoteChangedElsewhere() {
-    if (!ModeContext.isEditing) {
+export function leaveNoteChangedElsewhere(requestId) {
+    const conflict = ModeContext.refuseEditorSave(requestId);
+    if (conflict === null) {
         FloatingMessages.show({
             text: 'Not saved: changed elsewhere', type: 'error', detail: '',
             isClosable: true, isLasting: true, key: NOT_SAVED_KEY, action: null,
@@ -288,7 +273,7 @@ export function leaveNoteChangedElsewhere() {
     }
     const unsaved = editor.innerText;
     void CommandGate.runWhenFree('editLock.changedElsewhere', async () => {
-        if (ModeContext.isEditing) {
+        if (ModeContext.isCurrentEditorConflict(conflict)) {
             // The typing goes onto the card below; the note itself is left as saved elsewhere.
             if (ModeContext.isDirty) ModeContext.setDirty(false);
             const { actionExitEditingWithoutSavingOrRefreshing } = await import('../actions/selection-actions.js');

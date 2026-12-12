@@ -85,7 +85,7 @@ import {
     appendStyleTagToken,
     buildStyleApplicationPlan,
 } from '../services/add-style-service.js';
-import { getTagBarValue, markTagBarSaved, setTagBarValue } from '../services/tag-bar-service.js';
+import { getTagBarValue, setTagBarValue } from '../services/tag-bar-service.js';
 import { isAskingAiForTags, setAiTagSuggestionStatus } from '../services/tag-proposal-service.js';
 import { AiApiError, loadNoteTagSuggestionAvailability, requestNoteTagSuggestions } from '../../ai-chat/ai-chat-api.js';
 import { ErrorHandler } from '../../error-handler.js';
@@ -146,6 +146,7 @@ async function resizeImageFromContext(imageContext, action) {
         }
         await actionSaveNote(hostNoteId);
     }
+    const passId = ModeContext.editPassId;
     const response = await NotesAPI.resizeImage(
         hostNoteId,
         imageContext.sourceKind,
@@ -185,7 +186,7 @@ async function resizeImageFromContext(imageContext, action) {
             shiftedFocus = shiftedEditingFocus(editingFocus, textBefore, contentTextOf(noteContent));
             restoreEditingFocus(noteElement, shiftedFocus);
         }
-        markTagBarSaved(noteElement, response.tags);
+        ModeContext.receiveEditorView(hostNoteId, passId, response.revision, response.tags, true);
         if (ModeContext.currentContent !== response.content) {
             ModeContext.setCurrentContent(response.content);
         }

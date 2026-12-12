@@ -83,9 +83,7 @@ function handleBlur(event) {
 			throw new Error('Tag bar input value must be string');
 		}
 		const sanitized = sanitizeTags(rawTags);
-		// Important: do NOT write sanitized tags into `noteElement.dataset.noteTags` here.
-		// That dataset value represents the last server-saved tags; overwriting it on blur
-		// would cause `actionSaveNote` to think tags were already persisted.
+		// Blur only normalizes the input. ModeContext keeps the tags acknowledged by the server.
 		if (sanitized != rawTags) {
 			tagBarInput.value = sanitized;
 		}

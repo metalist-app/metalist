@@ -240,6 +240,23 @@ async function hidingSavesTheTagBar(page, ids) {
   await leaveEditMode(page);
 }
 
+// Tab normalizes the displayed tags. That local redraw must never act as a save.
+async function leavingAfterTagBarTab(page, ids) {
+  await editNote(page, ids.shopping, '');
+  await page.keyboard.press('Tab');
+  await idle(page);
+  await page.waitForFunction(() => document.activeElement.classList.contains('note-tag-bar-input'));
+  await page.keyboard.type(' aftertab');
+  await idle(page);
+  await page.keyboard.press('Tab');
+  await idle(page);
+  assert.equal(await page.evaluate(() => document.activeElement.isContentEditable), true);
+  await leaveEditMode(page);
+  const tags = (await saved(page, ids.shopping)).tags.split(' ');
+  assert.ok(tags.includes('aftertab'), 'Escape after Tab saves the tag even when the text is untouched');
+  assert.ok(tags.includes(TAG), 'the earlier tags survive');
+}
+
 async function longNoteIsSavedWhenHidden(page, ids) {
   await editNote(page, ids.long, ' more');
   await recordSaves(page);
@@ -298,7 +315,7 @@ export async function checkLeaving(page) {
   const failures = [];
   // The new-code case first: after the cases that answer the leave box Stay, Firefox under the
   // driver no longer follows a reload the page starts itself (a real Firefox does).
-  const cases = [shownAgainLoadsNewCode, hidingSavesTheText, hidingSavesTheTagBar, longNoteIsSavedWhenHidden,
+  const cases = [shownAgainLoadsNewCode, hidingSavesTheText, hidingSavesTheTagBar, leavingAfterTagBarTab, longNoteIsSavedWhenHidden,
     reloadingAsksAndLeaveStillSaves, stayingKeepsEditingAndSaves, nothingTypedDoesNotAsk];
   await runThenCleanUp('leaving the page', async () => {
     await page.reload();

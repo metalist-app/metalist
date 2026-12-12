@@ -24,6 +24,8 @@ can also be run directly without launching namespaces:
 Those startup sanity checks are pure Python. End users do not need Node to run
 the app.
 
+The JS startup gate checks [editor ownership](../ui/state-handling.md#editor-ownership). JS008 rejects direct access to private ModeContext fields, reserved editor fields on DOM nodes or duplicate service records, and calls to save and acknowledgement methods outside the reviewed functions in `app/startup_js_sanity.py`. It recognizes static property names. Review aliases, computed names and new fields for the same rule. Its positive and negative cases live in `tests/unit/test_exception_enforcement.py`.
+
 After the two gates, development startup also prints a **ShockHarness report**:
 [ShockHarness](https://github.com/evolvingstuff/ShockHarness) is a strict,
 deterministic static-analysis policy for Python and JavaScript (exception

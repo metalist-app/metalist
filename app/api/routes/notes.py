@@ -534,6 +534,12 @@ def view_diff(payload: ViewDiffRequest):
         "editingNoteId": list_editing_note_id,
         # The edited note's revision, which its saves start from (commit-and-shutdown-protocol.md §3.3).
         "editingNoteRevision": _revision_of_edited(list_editing_note_id),
+        # Opening an unchanged note can send an empty diff. Give the editor its
+        # saved tags alongside the revision even when it reuses the rendered node.
+        "editingNoteTags": (
+            state.payloads[list_editing_note_id]["tags"]
+            if list_editing_note_id is not None and list_editing_note_id in state.payloads else None
+        ),
         "windowEditingNoteId": window_editing_note_id,
         # Reference pages closed with their deleted notes: the browser takes the tabs again.
         "pagesClosedAtVersion": tab_state_store.pages_closed_at_version(),
@@ -1748,6 +1754,7 @@ def add_selected_text_tag(request: Request, note_id: str, body: AddSelectedTextT
     token = _require_bearer_token(request)
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.add-selected-text-tag")
+    previous_revision = note_revision(note_id)
     command = CmdAddSelectedTextTag(
         note_id=note_id,
         selected_text=selected_text,
@@ -1765,7 +1772,7 @@ def add_selected_text_tag(request: Request, note_id: str, body: AddSelectedTextT
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail=str(exc)) from exc
     if response is None:
         raise RuntimeError("CmdAddSelectedTextTag returned no response")
-    return response
+    return {**response, "previousRevision": previous_revision, "revision": note_revision(note_id)}
 
 
 def _execute_tag_proposal_mutation(*, command: QueryCommand) -> Dict[str, object]:
@@ -1781,7 +1788,8 @@ def accept_tag_proposal(request: Request, note_id: str, body: AcceptTagProposalR
     token = _require_bearer_token(request)
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.tag-proposals.accept")
-    return _execute_tag_proposal_mutation(
+    previous_revision = note_revision(note_id)
+    response = _execute_tag_proposal_mutation(
         command=CmdAcceptTagProposal(
             note_id=note_id,
             proposal=proposal,
@@ -1791,6 +1799,7 @@ def accept_tag_proposal(request: Request, note_id: str, body: AcceptTagProposalR
             viewport=viewport,
         )
     )
+    return {**response, "previousRevision": previous_revision, "revision": note_revision(note_id)}
 
 
 @router.post("/notes/{note_id}/tag-proposals/add")
@@ -2123,6 +2132,7 @@ def resize_note_image(request: Request, note_id: str, body: ResizeNoteImageReque
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
     _require_note_present(note_id, context="notes.resize-image")
+    previous_revision = note_revision(note_id)
     cmd = CmdResizeImage(
         note_id=note_id,
         source_kind=body["sourceKind"],
@@ -2133,7 +2143,8 @@ def resize_note_image(request: Request, note_id: str, body: ResizeNoteImageReque
         undo_context=body["undoContext"],
         viewport=viewport,
     )
-    return cmd.execute()
+    response = cmd.execute()
+    return {**response, "previousRevision": previous_revision, "revision": note_revision(note_id)}
 
 
 # The size each inline image shows at in the editor, for unsaved text and tags:

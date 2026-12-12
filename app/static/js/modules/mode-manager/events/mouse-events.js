@@ -30,7 +30,7 @@ import { CommandGate } from '../services/command-gate-service.js';
 import { showLinkedText } from '../services/find-in-list-service.js';
 import { handleValueButtonClick, VALUE_BUTTONS_SELECTOR } from '../services/value-buttons-service.js';
 import { deleteEditedNoteAskingIfReferenced } from '../services/referenced-note-removal-service.js';
-import { actionSaveNote } from '../actions/content-actions.js';
+import { actionSaveNote, applyEditorTagChange } from '../actions/content-actions.js';
 import { CommandPalette } from '../../command-palette/command-palette-controller.js';
 import { NotesAPI } from '../../api-client.js';
 import { isContextMenuInteractionTarget } from '../../context-menu/context-menu-target-service.js';
@@ -1764,7 +1764,9 @@ function handleClick(event) {
             // the refresh shows the accepted tag beside what was typed.
             await actionSaveNote(noteId);
             if (proposalClick === TAG_PROPOSAL_CLICK.ACCEPT) {
-                await NotesAPI.acceptTagProposal(noteId, proposal);
+                const passId = ModeContext.editPassId;
+                const answer = await NotesAPI.acceptTagProposal(noteId, proposal);
+                applyEditorTagChange(DOMUtils.getNoteById(noteId), passId, answer);
             } else {
                 await NotesAPI.rejectTagProposal(noteId, proposal);
             }

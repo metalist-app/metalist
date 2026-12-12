@@ -48,6 +48,25 @@ The ModeManager is a modular state management system designed to replace the com
 
 ## Core Principles
 
+### Editor ownership
+
+ModeContext owns the active editing pass. A note's **saved revision and saved tags travel together**. The server sends `editingNoteTags` alongside `editingNoteRevision` even when the list reuses an unchanged node. A floating window takes both from the note it draws. A refresh that retains the editor leaves both untouched. Changing notes or leaving edit mode clears them. Restarting the undo history on the same note preserves them.
+
+| Event | What ModeManager does |
+| --- | --- |
+| Type, paste, dictate or edit tags | Observe the actual editor at save time. The tag input can contain unsent changes even when the text is clean. Tab and blur only normalize what is displayed. |
+| Save on idle, hide, reconnect or leave | Both save actions use `beginEditorSave`. The immutable request identifies the note, pass, revision, submitted text and tags. Idle still requires a text change. Explicit saves also send tag-only changes. |
+| Server accepts a save | Acknowledge only that pending request. Text or tags entered meanwhile stay in the editor for the next save. |
+| A tag command completes | Apply the returned tags and revision only to the pass that requested them and the revision the command changed. An image resize supplies a replacement copy. |
+| Save fails or conflicts | Release the pending request on success or failure. A conflict keeps its request identity until handled, superseded or the pass ends. A queued refusal cannot close a reopened note. |
+| Take over a root | Track which root is being acquired and enter only that root. End the takeover even on failure. |
+
+`ApplicationState` checks writes to the registered owners. `CommandGate` orders their work. Neither by itself can tell whether two values belong to the same draft. The list and window renderers report what they drew. The DOM supplies live input, selections, focus and layout. The rendered `data-note-tags` is useful for display and folder placement, never for deciding what the server acknowledged.
+
+The edit-lock service still mirrors server lock lists for other views. The editing surface owns references to the window and its callbacks. Type-ahead buffers keys for one operation. The slow-save notice times its own display. These services have no authority to advance a note's saved revision. File and diagram revisions belong to their separate save protocols.
+
+Tests exercise the real transitions in `mode_context_strict_state.test.mjs`, `external_editor_save.test.mjs` and `ui_actions_filtered_refresh_selection.test.mjs`. The `leaving` browser suite checks the stored tags after Tab and Escape. The `connection-drop` and `live-changes` suites force conflicting writes. The [JS008 startup check](../testing/harness.md#required-compatibility-gates) guards the code paths.
+
 ### Separation of Concerns
 
 - **Event Handlers** detect user interaction and delegate to actions

@@ -34,6 +34,37 @@ _CODEFRAME_GUTTER = " | "
 _CODEFRAME_CONTEXT_LINES = 2
 _PARSER = Parser(Language(tree_sitter_javascript.language()))
 
+# JS008. Check the actual caller, including calls inside its command callback.
+_MODULES = "app/static/js/modules/"
+_MODE_MANAGER = _MODULES + "mode-manager/"
+_SAVE_ACTION = _MODE_MANAGER + "actions/content-actions.js:"
+_EDITOR_BOUNDARIES: dict[str, set[str]] = {
+    "saveNote": {
+        _SAVE_ACTION + "sendEditorSave",
+        _MODULES + "phone/phone-mode.js:saveAnswerAsNote",  # Brand new note, no editor.
+        _MODULES + "api-client.js:saveNoteAtCurrentRevision",  # Non-editor fixtures.
+    },
+    "saveNoteAtCurrentRevision": set(),
+    "beginEditorSave": {_SAVE_ACTION + "saveEditor"},
+    "finishEditorSave": {_SAVE_ACTION + "saveEditor"},
+    "refuseEditorSave": {_MODE_MANAGER + "services/edit-lock-service.js:leaveNoteChangedElsewhere"},
+    "acknowledgeEditorSave": {_SAVE_ACTION + "sendEditorSave"},
+    "receiveEditorView": {
+        _MODE_MANAGER + "actions/ui-actions.js:actionRefreshAndMaybeSelect",
+        _MODE_MANAGER + "services/floating-note-editing.js:startEditingElement",
+        _MODE_MANAGER + "events/context-menu-events.js:resizeImageFromContext",
+        _MODE_MANAGER + "mode-context.js:receiveEditorTagChange",
+    },
+    "receiveEditorTagChange": {_SAVE_ACTION + "applyEditorTagChange"},
+}
+_EDITOR_DATA_KEYS = frozenset({
+    "noteRevision", "baseRevision", "editPassId", "savedTags", "savedEditorTags", "activeSyncedTags",
+    "isDirty", "pendingEditSave", "editorConflict",
+})
+_EDITOR_ATTRIBUTES = frozenset(
+    "data-" + re.sub(r"([A-Z])", r"-\1", key).lower() for key in _EDITOR_DATA_KEYS
+)
+
 
 @dataclass(frozen=True)
 class StartupJsViolation:
@@ -325,6 +356,12 @@ class _StartupJsChecker:
 
     def _walk(self, node: Node) -> None:
         self._check_constant_mutation(node)
+        if node.type in {"member_expression", "subscript_expression"}:
+            self._check_editor_member(node)
+        elif node.type == "string" and _node_text(self._source_bytes, node)[1:-1] in _EDITOR_ATTRIBUTES:
+            self._add(node=node, rule_id="JS008", message="editor state belongs to ModeContext, not DOM attributes")
+        elif node.type == "pair":
+            self._check_editor_field(node)
         if node.type == "try_statement":
             self._check_try_statement(node)
         elif node.type in {"function_declaration", "function_expression", "arrow_function"}:
@@ -348,6 +385,38 @@ class _StartupJsChecker:
 
         for child in node.children:
             self._walk(child)
+
+    def _check_editor_field(self, node: Node) -> None:
+        key = node.child_by_field_name("key")
+        if key is None or _node_text(self._source_bytes, key).strip("'\"") not in _EDITOR_DATA_KEYS:
+            return
+        record = node.parent
+        if record is None or record.parent is None or record.parent.type != "arguments":
+            return
+        call = record.parent.parent
+        if call is not None and self._call_expression_name(call) == "ApplicationState.createFields":
+            self._add(node=node, rule_id="JS008", message="do not duplicate editor state in a service record")
+
+    def _check_editor_member(self, node: Node) -> None:
+        key = node.child_by_field_name("property")
+        if node.type == "subscript_expression":
+            key = node.child_by_field_name("index")
+        if key is None or key.type not in {"property_identifier", "string"}:
+            return
+        name = _node_text(self._source_bytes, key).strip("'\"")
+        save_reads_tags = name == "noteTags" and self._path.name == "content-actions.js"
+        if not save_reads_tags and name not in _EDITOR_BOUNDARIES and name not in _EDITOR_DATA_KEYS and not name.startswith("_"):
+            return
+        owner = node.child_by_field_name("object")
+        if owner is None:
+            return
+        target = _node_text(self._source_bytes, owner)
+        if (save_reads_tags or name in _EDITOR_DATA_KEYS) and re.search(r"""(?:\bdataset|\[['"]dataset['"]\])$""", target):
+            self._add(node=node, rule_id="JS008", message="editor state belongs to ModeContext, not dataset")
+        if name.startswith("_") and target in {"ModeContext", "ModeContextInstance"}:
+            self._add(node=node, rule_id="JS008", message="use the public ModeContext interface")
+        if name in _EDITOR_BOUNDARIES and self._caller_boundary(node) not in _EDITOR_BOUNDARIES[name]:
+            self._add(node=node, rule_id="JS008", message=f"{name} outside its editor boundary")
 
     def _root_identifier(self, node: Node | None) -> str | None:
         while node is not None and node.type in {"member_expression", "subscript_expression"}:
@@ -520,6 +589,10 @@ class _StartupJsChecker:
         text = _node_text(self._source_bytes, function)
         if text != "ApplicationState.receiveOwnerSnapshot" and not text.endswith(".receive"):
             return
+        if self._caller_boundary(node) not in JS_STATE_OBSERVATION_BOUNDARIES:
+            self._add(node=node, rule_id="JS007", message="state reconciliation requires a selected observation boundary")
+
+    def _caller_boundary(self, node: Node) -> str:
         parent = node.parent
         while parent is not None and parent.type not in {"method_definition", "function_declaration"}:
             parent = parent.parent
@@ -528,9 +601,7 @@ class _StartupJsChecker:
             name_node = parent.child_by_field_name("name")
             assert name_node is not None
             name = _node_text(self._source_bytes, name_node)
-        boundary = f"{_path_rel(self._project_root, self._path)}:{name}"
-        if boundary not in JS_STATE_OBSERVATION_BOUNDARIES:
-            self._add(node=node, rule_id="JS007", message="state reconciliation requires a selected observation boundary")
+        return f"{_path_rel(self._project_root, self._path)}:{name}"
 
     def _contains_return(self, node: Node) -> bool:
         stack = [node]

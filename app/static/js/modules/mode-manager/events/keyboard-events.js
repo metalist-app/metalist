@@ -797,7 +797,7 @@ function handleToggleTagBarFocusShortcut(event) {
         }
     }
 
-    syncTagBar(noteElement);
+    syncTagBar(noteElement, ModeContext.savedEditorTags);
     const tagInput = noteElement.querySelector('.note-tag-bar-input');
     if (!tagInput) {
         throw new Error('Tag input missing after syncTagBar');

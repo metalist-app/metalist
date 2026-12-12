@@ -429,9 +429,8 @@ async function staleSaveIsRefused(page, ids) {
   await editNote(page, ids.shopping, ' soap');
   await page.evaluate(async ({noteId, tag}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
-    const shopping = document.querySelector(`#notes-container .note[data-note-id="${noteId}"]`);
-    // Sent past the page's own saves: its element keeps the revision it opened Shopping at.
-    await NotesAPI.saveNote(noteId, '<p>Changed elsewhere</p>', tag, Number(shopping.dataset.noteRevision), crypto.randomUUID());
+    // Simulate a separate writer without acknowledging this save in the editor.
+    await NotesAPI.saveNoteAtCurrentRevision(noteId, '<p>Changed elsewhere</p>', tag);
     // Force the refresh that sometimes came between the other view's save and Escape in CI.
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
     const {actionRefreshAndMaybeSelect} = await import('/static/js/modules/mode-manager/actions/ui-actions.js');

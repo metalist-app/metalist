@@ -5,39 +5,81 @@ import test from 'node:test';
 const source = readFileSync(new URL('../../app/static/js/modules/mode-manager/actions/content-actions.js', import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '');
 
+// Use the real transition rules. Only the DOM, clock-independent storage and transport are fixtures.
+globalThis.sessionStorage = { getItem: () => null, setItem() {} };
+const {ModeContextInstance} = await import('../../app/static/js/modules/mode-manager/mode-context.js');
+
 function harness() {
     const saves = [];
     const during = {save: () => {}};
     const note = {innerHTML:'<p>Choas</p>', dataset:{noteTags:''}, tags:''};
-    const mode = {
-        currentNoteId:'note-1', currentContent:note.innerHTML, lastSavedContent:null,
-        isDirty:false, editSessionHasEdits:false, isActive:false, isEditing:true,
-        isEditingNote(noteId) { return this.isEditing && this.currentNoteId === noteId; },
-        setCurrentContent(value) { assert.notEqual(this.currentContent, value); this.currentContent = value; },
-        setLastSavedContent(value) { assert.notEqual(this.lastSavedContent, value); this.lastSavedContent = value; },
-        setDirty(value) { assert.notEqual(this.isDirty, value); this.isDirty = value; },
-        markEditSessionHasEdits() { assert.equal(this.editSessionHasEdits, false); this.editSessionHasEdits = true; },
-    };
+    const mode = new ModeContextInstance.constructor();
+    mode.setCurrentNoteId('note-1');
+    mode.setEditing(true);
+    mode.setCurrentContent(note.innerHTML);
+    mode.receiveEditorView('note-1', mode.editPassId, 3, '', false);
+    let revision = 3;
     const dependencies = {
         ModeContext:mode,
         Logger:{logAction() {}, logDebug() {}, LogCategory:{DEBUG:'debug', STATE:'state'}},
-        NotesAPI:{async saveNote(noteId, content, tags, baseRevision) { assert.equal(baseRevision, 3); saves.push([noteId, content, tags]); during.save(); return {status:'success', revision:4}; }},
-        // The revision the note was opened at, and the one each save answers with (note-revision.js).
-        noteRevisionOf:() => 3,
-        recordNoteRevision(element, revision) { assert.equal(revision, 4); },
+        NotesAPI:{async saveNote(noteId, content, tags, baseRevision, passId) {
+            assert.equal(baseRevision, revision);
+            assert.equal(passId, mode.editPassId);
+            saves.push([noteId, content, tags]);
+            await during.save();
+            revision += 1;
+            return {status:'success', revision};
+        }},
         DOMUtils:{getNoteContentHTML:element => element.innerHTML},
         findNoteElement:() => note,
         getTagBarValue:element => element.tags,
         setTagBarValue(element, value) { element.tags = value; element.dataset.noteTags = value; },
-        // Saved tags become the tag bar's baseline, so a later accepted proposal shows in it.
-        markTagBarSaved(element, value) { element.savedTags = value; },
         sanitizeNoteHtmlForStorage:html => html.replaceAll(' data-render-only="true"', ''),
     };
     const actions = new Function(...Object.keys(dependencies), `${source}\nreturn {actionSaveNote, actionSaveNoteOnIdle, editedNoteHoldsUnsavedWork, editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh};`)(...Object.values(dependencies));
     return {note, mode, saves, during, ...actions};
 }
 
+test('a failed save releases only its request and leaves the same draft ready to send', async () => {
+    const h = harness();
+    h.note.innerHTML = '<p>new</p>';
+    h.during.save = () => { throw new Error('connection lost'); };
+    await assert.rejects(h.actionSaveNote('note-1'), /connection lost/);
+    assert.equal(h.mode.isDirty, true);
+    h.during.save = () => {};
+    await h.actionSaveNoteOnIdle('note-1');
+    assert.deepEqual(h.saves[1], h.saves[0]);
+    assert.equal(h.mode.isDirty, false);
+});
+
+test('a late reply cannot clear typing in a new pass on the same note', async () => {
+    const h = harness();
+    h.note.innerHTML = '<p>old pass</p>';
+    h.during.save = () => {
+        h.mode.setEditing(false);
+        h.mode.setEditing(true);
+        h.mode.receiveEditorView('note-1', h.mode.editPassId, 7, 'reopened', false);
+        h.mode.setCurrentContent('<p>new pass</p>');
+    };
+    await h.actionSaveNote('note-1');
+    assert.equal(h.mode.isDirty, true);
+    assert.equal(h.mode.currentContent, '<p>new pass</p>');
+    assert.equal(h.mode.savedEditorTags, 'reopened');
+    assert.equal(h.mode.beginEditorSave('note-1', 'new', 'reopened', false).revision, 7);
+});
+
 for (const saveAction of ['actionSaveNote', 'actionSaveNoteOnIdle']) {
+    test(`${saveAction} acknowledges only the tags sent while new tags arrive`, async () => {
+        const h = harness();
+        h.note.innerHTML = '<p>Chaos</p>';
+        h.note.tags = 'books';
+        h.during.save = () => { h.note.tags = 'books fiction'; };
+        await h[saveAction]('note-1');
+        assert.equal(h.note.tags, 'books fiction');
+        assert.equal(h.editedNoteHoldsUnsavedWork('note-1'), true);
+        await h.actionSaveNote('note-1');
+        assert.deepEqual(h.saves[1], ['note-1', '<p>Chaos</p>', 'books fiction']);
+    });
     test(`${saveAction} captures external correction once and records the edit`, async () => {
         const h = harness();
         h.note.innerHTML = '<p>Chaos</p>';
@@ -83,7 +125,7 @@ test('an edited note holds unsaved work when its text or its tag bar differs fro
     assert.equal(untouched.editedNoteHoldsUnsavedWork('note-1'), false);
 
     const typed = harness();
-    typed.mode.isDirty = true;
+    typed.mode.setDirty(true);
     assert.equal(typed.editedNoteHoldsUnsavedWork('note-1'), true);
 
     const dictated = harness();
@@ -108,18 +150,27 @@ test('saving never changes a note\'s collapse state', () => {
     assert.equal(source.includes('expandNote'), false);
 });
 
+test('a tag bar redraw cannot make unsaved tags look saved', async () => {
+    const h = harness();
+    h.note.tags = 'books';
+    h.note.dataset.noteTags = 'books';
+    assert.equal(h.editedNoteHoldsUnsavedWork('note-1'), true);
+    await h.actionSaveNote('note-1');
+    assert.deepEqual(h.saves, [['note-1', '<p>Choas</p>', 'books']]);
+});
+
 test('tag-only save still persists tags without claiming a content edit', async () => {
     const h = harness();
     h.note.tags = 'books';
     await h.actionSaveNote('note-1');
     assert.deepEqual(h.saves, [['note-1', '<p>Choas</p>', 'books']]);
     assert.equal(h.mode.editSessionHasEdits, false);
-    assert.equal(h.note.savedTags, 'books', 'the saved tags are the tag bar baseline');
+    assert.equal(h.mode.savedEditorTags, 'books', 'the saved tags are the tag bar baseline');
 });
 
 test('save rejects an uninitialized active-editor snapshot', async () => {
     const h = harness();
-    h.mode.currentContent = null;
+    h.mode.setCurrentContent(null);
     await assert.rejects(h.actionSaveNote('note-1'), /requires its current content snapshot/);
     assert.deepEqual(h.saves, []);
 });
@@ -178,7 +229,7 @@ test('a note that is not edited, not shown or still opening has no text to compa
     const h = harness();
     assert.equal(h.editedNoteTextBeforeRefresh(null), null);
     assert.equal(h.editedNoteTextBeforeRefresh('note-2'), null);
-    h.mode.currentContent = null;
+    h.mode.setCurrentContent(null);
     assert.equal(h.editedNoteTextBeforeRefresh('note-1'), null);
     // Nothing to compare: nothing is recorded, whatever the refresh returns.
     h.recordTextEditorKeptThroughRefresh(null, '<p>Choas</p>');

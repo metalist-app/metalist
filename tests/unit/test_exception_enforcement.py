@@ -68,6 +68,39 @@ def test_javascript_gate_rejects_direct_state_mutation(tmp_path: Path):
 
 
 @pytest.mark.parametrize("source", [
+    'element.dataset.noteRevision = "2";',
+    'const saved = note.dataset["savedTags"];',
+    'note.setAttribute("data-base-revision", revision);',
+    'const shadow = ApplicationState.createFields("tag-bar", {activeSyncedTags: null});',
+    'const revision = ModeContext._editBase.revision;',
+    'const draft = ModeContextInstance["_pendingEditSave"];',
+    'NotesAPI.saveNote(id, html, tags, revision, pass);',
+    'NotesAPI["saveNoteAtCurrentRevision"](id, html, tags);',
+    'ModeContext.acknowledgeEditorSave(save, revision, html, false);',
+    'ModeContext.receiveEditorView(id, pass, revision, tags, true);',
+])
+def test_javascript_gate_rejects_editor_ownership_bypasses(tmp_path: Path, source: str):
+    (tmp_path / "probe.js").write_text(source)
+    _, violations = collect_startup_js_sanity_violations(tmp_path)
+    assert any(v.rule_id == "JS008" for v in violations)
+
+
+def test_editor_gate_allows_presentation_and_independent_file_revisions(tmp_path: Path):
+    (tmp_path / "probe.js").write_text(
+        'element.dataset.noteTags = tags; link.dataset.fileRevision = revision; '
+        'show(ModeContext.savedEditorTags); element.innerText = "data is visible";'
+    )
+    _, violations = collect_startup_js_sanity_violations(tmp_path)
+    assert not violations
+
+
+def test_editor_gate_rejects_using_rendered_tags_as_save_authority(tmp_path: Path):
+    (tmp_path / "content-actions.js").write_text('const oldTags = element.dataset.noteTags;')
+    _, violations = collect_startup_js_sanity_violations(tmp_path)
+    assert any(v.rule_id == "JS008" for v in violations)
+
+
+@pytest.mark.parametrize("source", [
     'let selectedNote = null; export function select(id) { selectedNote = id; }',
     'const pendingRequests = new Map(); pendingRequests.set("a", 1);',
     'class Dialog { constructor() { this.selected = null; } }',

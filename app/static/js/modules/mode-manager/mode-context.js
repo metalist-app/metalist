@@ -1,3 +1,4 @@
+import { analyzeTagBarInput } from './services/tag-syntax-service.js';
 import * as Logger from './mode-logger.js';
 import { CONFIG } from '../config.js';
 import { restoreScrollFromAnchor } from './services/scroll-restoration-service.js';
@@ -15,6 +16,13 @@ const ROOT_BAND_REFETCH_MARGIN_DIVISOR = 2;
 const SCROLL_RESTORE_USER_MOVE_PX = 60;
 // The last scroll-restore pass, after late layout shifts such as images loading.
 const LATE_SCROLL_RESTORE_DELAY_MS = 250;
+
+function editorBase(noteId, revision, tags) {
+    if (!Number.isInteger(revision) || revision < 1) {
+        throw new Error(`The edited note requires a positive revision, got ${revision}`);
+    }
+    return { noteId, revision, tags: analyzeTagBarInput(tags).sanitizedText };
+}
 
 function requireEmitOption(options, caller) {
     if (!options || typeof options !== 'object' || typeof options.emit !== 'boolean') {
@@ -36,6 +44,12 @@ class ModeContext {
         this._loadingNotifyTimeoutId = null;
         this._loadingStartedAt = null;
 
+        // An undo pass can restart for the same saved copy, e.g. when expanding a note.
+        this._editBase = null;
+        this._pendingEditSave = null;
+        this._editorConflict = null;
+        this._rootTakeover = null;
+        this._editedRootMovedElsewhere = false;
         this._currentNoteId = null;     
         this._lastSavedContent = null;  
         this._searchQuery = null;       
@@ -581,6 +595,7 @@ class ModeContext {
 
         const oldValue = this._editing;
         this._editing = normalized;
+        if (!normalized) this._forgetEditorBase();
 
         this.resetEditSessionState({ startedCollapsed: false });
         if (!this._editing && this._caretHidden) {
@@ -619,6 +634,7 @@ class ModeContext {
         }
 
         const startedCollapsed = options.startedCollapsed === true;
+        this._clearEditorRequests();
         this._editSession = {
             generation: this._editSession.generation + 1, passId: crypto.randomUUID(),
             hasEdits: false, startedCollapsed, expandedPersisted: false,
@@ -634,6 +650,127 @@ class ModeContext {
     // This editing pass: its saves make one undo step on the server.
     get editPassId() {
         return this._editSession.passId;
+    }
+
+    _forgetEditorBase() {
+        if (this._editBase !== null) this._editBase = null;
+        if (this._editedRootMovedElsewhere) this._editedRootMovedElsewhere = false;
+        this._clearEditorRequests();
+    }
+
+    _clearEditorRequests() {
+        if (this._pendingEditSave !== null) this._pendingEditSave = null;
+        if (this._editorConflict !== null) this._editorConflict = null;
+    }
+
+    get savedEditorTags() {
+        return this._editBase === null ? null : this._editBase.tags;
+    }
+
+    // Opening can reuse a DOM element. Once opened, a view that kept the draft
+    // cannot grant it another view's revision or change its saved tags.
+    receiveEditorView(noteId, passId, revision, tags, redrawn) {
+        if (!this.isEditingNote(noteId) || passId !== this.editPassId) {
+            throw new Error('Editor view arrived for a different editing pass');
+        }
+        if (typeof redrawn !== 'boolean') throw new Error('Editor view must say whether it drew the note');
+        if (this._editBase !== null && !redrawn) return;
+        if (this._pendingEditSave !== null) throw new Error('Cannot replace an editor during a save');
+        const base = editorBase(noteId, revision, tags);
+        if (!stateValuesEqual(this._editBase, base)) this._editBase = base;
+    }
+
+    // A tag command can advance only the revision it actually started from.
+    receiveEditorTagChange(noteId, passId, answer) {
+        if (!this.isEditingNote(noteId) || passId !== this.editPassId || this._editBase === null
+            || this._editBase.revision !== answer.previousRevision) return false;
+        this.receiveEditorView(noteId, passId, answer.revision, answer.tags, true);
+        return true;
+    }
+
+    // Both save triggers take one immutable snapshot. A late reply, including one for
+    // the same note reopened in a new pass, cannot acknowledge another draft.
+    beginEditorSave(noteId, content, tags, idle) {
+        if (!this.isEditingNote(noteId) || this._editBase === null || this._editBase.noteId !== noteId) {
+            throw new Error('Cannot save without the active editor base');
+        }
+        if (this._pendingEditSave !== null) throw new Error('Editor save already pending');
+        if (!this.isDirty && (idle || tags === this._editBase.tags)) return null;
+        if (this._editorConflict !== null) this._editorConflict = null;
+        this._pendingEditSave = {
+            id: crypto.randomUUID(), noteId, passId: this.editPassId, revision: this._editBase.revision,
+            content, tags, dirty: this.isDirty,
+        };
+        return immutableSnapshot(this._pendingEditSave);
+    }
+
+    isPendingEditorSave(save) {
+        return this._pendingEditSave !== null && this._pendingEditSave.id === save.id
+            && this.isEditingNote(save.noteId) && this.editPassId === save.passId;
+    }
+
+    // The command gate queues conflict handling after the failed request has unwound.
+    // Keep its identity until the next save, note switch or editing pass.
+    refuseEditorSave(requestId) {
+        const save = this._pendingEditSave;
+        if (save === null || requestId !== save.id || !this.isPendingEditorSave(save)) return null;
+        this._editorConflict = { id: save.id, noteId: save.noteId, passId: save.passId };
+        this._pendingEditSave = null;
+        return immutableSnapshot(this._editorConflict);
+    }
+
+    isCurrentEditorConflict(conflict) {
+        return this._editorConflict !== null && stateValuesEqual(this._editorConflict, conflict);
+    }
+
+    finishEditorSave(save) {
+        if (this.isPendingEditorSave(save)) this._pendingEditSave = null;
+    }
+
+    acknowledgeEditorSave(save, revision, currentHTML, hasUnsentText) {
+        if (!this.isPendingEditorSave(save)) return false;
+        const sent = this._pendingEditSave;
+        const base = editorBase(sent.noteId, revision, sent.tags);
+        if (revision < sent.revision) throw new Error('Save returned an older revision');
+        this._pendingEditSave = null;
+        if (!stateValuesEqual(this._editBase, base)) this._editBase = base;
+        if (sent.dirty && this.lastSavedContent !== sent.content) this.setLastSavedContent(sent.content);
+        if (hasUnsentText && this.currentContent !== currentHTML) this.setCurrentContent(currentHTML);
+        if (this.isDirty !== hasUnsentText) this.setDirty(hasUnsentText);
+        return true;
+    }
+
+    get isTakingOverRoot() {
+        return this._rootTakeover !== null;
+    }
+
+    isEnteringRoot(rootId) {
+        return this.isTakingOverRoot && this._rootTakeover.rootId === rootId && this._rootTakeover.entering;
+    }
+
+    startRootTakeover(rootId) {
+        if (this.isTakingOverRoot) throw new Error('Root takeover already pending');
+        this._rootTakeover = { rootId, entering: false };
+    }
+
+    enterTakenRoot(rootId) {
+        if (!this.isTakingOverRoot || this._rootTakeover.rootId !== rootId) {
+            throw new Error('Cannot enter a different root during takeover');
+        }
+        this._rootTakeover.entering = true;
+    }
+
+    endRootTakeover() {
+        this._rootTakeover = null;
+    }
+
+    receiveEditedRootMove(isMoved) {
+        if (typeof isMoved !== 'boolean') throw new Error('editedRootMovedElsewhere must be true or false');
+        if (this._editedRootMovedElsewhere !== isMoved) this._editedRootMovedElsewhere = isMoved;
+    }
+
+    get editedRootMovedElsewhere() {
+        return this._editedRootMovedElsewhere;
     }
 
     get editSessionHasEdits() {
@@ -753,6 +890,7 @@ class ModeContext {
     setCurrentNoteId(noteId) {
         this._assertStateChanged('currentNoteId', this._currentNoteId, noteId);
                 
+        this._forgetEditorBase();
         this._currentNoteId = noteId;
         this._notifyListeners('currentNoteId', noteId);
         return this;

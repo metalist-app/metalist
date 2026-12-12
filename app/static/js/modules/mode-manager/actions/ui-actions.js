@@ -4,7 +4,6 @@ import { ApplicationState } from '../../application-state.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { NotesAPI } from '../../api-client.js';
-import { recordNoteRevision } from '../../note-revision.js';
 import { editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh } from './content-actions.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { CONFIG } from '../../config.js';
@@ -278,6 +277,7 @@ export async function actionRefreshAndMaybeSelect(options) {
             throw new Error('Invariant violation: ModeContext.isEditing is true but currentNoteId is missing');
         }
     }
+    const requestPassId = ModeContext.editPassId;
     const requestTabId = ModeContext.activeTabId;
     const requestSearchQuery = ModeContext.getExecutedSearchQuery(requestTabId);
     if (typeof requestSearchQuery !== 'string') {
@@ -386,14 +386,14 @@ export async function actionRefreshAndMaybeSelect(options) {
         if (!notesContainer) {
             throw new Error('Notes container not found after diff application');
         }
-        // The revision belongs to the text the editor took. A refresh that kept the draft
-        // must keep its base too, even when the server reports another view's newer save.
+        const previousSavedTags = ModeContext.savedEditorTags;
         if (snapshot.editingNoteRevision === undefined) {
             throw new Error('notes.view answer missing editingNoteRevision');
         }
         if (snapshot.editingNoteRevision !== null && diffResult.editingNoteElement !== null
-            && (editedTextBefore === null || diffResult.renderedEditingNote)) {
-            recordNoteRevision(diffResult.editingNoteElement, snapshot.editingNoteRevision);
+            && ModeContext.hasNoteHash(snapshot.editingNoteId)) {
+            ModeContext.receiveEditorView(snapshot.editingNoteId, requestPassId,
+                snapshot.editingNoteRevision, snapshot.editingNoteTags, diffResult.renderedEditingNote);
         }
         // A source view's chip shows its note's first line, read from the render.
         updateReferenceSourceIndicator();
@@ -411,7 +411,7 @@ export async function actionRefreshAndMaybeSelect(options) {
             : null;
         markNoteEditedInWindow(snapshot.windowEditingNoteId);
         if (!editsInWindow) {
-            syncTagBar(editingNoteElement);
+            syncTagBar(editingNoteElement, ModeContext.savedEditorTags, previousSavedTags);
         }
 
         // If this is initial page load, fade in the entire app
@@ -452,7 +452,7 @@ export async function actionRefreshAndMaybeSelect(options) {
             if (ModeContext.isEditing) {
                 initializeEditSessionCollapseStateFromNoteElement(noteElement);
                 DOMUtils.setNoteEditable(noteElement, true);
-                syncTagBar(noteElement);
+                syncTagBar(noteElement, ModeContext.savedEditorTags);
 
                 if (ModeContext.isCaretHidden) {
                     DOMUtils.hideCaret(noteElement);

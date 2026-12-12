@@ -46,6 +46,84 @@ function installModeContextGlobals(t) {
     });
 }
 
+async function editingContext(t) {
+    installModeContextGlobals(t);
+    const { ModeContextInstance } = await import('../../app/static/js/modules/mode-manager/mode-context.js');
+    const mode = new ModeContextInstance.constructor();
+    mode.setCurrentNoteId('n');
+    mode.setEditing(true);
+    mode.setCurrentContent('draft');
+    mode.receiveEditorView('n', mode.editPassId, 3, 'work', false);
+    return mode;
+}
+
+test('a save conflict follows its request through cleanup and cannot close a reopened note', async t => {
+    const mode = await editingContext(t);
+    const save = mode.beginEditorSave('n', 'draft', 'novel', false);
+    assert.equal(mode.refuseEditorSave('unrelated'), null);
+    const conflict = mode.refuseEditorSave(save.id);
+    mode.finishEditorSave(save);
+    assert.equal(mode.isCurrentEditorConflict(conflict), true);
+    mode.setEditing(false);
+    mode.setEditing(true);
+    assert.equal(mode.isCurrentEditorConflict(conflict), false);
+    assert.equal(mode.savedEditorTags, null);
+    assert.throws(() => mode.beginEditorSave('n', 'draft', 'new', false), /active editor base/);
+    assert.throws(() => mode.receiveEditorView('n', save.passId, 4, 'old', true), /different editing pass/);
+});
+
+test('tag commands require the matching revision and edit pass, even after the same note reopens', async t => {
+    const mode = await editingContext(t);
+    const pass = mode.editPassId;
+    const answer = {previousRevision: 3, revision: 4, tags: 'novel'};
+    assert.equal(mode.receiveEditorTagChange('n', pass, {...answer, previousRevision: 2}), false);
+    assert.equal(mode.savedEditorTags, 'work');
+    assert.equal(mode.receiveEditorTagChange('n', pass, answer), true);
+    assert.equal(mode.savedEditorTags, 'novel');
+    mode.resetEditSessionState({startedCollapsed: true});
+    assert.equal(mode.receiveEditorTagChange('n', pass, {...answer, previousRevision: 4}), false);
+    const save = mode.beginEditorSave('n', 'draft', 'novel books', false);
+    assert.equal(save.revision, 4);
+    assert.throws(() => { save.revision = 8; }, TypeError);
+    assert.throws(() => mode.beginEditorSave('n', 'draft', 'overlap', false), /already pending/);
+    assert.throws(() => mode.acknowledgeEditorSave(save, 2, 'draft', false), /older revision/);
+    mode.finishEditorSave(save);
+    mode.setCurrentNoteId('other');
+    assert.equal(mode.savedEditorTags, null);
+});
+
+test('a save can end only once, and late cleanup cannot cancel its successor', async t => {
+    for (const outcome of ['accepted', 'refused', 'failed']) {
+        const mode = await editingContext(t);
+        const save = mode.beginEditorSave('n', 'draft', 'first', false);
+        if (outcome === 'accepted') mode.acknowledgeEditorSave(save, 4, 'draft', false);
+        if (outcome === 'refused') mode.refuseEditorSave(save.id);
+        if (outcome === 'failed') mode.finishEditorSave(save);
+        assert.equal(mode.isPendingEditorSave(save), false, outcome);
+        assert.equal(mode.acknowledgeEditorSave(save, 8, 'late', true), false, outcome);
+        assert.equal(mode.refuseEditorSave(save.id), null, outcome);
+        const next = mode.beginEditorSave('n', 'draft', 'second', false);
+        mode.finishEditorSave(save);
+        assert.equal(mode.refuseEditorSave(save.id), null, 'first request cannot refuse the second');
+        assert.equal(mode.isPendingEditorSave(next), true, outcome);
+        assert.equal(next.revision, outcome === 'accepted' ? 4 : 3);
+        assert.equal(mode.savedEditorTags, outcome === 'accepted' ? 'first' : 'work');
+    }
+});
+
+test('a takeover only enters the root it waited for and always releases the turn', async t => {
+    const mode = await editingContext(t);
+    mode.startRootTakeover('root');
+    assert.equal(mode.isTakingOverRoot, true);
+    assert.throws(() => mode.startRootTakeover('second'), /already/);
+    assert.throws(() => mode.enterTakenRoot('second'), /different root/);
+    mode.enterTakenRoot('root');
+    assert.equal(mode.isEnteringRoot('root'), true);
+    mode.endRootTakeover();
+    assert.equal(mode.isTakingOverRoot, false);
+    assert.equal(mode.isEnteringRoot('root'), false);
+});
+
 test('nested tab records cannot change state through getters', async (t) => {
     installModeContextGlobals(t);
     const { ModeContextInstance: state } = await import('../../app/static/js/modules/mode-manager/mode-context.js');

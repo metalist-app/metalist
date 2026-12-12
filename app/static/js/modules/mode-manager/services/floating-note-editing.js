@@ -1,5 +1,4 @@
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
-import { recordNoteRevision } from '../../note-revision.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { NotesAPI } from '../../api-client.js';
 import { attachEditorSurface } from '../../editor-toolbar.js';
@@ -79,10 +78,8 @@ async function drawEditableNotes(floatingWindow, noteId) {
         surface.replaceChildren();
     }
     const noteElement = drawWindowNotes(surface, answer.structure, answer.notes, noteId);
-    // The edited note's revision, which its saves start from.
-    recordNoteRevision(noteElement, answer.editingNoteRevision);
     if (!floatingWindow.tree.hidden) floatingWindow.tree.hidden = true;
-    return { surface, noteElement };
+    return { surface, noteElement, revision: answer.editingNoteRevision, tags: answer.notes[noteId].tags };
 }
 
 /**
@@ -154,10 +151,12 @@ async function followEditedNote(floatingWindow) {
 // The edited note takes the caret where clicked (`clickAnchor`, captured from the note as it was
 // drawn when clicked; null puts it at the end), its tag bar and the toolbar, as entering edit
 // mode in the list does (ui-actions.js).
-function startEditingElement(noteId, noteElement, clickAnchor) {
+function startEditingElement(noteId, drawn, clickAnchor) {
+    const { noteElement, revision, tags } = drawn;
+    ModeContext.receiveEditorView(noteId, ModeContext.editPassId, revision, tags, true);
     initializeEditSessionCollapseStateFromNoteElement(noteElement);
     DOMUtils.setNoteEditable(noteElement, true);
-    syncTagBar(noteElement);
+    syncTagBar(noteElement, ModeContext.savedEditorTags);
     DOMUtils.revealCaret(noteElement);
     if (clickAnchor === null) {
         DOMUtils.focusNoteEdge(noteElement, 'end');
@@ -215,7 +214,7 @@ export async function editNoteInWindow(floatingWindow, noteId, clickAnchor) {
     await actionRefreshAndMaybeSelect({ startedAt: performance.now() });
     // Refused (another view edits it): the refresh left edit mode, and the window with it.
     if (!ModeContext.isEditing || ModeContext.currentNoteId !== noteId || !isEditingInWindow()) return;
-    startEditingElement(noteId, drawn.noteElement, clickAnchor);
+    startEditingElement(noteId, drawn, clickAnchor);
 }
 
 // The edited note as the server has it now (a copied note was pasted into it): drawn again and
@@ -225,7 +224,7 @@ async function redrawEditedNote(floatingWindow) {
     const noteId = ModeContext.currentNoteId;
     const drawn = await drawEditableNotes(floatingWindow, noteId);
     if (drawn === null) throw new Error('The note edited in a floating window is no longer in it');
-    startEditingElement(noteId, drawn.noteElement, null);
+    startEditingElement(noteId, drawn, null);
 }
 
 // Another note of the same window, from a click or a key in it, or a new note made there: the
@@ -241,6 +240,6 @@ async function switchNoteInWindow(floatingWindow, noteId, clickAnchor) {
     ModeContext.resetEditSessionState({ startedCollapsed: false });
     await actionRefreshAndMaybeSelect({ startedAt: performance.now() });
     if (!ModeContext.isEditing || ModeContext.currentNoteId !== noteId || !isEditingInWindow()) return true;
-    startEditingElement(noteId, drawn.noteElement, clickAnchor);
+    startEditingElement(noteId, drawn, clickAnchor);
     return true;
 }

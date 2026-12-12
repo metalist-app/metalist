@@ -8,7 +8,7 @@ import { NotesAPI } from '../../api-client.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { CONFIG } from '../../config.js';
 import { ErrorHandler } from '../../error-handler.js';
-import { getTagBarValue, markTagBarSaved, setTagBarValue } from '../services/tag-bar-service.js';
+import { getTagBarValue } from '../services/tag-bar-service.js';
 import { scrollWindowToYFastAnimated } from '../services/animated-scroll-service.js';
 import { isRootReorderLocked } from '../services/root-sort-service.js';
 import { blockRootNoteCreation } from '../services/root-note-creation-service.js';
@@ -30,7 +30,7 @@ import {
     resolveActiveFormattingRemovalRange,
     restoreFormattingRemovalSelection,
 } from '../services/selected-formatting-removal-service.js';
-import { actionSaveNote } from './content-actions.js';
+import { actionSaveNote, applyEditorTagChange } from './content-actions.js';
 import { actionDeselectNote, actionSaveAndExitEditingWithoutRefreshing, actionSwitchNotes, actionSelectNote } from './selection-actions.js';
 import { actionRefreshAndMaybeSelect } from './ui-actions.js';
 import { MS_PER_SECOND } from '../../time-units.js';
@@ -371,6 +371,7 @@ export async function addSelectedTextAsTag(noteId, selectedText) {
         await actionSaveNote(noteId);
     }
 
+    const passId = ModeContext.editPassId;
     const response = await NotesAPI.addSelectedTextTag(noteId, selectedText);
     if (!response || typeof response !== 'object') {
         throw new Error('Add-selected-text-tag response missing body');
@@ -387,8 +388,7 @@ export async function addSelectedTextAsTag(noteId, selectedText) {
 
     if (isEditingTarget) {
         const noteElement = DOMUtils.getNoteById(noteId);
-        setTagBarValue(noteElement, response.tags);
-        markTagBarSaved(noteElement, response.tags);
+        applyEditorTagChange(noteElement, passId, response);
     }
 
     await actionRefreshAndMaybeSelect({

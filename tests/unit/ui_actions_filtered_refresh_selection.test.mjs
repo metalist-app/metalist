@@ -14,6 +14,9 @@ const refreshStart = uiSource.indexOf('export async function actionRefreshAndMay
 assert.ok(refreshStart >= 0);
 const refreshSource = uiSource.slice(refreshStart).replace(/^export /gm, '');
 
+globalThis.sessionStorage = { getItem: () => null, setItem() {} };
+const {ModeContextInstance} = await import('../../app/static/js/modules/mode-manager/mode-context.js');
+
 function refreshHarness({ isRemoved, isAnimated, isFullSnapshot, editor = null }) {
     const calls = [];
     const noteElement = { id: 'edited-note' };
@@ -25,7 +28,13 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot, editor = null }
     } else {
         snapshot.diffOps = isRemoved ? [{ type: 'remove', noteId: 'edited-note' }] : [];
     }
+    const editState = new ModeContextInstance.constructor();
+    editState.setCurrentNoteId(noteElement.id);
+    editState.setEditing(true);
     const ModeContext = {
+        get editPassId() { return editState.editPassId; },
+        get savedEditorTags() { return editState.savedEditorTags; },
+        receiveEditorView: (...args) => editState.receiveEditorView(...args),
         isEditing: true, currentNoteId: 'edited-note', currentContent: '<p>saved</p>',
         activeTabId: 'tab', isInitialPageLoad: false, isCaretHidden: false,
         knownRootCount: 1, noteCount: 1,
@@ -57,10 +66,6 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot, editor = null }
         isEditingInWindow: () => false, markNoteEditedInWindow() {},
         noticeRefusedEdit() {},
         editedNoteTextBeforeRefresh: () => editor === null ? null : editor.before,
-        recordNoteRevision(element, revision) {
-            assert.equal(element, noteElement);
-            editor.baseRevision = revision;
-        },
         recordTextEditorKeptThroughRefresh() {},
         tellOtherTabsWhatIsEdited() {},
         moduleState: ApplicationState.createFields("test.refresh", { viewRequestInFlight: false }),
@@ -69,6 +74,7 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot, editor = null }
             if (editor !== null) {
                 snapshot.editingNoteId = noteElement.id;
                 snapshot.editingNoteRevision = editor.serverRevision;
+                snapshot.editingNoteTags = editor.serverTags;
             }
             return { snapshot };
         } },
@@ -104,25 +110,33 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot, editor = null }
     const refresh = new Function(...Object.keys(dependencies),
         `let viewRequestInFlight = false;\n${refreshSource}\nreturn actionRefreshAndMaybeSelect;`,
     )(...Object.values(dependencies));
-    return { refresh, ModeContext, calls };
+    function baseRevision() {
+        const save = editState.beginEditorSave(noteElement.id, 'test', 'other tags', false);
+        editState.finishEditorSave(save);
+        return save.revision;
+    }
+    return { refresh, ModeContext, calls, baseRevision };
 }
 
 for (const isFullSnapshot of [false, true]) {
     test(`the save revision follows the editor through opening, refresh and redraw (full=${isFullSnapshot})`, async () => {
-        const editor = {before: null, redrawn: false, serverRevision: 4, baseRevision: 2};
-        const { refresh } = refreshHarness({ isRemoved: false, isAnimated: false, isFullSnapshot, editor });
+        const editor = {before: null, redrawn: false, serverRevision: 4, serverTags: 'original'};
+        const { refresh, baseRevision, ModeContext } = refreshHarness({ isRemoved: false, isAnimated: false, isFullSnapshot, editor });
         await refresh({});
-        assert.equal(editor.baseRevision, 4, 'opening a reused element starts a fresh edit');
+        assert.equal(baseRevision(), 4, 'opening a reused element starts a fresh edit');
 
         editor.before = '<p>saved</p>';
         editor.serverRevision = 5;
+        editor.serverTags = 'changed';
         await refresh({});
         await refresh({});
-        assert.equal(editor.baseRevision, 4, 'retaining the editor keeps its base even across repeated refreshes');
+        assert.equal(baseRevision(), 4, 'retaining the editor keeps its base even across repeated refreshes');
 
+        assert.equal(ModeContext.savedEditorTags, 'original');
         editor.redrawn = true;
         await refresh({});
-        assert.equal(editor.baseRevision, 5, 'taking the server copy takes its revision even when the HTML looks the same');
+        assert.equal(ModeContext.savedEditorTags, 'changed');
+        assert.equal(baseRevision(), 5, 'taking the server copy takes its revision even when the HTML looks the same');
     });
 
     for (const isAnimated of [false, true]) {

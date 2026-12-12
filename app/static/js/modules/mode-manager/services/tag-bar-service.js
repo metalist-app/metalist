@@ -15,7 +15,6 @@ const moduleState = ApplicationState.createFields('tag-bar-service', {
     activeNoteElement: null,
     activeObserver: null,
     activeFallbackHandler: null,
-    activeSyncedTags: null,
 });
 
 
@@ -404,24 +403,9 @@ export function getTagBarValue(noteElement) {
     if (input && typeof input.value === 'string') {
         return analyzeTagBarInput(input.value).sanitizedText;
     }
+    if (noteElement === moduleState.activeNoteElement) throw new Error('Active editor has no tag input');
     const storedTags = typeof noteElement.dataset.noteTags === 'string' ? noteElement.dataset.noteTags : '';
     return analyzeTagBarInput(storedTags).sanitizedText;
-}
-
-// The edited note's tag bar now holds its saved tags (after a save, or from a
-// server answer): later server changes to them, such as an accepted AI
-// proposal, then show in the tag bar (syncTagBar).
-export function markTagBarSaved(noteElement, tags) {
-    if (!(noteElement instanceof HTMLElement) || typeof tags !== 'string') {
-        throw new Error('markTagBarSaved requires note element and tags string');
-    }
-    if (moduleState.activeNoteElement !== noteElement) {
-        return;
-    }
-    const normalized = normalizeTagBarInput(tags);
-    if (moduleState.activeSyncedTags !== normalized) {
-        moduleState.activeSyncedTags = normalized;
-    }
 }
 
 // After + accepts a proposal (added as the last tag) while the user is in the
@@ -501,14 +485,13 @@ function isEditingByMe(noteElement) {
     return contentElement.getAttribute('contenteditable') === 'true';
 }
 
-export function syncTagBar(editingNoteElement) {
+export function syncTagBar(editingNoteElement, savedTags, previousSavedTags) {
     if (!editingNoteElement || !isEditingByMe(editingNoteElement)) {
         if (moduleState.activeNoteElement) {
             disconnectVisibilityTracking();
             syncTagProposalEditingState(moduleState.activeNoteElement, false);
             removeTagBar(moduleState.activeNoteElement);
             moduleState.activeNoteElement = null;
-            moduleState.activeSyncedTags = null;
         }
         return;
     }
@@ -518,10 +501,10 @@ export function syncTagBar(editingNoteElement) {
         syncTagProposalEditingState(moduleState.activeNoteElement, false);
         removeTagBar(moduleState.activeNoteElement);
         moduleState.activeNoteElement = null;
-        moduleState.activeSyncedTags = null;
     }
 
-    if (moduleState.activeNoteElement !== editingNoteElement) moduleState.activeNoteElement = editingNoteElement;
+    const opening = moduleState.activeNoteElement !== editingNoteElement;
+    if (opening) moduleState.activeNoteElement = editingNoteElement;
     const tagBarResult = ensureTagBarElement(editingNoteElement);
     const tagBar = tagBarResult.element;
     let shouldAnimateEntry = tagBarResult.created;
@@ -532,30 +515,11 @@ export function syncTagBar(editingNoteElement) {
     // A closing tag bar reused for the same note (edited again mid-animation) takes input again.
     if (input && input.disabled) input.disabled = false;
 
-    const storedTags = typeof editingNoteElement.dataset.noteTags === 'string'
-        ? editingNoteElement.dataset.noteTags
-        : '';
-    const normalizedStoredTags = normalizeTagBarInput(storedTags);
-
-    if (tagBarResult.created) {
-        setTagBarValue(editingNoteElement, normalizedStoredTags);
-        moduleState.activeSyncedTags = normalizedStoredTags;
-    } else if (input) {
-        if (moduleState.activeSyncedTags === null) {
-            moduleState.activeSyncedTags = normalizeTagBarInput(typeof input.value === 'string' ? input.value : '');
-        }
-
-        if (normalizedStoredTags !== moduleState.activeSyncedTags) {
-            // Compared as tags: the space a click in the tag bar leaves is no edit.
-            const currentInputValue = normalizeTagBarInput(typeof input.value === 'string' ? input.value : '');
-
-            if (currentInputValue === moduleState.activeSyncedTags) {
-                setTagBarValue(editingNoteElement, normalizedStoredTags);
-                moduleState.activeSyncedTags = normalizedStoredTags;
-            } else if (currentInputValue === normalizedStoredTags) {
-                moduleState.activeSyncedTags = normalizedStoredTags;
-            }
-        }
+    if (opening || tagBarResult.created) {
+        setTagBarValue(editingNoteElement, savedTags);
+    } else if (typeof previousSavedTags === 'string' && savedTags !== previousSavedTags
+        && getTagBarValue(editingNoteElement) === previousSavedTags) {
+        setTagBarValue(editingNoteElement, savedTags);
     }
 
     validateAndRenderTagBar(editingNoteElement);

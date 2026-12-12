@@ -3,9 +3,8 @@ import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { NotesAPI } from '../../api-client.js';
 import { DOMUtils } from '../../dom-utils.js';
-import { getTagBarValue, markTagBarSaved, setTagBarValue } from '../services/tag-bar-service.js';
+import { getTagBarValue, setTagBarValue } from '../services/tag-bar-service.js';
 import { sanitizeNoteHtmlForStorage } from '../../note-html-sanitizer.js';
-import { noteRevisionOf, recordNoteRevision } from '../../note-revision.js';
 
 function getNoteElementIfPresent(noteId) {
     if (!noteId) {
@@ -63,19 +62,6 @@ export function recordTextEditorKeptThroughRefresh(before, after) {
     recordEditorTextNoInputRecorded(after);
 }
 
-// Text that reached the editor while the save ran with no input recorded (dictation,
-// autocorrect: MetaList ignores input while busy) was not sent: it becomes the observed
-// content, and the caller keeps the note changed so the next save sends it (2026-10-31).
-function editorHoldsUnsentText(noteElement, sentHTML) {
-    const rawHTML = DOMUtils.getNoteContentHTML(noteElement);
-    if (sanitizeNoteHtmlForStorage(rawHTML) === sentHTML) {
-        return false;
-    }
-    if (rawHTML !== ModeContext.currentContent) ModeContext.setCurrentContent(rawHTML);
-    if (!ModeContext.editSessionHasEdits) ModeContext.markEditSessionHasEdits();
-    return true;
-}
-
 // Whether the note being edited holds text or tags the server does not have (the close
 // warning and the save on hiding the page, leaving-events.js). The editor itself is compared,
 // as a save does, since text can arrive with no input recorded; asking records nothing.
@@ -91,116 +77,52 @@ export function editedNoteHoldsUnsavedWork(noteId) {
         && sanitizeNoteHtmlForStorage(rawHTML) !== sanitizeNoteHtmlForStorage(ModeContext.currentContent)) {
         return true;
     }
-    return getTagBarValue(noteElement) !== savedTagsOf(noteElement);
+    return getTagBarValue(noteElement) !== ModeContext.savedEditorTags;
 }
 
-function savedTagsOf(noteElement) {
-    if (typeof noteElement.dataset.noteTags === 'string') return noteElement.dataset.noteTags;
-    return '';
+// A tag command acknowledges only the saved tags in its own editing pass.
+export function applyEditorTagChange(noteElement, passId, answer) {
+    const previousTags = ModeContext.savedEditorTags;
+    if (ModeContext.receiveEditorTagChange(noteElement.dataset.noteId, passId, answer)
+        && getTagBarValue(noteElement) === previousTags) {
+        setTagBarValue(noteElement, answer.tags);
+    }
+}
+
+// Every editor save uses the same base, in-flight snapshot and acknowledgement.
+async function sendEditorSave(save) {
+    const response = await NotesAPI.saveNote(save.noteId, save.content, save.tags, save.revision, save.passId, save.id);
+    if (!ModeContext.isPendingEditorSave(save)) return response;
+    const element = getNoteElementIfPresent(save.noteId);
+    if (element === null) throw new Error('The active editor disappeared during its save');
+    const html = DOMUtils.getNoteContentHTML(element);
+    const hasUnsentText = sanitizeNoteHtmlForStorage(html) !== save.content;
+    const tagsChanged = ModeContext.savedEditorTags !== save.tags;
+    ModeContext.acknowledgeEditorSave(save, response.revision, html, hasUnsentText);
+    // Dictation, autocorrect and a tag edit can reach the editor while the request runs.
+    if (tagsChanged && getTagBarValue(element) === save.tags) setTagBarValue(element, save.tags);
+    return response;
+}
+
+async function saveEditor(noteId, idle) {
+    if (!ModeContext.isEditingNote(noteId)) throw new Error(`Cannot save inactive note ${noteId}`);
+    const element = getNoteElementIfPresent(noteId);
+    if (element === null) {
+        Logger.logDebug('Skipping save for missing note element', { noteId });
+        return;
+    }
+    const content = reconcileContentBeforeSave(element);
+    const save = ModeContext.beginEditorSave(noteId, content, getTagBarValue(element), idle);
+    if (save === null) return;
+    return sendEditorSave(save).finally(() => ModeContext.finishEditorSave(save));
 }
 
 export async function actionSaveNote(noteId) {
     Logger.logAction('saveNote', { noteId });
-
-    if (!noteId) {
-        throw new Error('Cannot save note: noteId is required');
-    }
-
-    if (ModeContext.currentNoteId !== noteId) {
-        throw new Error(`Cannot save note ${noteId} - not the current note being edited (${ModeContext.currentNoteId})`);
-    }
-
-    const noteElement = getNoteElementIfPresent(noteId);
-    if (noteElement === null) {
-        Logger.logDebug('Skipping save for missing note element', { noteId });
-        return Promise.resolve();
-    }
-    const contentHTML = reconcileContentBeforeSave(noteElement);
-    const tags = getTagBarValue(noteElement);
-    const tagsChanged = tags !== savedTagsOf(noteElement);
-
-    if (!ModeContext.isDirty && !tagsChanged) {
-        Logger.logDebug('Note not dirty, skipping save', { 
-            noteId,
-            contentLength: contentHTML.length,
-            tagsChanged,
-        }, Logger.LogCategory.DEBUG);
-        return Promise.resolve(); 
-    }
-
-    const response = await NotesAPI.saveNote(noteId, contentHTML, tags, noteRevisionOf(noteElement), ModeContext.editPassId);
-    recordNoteRevision(noteElement, response.revision);
-
-    const holdsUnsentText = editorHoldsUnsentText(noteElement, contentHTML);
-    if (ModeContext.isDirty) {
-        // A save can be triggered for tag-only changes after content was already captured.
-        if (ModeContext.lastSavedContent !== contentHTML) {
-            ModeContext.setLastSavedContent(contentHTML);
-        }
-        if (!holdsUnsentText) ModeContext.setDirty(false);
-    } else if (holdsUnsentText) {
-        ModeContext.setDirty(true);
-    }
-    if (tagsChanged) {
-        setTagBarValue(noteElement, tags);
-    }
-    markTagBarSaved(noteElement, tags);
-
-    return response;
+    return saveEditor(noteId, false);
 }
 
 export async function actionSaveNoteOnIdle(noteId) {
-    Logger.logAction('saveNoteOnIdle', { 
-        noteId,
-        idle: !ModeContext.isActive
-    });
-
-    if (!noteId) {
-        throw new Error('Cannot save note on idle: noteId is required');
-    }
-
-    if (ModeContext.currentNoteId !== noteId) {
-        throw new Error(`Cannot save note ${noteId} on idle - not the current note being edited (${ModeContext.currentNoteId})`);
-    }
-
-    const noteElement = getNoteElementIfPresent(noteId);
-    if (noteElement === null) {
-        Logger.logDebug('Skipping idle save for missing note element', { noteId });
-        return Promise.resolve();
-    }
-    const contentHTML = reconcileContentBeforeSave(noteElement);
-
-    if (!ModeContext.isDirty) {
-        Logger.logDebug('Note not dirty, skipping idle save', { 
-            noteId,
-            isActive: ModeContext.isActive
-        }, Logger.LogCategory.DEBUG);
-        return Promise.resolve(); 
-    }
-
-    const tags = getTagBarValue(noteElement);
-    
-    Logger.logDebug('Auto-saving note during idle period', {
-        noteId,
-        contentLength: contentHTML.length,
-        tagsLength: tags.length,
-    }, Logger.LogCategory.STATE);
-
-    const response = await NotesAPI.saveNote(noteId, contentHTML, tags, noteRevisionOf(noteElement), ModeContext.editPassId);
-    recordNoteRevision(noteElement, response.revision);
-
-    // Idle autosave can race with a manual save that already stored this content.
-    if (ModeContext.lastSavedContent !== contentHTML) {
-        ModeContext.setLastSavedContent(contentHTML);
-    }
-    if (!editorHoldsUnsentText(noteElement, contentHTML)) ModeContext.setDirty(false);
-    setTagBarValue(noteElement, tags);
-    markTagBarSaved(noteElement, tags);
-
-    Logger.logDebug('Idle save completed successfully', {
-        noteId,
-        response: response ? 'success' : 'error'
-    }, Logger.LogCategory.STATE);
-    return response;
-
+    Logger.logAction('saveNoteOnIdle', { noteId, idle: !ModeContext.isActive });
+    return saveEditor(noteId, true);
 }
