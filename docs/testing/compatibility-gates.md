@@ -53,6 +53,8 @@ The HTTPS proxy may retry one bodyless `GET`, `HEAD`, or `OPTIONS` after a trans
 
 ## Two-tier CI: branch checks vs. main release evidence
 
+The Python unit jobs run the same tests on all platforms and print the 20 slowest phases for comparison. The Windows job has 30 minutes including setup, and the other platforms have 20. [Windows Python 3.11 reached 97%](https://github.com/metalist-app/metalist/actions/runs/49042168576/job/150850931412) before the original job limit cancelled it. Individual test deadlines and release requirements are unchanged.
+
 - **Branch checks (`scope=branch`, default for `scripts/check_branch.py` and `workflow_dispatch`):** run the fast Linux gate — build & supply-chain audit, Linux Python 3.11 and 3.14 unit and CI-tooling tests (`tests/unit` + `tests/ci`), JavaScript unit and CI-tooling tests, startup sanity gates, `mypy`, ShockHarness `gate`, and the browser suites touched by the branch (`scripts/changed-browser-suites.mjs --mode branch`) in Chrome and Firefox (plus `scale` on Linux when scale fixtures or harnesses change). Pass `--full` (`scope=full`) when a change touches platform-specific paths or needs 5× repeated browser verification before merging.
 - **`main` push (release candidate gate):** unconditionally runs all 30 jobs in `Publish to PyPI` (every OS, Python 3.11/3.14, installed package, browser smoke, and browser soak) plus the full 10-shard Chrome/Firefox `Browser suites`, `scale` (Linux + Windows), and ShockHarness gate. `tests/ci/` tooling tests run on `ubuntu-latest` only; `tests/unit/` application tests run on all operating systems. `scripts/resolve_release_validation.py` still requires every exact `main` push job before tagging or publishing to PyPI.
 

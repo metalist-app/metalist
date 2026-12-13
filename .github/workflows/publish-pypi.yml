@@ -79,7 +79,9 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
     name: Python (${{ matrix.os }}, ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # Windows 3.11 reached 97% before the 20-minute job limit in run 49042168576.
+    # Allow for runner speed and dependency installation. Keep all test deadlines intact.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -105,7 +107,7 @@ jobs:
         env:
           PYTHONUTF8: "1"
           PYTHONFAULTHANDLER: "1"
-        run: python -m pytest -q -rfE --tb=short --junitxml=pytest-report.xml tests/unit
+        run: python -m pytest -q -rfE --tb=short --durations=20 --junitxml=pytest-report.xml tests/unit
 
       - name: Run CI-tooling Python tests (Linux x64 only)
         if: ${{ matrix.os == 'ubuntu-latest' }}
