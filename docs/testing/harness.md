@@ -186,7 +186,7 @@ The browser smoke waits for `data-app-ready`, verifies rendered edit/undo result
 
 In **Actions → CI reliability**, open a run by its source workflow and run number for one check, or **30-day CI history** for the daily report (13:17 UTC, also available through Run workflow). The read-only reporting workflow starts after Browser suites and Publish to PyPI finish. Both checks keep their original result. A report failure affects only CI reliability.
 
-For one browser run, `scripts/ci_reliability.py` collects the `browser-report-*` artifacts, one directory per slice and round. Scale uses the Chrome step's outcome and elapsed time on each OS. Firefox skips the phone suite, so the combined report excludes those successful no-ops. A missing slice shows as a coverage gap. Open the source job for its logs.
+For one browser run, `scripts/ci_reliability.py` reads every page of the run's artifact list and fetches only `report.json` from each `browser-report-*` archive. A nightly has 100 slice reports, so a single failure log can push a report onto the next page. Scale uses the Chrome step's outcome and elapsed time on each OS. Firefox skips the phone suite, so the combined report excludes those successful no-ops. A missing slice shows as a coverage gap. Open the source job for its logs.
 
 - **Mixed** means both a pass and a failure for the same suite, browser and OS in that run. It can be the app or the test. A fix on a later commit never turns an earlier failure into a mixed result.
 - **Consistent failure** requires at least two observed executions, all failing. A single failure stays separate.

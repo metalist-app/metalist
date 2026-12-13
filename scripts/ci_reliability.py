@@ -15,7 +15,9 @@ from zipfile import ZipFile
 from scripts.browser_priorities import priorities
 from scripts.check_branch import github_read_bytes
 from scripts.resolve_release_validation import BROWSER_SUITES, PUBLISH, never_started
-from scripts.summarize_browser_report import count_not_run, format_markdown_summary, load_reports, publish_summary, suite_records
+from scripts.summarize_browser_report import (
+    count_not_run, format_markdown_summary, load_reports, normalize_report, publish_summary, suite_records,
+)
 
 WINDOW_DAYS = 30
 REPOSITORY = "metalist-app/metalist"
@@ -101,11 +103,14 @@ def _issues(record: dict) -> list[str]:
     return lines
 
 
-def observe(run: dict, jobs: list[dict], folder: Path) -> tuple[dict, str]:
+def observe(run: dict, jobs: list[dict], folder: Path | None) -> tuple[dict, str]:
     record = _record(run, jobs)
     lines = [f"## [{run['name']} #{run['id']}]({RUN_URL}/{run['id']}) · {run['conclusion']}", "", *_issues(record)]
     if run["name"] == BROWSER_SUITES.name:
-        reports = load_reports(sorted(folder.glob("browser-report-*/report.json")))
+        if folder is None:
+            reports = _slice_reports(int(run["id"]))
+        else:
+            reports = load_reports(sorted(folder.glob("browser-report-*/report.json")))
         # Only the last attempt of each slice owns a report. Reruns of never-started jobs add no observations.
         expected = {j["name"] for j in jobs if j["conclusion"] != "skipped"
                     and j["name"].startswith(("chrome slice ", "firefox slice ", "repeat ", "branch suites ("))}
@@ -233,13 +238,27 @@ def _jobs(run: dict) -> list[dict]:
             for job in _list(f"runs/{run_id}/attempts/{attempt}/jobs?per_page=100", "jobs")]
 
 
-def _download(artifact_id: int) -> dict:
+def _artifact_json(artifact_id: int, member: str) -> dict:
     endpoint = f"repos/{REPOSITORY}/actions/artifacts/{artifact_id}/zip"
     archive = github_read_bytes("gh", "api", endpoint)
     with ZipFile(BytesIO(archive)) as bundle:
-        if bundle.getinfo("observation.json").file_size > MAX_RECORD_BYTES:
-            raise ValueError("Oversized CI observation")
-        return json.loads(bundle.read("observation.json"))
+        if bundle.getinfo(member).file_size > MAX_RECORD_BYTES:
+            raise ValueError(f"Oversized CI artifact member {member}")
+        return json.loads(bundle.read(member))
+
+
+def _download(artifact_id: int) -> dict:
+    return _artifact_json(artifact_id, "observation.json")
+
+
+def _slice_reports(run_id: int) -> list[dict]:
+    # A nightly has 100 reports. Just one failure log pushes a report onto page two.
+    artifacts = _list(f"runs/{run_id}/artifacts?per_page=100", "artifacts")
+    ids = [int(item["id"]) for item in artifacts if item["name"].startswith("browser-report-") and not item["expired"]]
+    def read_slice(artifact_id: int) -> dict:
+        return normalize_report(_artifact_json(artifact_id, "report.json"), linux_slice=True)
+    with ThreadPoolExecutor(max_workers=HISTORY_WORKERS) as pool:
+        return list(pool.map(read_slice, ids))
 
 
 def _observations(since: str) -> dict[tuple[int, int], dict]:
@@ -290,7 +309,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     current = commands.add_parser("observe")
-    current.add_argument("reports", type=Path)
+    current.add_argument("reports", type=Path, nargs="?", help="Read local slice reports instead of downloading them")
     current.add_argument("output", type=Path)
     rolling = commands.add_parser("history")
     rolling.add_argument("output", type=Path)

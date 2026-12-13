@@ -604,11 +604,12 @@ async function drawnPointerCase(page) {
   });
   expect('the moment editing ends, without moving', [await shownWithin(), (await read()).kind], [true, 'quill']);
 
-  const notePoint = await page.evaluate(() => {
-    const {left, top, width} = document.querySelectorAll('#notes-container > .note > .note-content')[1].getBoundingClientRect();
-    return {x: Math.round(left + width / 2), y: Math.round(top + 12)};
-  });
-  await page.mouse.click(notePoint.x, notePoint.y, {button: 'right'});
+  // The second note can be offscreen after reload. Finish scrolling before the
+  // right-click because the context menu closes on scroll.
+  const secondNote = '#notes-container > :nth-child(2 of .note) > .note-content';
+  await page.$eval(secondNote, content => content.scrollIntoView({block: 'center', behavior: 'instant'}));
+  await waitForAppFinished(page);
+  await page.click(secondNote, {button: 'right'});
   await page.waitForSelector('.context-menu.is-visible');
   expect('the moment a right-click menu opens', await isShown(), false);
   expect('the page with a right-click menu open', (await pageCursor()).includes('cursor-blank'), false);

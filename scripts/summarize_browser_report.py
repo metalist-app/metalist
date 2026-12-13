@@ -51,19 +51,23 @@ def _validate_result(key: tuple[str, str, str], item: dict) -> None:
         raise ValueError(f"Invalid result for {suite}")
 
 
+def normalize_report(data: dict, *, linux_slice: bool) -> dict:
+    # Earlier slice artifacts predate the platform field. All three slice jobs run on Linux.
+    if "platform" not in data and linux_slice:
+        data["platform"] = "linux"
+    if data["browser"] == "firefox":
+        # The registry explicitly skips phone on Firefox, which has no touch emulation.
+        data["results"] = [r for r in data["results"] if r["suite"] != "phone" or not r["passed"]]
+    return data
+
+
 def load_reports(paths: list[Path]) -> list[dict]:
     reports = []
     for path in paths:
         if not path.is_file():
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
-        # Earlier slice artifacts predate the platform field. All three slice jobs run on Linux.
-        if "platform" not in data and path.parent.name.startswith("browser-report-"):
-            data["platform"] = "linux"
-        if data["browser"] == "firefox":
-            # The registry explicitly skips phone on Firefox, which has no touch emulation.
-            data["results"] = [r for r in data["results"] if r["suite"] != "phone" or not r["passed"]]
-        reports.append(data)
+        reports.append(normalize_report(data, linux_slice=path.parent.name.startswith("browser-report-")))
     return reports
 
 

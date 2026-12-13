@@ -117,3 +117,19 @@ Repro: MetaList at 0e6b708a, tests/unit/test_note_tag_suggestions.py:386, reachi
 ```
 
 MetaList keeps the 8 warnings rather than suppressing them: they do not gate, and they should disappear when the rule is fixed.
+
+## Proposed 2026-12-13 · Browser clicks outside the viewport
+
+In [Firefox round 3](https://github.com/metalist-app/metalist/actions/runs/49047191767/job/150867350338), the skin test tried to right-click a note at (394, −534) in an 800 × 600 window. The element existed. Its position after reload put the click above the window.
+
+```js
+const point = await page.$eval(selector, element => {
+  const {left, top, width} = element.getBoundingClientRect();
+  return {x: left + width / 2, y: top + 12};
+});
+await page.mouse.click(point.x, point.y, {button: 'right'});
+```
+
+Warn when a browser test passes coordinates derived from `getBoundingClientRect()` through `page.evaluate` or `page.$eval` to `page.mouse.click` without checking that the point hits the intended element or bringing that element into view before measuring it. Follow the returned object's fields within the calling function. When the exact point is incidental, prefer an element click. In `scripts/browser-skin-regressions.mjs` we also finish scrolling first because a scroll closes the menu.
+
+Expect some false positives for fixed controls and tests that establish visibility in a helper. Keep this advisory so a test of precise pointer geometry can still use real coordinates.

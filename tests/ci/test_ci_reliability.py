@@ -1,6 +1,8 @@
 """The report should count what ran and keep different runs apart."""
 import json
+import shlex
 import subprocess
+import sys
 import time
 from io import BytesIO
 from zipfile import ZipFile
@@ -66,6 +68,44 @@ def test_reporting_runs_separately_with_read_only_permissions():
     assert workflow[True]["schedule"]
     upload, = [step for step in workflow["jobs"]["observe"]["steps"] if "name" in step and step["name"] == "Keep the combined report"]
     assert upload["with"]["retention-days"] >= ci.WINDOW_DAYS
+
+
+def test_nightly_collects_the_slice_after_the_first_hundred_artifacts(tmp_path, monkeypatch):
+    # One failure log pushes the oldest of 100 reports onto a second page.
+    run = dict(id=7, name="Browser suites", run_attempt=1, head_sha="ab", event="schedule",
+               created_at="2026-12-12T09:00:00Z", conclusion="failure")
+    jobs = [dict(name=f"chrome slice {n}", conclusion="success") for n in range(100)]
+    artifacts = [dict(id=n, name=f"browser-report-chrome-{n}", expired=False) for n in range(100)]
+    first = [dict(id=101, name="browser-suites-firefox-9-round-3", expired=False), *artifacts[:-1]]
+    row = dict(suite="skin", passed=True, seconds=1, isolated=False, logPath=None)
+    report = json.dumps(dict(browser="chrome", platform="linux", results=[row]))
+    downloaded = []
+
+    def read(*command):
+        if command[-1].endswith("/runs/7/artifacts?per_page=100"):
+            assert "--paginate" in command and "--slurp" in command
+            return json.dumps([dict(artifacts=first), dict(artifacts=artifacts[-1:])]).encode()
+        downloaded.append(command[-1])
+        data = BytesIO()
+        with ZipFile(data, "w") as archive:
+            archive.writestr("report.json", report)
+        return data.getvalue()
+
+    workflow = yaml.safe_load((Path(__file__).parents[2] / ".github/workflows/ci-reliability.yml").read_text())
+    steps = workflow["jobs"]["observe"]["steps"]
+    command, = [step["run"] for step in steps if "run" in step and "ci_reliability observe" in step["run"]]
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "event.json").write_text(json.dumps(dict(workflow_run=run)))
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(tmp_path / "event.json"))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
+    monkeypatch.setattr(sys, "argv", shlex.split(command)[2:])
+    monkeypatch.setattr(ci, "_jobs", lambda run: jobs)
+    monkeypatch.setattr(ci, "github_read_bytes", read)
+    ci.main()
+    record = json.loads((tmp_path / "observation.json").read_text())
+    assert set(downloaded) == {f"repos/metalist-app/metalist/actions/artifacts/{n}/zip" for n in range(100)}
+    assert record["missing"] == 0
+    assert record["suites"][0]["runs"] == 100
 
 
 def test_collects_distinct_slice_rounds_and_reports_missing_artifacts(tmp_path):
