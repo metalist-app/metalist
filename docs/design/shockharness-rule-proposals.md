@@ -133,3 +133,11 @@ await page.mouse.click(point.x, point.y, {button: 'right'});
 Warn when a browser test passes coordinates derived from `getBoundingClientRect()` through `page.evaluate` or `page.$eval` to `page.mouse.click` without checking that the point hits the intended element or bringing that element into view before measuring it. Follow the returned object's fields within the calling function. When the exact point is incidental, prefer an element click. In `scripts/browser-skin-regressions.mjs` we also finish scrolling first because a scroll closes the menu.
 
 Expect some false positives for fixed controls and tests that establish visibility in a helper. Keep this advisory so a test of precise pointer geometry can still use real coordinates.
+
+As of 2026-12-15, MetaList's code gate runs a local version of this warning for changed pairs of adjacent statements (`scripts/check_browser_clicks.py`). It recognizes the original Firefox failure at `9650b040` and accepts the selector click at `a6353fff`.
+
+## Proposed 2026-12-15 · Startup probes and retry evidence
+
+**Startup probe before bind.** In the [Windows scale job](https://github.com/metalist-app/metalist/actions/runs/49184028617/job/151303352818), the readiness request came back as the reply while the child was still loading its cache. In a test harness, warn when code closes a temporary listener, passes its port to a spawned process and polls that port with HTTP before observing the child's bind signal. This needs data flow across helpers. Expect false positives for externally reserved ports and for servers that inherit an open socket.
+
+**Empty retry evidence.** In `scripts/release.py`, `all(never_started(job) for job in unsuccessful)` allowed a retry when the failed run had no unsuccessful job records at all. Warn when an `all(...)` condition authorizes a rerun without a nonempty check on the same collection. Include the equivalent early exit `if not all(...): raise`. Expect few false positives when limited to rerun calls, except where a helper already guarantees a nonempty result.

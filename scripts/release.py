@@ -559,7 +559,7 @@ def wait_for_workflow(
                 if run["conclusion"] != "success":
                     unsuccessful = unsuccessful_jobs(jobs)
                     failures = [(job["name"], job["conclusion"]) for job in unsuccessful]
-                    if is_tag or not all(never_started(job) for job in unsuccessful):
+                    if is_tag or not unsuccessful or not all(never_started(job) for job in unsuccessful):
                         raise ReleaseError(f"{sentence_start(label)} failed: {failures}")
                     if reruns == MAX_NEVER_STARTED_RERUNS:
                         raise ReleaseError(

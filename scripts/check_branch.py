@@ -5,6 +5,10 @@ change had not touched).
     git push -u origin feature/my-branch
     .venv/bin/python scripts/check_branch.py
 
+After pushing main, follow its push runs without dispatching another matrix:
+
+    .venv/bin/python scripts/check_branch.py --watch-main <full-commit-sha>
+
 It starts "Publish to PyPI" (the Windows, macOS and Linux matrix; nothing is published) and
 "Browser suites" on the branch's pushed commit, waits for both, and prints each failed job.
 Exit status 1 when either fails. The branch must be pushed and clean: GitHub runs commits.
@@ -23,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import subprocess
 import sys
 import time
@@ -85,9 +90,13 @@ def github_read_bytes(*command: str) -> bytes:
 
 def _runs_started_since(branch: str, commit: str, since: datetime) -> dict[str, dict[str, object]]:
     """This check's run of each workflow, once GitHub lists it: by workflow name."""
+    if branch == MAIN:
+        event = "push"
+    else:
+        event = "workflow_dispatch"
     listed = json.loads(_github_read(
-        "gh", "run", "list", "--branch", branch, "--event", "workflow_dispatch", "--commit", commit,
-        "--limit", RUNS_LISTED, "--json", "databaseId,workflowName,status,conclusion,createdAt",
+        "gh", "run", "list", "--branch", branch, "--event", event, "--commit", commit,
+        "--limit", RUNS_LISTED, "--json", "databaseId,workflowName,status,conclusion,createdAt,attempt",
     ))
     runs: dict[str, dict[str, object]] = {}
     for run in sorted(listed, key=lambda listed_run: listed_run["createdAt"]):
@@ -98,15 +107,35 @@ def _runs_started_since(branch: str, commit: str, since: datetime) -> dict[str, 
 
 
 def _jobs_not_passed(run_id: object) -> list[dict[str, object]]:
-    jobs = json.loads(_github_read("gh", "run", "view", str(run_id), "--json", "jobs"))["jobs"]
-    return [job for job in jobs if job["conclusion"] not in ("success", "skipped")]
+    return _unsuccessful(f"{run_id}/jobs?filter=latest&per_page=100")
+
+
+def _unsuccessful(path: str) -> list[dict[str, object]]:
+    # gh run view omits runner identity. A late page can contain an actual failure.
+    endpoint = f"repos/{{owner}}/{{repo}}/actions/runs/{path}"
+    pages = json.loads(_github_read("gh", "api", "--paginate", "--slurp", endpoint))
+    return [job for page in pages for job in page["jobs"] if job["conclusion"] not in ("success", "skipped")]
 
 
 def _never_started(job: dict[str, object]) -> bool:
     """Cancelled before any machine took it: no step ran (scripts/release.py, never_started)."""
-    steps = job["steps"]
-    assert isinstance(steps, list)
-    return job["conclusion"] == "cancelled" and len(steps) == 0
+    return (
+        job["conclusion"] == "cancelled" and job["steps"] == []
+        and "runner_id" in job and job["runner_id"] in (0, None)
+        and "runner_name" in job and job["runner_name"] in ("", None)
+    )
+
+
+def _only_unassigned(jobs: list[dict[str, object]]) -> bool:
+    return bool(jobs) and all(_never_started(job) for job in jobs)
+
+
+def _check_previous_attempts(run: dict[str, object]) -> None:
+    for attempt in range(1, int(run["attempt"])):
+        jobs = _unsuccessful(f"{run['databaseId']}/attempts/{attempt}/jobs?per_page=100")
+        if not _only_unassigned(jobs):
+            raise RuntimeError(f"Run {run['databaseId']} attempt {attempt} was rerun without evidence "
+                               "that only unassigned jobs needed a runner")
 
 
 def _merge_base() -> str:
@@ -149,11 +178,14 @@ def _branch_slices(suites: str) -> str:
     return json.dumps(list(range(1, slices + 1)))
 
 
-def _wait_until_completed(branch: str, commit: str, since: datetime, deadline: float) -> dict[str, dict[str, object]] | None:
+def _wait_until_completed(branch: str, commit: str, since: datetime, deadline: float,
+                          awaited: dict[str, int]) -> dict[str, dict[str, object]] | None:
     """Both runs once completed, or None at the deadline."""
     while True:
         runs = _runs_started_since(branch, commit, since)
-        if len(runs) == len(WORKFLOWS) and all(run["status"] == "completed" for run in runs.values()):
+        if len(runs) == len(WORKFLOWS) and all(
+            run["status"] == "completed" and int(run["attempt"]) >= awaited[name] for name, run in runs.items()
+        ):
             return runs
         if time.monotonic() > deadline:
             print(f"Not finished after {TIMEOUT_MINUTES} minutes: {runs}")
@@ -165,22 +197,25 @@ def _completed_with_reruns(branch: str, commit: str, since: datetime) -> dict[st
     """Both runs completed, the jobs GitHub never started started again (at most
     MOST_NEVER_STARTED_RERUNS times a run); None at the deadline."""
     deadline = time.monotonic() + TIMEOUT_MINUTES * SECONDS_PER_MINUTE
-    reruns = {workflow: 0 for workflow in WORKFLOWS}
+    awaited = {workflow: 1 for workflow in WORKFLOWS}
     while True:
-        runs = _wait_until_completed(branch, commit, since, deadline)
+        runs = _wait_until_completed(branch, commit, since, deadline, awaited)
         if runs is None:
             return None
         restarted = False
         for workflow in WORKFLOWS:
-            not_passed = _jobs_not_passed(runs[workflow]["databaseId"])
-            if not not_passed or not all(_never_started(job) for job in not_passed):
+            run = runs[workflow]
+            _check_previous_attempts(run)
+            attempt = int(run["attempt"])
+            if run["conclusion"] != "failure" or attempt > MOST_NEVER_STARTED_RERUNS:
                 continue
-            if reruns[workflow] >= MOST_NEVER_STARTED_RERUNS:
+            not_passed = _jobs_not_passed(run["databaseId"])
+            if not _only_unassigned(not_passed):
                 continue
-            reruns[workflow] += 1
             names = ", ".join(str(job["name"]) for job in not_passed)
-            print(f"GitHub never started {names}; starting them again ({reruns[workflow]} of {MOST_NEVER_STARTED_RERUNS}).")
-            _output_of("gh", "run", "rerun", str(runs[workflow]["databaseId"]), "--failed")
+            print(f"GitHub never started {names}; starting them again ({attempt} of {MOST_NEVER_STARTED_RERUNS}).")
+            _output_of("gh", "run", "rerun", str(run["databaseId"]), "--failed")
+            awaited[workflow] = attempt + 1
             restarted = True
         if not restarted:
             return runs
@@ -228,12 +263,28 @@ def _dispatch_arguments(*, branch: str, full: bool, repeat: bool, base: str, cha
     return publish_cmd, browser_cmd, branch_suites, repeat_suites
 
 
+def _follow(branch: str, commit: str, since: datetime) -> int:
+    runs = _completed_with_reruns(branch, commit, since)
+    if runs is None or not _reported_green(runs):
+        return EXIT_FAILED
+    return EXIT_PASSED
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run GitHub CI workflows for the current feature branch.")
+    parser = argparse.ArgumentParser(description="Check a feature branch or watch an existing main push.")
     parser.add_argument("--full", action="store_true", help="Run full multi-OS matrix and 5x repeats for touched suites.")
     parser.add_argument("--repeat", action="store_true", help="Run 5x repeats for touched suites on Linux.")
+    parser.add_argument("--watch-main", metavar="SHA", help="Follow both main push runs and retry only unassigned jobs.")
     args = parser.parse_args()
 
+    if args.watch_main is not None:
+        if args.full or args.repeat or not re.fullmatch("[0-9a-f]{40}", args.watch_main):
+            parser.error("--watch-main takes a full commit SHA and no dispatch options")
+        return _follow(MAIN, args.watch_main, datetime.min.replace(tzinfo=timezone.utc))
+    return _dispatch_branch(args)
+
+
+def _dispatch_branch(args: argparse.Namespace) -> int:
     branch = _output_of("git", "rev-parse", "--abbrev-ref", "HEAD")
     if branch == MAIN:
         print("This checks a feature branch before it merges; main is checked by its push.")
@@ -270,12 +321,7 @@ def main() -> int:
     else:
         print(f"Repeated five more times in each browser: {repeat_suites.replace(',', ', ')}")
 
-    runs = _completed_with_reruns(branch, commit, since)
-    if runs is None:
-        return EXIT_FAILED
-    if _reported_green(runs):
-        return EXIT_PASSED
-    return EXIT_FAILED
+    return _follow(branch, commit, since)
 
 
 if __name__ == "__main__":

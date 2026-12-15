@@ -10,6 +10,7 @@ import {installRequestMonitor} from './browser-app-idle.mjs';
 import {runCoreSuite} from './browser-core-suite.mjs';
 import {cpuSlowdownFor, slowEveryPage} from './browser-cpu-slowdown.mjs';
 import {assertInstalledDriverIsPinned} from './browser-driver-pin.mjs';
+import {serverReadiness} from './browser-server-readiness.mjs';
 import {assertNoLoopStalls} from './browser-loop-stalls.mjs';
 import {SCALE_IMPORT_FILE_COUNT, SCALE_NOTE_COUNT, prepareScaleVault} from './browser-scale-regressions.mjs';
 import {FOCUSED_SUITES, SCALE_SUITE} from './browser-suite-names.mjs';
@@ -64,6 +65,15 @@ function cleanServerEnv(directory, port, httpsPort, loopStallLog, processEnv) {
   return env;
 }
 
+async function checkHttpReadiness(origin) {
+  let response = null;
+  try { response = await fetch(`${origin}/api2/auth/status`, {headers: {'X-Metalist-Tab-Id': 'smoke-readiness'}}); }
+  catch (error) { if (!(error instanceof TypeError)) throw error; if (error.cause?.code !== 'ECONNREFUSED') throw error; }
+  if (response === null) return false;
+  if (response.ok) return true;
+  throw new Error(`Readiness failed: ${response.status} ${await response.text()}`);
+}
+
 export async function runSingleSuiteWithBrowser({
   suite,
   browserName,
@@ -90,6 +100,7 @@ export async function runSingleSuiteWithBrowser({
   }
 
   let logs = '';
+  let isReady;
   function startServer() {
     const child = spawn(resolve(python), ['serve_namespace.py', '--namespace', 'default', '--port', String(port)], {
       env,
@@ -97,6 +108,7 @@ export async function runSingleSuiteWithBrowser({
     });
     child.stdout.on('data', chunk => { logs += chunk; });
     child.stderr.on('data', chunk => { logs += chunk; });
+    isReady = serverReadiness(child, () => logs, () => checkHttpReadiness(origin));
     if (activeServers !== null) {
       activeServers.add(child);
       child.once('exit', () => activeServers.delete(child));
@@ -109,15 +121,6 @@ export async function runSingleSuiteWithBrowser({
   const browserDiagnostics = [];
 
   async function waitUntilServerReady() {
-    const isReady = async () => {
-      if (servers[0].exitCode !== null) throw new Error(`Server exited: ${logs}`);
-      let response = null;
-      try { response = await fetch(`${origin}/api2/auth/status`, {headers: {'X-Metalist-Tab-Id': 'smoke-readiness'}}); }
-      catch (error) { if (!(error instanceof TypeError)) throw error; if (error.cause?.code !== 'ECONNREFUSED') throw error; }
-      if (response === null) return false;
-      if (response.ok) return true;
-      throw new Error(`Readiness failed: ${response.status} ${await response.text()}`);
-    };
     return pollUntil(isReady, ready => ready, isScaleSuite ? SCALE_READINESS_WITHIN_MS : READINESS_WITHIN_MS);
   }
 

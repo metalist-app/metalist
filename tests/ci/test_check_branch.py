@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "check_branch.py"
@@ -43,10 +46,29 @@ def test_shared_ai_chat_script_path_in_registry_exists() -> None:
 
 
 def test_only_a_job_no_machine_took_is_started_again() -> None:
-    assert check_branch._never_started({"conclusion": "cancelled", "steps": []}) is True
+    waiting = dict(conclusion="cancelled", steps=[], runner_id=0, runner_name="")
+    assert check_branch._never_started(waiting)
+    assert check_branch._never_started(dict(waiting, runner_id=None, runner_name=None))
+    assert not check_branch._never_started(dict(waiting, runner_id=12))
+    assert not check_branch._never_started(dict(waiting, runner_name="macOS"))
+    assert not check_branch._never_started({"conclusion": "cancelled", "steps": []})
     # Cancelled while running (a timeout) and failed are results: never started again.
     assert check_branch._never_started({"conclusion": "cancelled", "steps": [{"name": "Set up job"}]}) is False
     assert check_branch._never_started({"conclusion": "failure", "steps": []}) is False
+
+
+def test_job_evidence_includes_runner_fields_and_every_page(monkeypatch):
+    waiting = dict(name="mac", conclusion="cancelled", steps=[], runner_id=0, runner_name="")
+    failed = dict(name="windows", conclusion="failure", steps=[{"name": "Test"}])
+
+    def read(*command):
+        assert command[:2] == ("gh", "api")
+        assert "--paginate" in command and "--slurp" in command
+        assert "/runs/17/jobs?" in command[-1]
+        return json.dumps([{"jobs": [waiting]}, {"jobs": [failed]}])
+
+    monkeypatch.setattr(check_branch, "_github_read", read)
+    assert check_branch._jobs_not_passed(17) == [waiting, failed]
 
 
 def test_touches_scale_detects_scale_harness_and_ai_fixtures() -> None:
@@ -148,3 +170,55 @@ def test_failed_matrix_reports_actual_failure_and_cancelled_siblings_separately(
     output = capsys.readouterr().out
     assert "failure: chrome slice 2" in output
     assert "cancelled: firefox slice 1" in output
+
+
+def run_main_watch(monkeypatch, states, jobs, commands):
+    sha = "a" * 40
+    monkeypatch.setattr(sys, "argv", ["check_branch.py", "--watch-main", sha])
+    monkeypatch.setattr(check_branch.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(check_branch, "_output_of", lambda *args: commands.append(args))
+    polls = iter(states)
+
+    def read(*command):
+        if command[1] == "api":
+            return json.dumps([{"jobs": jobs}])
+        assert command[:3] == ("gh", "run", "list")
+        assert command[command.index("--branch") + 1] == "main"
+        assert command[command.index("--event") + 1] == "push"
+        assert command[command.index("--commit") + 1] == sha
+        attempt, conclusion = next(polls)
+        run = dict(databaseId=7, workflowName=check_branch.PUBLISH, createdAt="2026-12-11T18:00:00Z",
+                   attempt=attempt, status="completed", conclusion=conclusion)
+        return json.dumps([run, dict(run, databaseId=8, workflowName=check_branch.BROWSER_SUITES,
+                                     attempt=1, conclusion="success")])
+
+    monkeypatch.setattr(check_branch, "_github_read", read)
+    return check_branch.main()
+
+
+def test_main_watch_waits_for_new_attempt_without_double_submitting(monkeypatch):
+    commands = []
+    waiting = dict(name="mac", conclusion="cancelled", runner_id=0, runner_name="", steps=[])
+    states = [(1, "failure"), (1, "failure"), (2, "success")]
+    assert run_main_watch(monkeypatch, states, [waiting], commands) == check_branch.EXIT_PASSED
+    assert commands == [("gh", "run", "rerun", "7", "--failed")]
+
+
+def test_main_watch_stops_at_three_retries_even_across_invocations(monkeypatch):
+    commands = []
+    waiting = dict(name="mac", conclusion="cancelled", runner_id=0, runner_name="", steps=[])
+    assert run_main_watch(monkeypatch, [(4, "failure")], [waiting], commands) == check_branch.EXIT_FAILED
+    assert commands == []
+
+
+def test_main_watch_preserves_cancellations_and_real_failures(monkeypatch):
+    waiting = dict(name="mac", conclusion="cancelled", runner_id=0, runner_name="", steps=[])
+    commands = []
+    for conclusion, jobs in [
+        ("cancelled", [waiting]), ("failure", []), ("failure", [waiting, dict(waiting, runner_id=1)]),
+        ("failure", [waiting, dict(waiting, conclusion="failure")]),
+    ]:
+        assert run_main_watch(monkeypatch, [(1, conclusion)], jobs, commands) == check_branch.EXIT_FAILED
+    with pytest.raises(RuntimeError, match="attempt 1"):
+        run_main_watch(monkeypatch, [(2, "success")], [dict(waiting, conclusion="failure")], commands)
+    assert commands == []

@@ -24,7 +24,7 @@ test('a helper touches the suites that import it, directly or not', () => {
 });
 
 test('what every run goes through touches every suite', () => {
-  for (const shared of ['scripts/browser-smoke.mjs', 'scripts/browser-app-idle.mjs', 'scripts/browser-waits.mjs', 'scripts/run-browser-suites.mjs']) {
+  for (const shared of ['scripts/browser-smoke.mjs', 'scripts/browser-server-readiness.mjs', 'scripts/browser-app-idle.mjs', 'scripts/browser-waits.mjs', 'scripts/run-browser-suites.mjs']) {
     assert.deepEqual(suitesTouchedBy([shared]).sort(), [...EVERY_SUITE].sort(), shared);
   }
 });

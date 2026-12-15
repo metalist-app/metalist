@@ -407,4 +407,5 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = "push" ]; then base="$MAIN_BEFORE"; else base="$(git merge-base origin/main HEAD)"; fi
           echo "Gate: $base..HEAD"
+          .venv/bin/python scripts/check_browser_clicks.py --base "$base"
           .venv/bin/shockharness gate --base "$base" --head HEAD

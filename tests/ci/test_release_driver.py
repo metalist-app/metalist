@@ -173,13 +173,14 @@ class FakeRunClient:
     def workflow_runs(self, *, branch: str, workflow: object) -> list[dict[str, object]]:
         assert branch == "main" and workflow == release.PUBLISH
         state = self._states[0]
+        self._current_attempt = int(state["run_attempt"])
         if len(self._states) > 1:
             self._states.pop(0)
         return [dict(MAIN_RUN, **state)]
 
     def jobs(self, *, run_id: int) -> list[dict[str, object]]:
         assert run_id == MAIN_RUN["id"]
-        return self._attempts[max(self._attempts)]
+        return self._attempts[self._current_attempt]
 
     def attempt_jobs(self, *, run_id: int, attempt: int) -> list[dict[str, object]]:
         assert run_id == MAIN_RUN["id"]
@@ -215,6 +216,17 @@ def test_a_job_that_ran_and_failed_is_never_rerun(monkeypatch: pytest.MonkeyPatc
         states=[{"status": "completed", "conclusion": "failure", "run_attempt": 1}],
         attempts={1: jobs_with(failed_job("Browser smoke (Linux Chrome and Firefox)"), never_started_job("Python (macos-latest, 3.11)"))},
     )
+    with pytest.raises(release.ReleaseError, match="failed"):
+        wait_for_main(client, monkeypatch)
+    assert client.reruns == []
+
+
+def test_missing_job_evidence_is_never_a_reason_to_rerun(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = FakeRunClient(
+        states=[{"status": "completed", "conclusion": "failure", "run_attempt": 1}],
+        attempts={1: []},
+    )
+    monkeypatch.setattr(client, "rerun_failed_jobs", lambda **kwargs: pytest.fail("No eligible jobs"))
     with pytest.raises(release.ReleaseError, match="failed"):
         wait_for_main(client, monkeypatch)
     assert client.reruns == []
