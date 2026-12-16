@@ -317,6 +317,18 @@ for header, value in [("Host", "[broken"), ("Origin", "http://[broken")]:
 assert client.post("/api/obsolete", headers=headers).status_code == 410
 assert not any("/sounds" in path for path in app.openapi()["paths"])
 assert client.post(API_PREFIX + "/ontology/rules", headers=headers, json={}).status_code == 422
+rules = API_PREFIX + "/ontology/rules"
+invalid_rule = client.post(rules, headers=headers, json={"text": "a OR => b"})
+assert invalid_rule.status_code == 400, invalid_rule.text
+assert "OR needs a term after it" in invalid_rule.json()["detail"], invalid_rule.text
+valid = {"text": "a OR b => c"}
+saved = client.post(rules, headers=headers, json=valid)
+assert saved.status_code == 200, saved.text
+rule_id = saved.json()["id"]
+invalid_edit = client.put(f"{rules}/{rule_id}", headers=headers, json={"text": "(a OR b) => c"})
+assert invalid_edit.status_code == 400, invalid_edit.text
+assert "Invalid tag token" in invalid_edit.json()["detail"], invalid_edit.text
+assert client.get(rules, headers=headers).json()["rules"] == [{"id": rule_id, **valid}]
 assert client.post(API_PREFIX + "/notes/tab-state/new-tab", headers=headers, json={"copyFromTabId":"stale","copiesView":True,"isPage":False,"clientId":"client"}).status_code == 400
 assert client.post(API_PREFIX + "/reminders/evaluate", headers=headers, json={"now":"bad-date","local_date":"bad-date","activity_kind":"visible"}).status_code == 400
 state = client.get(API_PREFIX + "/notes/tab-state", headers=headers).json()

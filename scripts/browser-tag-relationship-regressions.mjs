@@ -14,6 +14,9 @@ import { clickAndSelectAll } from './browser-select-field.mjs';
 // - "edit" finds the command in the palette (every word of a label finds it);
 // - a condition of several parts shows one part per line, held together by a bracket,
 //   so it reads as one condition; a long part wraps instead of being cut off.
+// And on 2026-12-13: `@created >= 2017 @created <= 2018` typed as a condition and saved
+// showed the red "Something went wrong."; a condition is checked as it is typed, the
+// reason floats just above the field, and Add rule stays dimmed until it can be saved.
 
 const FOCUS = 'zq-copy-paste';
 // A tag a search context searches for, renamed in the dialog: the search follows it.
@@ -34,6 +37,15 @@ const PASTED_CONDITION = 'zq-ctrl-v zq-not-used-yet "pasted text" /paste(d)?/';
 const GROUPED_PARTS = ['zq-shortcut-key', '"pasted text"', '/paste(d)?/',
   `"${'a long quoted part that must wrap onto more lines instead of being cut off '.repeat(2).trim()}"`];
 const RULES = [`(${GROUPED_PARTS.join(' ')}) => ${FOCUS}`, `zq-clipboard-key => ${FOCUS}`];
+const PROMISES = ["I'll send the deck.", 'I owe Sam a shortlist.', 'Interviews on Tuesday.'];
+const CONDITION = `"I'll" OR "I owe"`;
+// As the maintainer typed it, and as it is written.
+const SPACED_CONDITION = '@created >= 2017 @created <= 2018';
+const DATE_CONDITION = '@created>=2017 @created<=2018';
+const DATE_PROBLEM = 'Compare @created with a date (for example @created>=2026-01)';
+const NOTHING_TYPED = 'Enter at least one condition.';
+// The space between a field and its message (modals/field-message.js).
+const FIELD_MESSAGE_GAP_PX = 4;
 // A desktop window, where the short parts fit on one line.
 const WIDE_VIEWPORT = {width: 1440, height: 900};
 
@@ -49,16 +61,18 @@ function fatalText(page) {
 }
 
 async function createNotes(page) {
-  return page.evaluate(async tagBars => {
+  return page.evaluate(async ({tagBars, promises}) => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const ids = [];
-    for (const tags of tagBars) {
+    const entries = tagBars.map(tags => [tags, 'Tag relationships note']);
+    for (const text of promises) entries.push(['', text]);
+    for (const [tags, text] of entries) {
       const note = await NotesAPI.createNote(null, '');
-      await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Tag relationships note</p>', tags);
+      await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>${text}</p>`, tags);
       ids.push(note.id);
     }
     return ids;
-  }, NOTES);
+  }, {tagBars: NOTES, promises: PROMISES});
 }
 
 async function createRules(page) {
@@ -293,6 +307,142 @@ async function renameSearchedTagCase(page) {
   await idle(page);
 }
 
+async function orConditionCase(page, ruleIds) {
+  await openEditor(page);
+  await chooseFocus(page);
+  await page.click('[data-action="add-left"]');
+  await page.waitForFunction(() => document.activeElement.id === 'ontology-dialog-input');
+  await idle(page);
+  await page.keyboard.type(CONDITION);
+  assert.equal(await page.$eval('#ontology-dialog-input', field => field.value), CONDITION);
+  const created = page.waitForResponse(response =>
+    response.url().endsWith('/ontology/rules') && response.request().method() === 'POST');
+  await page.keyboard.press('Enter');
+  const response = await created;
+  assert.equal(response.status(), 200, 'the dialog submits OR between groups');
+  const {id} = await response.json();
+  ruleIds.push(id);
+  const edit = `[data-action="edit-incoming"][data-rule-id="${id}"]`;
+  await page.waitForSelector(edit, {visible: true});
+  await idle(page);
+  const parts = await page.$eval(edit, button =>
+    [...button.closest('.ontology-row').querySelectorAll('.ontology-atom')].map(part => part.textContent));
+  assert.deepEqual(parts, [`"I'll"`, 'OR', '"I owe"']);
+  await page.click(edit);
+  await page.waitForFunction(() => document.activeElement.id === 'ontology-dialog-input');
+  await idle(page);
+  assert.equal(await page.$eval('#ontology-dialog-input', field => field.value), CONDITION);
+  const updated = page.waitForResponse(response =>
+    response.url().endsWith(`/ontology/rules/${id}`) && response.request().method() === 'PUT');
+  await page.keyboard.press('Enter');
+  assert.equal((await updated).status(), 200);
+  await idle(page);
+  await page.keyboard.press('Escape');
+  await idle(page);
+  await clickAndSelectAll(page, '#search-input');
+  await page.keyboard.type(FOCUS);
+  await page.waitForFunction(async expected => {
+    const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return ModeContextInstance.getExecutedSearchQuery() === expected;
+  }, {}, FOCUS);
+  await idle(page);
+  const results = await page.$eval('#notes-container', el => el.innerText);
+  assert.deepEqual(PROMISES.map(text => results.includes(text)), [true, true, false],
+    'both alternatives infer the tag after editing and an unrelated note stays out');
+  await clickAndSelectAll(page, '#search-input');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Escape');
+  await idle(page);
+}
+
+// The condition dialog's check, as on screen: the message's words and where it floats (from
+// the field's top edge up to the message's bottom edge, and its left edge against the
+// field's), the first suggestion's top edge against the field's bottom edge, and the button.
+function conditionCheck(page) {
+  return page.evaluate(() => {
+    const overlay = document.getElementById('ontology-dialog-overlay');
+    const field = document.getElementById('ontology-dialog-input').getBoundingClientRect();
+    const message = document.getElementById('ontology-dialog-input-message');
+    const button = overlay.querySelector('.ontology-dialog-primary');
+    const suggestion = overlay.querySelector('.ontology-dialog-suggestion');
+    const hundredths = value => Math.round(value * 100) / 100;
+    let floating = {problem: '', gapAboveField: null, leftOfField: null};
+    if (message !== null) {
+      const box = message.getBoundingClientRect();
+      floating = {problem: message.textContent, gapAboveField: hundredths(field.top - box.bottom),
+        leftOfField: hundredths(box.left - field.left)};
+    }
+    return {...floating, isOpen: overlay.classList.contains('is-visible'), isDimmed: button.disabled,
+      tooltip: button.title,
+      isSuggestionClear: suggestion === null || suggestion.getBoundingClientRect().top >= field.bottom};
+  });
+}
+
+// What the page sends to save a new rule, kept in the page: Firefox's driver can't read a
+// request's body (request.postData() throws there).
+async function recordRuleSaves(page) {
+  await page.evaluate(() => {
+    const originalFetch = window.fetch;
+    window.ruleSaves = {originalFetch, bodies: []};
+    window.fetch = (url, options) => {
+      const isRuleSave = new URL(url, location.href).pathname.endsWith('/ontology/rules')
+        && options !== undefined && options.method === 'POST';
+      if (isRuleSave) window.ruleSaves.bodies.push(options.body);
+      return originalFetch(url, options);
+    };
+  });
+}
+
+function ruleSaves(page) {
+  return page.evaluate(() => window.ruleSaves.bodies);
+}
+
+async function typedConditionCase(page, ruleIds) {
+  await openEditor(page);
+  await chooseFocus(page);
+  await recordRuleSaves(page);
+  try {
+    await page.click('[data-action="add-left"]');
+    await page.waitForFunction(() => document.activeElement.id === 'ontology-dialog-input');
+    await idle(page);
+    assert.deepEqual(await conditionCheck(page), {problem: '', gapAboveField: null, leftOfField: null,
+      isOpen: true, isDimmed: true, tooltip: NOTHING_TYPED, isSuggestionClear: true}, 'nothing typed: dimmed, nothing said');
+
+    await page.keyboard.type(SPACED_CONDITION);
+    await page.waitForFunction(() => document.getElementById('ontology-dialog-input-message') !== null);
+    await idle(page);
+    const refused = {problem: DATE_PROBLEM, gapAboveField: FIELD_MESSAGE_GAP_PX, leftOfField: 0,
+      isOpen: true, isDimmed: true, tooltip: DATE_PROBLEM, isSuggestionClear: true};
+    assert.deepEqual(await conditionCheck(page), refused, 'the reason floats just above the field');
+    await page.keyboard.press('Enter');
+    await idle(page);
+    assert.deepEqual(await conditionCheck(page), refused, 'Enter leaves a refused condition open');
+    assert.deepEqual(await ruleSaves(page), [], 'a refused condition is never sent to be saved');
+    assert.equal(await fatalText(page), '', 'no fatal error');
+
+    await clickAndSelectAll(page, '#ontology-dialog-input');
+    await page.keyboard.type(DATE_CONDITION);
+    await page.waitForFunction(() => document.getElementById('ontology-dialog-input-message') === null
+      && !document.querySelector('#ontology-dialog-overlay .ontology-dialog-primary').disabled);
+    assert.deepEqual(await conditionCheck(page), {problem: '', gapAboveField: null, leftOfField: null,
+      isOpen: true, isDimmed: false, tooltip: '', isSuggestionClear: true}, 'written without spaces it can be saved');
+    const created = page.waitForResponse(response =>
+      response.url().endsWith('/ontology/rules') && response.request().method() === 'POST');
+    await page.keyboard.press('Enter');
+    const response = await created;
+    assert.equal(response.status(), 200);
+    const {id} = await response.json();
+    ruleIds.push(id);
+    await page.waitForSelector(`[data-action="edit-incoming"][data-rule-id="${id}"]`, {visible: true});
+    await idle(page);
+    assert.deepEqual(await ruleSaves(page), [JSON.stringify({text: `(${DATE_CONDITION}) => ${FOCUS}`})]);
+  } finally {
+    await page.evaluate(() => { window.fetch = window.ruleSaves.originalFetch; });
+  }
+  await page.keyboard.press('Escape');
+  await idle(page);
+}
+
 export async function checkTagRelationships(page) {
   const viewport = page.viewport();
   const ids = await createNotes(page);
@@ -308,7 +458,9 @@ export async function checkTagRelationships(page) {
     for (const [label, run] of [['no focus tag', noFocusCase], ['choose a focus tag', chooseFocus],
       ['condition of several parts', groupedConditionCase], ['related suggestions', relatedSuggestionsCase],
       ['paste as copied', pasteAsCopiedCase], ["a part's tag focuses it", groupedPartFocusCase],
-      ['palette finds "edit"', paletteEditCase], ['a searched tag renamed', renameSearchedTagCase]]) {
+      ['palette finds "edit"', paletteEditCase], ['a searched tag renamed', renameSearchedTagCase],
+      ['incoming OR survives editing', page => orConditionCase(page, ruleIds)],
+      ['a condition is checked as it is typed', page => typedConditionCase(page, ruleIds)]]) {
       try {
         await run(page);
       } catch (error) {

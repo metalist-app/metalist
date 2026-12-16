@@ -42,6 +42,7 @@ conjunction of atoms, as in a search:
 - Groups joined by `OR`: `a b OR c d e => f` is sugar for the rules `(a b) => f` and
   `(c d e) => f`; `metalist:version OR metalist version => metalist-version` mixes a
   super tag term group with a tag group. Every atom type is allowed in any group.
+- Date atoms combine the same way: `apartment @created>=2016 @created<2026-12-13 => Ghallager`.
 - `OR` needs a term on each side (`OR needs a term before it` / `after it`); `=` stays a
   synonym between two single tags, never with `OR`.
 
@@ -113,6 +114,32 @@ Super tag atom notes:
   `running:miles>10`); deleting a tag deletes the rules testing its values.
 - Saving such a rule recomputes the tags of the notes it can concern (with a value of a property it tests, or carrying a tag a `?` term tests), their children and the notes referencing them; not the whole vault.
 
+5) Date atom (a date the note has; `docs/ui/search-semantics.md`, Date Terms; built 2026-12-13)
+
+```
+@created>=2016
+@updated<2026-01
+@datetime<2026-12-13
+```
+
+Read as a search reads it: `@created` is when the note was typed, `@updated` when it was
+last saved, `@datetime` the date written on it (a note with none never matches). Example:
+`apartment @created<2026-12-13 @created>=2016 => Ghallager`.
+
+Date atom notes:
+- A rule with one is decided from the note alone, like a super tag rule, and the tag it gives
+  is the note's own: children inherit it, whenever they were typed.
+- Days are counted on the server's clock, never the viewer's (`viewer_time.in_server_zone`):
+  a note's tags must not depend on who is looking. On a personal MetaList that is the user's
+  own clock. On the hosted service the server runs in UTC, so a rule's day starts at
+  midnight UTC there (open: a vault's own time zone).
+- A rule on `@updated` can give or take its tag at any save of the note, also one that
+  changes no tag (`NoteStore.update_note_content`), and at Reset Updated to Created.
+- Saving a rule with a date atom recomputes every note's tags (`@datetime`: the notes
+  carrying one), since every note has the dates it reads.
+- In Edit Tag Relationships it is an incoming condition shown as written; it names no tag to
+  open, and saving it warns of no missing property.
+
 ## Semantics
 
 A folder tag implies its parent folders (built 2026-11-11, `TagOntology.infer_effective_tags` and `infer_implication_only` with `parent_folder_tags`; `docs/design/folders-tab-and-multiple-folders.md` §6), with no rule written: a rule on `Projects/` reaches notes in `Projects/Client-A/`, and a rule giving `Archive/2026/` files the note in `Archive/` too. The tag bar still shows only the folder written in it.
@@ -155,6 +182,11 @@ In a read-only vault (the hosted service, a lapsed account; `docs/future-plans/h
   - Direct tag implications: tags `A` where `A => focusTag`, excluding tags already in the focus SCC (synonyms).
   - Direct derivation rules: rules with `RHS == focusTag` where the LHS is not a single tag.
     - Display only the LHS expression (RHS is redundant with the current focus).
+    - An incoming condition such as `"I'll" OR "I owe"` is one editable line. The
+      focus view returns all its alternatives in `lhsGroups`, in order. Adding or
+      editing keeps `OR` between groups. Parentheses enclose only terms that
+      must match together. A misplaced `OR` leaves the field open for correction.
+      See `scripts/browser-tag-relationship-regressions.mjs`.
 - **Center column (focus + editor)**
   - Default: focus tag view (including equal/SCC members).
   - When a rule is selected: show the full rule and editing controls.
@@ -194,6 +226,8 @@ Implementation note (DOM):
 - **Add new tag…** presents only the tag input and actions; it omits redundant introductory copy and a redundant field label.
 - The focused tag has a ✎ (edit) and a 🗑 (delete) button. 🗑 deletes it after the same confirmation as ✎ → **Delete tag…**.
 - Editing the focused tag supports both rename and **Delete tag…**. Deletion requires a separate confirmation, removes the exact tag token from every note tag bar, and deletes every ontology rule that references the tag. Quoted text and regular-expression matchers with the same characters are not tag references and remain intact.
+- **A condition is checked as it is typed** (built 2026-12-13; the maintainer typed `@created >= 2017 @created <= 2018`, pressed Add rule and got the red "Something went wrong.": "disallow while I'm typing and give me feedback"). In Add condition and Edit incoming rule the reason a condition can't be saved floats just above the field (`setFieldMessageAbove`, `docs/ui/modals.md` "Messages under a field": the suggestions sit under it), and Add rule / Save rule is dimmed with the reason as its tooltip, also while nothing is typed. Only a rule the server accepts leaves the dialog: the dialog asks `POST /ontology/rules/check` (`{"problem"}`, '' when nothing; the parser that saves the rule, saving nothing), and Enter pressed before the answer waits for it. What shows stays until the next answer, an answer for text typed over or for a closed dialog is dropped, and typing after Enter takes the Enter back (`OntologyModal._checkDialogRule`). A comparison split by a space says "Write a comparison without spaces (for example jogging:miles>2)". Tests: `tests/unit/ontology_rule_check.test.mjs`, `tests/unit/test_rule_check.py`, the `tag-relationships` suite.
+- **A refused rule is rejected input** (`OntologyParseError` is an `InputRejected`, 2026-12-13): `400 {detail, inputRejected: true, problem}`, shown in the error dialog over the editor, and its failed request reloads nothing (`transactional_route`). Before, the editor threw it as an unexpected error.
 - Suggestions open without an automatic selection; clicking a row selects it, and one `ArrowDown` selects the first row.
 - Search and relationship-dialog inputs explicitly reset inherited modal margins, keeping suggestion panels directly below the field for incoming conditions, implications, synonyms, and edits.
 - While a dialog input is focused, `Enter` performs the same submit action as that button when the user has not explicitly navigated to a suggestion.

@@ -56,8 +56,11 @@ def ensure_tags_match_search_query(
         raise TypeError(f"search_query must be a string, got {type(search_query)}")
 
     parsed = parse_search_query(search_query)
-    # A stats term (@sum:calories>2000) names no value to give a note: it adds nothing.
-    return _tags_matching_clause(parsed.first_clause.without_stats_terms(), parent_id=parent_id, content=content, tags=tags)
+    # A stats term (@sum:calories>2000) names no value to give a note, and a date term
+    # (@created>=2016) no tag: they add nothing.
+    return _tags_matching_clause(
+        parsed.first_clause.without_stats_terms().without_date_terms(), parent_id=parent_id, content=content, tags=tags,
+    )
 
 
 def search_clauses_matching_note(note_id: str, search_query: str) -> tuple[SearchClause, ...]:
@@ -83,7 +86,7 @@ def tags_keeping_moved_note_in_search(note_id: str, clauses_matched_before: tupl
         if note_id in search_index.query_clause_note_ids(clause):
             return record.tags
     return _tags_matching_clause(
-        clauses_matched_before[0].without_stats_terms(),
+        clauses_matched_before[0].without_stats_terms().without_date_terms(),
         parent_id=record.parent_id, content=record.content, tags=record.tags,
     )
 

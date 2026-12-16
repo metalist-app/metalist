@@ -12,9 +12,10 @@ from typing_extensions import TypedDict
 from pydantic import ConfigDict, Field, with_config
 
 from app.api.request_auth import get_request_auth_token
-from app.api.transactions import one_step_read_route, transactional_route
+from app.api.transactions import one_step_read_route, read_only_route, transactional_route
 from app.security.sensitive_cache import SensitiveMemo, Uncounted
 from app.services.resource_limits import SENSITIVE_MEMO_BYTES
+from app.services.input_errors import InputRejected
 from app.services.search_index import search_index
 from app.services.tag_ontology import TagOntology
 from app.services.tag_term_matching import list_significant_content_match_segments
@@ -22,7 +23,7 @@ from app.utils.not_found import NOT_FOUND
 from app.services.note_store import store as note_store
 from app.services.sync import generate_new_uuid
 from app.services.tag_properties import PROPERTY_SUGGESTIONS_IN_RULE, is_property_term
-from app.services.tag_ontology import PropertyAtom, RegexAtom, TagAtom, TextAtom, parse_rules_text, rule_text_has_plain_groups, rule_text_tests_values
+from app.services.tag_ontology import OntologyParseError, PropertyAtom, RegexAtom, TagAtom, TextAtom, parse_rules_text, rule_text_has_plain_groups, rule_text_tests_values
 from app.services.ontology_rules_store import (
     build_direct_edge_rule_map,
     create_rule_line,
@@ -147,6 +148,9 @@ def _rule_warnings(text: str) -> list[str]:
             if not isinstance(atom, PropertyAtom):
                 continue
             condition = atom.condition
+            # Every note has the dates a date term reads (@created>=2016): nothing to misspell.
+            if condition.is_note_date:
+                continue
             if search_index.uses_property(tag=condition.tag, property_name=condition.name):
                 continue
             warnings.append(f"No note has {condition.tag}:{condition.name} yet; check the spelling.")
@@ -217,6 +221,26 @@ def create_rule(request: Request, payload: RuleTextRequest) -> dict:
         update_uuid = generate_new_uuid()
         return {"id": rule_id, "text": normalized, "updateUUID": update_uuid, "warnings": _rule_warnings(normalized)}
     return {"id": rule_id, "text": normalized, "warnings": []}
+
+
+# No problem with a rule.
+NO_RULE_PROBLEM = ""
+
+
+@router.post("/rules/check")
+@read_only_route
+def check_rule(payload: RuleTextRequest) -> dict:
+    """What is wrong with a rule ('' when nothing), saving nothing: the rule editor shows it
+    under the condition as it is typed and saves only a rule this accepts, so a rule that
+    can't be saved is said there, not as an error after Add rule (the maintainer, 2026-12-13:
+    "disallow while I'm typing and give me feedback"). The words are the ones saving it would
+    refuse it with."""
+    try:
+        parse_rules_text(text=payload["text"], filename="ontology_rules:check")
+    except InputRejected as rejected:
+        assert isinstance(rejected, OntologyParseError), "the rule parser refuses with where it stopped"
+        return {"problem": rejected.message}
+    return {"problem": NO_RULE_PROBLEM}
 
 
 @router.put("/rules/{rule_id}")
@@ -342,11 +366,16 @@ def focus_view(tag: str) -> dict:
         if isinstance(atom, RegexAtom):
             return "regex", f"/{atom.pattern}/{atom.flags}"
         if isinstance(atom, PropertyAtom):
+            # A date term (@created>=2016) names no tag to open: it is shown as written.
+            if atom.condition.is_note_date:
+                return "date", atom.condition.format()
             return "value", atom.condition.format()
         raise TypeError(f"Unknown atom: {type(atom)}")
 
     def atom_payload(atom: object) -> dict:
         kind, display = format_atom(atom)
+        if kind == "date":
+            return {"kind": kind, "date": display}
         if kind == "tag":
             return {"kind": kind, "tag": display}
         if kind == "text":
@@ -398,31 +427,28 @@ def focus_view(tag: str) -> dict:
         if record_equality_rule_ids(rules, rule_id):
             continue
 
-        matched_rhs: str | None = None
-        lhs_tag: str | None = None
+        matching = [rule for rule in rules if rule.rhs in equals]
+        if not matching:
+            continue
 
-        matched_rule = None
-        for rule in rules:
-            if rule.rhs not in equals:
-                continue
-            matched_rhs = rule.rhs
-            matched_rule = rule
+        # OR expands into separate rules for inference, but Save replaces the entire
+        # stored line. Keep the original condition, including escapes and grouping.
+        matched_rule = matching[0]
+        for rule in matching:
             if len(rule.lhs) == 1 and isinstance(rule.lhs[0], TagAtom):
-                lhs_tag = rule.lhs[0].tag
-            break
-        if matched_rhs is None:
-            continue
-
-        if matched_rule is None:
-            raise RuntimeError('Expected matched_rule to be set when matched_rhs is present')
-
-        if lhs_tag is not None and lhs_tag in equals:
-            continue
-
-        lhs_atoms_payload = [atom_payload(atom) for atom in matched_rule.lhs]
-
-        if len(matched_rule.lhs) == 1:
+                direct_left_tags.add(rule.lhs[0].tag)
+        lhs_tag: str | None = None
+        groups = [[atom_payload(atom) for atom in rule.lhs] for rule in matching]
+        if len(groups) > 1:
+            kind = "or"
+            edit_value = text.rsplit("=>", 1)[0].strip()
+            display = edit_value
+        elif len(matched_rule.lhs) == 1:
             atom = matched_rule.lhs[0]
+            if isinstance(atom, TagAtom):
+                lhs_tag = atom.tag
+                if lhs_tag in equals:
+                    continue
             kind, display = format_atom(atom)
             edit_value = format_atom_for_edit(atom)
         else:
@@ -430,18 +456,15 @@ def focus_view(tag: str) -> dict:
             display = ' '.join(format_atom(atom)[1] for atom in matched_rule.lhs)
             edit_value = ' '.join(format_atom_for_edit(atom) for atom in matched_rule.lhs)
 
-        if lhs_tag is not None and lhs_tag not in equals:
-            direct_left_tags.add(lhs_tag)
-
         incoming_rules.append(
             {
                 "id": rule_id,
                 "kind": kind,
                 "display": display,
                 "editValue": edit_value,
-                "lhsAtoms": lhs_atoms_payload,
+                **({"lhsGroups": groups} if kind == "or" else {"lhsAtoms": groups[0]}),
                 "text": text,
-                "rhs": matched_rhs,
+                "rhs": matched_rule.rhs,
                 "lhsTag": lhs_tag,
             }
         )

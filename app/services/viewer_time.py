@@ -64,6 +64,15 @@ def in_viewer_zone(moment: datetime) -> datetime:
     return moment.astimezone(zone)
 
 
+def in_server_zone(moment: datetime) -> datetime:
+    """A stored time on the server's own clock, whoever is looking: what a note's tags are
+    decided from (a rule's @created and @updated, note_date_terms.py), so that two people
+    in two zones never give one note two sets of tags."""
+    if moment.tzinfo is None:
+        raise ValueError("A stored time carries its zone")
+    return moment.astimezone()
+
+
 def viewer_now() -> datetime:
     """Now, in the viewer's zone (aware)."""
     return in_viewer_zone(datetime.now(timezone.utc))

@@ -277,7 +277,12 @@ async def handle_note_locked_elsewhere(request: Request, exc: NoteLockedElsewher
 
 @app.exception_handler(OntologyParseError)
 async def handle_ontology_parse_error(request: Request, exc: OntologyParseError):
-    return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": str(exc)})
+    # Rejected input, as any other: the rule editor shows `problem`, the words alone, and
+    # `detail` adds where in the rules it is.
+    return JSONResponse(
+        status_code=HTTPStatus.BAD_REQUEST,
+        content={"detail": str(exc), "inputRejected": True, "problem": exc.message},
+    )
 
 
 def _diagnostic_request_id(request: Request) -> str:

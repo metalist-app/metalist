@@ -23,6 +23,27 @@ def test_or_is_one_rule_per_group() -> None:
     ]
 
 
+def test_focus_keeps_each_alternative_in_one_editable_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    condition = r'pending OR (work "I owe") OR /\bdue\/today/i OR later'
+    line = f"{condition} => promise"
+    ontology = compile_rules(rules=_rules(line), filename="rules")
+    monkeypatch.setattr(ontology_route, "get_ontology", lambda: ontology)
+    monkeypatch.setattr(ontology_route, "list_rule_lines", lambda: [(7, line)])
+    monkeypatch.setattr(ontology_route, "build_direct_edge_rule_map", lambda: {
+        ("pending", "promise"): 7, ("later", "promise"): 7,
+    })
+    view = ontology_route.focus_view(tag="promise")
+    row, = view["incomingRules"]
+    assert row["editValue"] == condition
+    assert row["id"] == 7
+    assert row["kind"] == "or"
+    assert row["lhsTag"] is None
+    assert [[atom["kind"] for atom in group] for group in row["lhsGroups"]] == [
+        ["tag"], ["tag", "text"], ["regex"], ["tag"],
+    ]
+    assert view["leftIndirect"] == []
+
+
 def test_adjacent_atoms_are_anded_and_parentheses_still_group() -> None:
     assert [rule.lhs for rule in _rules("a b OR c d e => f")] == [
         (TagAtom("a"), TagAtom("b")), (TagAtom("c"), TagAtom("d"), TagAtom("e")),

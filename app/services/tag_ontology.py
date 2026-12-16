@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import re
 from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
+from app.services.input_errors import InputRejected
+from app.services.note_date_terms import NoteDates, is_note_date_term, note_date_meets, note_date_term_problem, parse_note_date_term
 from app.services.quoted_values import (
     has_open_value,
     is_closed_quoted_value,
@@ -14,6 +16,7 @@ from app.services.quoted_values import (
 )
 from app.services.tag_properties import (
     MISSING_OPERATOR,
+    UPDATED_TERM_TAG,
     PropertyCondition,
     PropertyValue,
     condition_holds,
@@ -30,8 +33,14 @@ from app.services.tag_properties import (
 _ESCAPE_LENGTH = 2
 
 
-@dataclass(frozen=True, slots=True)
-class OntologyParseError(Exception):
+# contextlib restores __traceback__ as a parse error leaves the transaction.
+# Freezing the exception masks the input error with a TypeError.
+#
+# A rule that does not parse is rejected input (2026-12-13): a change it refuses reloads
+# nothing (transactional_route), and the rule editor asks what is wrong with a rule as it is
+# typed (`/ontology/rules/check`).
+@dataclass(slots=True)
+class OntologyParseError(InputRejected):
     filename: str
     line: int
     column: int
@@ -381,6 +390,14 @@ def _parse_atom(
         return RegexAtom(pattern=pattern, flags=flags), next_index
 
     token, next_index = _read_bare_token(line, index)
+    if is_note_date_term(token):
+        # @created>=2016: a date the note has (note_date_terms.py), read as a search reads it.
+        problem = note_date_term_problem(token)
+        if problem != "":
+            raise OntologyParseError(
+                filename=filename, line=line_number, column=index + 1, message=problem, source_line=line,
+            )
+        return PropertyAtom(condition=parse_note_date_term(token)), next_index
     if is_property_term(token):
         return _parse_property_atom(token, line=line, index=index, filename=filename, line_number=line_number), next_index
     if token in ("=>", "="):
@@ -640,12 +657,13 @@ class TagOntology:
 
     def infer_value_tags(
         self, *, values: Mapping[Tuple[str, str], PropertyValue], own_tag_names: FrozenSet[str],
-        base_tags: FrozenSet[str], plaintext: str,
+        base_tags: FrozenSet[str], plaintext: str, dates: NoteDates,
     ) -> FrozenSet[str]:
-        """The tags a note's super tag values infer (ValueRule), with the tags they imply.
-        values and own_tag_names: the note's own, from its tag bar; base_tags: the tags it
-        carries (written and inherited), which a rule's tag atoms read with what they imply;
-        a rule's text atoms read the note's plaintext. Rules can feed each other."""
+        """The tags a note's super tag values and dates infer (ValueRule), with the tags
+        they imply. values and own_tag_names: the note's own, from its tag bar; base_tags:
+        the tags it carries (written and inherited), which a rule's tag atoms read with what
+        they imply; a rule's text atoms read the note's plaintext, its date terms
+        (@created>=2016) the note's dates. Rules can feed each other."""
         inferred: Set[str] = set()
         if not self.value_rules:
             return frozenset()
@@ -657,7 +675,7 @@ class TagOntology:
                 if rule.rhs in tags:
                     continue
                 if not self._value_rule_holds(rule, values=values, own_tag_names=own_tag_names, tags=tags,
-                                              plaintext=plaintext):
+                                              plaintext=plaintext, dates=dates):
                     continue
                 added = self.infer_implication_only(base_tags=frozenset({rule.rhs}))
                 inferred.update(added)
@@ -667,11 +685,15 @@ class TagOntology:
 
     def _value_rule_holds(
         self, rule: ValueRule, *, values: Mapping[Tuple[str, str], PropertyValue], own_tag_names: FrozenSet[str],
-        tags: Set[str], plaintext: str,
+        tags: Set[str], plaintext: str, dates: NoteDates,
     ) -> bool:
         if not rule.required_tags <= tags:
             return False
         for condition in rule.conditions:
+            if condition.is_note_date:
+                if not note_date_meets(condition, dates):
+                    return False
+                continue
             tag_names = frozenset({condition.key[0]})
             if condition.key[0] in self.implying_casefold:
                 tag_names = tag_names | self.implying_casefold[condition.key[0]]
@@ -684,6 +706,18 @@ class TagOntology:
     @property
     def value_rules_read_text(self) -> bool:
         return any(rule.required_text_patterns or rule.required_regexes for rule in self.value_rules)
+
+    @property
+    def value_rules_read_dates(self) -> bool:
+        """Whether a rule tests a date of the note (@created>=2016): it can then hold for a
+        note with no value at all."""
+        return any(condition.is_note_date for rule in self.value_rules for condition in rule.conditions)
+
+    @property
+    def value_rules_read_updated(self) -> bool:
+        """Whether a rule tests when a note was last saved (@updated<2026-01): its tag can
+        then come or go with a save that changes no tag."""
+        return any(condition.key[0] == UPDATED_TERM_TAG for rule in self.value_rules for condition in rule.conditions)
 
     def infer_implication_only(self, *, base_tags: FrozenSet[str]) -> FrozenSet[str]:
         tags: Set[str] = set(base_tags)

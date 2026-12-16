@@ -411,6 +411,11 @@ function handleKeyDown(event) {
     if (!target.classList.contains('note-tag-bar-input')) {
         return;
     }
+    // ⌘Enter, ⇧⌘Enter and ⌥⌘Enter add a note (keyboard-events.js, which has already begun it):
+    // the tag being typed stays as typed, also with a list open (the maintainer, 2026-12-16).
+    if (event.key === 'Enter' && [event.metaKey, event.ctrlKey].includes(true)) {
+        return;
+    }
 
     const { container } = getTagSuggestionsContainer(target);
     if (container.hidden) {

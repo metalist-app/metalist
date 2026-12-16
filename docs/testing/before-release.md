@@ -524,3 +524,37 @@ On a Windows computer (the maintainer's dad's, or Joe's):
 4. In MetaList, restore a backup (or change a vault's port in Manage Vault Ports…), so the server restarts.
    Expected: the page comes back by itself; still no console window on screen.
 
+
+## Date terms in searches and rules (2026-12-13)
+
+`docs/ui/search-semantics.md`, Date Terms; `docs/design/ontology-rules-v1.md`, Date atom.
+
+1. **In your own vault, search `@created<2026-12-13 @created>=2026-12-01`,** then `@updated=` with today's date, then `@datetime<2031` (with a note carrying `@datetime=2030-01-03`).
+
+   Expected: the notes typed from 1 to 12 December; the notes saved today; the dated note. A child typed today under an older note is found by today's date, its parent only shown above it.
+
+2. **Type `@created` and a space,** then `@created=2026-12` and a space.
+
+   Expected: under the search box, "Compare @created with a date (for example @created>=2026-01)", then "After =, write one whole day (for example @created=2026-12-13)". The list doesn't change, and no red error shows.
+
+3. **⌘/ → Edit Tag Relationships…, open or add the tag `Ghallager`, + Add more… on the left, type `apartment @created<2026-12-13 @created>=2016`, Add rule.** Close, and search `Ghallager`.
+
+   Expected: the condition shows on the left as written; the search finds the notes tagged `apartment` typed in that range, with the notes under them, and no apartment note typed today.
+
+   Also, in + Add more…, type `@created >= 2017 @created <= 2018` (with the spaces), then press Enter.
+
+   Expected: "Compare @created with a date (for example @created>=2026-01)" floats just above the field as you type, covering no suggestion; Add rule is dimmed; Enter does nothing and no red error shows. Written `@created>=2017 @created<=2018`, the message leaves and Add rule saves it.
+
+4. **Add the rule `@updated>=` with today's date `=> fresh`. Edit the text of an old note and click outside it.** Search `fresh`.
+
+   Expected: the note just saved is found, though none of its tags changed.
+
+## ⌘Enter while typing a tag (2026-12-16)
+
+1. **Edit a note, go to its tag bar and type the start of a tag you use, so the list shows under it. Press ⌘Enter** (Ctrl+Enter on Windows).
+
+   Expected: a new note opens just below; the first note keeps exactly the letters you typed, not the highlighted suggestion.
+
+2. **Do the same with ⇧⌘Enter.**
+
+   Expected: the new note opens under the first one, which again keeps the letters as typed. Enter alone still takes the suggestion.

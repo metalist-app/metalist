@@ -583,3 +583,51 @@ test('each suggestion carries why it is suggested, for its right-click menu', as
         ['Nothing in this note points to it', "You've tagged 1 note with it"],
     ]);
 });
+
+test('Enter with a modifier leaves the typed tag and the list alone; Enter alone takes the suggestion', async (t) => {
+    const { FakeElement } = installTagSuggestionsDom(t);
+    const { NotesAPI } = await import('../../app/static/js/modules/api-client.js');
+    const { ModeContextInstance: ModeContext } = await import('../../app/static/js/modules/mode-manager/mode-context.js');
+    const { initializeTagSuggestions, updateTagSuggestions } = await import('../../app/static/js/modules/mode-manager/services/tag-suggestions-service.js');
+    const originalFetch = NotesAPI.fetchTagSuggestions;
+    const originalEditing = ModeContext._editing;
+    const originalNoteId = ModeContext._currentNoteId;
+    t.after(() => {
+        NotesAPI.fetchTagSuggestions = originalFetch;
+        ModeContext._editing = originalEditing;
+        ModeContext._currentNoteId = originalNoteId;
+    });
+    NotesAPI.fetchTagSuggestions = async () => suggestionReply(['scratchpads', 'scratchpad-old']);
+    ModeContext._editing = true;
+    ModeContext._currentNoteId = 'note-1';
+    const listeners = new Map();
+    globalThis.document.addEventListener = (type, handler) => { listeners.set(type, handler); };
+    initializeTagSuggestions();
+    const { input, container } = buildTagSuggestionsFixture(FakeElement);
+    input.focus();
+    updateTagSuggestions(input);
+    await flushSuggestionWork();
+    assert.equal(container.hidden, false);
+
+    const none = { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
+    const press = (modifiers) => {
+        const claimed = [];
+        listeners.get('keydown')({
+            key: 'Enter', target: input, ...none, ...modifiers,
+            preventDefault() { claimed.push('default'); },
+            stopPropagation() { claimed.push('propagation'); },
+            stopImmediatePropagation() { claimed.push('immediate'); },
+        });
+        return claimed;
+    };
+    const noteShortcuts = [{}, { shiftKey: true }, { altKey: true }]
+        .flatMap((extra) => [{ metaKey: true, ...extra }, { ctrlKey: true, ...extra }]);
+    for (const modifiers of noteShortcuts) {
+        assert.deepEqual(press(modifiers), [], `the key is the note's: ${JSON.stringify(modifiers)}`);
+        assert.equal(input.value, 'scratchpad', JSON.stringify(modifiers));
+        assert.equal(container.hidden, false, JSON.stringify(modifiers));
+    }
+    press({});
+    assert.equal(input.value, 'scratchpads');
+    assert.equal(container.hidden, true);
+});

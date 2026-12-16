@@ -83,12 +83,25 @@ class _FoundDay:
 
 
 def _is_real_day(year: int, month: int, day: int) -> bool:
+    # The calendar starts at year 1: 0000-01-01 is no day.
+    if year < date.min.year:
+        return False
     return _FIRST_MONTH <= month <= _MONTHS_IN_YEAR and _FIRST_DAY <= day <= monthrange(year, month)[_DAYS_IN_MONTH]
 
 
 def note_date_of_tags(tags: str) -> date | None:
     """The day a note's own first `@datetime` names, or None when it has none that is a
     real date."""
+    moment = note_moment_of_tags(tags)
+    if moment is None:
+        return None
+    return moment.date()
+
+
+def note_moment_of_tags(tags: str) -> datetime | None:
+    """The moment a note's own first `@datetime` names, on the clock of whoever wrote it (no
+    zone); a date alone is the start of its day. None when the note has none that is a real
+    date."""
     if not isinstance(tags, str):
         raise TypeError(f"tags must be a string, got {type(tags)}")
     token_value = _datetime_token_value(tags)
@@ -100,9 +113,12 @@ def note_date_of_tags(tags: str) -> date | None:
     year, month, day = int(value["year"]), int(value["month"]), int(value["day"])
     if not _is_real_day(year, month, day):
         return None
-    if value["hour"] is not None and (int(value["hour"]) > _LAST_HOUR or int(value["minute"]) > _LAST_MINUTE):
+    if value["hour"] is None:
+        return datetime(year, month, day)
+    hour, minute = int(value["hour"]), int(value["minute"])
+    if hour > _LAST_HOUR or minute > _LAST_MINUTE:
         return None
-    return date(year, month, day)
+    return datetime(year, month, day, hour, minute)
 
 
 def _datetime_token_value(tags: str) -> str | None:

@@ -8,6 +8,7 @@ import pytest
 
 import app.api.routes.ontology as ontology_route
 import app.services.note_store as note_store_module
+from app.services.note_date_terms import NO_NOTE_DATES
 from app.services.note_store import NoteStore
 from app.services.ontology_rules_store import _replace_tag_tokens_in_line
 from app.services.search_index import SearchIndex, tag_bar_values
@@ -69,7 +70,7 @@ def test_a_malformed_super_tag_term_in_a_rule_says_how_to_fix_it(line: str, mess
 def test_a_notes_values_infer_tags(tags: str, carried: set[str], inferred: set[str]) -> None:
     own_tag_names, values = tag_bar_values(tags)
     assert ONTOLOGY.infer_value_tags(
-        values=values, own_tag_names=own_tag_names, base_tags=frozenset(carried), plaintext="",
+        values=values, own_tag_names=own_tag_names, base_tags=frozenset(carried), plaintext="", dates=NO_NOTE_DATES,
     ) == inferred
 
 

@@ -235,6 +235,12 @@ exceptions = ["pypdfium2.PdfiumError", "ValueError"]
 reason = "A stored PDF is the user's file: one behind a password or that PDFium can't read keeps its badge instead of a first page."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/api/routes/ontology.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "A typed tag rule is user input: what is wrong with it is shown under the condition as it is typed (the maintainer, 2026-12-13)."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/api/routes/imports.py"
 language = "python"
 exception = "app.services.input_errors.InputRejected"

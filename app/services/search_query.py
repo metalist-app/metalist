@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import FrozenSet, Iterable, List, Optional, Set, Tuple
 from app.services.input_errors import InputRejected
+from app.services.note_date_terms import is_note_date_term, parse_note_date_term
 from app.services.quoted_values import token_end
 from app.services.tag_characters import normalize_text
 from app.services.tag_properties import (
@@ -64,6 +65,27 @@ class SearchClause:
             required_text=self.required_text, forbidden_text=self.forbidden_text,
             required_properties=tuple(condition for condition in self.required_properties if not condition.reads_values),
             forbidden_properties=tuple(condition for condition in self.forbidden_properties if not condition.reads_values),
+        )
+
+    @property
+    def has_date_terms(self) -> bool:
+        """@created>=2016, @datetime<2026-12-13: a date each note has (note_date_terms.py),
+        which the note tree holds."""
+        return any(condition.is_note_date for condition in self.required_properties + self.forbidden_properties)
+
+    @property
+    def reads_note_tree(self) -> bool:
+        """Whether the search index cannot answer this clause alone: a term reads values
+        notes inherit, a stats figure or a note's dates, all held by the note tree."""
+        return any((self.has_stats_terms, self.has_value_terms, self.has_date_terms))
+
+    def without_date_terms(self) -> SearchClause:
+        """This clause with its date terms left out."""
+        return SearchClause(
+            required_tags=self.required_tags, forbidden_tags=self.forbidden_tags,
+            required_text=self.required_text, forbidden_text=self.forbidden_text,
+            required_properties=tuple(condition for condition in self.required_properties if not condition.is_note_date),
+            forbidden_properties=tuple(condition for condition in self.forbidden_properties if not condition.is_note_date),
         )
 
     def without_stats_terms(self) -> SearchClause:
@@ -231,8 +253,10 @@ def parse_search_query(normalized_text: str) -> ParsedSearchQuery:
             clause_term_count = 0
             continue
 
-        if is_stats_term(token) or is_property_term(token) or is_tagless_property_term(token):
-            if is_stats_term(token):
+        if is_note_date_term(token) or is_stats_term(token) or is_property_term(token) or is_tagless_property_term(token):
+            if is_note_date_term(token):
+                condition = parse_note_date_term(token)
+            elif is_stats_term(token):
                 condition = parse_stats_term(token)
             elif is_tagless_property_term(token):
                 condition = parse_tagless_property_term(token)

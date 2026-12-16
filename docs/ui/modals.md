@@ -189,6 +189,7 @@ What is wrong with a field's value while it is typed floats just under that fiel
 - Errors are red, warnings (`kind: 'warning'`) amber. It is placed in the field's nearest container that draws a box, so it scrolls with the field.
 - Typing never opens a dialog; a dialog that needs one waits for its action button.
 - Passwords (Add/Change): "Passwords do not match." under Confirm once the confirmation stops being the start of the new password. A missing or short entry says nothing under its field (the length meter shows it); the dimmed button's tooltip says what is missing (Remove Password too).
+- A field with a list of suggestions right under it gets its message just above the field instead, over its label (`setFieldMessageAbove`), so no suggestion is covered. Edit Tag Relationships' condition (2026-12-13): what is wrong with the condition as typed, with Add rule dimmed until it can be saved (`docs/design/ontology-rules-v1.md`, Relationship dialogs).
 - Search suggestion windows: a bad day count under its slot's field ("A slot must be between 1 and N days.", "Another slot already covers N days."); it is not saved until fixed.
 - Reminders: a past date or time, and "Months without the Nth use that month's last day.", in amber under the date (the time when the date is hidden).
 - Export and Print: "The AI couldn't suggest a title: …" under the title, until the next key or click.
