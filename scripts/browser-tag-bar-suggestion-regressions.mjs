@@ -10,6 +10,7 @@ import {clickAndSelectAll} from './browser-select-field.mjs';
 // so the old list is on screen for certain.
 
 const TAGS = ['quxalpha', 'quxbeta', 'zebrafoo'];
+const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -198,8 +199,70 @@ async function restingPointerCase(page) {
   await page.mouse.move(1, 1);
 }
 
+// The note being edited, and where it stands: its parent note and the note just above it.
+function editedNote(page) {
+  return page.evaluate(() => {
+    const idOf = note => note === null ? null : note.dataset.noteId;
+    const edited = document.querySelector('.note.editing');
+    const previous = edited.previousElementSibling;
+    return {
+      id: idOf(edited),
+      parentId: idOf(edited.parentElement.closest('.note')),
+      previousId: previous !== null && previous.matches('.note') ? idOf(previous) : null,
+      tags: edited.querySelector('.note-tag-bar-input').value,
+    };
+  });
+}
+
+function savedTags(page, noteId) {
+  return page.evaluate(async noteId => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    return (await NotesAPI.getFloatingNote(noteId, '')).notes[noteId].tags;
+  }, noteId);
+}
+
+async function editTagBarOf(page, noteId) {
+  await page.click(`[data-note-id="${noteId}"] > .note-content`);
+  await page.waitForSelector(`.note.editing[data-note-id="${noteId}"] .note-tag-bar-input`);
+  await clearTagBar(page);
+}
+
+// ⌘Enter and ⇧⌘Enter are for the note, never for the list: the new note opens and the tag being
+// typed is saved as typed, also with a suggestion picked by the arrows (the maintainer,
+// 2026-12-16; before, the new note came and the suggestion replaced the tag as well).
+async function newNoteShortcutCase(page, {noteId, held, typed, madeIds}) {
+  await editTagBarOf(page, noteId);
+  const shown = await typeAndWaitForList(page, typed);
+  assert.ok(!shown.entries.includes(typed), `${typed} is not itself suggested: ${shown.entries}`);
+  if (shown.entries.length > 1) await page.keyboard.press('ArrowDown');
+  for (const key of held) await page.keyboard.down(key);
+  await page.keyboard.press('Enter');
+  for (const key of [...held].reverse()) await page.keyboard.up(key);
+  await page.waitForSelector(`.note.editing:not([data-note-id="${noteId}"])`);
+  await idle(page);
+  const made = await editedNote(page);
+  madeIds.push(made.id);
+  assert.equal(await savedTags(page, noteId), typed, 'the tag is saved as it was typed');
+  assert.equal(made.tags, '', 'the new note has no tags');
+  assert.equal(await page.$$eval('.note-tag-suggestions:not([hidden])', lists => lists.length), 0, 'no list stays open');
+  return made;
+}
+
+async function siblingShortcutCase(page, {noteId, madeIds}) {
+  const made = await newNoteShortcutCase(page, {noteId, held: [MODIFIER], typed: 'qux', madeIds});
+  assert.deepEqual([made.parentId, made.previousId], [null, noteId], '⌘Enter adds a note just below, at the same level');
+}
+
+async function childShortcutCase(page, {noteId, madeIds}) {
+  const made = await newNoteShortcutCase(page, {noteId, held: [MODIFIER, 'Shift'], typed: 'zeb', madeIds});
+  assert.equal(made.parentId, noteId, '⇧⌘Enter adds a note under it');
+}
+
 export async function checkTagBarSuggestions(page) {
   const ids = await createNotes(page);
+  // The notes the shortcuts add, the newest last.
+  const madeIds = [];
+  const target = {noteId: ids[0], madeIds};
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
   await idle(page);
@@ -217,9 +280,12 @@ export async function checkTagBarSuggestions(page) {
       ['arrow on an old list', staleArrowCase],
       ['a list arriving while typing', arrivesWhileTypingCase],
       ['a pointer at rest', restingPointerCase],
+      // Last: they save what they type, so it is a tag in use from then on.
+      ['⌘Enter with the list open', siblingShortcutCase],
+      ['⇧⌘Enter with the list open', childShortcutCase],
     ]) {
       try {
-        await run(page);
+        await run(page, target);
       } catch (error) {
         if (!(error instanceof assert.AssertionError)) throw error;
         failures.push(`${label}: ${error.message}`);
@@ -235,6 +301,6 @@ export async function checkTagBarSuggestions(page) {
       window.fetch = window.tagSuggestionHold.originalFetch;
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
       for (const id of ids) await NotesAPI.deleteNote(id);
-    }, ids);
+    }, [...madeIds.reverse(), ...ids]);
   });
 }

@@ -548,3 +548,13 @@ On a Windows computer (the maintainer's dad's, or Joe's):
 4. **Add the rule `@updated>=` with today's date `=> fresh`. Edit the text of an old note and click outside it.** Search `fresh`.
 
    Expected: the note just saved is found, though none of its tags changed.
+
+## ⌘Enter while typing a tag (2026-12-16)
+
+1. **Edit a note, go to its tag bar and type the start of a tag you use, so the list shows under it. Press ⌘Enter** (Ctrl+Enter on Windows).
+
+   Expected: a new note opens just below; the first note keeps exactly the letters you typed, not the highlighted suggestion.
+
+2. **Do the same with ⇧⌘Enter.**
+
+   Expected: the new note opens under the first one, which again keeps the letters as typed. Enter alone still takes the suggestion.
