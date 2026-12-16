@@ -25,6 +25,16 @@ def test_infrastructure_requires_no_step_and_no_runner():
     assert ci.problem(dict(failure, steps=[{"name": "Install dependencies", "conclusion": "failure"}]))["category"] == "Other check"
 
 
+def test_python_test_steps_on_every_platform_match_the_report():
+    workflow = yaml.safe_load((Path(__file__).parents[2] / ".github/workflows/publish-pypi.yml").read_text())
+    for name in ("python-tests", "macos-python"):
+        steps = workflow["jobs"][name]["steps"]
+        unit, = [step for step in steps if "run" in step and "pytest " in step["run"] and "tests/unit" in step["run"]]
+        job = dict(name=name, conclusion="failure", run_attempt=1, id=123,
+                   steps=[dict(name=unit["name"], conclusion="failure")])
+        assert ci.problem(job)["category"] == "Test step"
+
+
 def test_scale_counts_only_the_test_step_and_keeps_operating_systems_separate():
     step = dict(name="Run the scale suite in Chrome", conclusion="success",
                 started_at="2026-12-10T09:00:00Z", completed_at="2026-12-10T09:01:00Z")
@@ -134,7 +144,7 @@ def test_collects_distinct_slice_rounds_and_reports_missing_artifacts(tmp_path):
 
 def test_history_uses_the_final_attempt_once_and_preserves_runner_evidence(monkeypatch):
     run = dict(id=7, name="Publish to PyPI", run_attempt=2, head_sha="ab", head_branch="main", event="push",
-               created_at="2026-12-12T09:00:00Z", conclusion="success")
+               created_at="2026-12-12T09:00:00Z", updated_at="2026-12-12T09:18:00Z", conclusion="success")
     never_ran = dict(name="Python (macos-latest, 3.14)", conclusion="cancelled", runner_id=0,
                      runner_name="", steps=[], run_attempt=1, id=123)
     def listed(path, key):
@@ -151,6 +161,53 @@ def test_history_uses_the_final_attempt_once_and_preserves_runner_evidence(monke
     records = ci.history(datetime(2026, 12, 13, tzinfo=timezone.utc), jobs_only=False)
     assert len(records) == 1
     assert "| Publish to PyPI | 1 | 0 | 1 | 0 | 1 | 0 | 0 | 0 |" in ci.history_markdown(records)
+    assert "| Main pushes | Publish to PyPI | 1 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 18.0 |" in ci.history_markdown(records)
+
+
+def test_history_separates_run_types_even_with_older_observations(monkeypatch):
+    # Same commit on every ref. Only the run list knows the branches and end times.
+    base = dict(name="Browser suites", run_attempt=1, head_sha="ab", head_branch="main",
+                created_at="2026-12-12T09:00:00Z", updated_at="2026-12-12T09:10:00Z", conclusion="success")
+    runs = [dict(base, id=1, event="push"),
+            dict(base, id=2, event="push", conclusion="failure", updated_at="2026-12-12T09:16:00Z"),
+            dict(base, id=3, event="workflow_dispatch", head_branch="feature/demo", conclusion="failure"),
+            dict(base, id=4, event="schedule"), dict(base, id=5, event="workflow_dispatch")]
+    suite = dict(suite="skin", browser="chrome", platform="linux", runs=1, failures=0, flaky=False)
+    saved = {}
+    for run in runs:
+        old = {k: v for k, v in run.items() if k not in ("head_branch", "updated_at")}
+        saved[run["id"], 1] = dict(old, problems=[], suites=[suite], missing=0)
+    issue = dict(category="Test step", job="branch suites", steps=["Run touched suites in chrome"], id=42, attempt=1)
+    saved[3, 1].update(suites=[dict(suite, failures=1)], missing=1, notRun=2, problems=[issue])
+    monkeypatch.setattr(ci, "_observations", lambda since: saved)
+    def listed(path, key):
+        assert key == "workflow_runs"
+        if path.startswith("workflows/browser-suites.yml"):
+            return runs
+        assert path.startswith("workflows/publish-pypi.yml")
+        return []
+    monkeypatch.setattr(ci, "_list", listed)
+    records = ci.history(datetime(2026, 12, 13, tzinfo=timezone.utc), jobs_only=False)
+    assert len(records) == 5
+    text = ci.history_markdown(records)
+    assert "| Main pushes | Browser suites | 2 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 50.0% | 13.0 |" in text
+    assert "| Feature branches | Browser suites | 1 | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 0.0% | 10.0 |" in text
+    assert "| Nightly | Browser suites | 1 | 1 | 0 | 0 |" in text
+    assert "| Manual on main | Browser suites | 1 | 1 | 0 | 0 |" in text
+    assert "| Nightly | Publish to PyPI |" not in text
+    assert "| `skin` | chrome | linux | 1/1 | 0 |" in text
+    assert text.count("missing slice reports **1**") == 1
+    assert text.count("queued executions stopped early **2**") == 1
+    assert text.count("No failures observed") == 3
+    assert "/runs/3/job/42" in text
+
+
+def test_legacy_dispatch_without_metadata_does_not_inflate_branch_or_main_rates():
+    row = dict(id=1, name="Browser suites", event="workflow_dispatch", run_attempt=1, conclusion="success",
+               created_at="2026-12-12T09:00:00Z", problems=[], suites=[], missing=None)
+    text = ci.history_markdown([row])
+    assert "| Other runs | Browser suites | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 100.0% | — |" in text
+    assert "No completed checks" in ci.history_markdown([])
 
 
 def test_observations_ignore_another_workflow_and_expired_archives(monkeypatch):
@@ -184,7 +241,7 @@ def test_history_ranks_recurring_problems_by_affected_runs_not_job_count():
     def issue(job):
         return dict(job=job, id=42, category="No runner", steps=[], attempt=1)
     run = dict(id=7, name="Publish to PyPI", run_attempt=1, created_at="2026-12-12T09:00:00Z",
-               conclusion="failure", suites=[], missing=None)
+               event="push", conclusion="failure", suites=[], missing=None)
     reports = [dict(run, problems=[issue("Python (macos-latest, 3.14)"), issue("Browser soak (macOS Chrome)")]),
                dict(run, id=8, problems=[issue("Browser smoke (macOS Chrome)")])]
     text = ci.history_markdown(reports)

@@ -10,6 +10,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+from statistics import median
 from zipfile import ZipFile
 
 from scripts.browser_priorities import priorities
@@ -32,10 +33,15 @@ HISTORY_WORKERS = 3
 SCALE_STEP = "Run the scale suite in Chrome"
 SCALE_OS = {"ubuntu-latest": "linux", "windows-latest": "win32"}
 SLICE_STEPS = ("Run slice ", "Run touched suites in ", "Run the touched suites again in ")
-TEST_STEPS = (*SLICE_STEPS, SCALE_STEP, "Run Python unit suite", "Run JavaScript unit suite",
+TEST_STEPS = (*SLICE_STEPS, SCALE_STEP, "Run Python unit suite", "Run macOS Python unit suite", "Run JavaScript unit suite",
               "Run CI-tooling ", "Run one cold browser ", "Run repeated cold starts ",
               "Smoke test installed CLI", "Test real uv update")
 RUN_FIELDS = ("id", "name", "event", "head_sha", "created_at", "run_attempt", "conclusion")
+MAIN_PUSH = "Main pushes"
+BRANCH = "Feature branches"
+NIGHTLY = "Nightly"
+MANUAL_MAIN = "Manual on main"
+OTHER = "Other runs"
 
 
 def problem(job: dict) -> dict:
@@ -160,15 +166,41 @@ def _suite_history(records: list[dict]) -> list[str]:
     return lines
 
 
-def _workflow_rows(records: list[dict]) -> list[str]:
+def _run_type(record: dict) -> str:
+    # in_window already excludes tag and non-main pushes.
+    if record["event"] == "push":
+        return MAIN_PUSH
+    if record["event"] == "schedule":
+        return NIGHTLY
+    if record["event"] == "workflow_dispatch" and "head_branch" in record and record["head_branch"]:
+        if record["head_branch"] == "main":
+            return MANUAL_MAIN
+        return BRANCH
+    return OTHER
+
+
+def _elapsed_minutes(run: dict) -> float:
+    elapsed = datetime.fromisoformat(run["updated_at"]) - datetime.fromisoformat(run["created_at"])
+    return elapsed / timedelta(minutes=1)
+
+
+def _workflow_rows(label: str, records: list[dict]) -> list[str]:
     lines = []
     for workflow in (BROWSER_SUITES, PUBLISH):
         group = [r for r in records if r["name"] == workflow.name]
+        if not group:
+            continue
         issues = Counter(category for r in group for category in {i["category"] for i in r["problems"]})
         green = [r for r in group if r["conclusion"] == "success"]
         first = sum(r["run_attempt"] == 1 for r in green)
-        lines.append(f"| {workflow.name} | {len(group)} | {first} | {len(green)-first} | {len(group)-len(green)} | "
-                     f"{issues['No runner']} | {issues['Test step']} | {issues['Interrupted']} | {issues['Other check']} |")
+        # A median over only the timed subset would describe a different set of runs.
+        if all("updated_at" in run and run["updated_at"] for run in group):
+            duration = f"{median(_elapsed_minutes(run) for run in group):.1f}"
+        else:
+            duration = "—"
+        lines.append(f"| {label} | {workflow.name} | {len(group)} | {first} | {len(green)-first} | {len(group)-len(green)} | "
+                     f"{issues['No runner']} | {issues['Test step']} | {issues['Interrupted']} | {issues['Other check']} | "
+                     f"{first / len(group):.1%} | {duration} |")
     return lines
 
 
@@ -203,22 +235,40 @@ def _recurring_problems(records: list[dict]) -> list[str]:
     return lines
 
 
-def history_markdown(records: list[dict]) -> str:
-    lines = [f"## CI reliability over the last {WINDOW_DAYS} days", "",
-             "Counts are workflow runs. Each issue column counts affected runs once, including earlier attempts. "
-             "One run can have several issues. Tags and cancelled runs are excluded.", "",
-             "| Workflow | Runs | Passed first try | Recovered | Ended red | No runner | Test step | Interrupted | Other check |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
-    lines.extend(_workflow_rows(records))
-    lines.extend(["", *_recurring_problems(records)])
+def _history_details(label: str, records: list[dict]) -> list[str]:
+    lines = ["", f"## {label}", "", *_recurring_problems(records)]
     browser = [r for r in records if r["name"] == BROWSER_SUITES.name]
     absent = sum(r["missing"] is None for r in browser)
     missing = sum(r["missing"] for r in browser if r["missing"] is not None)
     not_run = sum(r["notRun"] for r in browser if "notRun" in r)
     lines.extend(["", f"Coverage gaps · browser runs without a summary **{absent}** · missing slice reports **{missing}**"
                   f" · queued executions stopped early **{not_run}**",
-                  "", *_suite_history(browser), "", f"### Latest affected jobs (up to {MAX_LINKS})", ""])
-    links = [line for r in sorted(records, key=lambda r: r["created_at"], reverse=True) for line in _issues(r)]
+                  "", *_suite_history(browser)])
+    return lines
+
+
+def history_markdown(records: list[dict]) -> str:
+    title = f"## CI reliability over the last {WINDOW_DAYS} days"
+    if not records:
+        return f"{title}\n\nNo completed checks in this window."
+    groups: dict[str, list[dict]] = {label: [] for label in (MAIN_PUSH, BRANCH, NIGHTLY, MANUAL_MAIN, OTHER)}
+    for run in records:
+        groups[_run_type(run)].append(run)
+    lines = [title, "",
+             "Counts are workflow runs. Each issue column counts affected runs once, including earlier attempts. "
+             "One run can have several issues. Tags and cancelled runs are excluded. "
+             "Elapsed time runs from creation to last update, including queueing and retries.", "",
+             "| Run type | Workflow | Runs | Passed first try | Recovered | Ended red | No runner | Test step | "
+             "Interrupted | Other check | First try % | Median min |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for label, group in groups.items():
+        lines.extend(_workflow_rows(label, group))
+    for label, group in groups.items():
+        if group:
+            lines.extend(_history_details(label, group))
+    lines.extend(["", f"## Latest affected jobs (up to {MAX_LINKS})", ""])
+    links = [f"{line} · {_run_type(r)}" for r in sorted(records, key=lambda r: r["created_at"], reverse=True)
+             for line in _issues(r)]
     lines.extend(links[:MAX_LINKS])
     return "\n".join(lines)
 
@@ -289,20 +339,22 @@ def history(now: datetime, *, jobs_only: bool) -> list[dict]:
     saved = {}
     if not jobs_only:
         saved = _observations(since)
-    records, missing = [], []
+    runs_in_window = []
     for workflow in (BROWSER_SUITES, PUBLISH):
         runs = _list(f"workflows/{workflow.file}/runs?created=>={since}&per_page=100", "workflow_runs")
-        for run in runs:
-            if not in_window(run, now):
-                continue
-            key = run["id"], run["run_attempt"]
-            if key in saved and all(saved[key][field] == run[field] for field in RUN_FIELDS):
-                records.append(saved[key])
-            else:
-                missing.append(run)
+        runs_in_window.extend(run for run in runs if in_window(run, now))
+
+    def history_record(run: dict) -> dict:
+        key = run["id"], run["run_attempt"]
+        if key in saved and all(saved[key][field] == run[field] for field in RUN_FIELDS):
+            record = saved[key]
+        else:
+            record = _backfill(run)
+        # The run list supplies metadata even for old observations without losing their suite results.
+        return dict(record, head_branch=run["head_branch"], updated_at=run["updated_at"])
+
     with ThreadPoolExecutor(max_workers=HISTORY_WORKERS) as pool:
-        records.extend(pool.map(_backfill, missing))
-    return sorted(records, key=lambda r: r["created_at"], reverse=True)
+        return sorted(pool.map(history_record, runs_in_window), key=lambda r: r["created_at"], reverse=True)
 
 
 def main() -> None:
