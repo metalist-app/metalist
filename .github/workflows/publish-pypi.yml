@@ -265,6 +265,9 @@ jobs:
           subprocess.check_call([sys.executable, '-I', str(root / 'scripts/smoke_self_update.py'), str(wheels[0])])"
 
   browser-smoke:
+    env:
+      BROWSER_ARGUMENTS: ${{ matrix.arguments }}
+      BROWSER_ARTIFACT: ${{ matrix.artifact }}
     if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
     name: Browser smoke (${{ matrix.label }})
     needs: build
@@ -344,18 +347,21 @@ jobs:
         run: >-
           python -I "${{ github.workspace }}/scripts/smoke_installed_package.py"
           --browser-cold-runs 1 --browser-reloads 2
-          ${{ matrix.arguments }}
+          ${{ env.BROWSER_ARGUMENTS }}
 
       - &smoke-results
         name: Preserve browser smoke diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: browser-smoke-${{ matrix.artifact }}
+          name: browser-smoke-${{ env.BROWSER_ARTIFACT }}
           path: ${{ runner.temp }}/metalist-browser-results/
           if-no-files-found: warn
 
   browser-soak:
+    env:
+      BROWSER_ARGUMENTS: ${{ matrix.arguments }}
+      BROWSER_ARTIFACT: ${{ matrix.artifact }}
     name: Browser soak (${{ matrix.label }})
     if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
     needs: build
@@ -434,14 +440,14 @@ jobs:
         run: >-
           python -I "${{ github.workspace }}/scripts/smoke_installed_package.py"
           --browser-cold-runs 3 --browser-reloads 3 --skip-browser-login
-          ${{ matrix.arguments }}
+          ${{ env.BROWSER_ARGUMENTS }}
 
       - &soak-results
         name: Preserve browser soak diagnostics
         if: always() && steps.soak.outcome != 'skipped'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: browser-soak-${{ matrix.artifact }}
+          name: browser-soak-${{ env.BROWSER_ARTIFACT }}
           path: ${{ runner.temp }}/metalist-browser-results/
           if-no-files-found: warn
 
@@ -477,11 +483,10 @@ jobs:
     needs: build
     runs-on: macos-latest
     timeout-minutes: 70
-    strategy:
-      matrix:
-        include:
-          - arguments: --browser chrome --browser firefox
-            artifact: macos-chrome-firefox
+    # A one-row matrix appends its values to the name checked by the release gates.
+    env:
+      BROWSER_ARGUMENTS: --browser chrome --browser firefox
+      BROWSER_ARTIFACT: macos-chrome-firefox
     steps:
       - *checkout
       - *setup-python

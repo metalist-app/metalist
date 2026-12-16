@@ -84,39 +84,56 @@ def test_release_driver_matrix_matches_workflow_source() -> None:
     assert "python scripts/resolve_release_validation.py" in workflow
 
 
-def test_two_mac_runners_execute_the_same_release_checks() -> None:
+def _validation_jobs() -> dict:
     workflow = SCRIPT.parents[1] / ".github/workflows/publish-pypi.yml"
-    jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+    return yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+
+
+def test_both_mac_jobs_have_stable_names_and_require_the_build() -> None:
+    jobs = _validation_jobs()
     mac_jobs = {key for key, job in jobs.items() if job["runs-on"] == "macos-latest"}
     assert mac_jobs == {"macos-python", "macos-browser"}
     expected = release.expected_jobs(publish_conclusion="skipped")
     for key in mac_jobs:
+        # GitHub appends unreferenced matrix values to literal job names, even
+        # with one row (run 49695249044). Both gates need an exact name match.
+        assert "strategy" not in jobs[key]
         assert expected[jobs[key]["name"]] == "success"
         assert jobs[key]["needs"] == "build"
         assert all("continue-on-error" not in step for step in jobs[key]["steps"])
 
-    def commands(key: str) -> list[str]:
-        return [step["run"] for step in jobs[key]["steps"] if "run" in step]
 
-    for key, sources in (
-        ("macos-python", ("python-tests", "installed-package")),
-        ("macos-browser", ("platform-checks", "browser-smoke", "browser-soak")),
-    ):
-        mac_steps = jobs[key]["steps"]
-        downloads = [step for step in mac_steps if "uses" in step and "download-artifact@" in step["uses"]]
-        assert [step["with"]["name"] for step in downloads] == ["pypi-distributions"]
-        mac_commands = iter(commands(key))
-        for source in sources:
-            for step in jobs[source]["steps"]:
-                if "run" in step and "Linux x64 only" not in step["name"]:
-                    assert step["run"] in mac_commands, step["name"]
-        assert all("if" not in step for step in mac_steps if "run" in step)
+@pytest.mark.parametrize("key, sources", [
+    ("macos-python", ("python-tests", "installed-package")),
+    ("macos-browser", ("platform-checks", "browser-smoke", "browser-soak")),
+])
+def test_mac_runner_executes_the_same_release_checks(key: str, sources: tuple[str, ...]) -> None:
+    jobs = _validation_jobs()
+    mac_steps = jobs[key]["steps"]
+    downloads = [step for step in mac_steps if "uses" in step and "download-artifact@" in step["uses"]]
+    assert [step["with"]["name"] for step in downloads] == ["pypi-distributions"]
+    mac_commands = (step["run"] for step in mac_steps if "run" in step)
+    for source in sources:
+        for step in jobs[source]["steps"]:
+            if "run" in step and "Linux x64 only" not in step["name"]:
+                assert step["run"] in mac_commands, step["name"]
+    assert all("if" not in step for step in mac_steps if "run" in step)
+
+
+def test_mac_browser_passes_keep_both_browsers_and_separate_diagnostics() -> None:
+    jobs = _validation_jobs()
     browser = jobs["macos-browser"]
-    assert browser["strategy"]["matrix"]["include"] == [
-        {"arguments": "--browser chrome --browser firefox", "artifact": "macos-chrome-firefox"}
-    ]
+    assert browser["env"] == {
+        "BROWSER_ARGUMENTS": "--browser chrome --browser firefox",
+        "BROWSER_ARTIFACT": "macos-chrome-firefox",
+    }
+    for key in ("browser-smoke", "browser-soak"):
+        assert jobs[key]["env"] == {
+            "BROWSER_ARGUMENTS": "${{ matrix.arguments }}",
+            "BROWSER_ARTIFACT": "${{ matrix.artifact }}",
+        }
     artifacts = [step["with"]["name"] for step in browser["steps"] if "uses" in step and "upload-artifact@" in step["uses"]]
-    assert artifacts == ["browser-smoke-${{ matrix.artifact }}", "browser-soak-${{ matrix.artifact }}"]
+    assert artifacts == ["browser-smoke-${{ env.BROWSER_ARTIFACT }}", "browser-soak-${{ env.BROWSER_ARTIFACT }}"]
 
 
 @pytest.mark.parametrize("is_tag", [False, True])

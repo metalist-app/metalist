@@ -216,13 +216,16 @@ async function checkImportOverwrite(page) {
 async function checkEnterOnCancelCancels(page, {label, open, cancelSelector, watched}) {
   await recordRequests(page, watched);
   await page.evaluate(open);
-  // Lit: a dialog still loading dims its Cancel (Back Up Now, while it reads its settings), and a
-  // dimmed button takes neither focus nor Enter (Chrome, CI, 2026-11-14).
-  await page.waitForSelector(`${cancelSelector}:not([disabled])`, {visible: true});
-  await settle(page);
+  // openForBackup resolves on close. Its primary button becomes enabled when
+  // settings have rendered. Cancel itself is already enabled during the read.
+  if (cancelSelector === '#backup-settings-cancel-btn') {
+    await page.waitForSelector('#backup-settings-run-btn:enabled', {visible: true});
+  }
+  await page.waitForSelector(`${cancelSelector}:enabled`, {visible: true});
   await page.focus(cancelSelector);
+  assert.equal(await focusedId(page), cancelSelector.slice(1), `${label}: Cancel must have focus before Enter`);
   await page.keyboard.press('Enter');
-  await settle(page);
+  await page.waitForSelector(cancelSelector, {hidden: true});
   assert.deepEqual(await recordedRequests(page), [], `${label}: Enter on Cancel must not run the main action`);
   assert.equal(await isShown(page, cancelSelector), false, `${label}: Enter on Cancel must close the dialog`);
 }
@@ -232,7 +235,7 @@ async function checkCancelButtons(page) {
     label: 'Session Timeout', cancelSelector: '#session-timeout-cancel-btn', watched: ['session-timeout'],
     open: async () => {
       const {SessionTimeoutModal} = await import('/static/js/modules/modals/session-timeout-modal.js');
-      void new SessionTimeoutModal().open();
+      await new SessionTimeoutModal().open();
     },
   });
   await checkEnterOnCancelCancels(page, {
@@ -246,14 +249,15 @@ async function checkCancelButtons(page) {
     label: 'Restore', cancelSelector: '#close-backup-modal-btn', watched: ['restore', 'import'],
     open: async () => {
       const {BackupRestoreModal} = await import('/static/js/modules/modals/backup-restore-modal.js');
-      void new BackupRestoreModal().open();
+      // The list response replaces the loading view, including its Cancel button.
+      await new BackupRestoreModal().open();
     },
   });
   await checkEnterOnCancelCancels(page, {
     label: 'Add Password', cancelSelector: '#cancel-btn', watched: ['/password/create'],
     open: async () => {
       const {AddPasswordModal} = await import('/static/js/modules/modals/password-modal.js');
-      void new AddPasswordModal().open();
+      await new AddPasswordModal().open();
     },
   });
   // The paste-an-image choice is its own small dialog with a capture-phase key listener.

@@ -147,3 +147,8 @@ As of 2026-12-15, MetaList's code gate runs a local version of this warning for 
 Warn when a function-scoped pytest fixture calls a configured process-wide mode switch such as `SafeSession.use_memory_db()` without restoring the mode in teardown, a finalizer or a scoped patch. In MetaList, running `test_tag_notes_in_view.py` before the hosted unlock test in `test_upgrade_snapshot.py` left that worker in memory mode. The unlock test supplied a file connection but inherited the mode, bypassing the claim check. It now sets the mode and path together.
 
 Keep the rule advisory. Expect occasional false positives when a separate fixture or helper owns cleanup.
+
+## Proposed 2026-12-15 · Release job names and dialog readiness
+
+- Warn when a GitHub Actions matrix job has a literal name required verbatim by a release gate. Even a one-row matrix appends values and GitHub can truncate the result (run 49695249044). False positives should be rare when limited to exact comparisons.
+- Warn when a browser test discards a modal opening promise, then focuses a control that initialization replaces. In run 49695253798 the Restore test could press Enter on the document body after the backup list replaced Cancel. Expect false positives for promises that resolve on close or tests that explicitly wait for the final render.
