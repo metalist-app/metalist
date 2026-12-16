@@ -228,7 +228,7 @@ def is_plain_clause(clause: SearchClause) -> bool:
     its subtree), and no MAX/MIN (which picks among what the clause finds). Adding a tag to
     a plain clause narrows what it finds to the notes with it."""
     conditions = clause.required_properties + clause.forbidden_properties
-    if clause.has_stats_terms or clause.has_value_terms or any(condition.is_extreme for condition in conditions):
+    if clause.reads_note_tree or any(condition.is_extreme for condition in conditions):
         return False
     return not _extract_direct_uuid_note_ids(clause)
 

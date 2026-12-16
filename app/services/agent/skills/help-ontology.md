@@ -115,6 +115,23 @@ Super tag atom notes:
   `running:miles>10`); deleting a tag deletes the rules testing its values.
 - Saving such a rule recomputes the tags of the notes it can concern (with a value of a property it tests, or carrying a tag a `?` term tests), their children and the notes referencing them; not the whole vault.
 
+5) Date atom (a date the note has)
+
+```
+@created>=2016
+@updated<2026-01
+@datetime<2026-12-13
+```
+
+Read as a search reads it (Search and views, Date Terms): `@created` is when the note was
+typed, `@updated` when it was last saved, `@datetime` the date written on it (a note with
+none never matches). Example: `apartment @created<2026-12-13 @created>=2016 => Ghallager`.
+
+Date atom notes:
+- The tag it gives is the note's own: children inherit it, whenever they were typed.
+- A rule on `@updated` can give or take its tag each time the note is saved.
+- In Edit Tag Relationships it is an incoming condition shown as written.
+
 ## Semantics
 
 Rules are applied per note as a monotone fixed point:
@@ -193,6 +210,7 @@ Implementation note (DOM):
 - **Add new tag…** presents only the tag input and actions; it omits redundant introductory copy and a redundant field label.
 - **To delete a tag everywhere:** open Edit Tag Relationships (command palette `Edit Tag Relationships…`, or right-click a tag → Edit Tag Relationships), search for the tag, then click the 🗑 trash button beside it at the top (or its ✎ → **Delete tag…**), and confirm.
 - Editing the focused tag supports both rename and **Delete tag…**. Deletion requires a separate confirmation, removes the exact tag token from every note tag bar, and deletes every ontology rule that references the tag. Quoted text and regular-expression matchers with the same characters are not tag references and remain intact.
+- A condition is checked as it is typed (Add condition, Edit incoming rule): the reason it can't be saved floats just above the field (for example "Compare @created with a date (for example @created>=2026-01)", or "Write a comparison without spaces (for example jogging:miles>2)" for `miles > 10`), and Add rule / Save rule stays dimmed, with the reason as its tooltip, until the condition can be saved. Comparisons are written without spaces: `@created>=2017`, not `@created >= 2017`.
 - Suggestions open without an automatic selection; clicking a row selects it, and one `ArrowDown` selects the first row.
 - With no focus tag (nothing in the middle column), the three **+** buttons are dimmed and the condition and implied columns say "Pick a focus tag first: search for one above"; pressing a dimmed button does nothing.
 - The condition, implied-tag and synonym dialogs suggest tags linked to the focus tag first, then tags sharing a word with its name, then every other tag by use; typing narrows that list. For a condition (`X => focus`): tags whose notes mostly also carry the focus tag. For an implied tag (`focus => Y`): tags most of the focus tag's notes carry. For a synonym: tags linked both ways (the notes they share among the notes either is on). A tag counts as linked once it shares at least two notes with the focus tag; the focus tag, its synonyms and tags already on that side of it are left out (`GET /ontology/tags?focus=&relation=`, `app/api/routes/ontology.py`).

@@ -7,6 +7,9 @@ const KINDS = new Set(['error', 'warning']);
 const ANCHOR_CLASS = 'field-message-anchor';
 // The space between a field and its message.
 const FIELD_MESSAGE_GAP_PX = 4;
+// Which side of its field a message floats on.
+const UNDER_FIELD = 'under';
+const ABOVE_FIELD = 'above';
 
 function messageId(field) {
     if (!(field instanceof HTMLElement) || field.id === '') {
@@ -38,6 +41,16 @@ function boxedContainer(field) {
 
 // text '' takes the message away.
 export function setFieldMessage(field, text, kind) {
+    placeFieldMessage(field, text, kind, UNDER_FIELD);
+}
+
+// For a field with a list of suggestions right under it (Edit Tag Relationships' condition):
+// the message floats just above the field, over its label, so it covers no suggestion.
+export function setFieldMessageAbove(field, text, kind) {
+    placeFieldMessage(field, text, kind, ABOVE_FIELD);
+}
+
+function placeFieldMessage(field, text, kind, side) {
     if (typeof text !== 'string') {
         throw new Error('A field message needs text (empty for none)');
     }
@@ -64,11 +77,16 @@ export function setFieldMessage(field, text, kind) {
     message.textContent = text;
     // Placed from where it lands at 0, 0, to the fraction of a pixel, so it sits exactly
     // under the field whatever its container's borders and scrolling.
+    const fieldBox = field.getBoundingClientRect();
+    // Its width first: its height, which placing it above needs, follows from it.
+    message.style.minWidth = `${fieldBox.width}px`;
     message.style.top = '0px';
     message.style.left = '0px';
     const origin = message.getBoundingClientRect();
-    const fieldBox = field.getBoundingClientRect();
-    message.style.top = `${fieldBox.bottom + FIELD_MESSAGE_GAP_PX - origin.top}px`;
+    if (side === ABOVE_FIELD) {
+        message.style.top = `${fieldBox.top - FIELD_MESSAGE_GAP_PX - origin.height - origin.top}px`;
+    } else {
+        message.style.top = `${fieldBox.bottom + FIELD_MESSAGE_GAP_PX - origin.top}px`;
+    }
     message.style.left = `${fieldBox.left - origin.left}px`;
-    message.style.minWidth = `${fieldBox.width}px`;
 }

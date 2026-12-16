@@ -1,7 +1,7 @@
 import { NO_SELECTION } from '../list-selection.js';
 import { parseDecimalInteger } from '../decimal-integer.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
-import { HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
+import { HttpRequestError, ServerInputRejectedError, rethrowUnexpectedError } from '../expected-errors.js';
 import { isVaultReadOnly } from '../deployment-profile.js';
 import { BaseModal } from './base-modal.js';
 import { contextMenuIconMarkup } from '../context-menu/context-menu-service.js';
@@ -11,6 +11,7 @@ import { handleDictationPasteEvent } from '../mode-manager/services/dictation-pa
 import { escapeHtml } from '../html-escape.js';
 import { MS_PER_SECOND } from '../time-units.js';
 import { showErrorDialog } from './error-dialog.js';
+import { setFieldMessageAbove } from './field-message.js';
 import { opensValue, quotedValueEnd } from '../quoted-values.js';
 
 const ONTOLOGY_BASE = '/api2/ontology';
@@ -169,6 +170,7 @@ function parseIncomingAtoms(raw) {
 
     const atoms = [];
     let index = 0;
+    let insideGroup = false;
     while (index < raw.length) {
         while (index < raw.length && raw[index].match(/\s/)) {
             index += 1;
@@ -178,6 +180,7 @@ function parseIncomingAtoms(raw) {
         }
         const ch = raw[index];
         if (ch === '(' || ch === ')') {
+            insideGroup = ch === '(';
             index += 1;
             continue;
         }
@@ -267,11 +270,22 @@ function parseIncomingAtoms(raw) {
         if (token === '=>' || token === '=') {
             return { atoms: null, error: 'Do not include operators; only enter the condition.' };
         }
+        if (token === 'OR') {
+            if (insideGroup) {
+                return { atoms: null, error: 'Use OR between groups, outside parentheses.' };
+            }
+            if (atoms.length === 0 || atoms.at(-1) === 'OR') {
+                return { atoms: null, error: 'OR needs a term before it' };
+            }
+        }
         if (token !== '') {
             atoms.push(token);
         }
     }
 
+    if (atoms.at(-1) === 'OR') {
+        return { atoms: null, error: 'OR needs a term after it' };
+    }
     return { atoms, error: null };
 }
 
@@ -315,6 +329,17 @@ function renderIncomingAtoms(atoms) {
                 throw new Error('incoming regex atom missing regex');
             }
             parts.push(`<span class="ontology-atom ontology-atom-regex">${escapeHtml(regex)}</span>`);
+            continue;
+        }
+
+        // A date term (@created>=2016): a date every note has, shown as written. It names
+        // no tag to open (app/services/note_date_terms.py).
+        if (kind === 'date') {
+            const date = atom.date;
+            if (typeof date !== 'string' || date.trim() === '') {
+                throw new Error('incoming date atom missing its term');
+            }
+            parts.push(`<span class="ontology-atom ontology-atom-value">${escapeHtml(date)}</span>`);
             continue;
         }
 
@@ -373,16 +398,60 @@ function buildAuthHeaders() {
 }
 
 // What a non-OK reply says went wrong: the server's JSON {detail} when it sent
-// one, else the status line (a proxy's HTML error page, say).
-async function failureMessage(response) {
+// one, else the status line (a proxy's HTML error page, say). And whether the server
+// refused what was entered (main.py: {detail, inputRejected: true}); a refused rule adds
+// `problem`, its words alone, where `detail` also says where in the rules it is.
+async function replyFailure(response) {
     const contentType = response.headers.get('content-type');
     if (contentType !== null && contentType.includes('application/json')) {
         const payload = await response.json();
+        const isRejectedInput = payload.inputRejected === true;
+        if (isRejectedInput && typeof payload.problem === 'string') {
+            return { message: payload.problem, isRejectedInput };
+        }
         if (typeof payload.detail === 'string') {
-            return payload.detail;
+            return { message: payload.detail, isRejectedInput };
         }
     }
-    return `Request failed: ${response.status} ${response.statusText}`;
+    return { message: `Request failed: ${response.status} ${response.statusText}`, isRejectedInput: false };
+}
+
+async function failureMessage(response) {
+    return (await replyFailure(response)).message;
+}
+
+// The dimmed Add rule's tooltip while nothing is typed.
+const NO_CONDITION_TYPED = 'Enter at least one condition.';
+
+// The rule the condition dialog would save for what is typed, or what is wrong with it that
+// needs no asking. Nothing typed is no rule, with nothing to say about it.
+function typedIncomingRule(conditionText, rhsTag) {
+    if (typeof conditionText !== 'string') {
+        throw new Error('typedIncomingRule requires the typed text');
+    }
+    if (typeof rhsTag !== 'string' || rhsTag.trim() === '') {
+        throw new Error('typedIncomingRule requires the tag the condition gives');
+    }
+    const trimmed = conditionText.trim();
+    if (trimmed === '') {
+        return { ruleText: null, problem: '' };
+    }
+    const parsed = parseIncomingAtoms(trimmed);
+    if (parsed.error !== null) {
+        return { ruleText: null, problem: parsed.error };
+    }
+    const atoms = parsed.atoms;
+    if (atoms.length === 0) {
+        return { ruleText: null, problem: '' };
+    }
+    // Parentheses hold an all-of group. OR must stay between groups.
+    let condition = `(${atoms.join(' ')})`;
+    if (atoms.includes('OR')) {
+        condition = trimmed;
+    } else if (atoms.length === 1) {
+        condition = atoms[0];
+    }
+    return { ruleText: `${condition} => ${rhsTag}`, problem: '' };
 }
 
 async function fetchJson(url, options) {
@@ -398,7 +467,14 @@ async function fetchJson(url, options) {
         return response.json();
     }
 
-    throw new Error(await failureMessage(response));
+    // What the server refused as entered (a rule that does not parse) goes to the error
+    // dialog; any other failed save is unexpected. As a plain Error the refusal of a
+    // mistyped rule showed the red "Something went wrong." (2026-12-13).
+    const failure = await replyFailure(response);
+    if (failure.isRejectedInput) {
+        throw new ServerInputRejectedError(failure.message);
+    }
+    throw new Error(failure.message);
 }
 
 export class OntologyModal extends BaseModal {
@@ -419,6 +495,11 @@ export class OntologyModal extends BaseModal {
         this._dialogSuggestionWasExplicitlyNavigated = false;
         this._dialogPointerSelectionPendingEnter = false;
         this._dialogSuggestionContext = null;
+        // The condition dialog's rule check (_checkDialogRule): the server's latest answer,
+        // { ruleText, problem } ('' accepts it), for the condition as typed then; and the rule
+        // Add rule was pressed for before its answer came. Both end with the dialog.
+        this._dialogRuleVerdict = null;
+        this._dialogRuleAwaited = null;
 
         this._handleSearchInput = this._handleSearchInput.bind(this);
         this._handleSearchKeydown = this._handleSearchKeydown.bind(this);
@@ -1259,6 +1340,11 @@ export class OntologyModal extends BaseModal {
 
         this._hideDialogSuggestions();
         this._attachDialogListeners(elements);
+        this._showDialogRuleProblem('', true);
+        if (state.mode === 'incoming') {
+            // Failures are handled in the check's own chain.
+            void this._checkDialogRule();
+        }
 
         setTimeout(() => {
             if (state.showInput) {
@@ -1322,6 +1408,9 @@ export class OntologyModal extends BaseModal {
         this._hideDialogSuggestions();
         this._resetDialogSuggestionState();
         this._detachDialogListeners();
+        if (this._dialogRuleVerdict !== null) this._dialogRuleVerdict = null;
+        if (this._dialogRuleAwaited !== null) this._dialogRuleAwaited = null;
+        this._showDialogRuleProblem('', true);
         this._hideDialogOverlay();
 
         const resolve = state.resolve;
@@ -1337,6 +1426,132 @@ export class OntologyModal extends BaseModal {
             throw new Error('setDialogError requires non-empty string');
         }
         void showErrorDialog([{ text: message, fieldId: 'ontology-dialog-input' }]);
+    }
+
+    // The condition dialog's rule as typed now.
+    _typedDialogRule() {
+        const state = this._dialogState;
+        if (!state || state.mode !== 'incoming') {
+            throw new Error('typedDialogRule needs an open condition dialog');
+        }
+        const typedText = this._getDialogElements().input.value;
+        return typedIncomingRule(typedText, state.focusTag);
+    }
+
+    // What stands in the way of saving the condition as typed (docs/ui/modals.md, "Messages
+    // under a field"): the reason floats above the field, whose suggestions sit under it,
+    // and the dialog's button dims with the reason as its tooltip. '' and true: nothing in
+    // the way.
+    _showDialogRuleProblem(problem, canSave) {
+        if (typeof problem !== 'string' || typeof canSave !== 'boolean') {
+            throw new Error('showDialogRuleProblem requires the problem text and whether the rule can be saved');
+        }
+        const elements = this._getDialogElements();
+        setFieldMessageAbove(elements.input, problem, 'error');
+        elements.submitButton.disabled = !canSave;
+        let whyDimmed = '';
+        if (!canSave) {
+            whyDimmed = problem === '' ? NO_CONDITION_TYPED : problem;
+        }
+        elements.submitButton.title = whyDimmed;
+    }
+
+    // What is wrong with a rule, by the parser that saves it ('' when nothing).
+    async _requestRuleProblem(ruleText) {
+        if (typeof ruleText !== 'string' || ruleText.trim() === '') {
+            throw new Error('requestRuleProblem requires a rule');
+        }
+        const response = await fetch(`${ONTOLOGY_BASE}/rules/check`, {
+            method: 'POST',
+            headers: buildAuthHeaders(),
+            body: JSON.stringify({ text: ruleText }),
+        });
+        if (!response.ok) {
+            throw new HttpRequestError(await failureMessage(response));
+        }
+        const payload = await response.json();
+        if (typeof payload.problem !== 'string') {
+            throw new Error('Rule check reply missing problem');
+        }
+        return payload.problem;
+    }
+
+    // Typing never opens a dialog: a check that could not be asked floats in the corner.
+    _showRuleCheckFailure(message) {
+        return showLookupFailure(message);
+    }
+
+    // Checks the condition as it is typed (the maintainer, 2026-12-13: "disallow while I'm
+    // typing and give me feedback"). What the dialog sees itself is said at once; the rest
+    // is asked of the server, whose parser saves the rule. Until its answer comes, what shows
+    // stays, so two refused spellings in a row do not flicker.
+    _checkDialogRule() {
+        const typed = this._typedDialogRule();
+        // Typing after Enter takes the Enter back.
+        if (this._dialogRuleAwaited !== null && this._dialogRuleAwaited !== typed.ruleText) {
+            this._dialogRuleAwaited = null;
+        }
+        if (typed.ruleText === null) {
+            this._showDialogRuleProblem(typed.problem, false);
+            return Promise.resolve();
+        }
+        const verdict = this._dialogRuleVerdict;
+        if (verdict !== null && verdict.ruleText === typed.ruleText) {
+            this._showDialogRuleProblem(verdict.problem, verdict.problem === '');
+            return Promise.resolve();
+        }
+        return this._askRuleProblem(typed.ruleText);
+    }
+
+    _askRuleProblem(ruleText) {
+        return this._requestRuleProblem(ruleText).then((problem) => {
+            this._receiveRuleProblem(ruleText, problem);
+        }).catch((error) => {
+            rethrowUnexpectedError(error);
+            return this._showRuleCheckFailure(error.message);
+        });
+    }
+
+    // The server's answer about a rule. It counts only for the condition as typed now, in a
+    // dialog still open: an answer for text typed over, or arriving after the dialog closed,
+    // changes nothing.
+    _receiveRuleProblem(ruleText, problem) {
+        if (typeof problem !== 'string') {
+            throw new Error('receiveRuleProblem requires the problem text');
+        }
+        const state = this._dialogState;
+        if (!state || state.mode !== 'incoming') {
+            return;
+        }
+        if (this._typedDialogRule().ruleText !== ruleText) {
+            return;
+        }
+        const verdict = { ruleText, problem };
+        if (!stateValuesEqual(this._dialogRuleVerdict, verdict)) this._dialogRuleVerdict = verdict;
+        this._showDialogRuleProblem(problem, problem === '');
+        if (problem === '' && this._dialogRuleAwaited === ruleText) {
+            this._closeDialog(ruleText);
+        }
+    }
+
+    // Add rule (or Enter) in the condition dialog: only a rule the server accepts leaves it.
+    _submitDialogRule() {
+        const typed = this._typedDialogRule();
+        if (typed.ruleText === null) {
+            this._showDialogRuleProblem(typed.problem, false);
+            return;
+        }
+        const verdict = this._dialogRuleVerdict;
+        if (verdict !== null && verdict.ruleText === typed.ruleText) {
+            if (verdict.problem === '') {
+                this._closeDialog(typed.ruleText);
+            }
+            return;
+        }
+        // Pressed before the answer for this text came: the answer saves it, or says why not.
+        if (this._dialogRuleAwaited !== typed.ruleText) this._dialogRuleAwaited = typed.ruleText;
+        // Failures are handled in the check's own chain.
+        void this._askRuleProblem(typed.ruleText);
     }
 
     _resetDialogSuggestionState() {
@@ -1542,6 +1757,10 @@ export class OntologyModal extends BaseModal {
         }
         this._clearDialogNavigation();
         this._updateDialogSuggestions();
+        if (state.mode === 'incoming') {
+            // Failures are handled in the check's own chain.
+            void this._checkDialogRule();
+        }
     }
 
     _handleDialogKeydown(event) {
@@ -1846,34 +2065,7 @@ export class OntologyModal extends BaseModal {
         }
 
         if (state.mode === 'incoming') {
-            if (trimmed === '') {
-                this._setDialogError('Enter at least one condition.');
-                return;
-            }
-            const parsed = parseIncomingAtoms(trimmed);
-            if (!parsed || typeof parsed !== 'object') {
-                throw new Error('parseIncomingAtoms returned invalid response');
-            }
-            if (typeof parsed.error === 'string' && parsed.error.trim() !== '') {
-                this._setDialogError(parsed.error);
-                return;
-            }
-            const atoms = parsed.atoms;
-            if (!Array.isArray(atoms) || atoms.length === 0) {
-                this._setDialogError('Enter at least one condition.');
-                return;
-            }
-            const rhsTag = state.focusTag;
-            if (typeof rhsTag !== 'string' || rhsTag.trim() === '') {
-                throw new Error('Dialog focusTag missing');
-            }
-            let ruleText = null;
-            if (atoms.length === 1) {
-                ruleText = `${atoms[0]} => ${rhsTag}`;
-            } else {
-                ruleText = `(${atoms.join(' ')}) => ${rhsTag}`;
-            }
-            this._closeDialog(ruleText);
+            this._submitDialogRule();
             return;
         }
 
@@ -2011,7 +2203,7 @@ export class OntologyModal extends BaseModal {
             const ruleId = rule.id;
             const kind = rule.kind;
             const display = rule.display;
-            const lhsAtoms = rule.lhsAtoms;
+            const groups = kind === 'or' ? rule.lhsGroups : [rule.lhsAtoms];
             const lhsTag = rule.lhsTag;
             if (!Number.isInteger(ruleId) || ruleId < 0) {
                 throw new Error('incoming rule id must be non-negative integer');
@@ -2022,14 +2214,16 @@ export class OntologyModal extends BaseModal {
             if (typeof display !== 'string' || display.trim() === '') {
                 throw new Error('incoming rule display must be non-empty string');
             }
-            if (!Array.isArray(lhsAtoms) || lhsAtoms.length === 0) {
-                throw new Error('incoming rule lhsAtoms must be non-empty array');
+            if (!Array.isArray(groups) || groups.length === 0 ||
+                groups.some(group => !Array.isArray(group) || group.length === 0)) {
+                throw new Error('incoming rule needs non-empty groups of atoms');
             }
             if (lhsTag !== null && typeof lhsTag !== 'string') {
                 throw new Error('incoming rule lhsTag must be string or null');
             }
 
-            const lhs = renderIncomingAtoms(lhsAtoms);
+            const lhs = groups.map(renderIncomingAtoms).join('<span class="ontology-atom">OR</span>');
+            const lhsAtoms = groups[0];
             const sortKey = (() => {
                 if (Array.isArray(lhsAtoms) && lhsAtoms.length > 0) {
                     const atom = lhsAtoms[0];
@@ -2045,6 +2239,9 @@ export class OntologyModal extends BaseModal {
                         }
                         if (atom.kind === 'value' && typeof atom.value === 'string') {
                             return atom.value;
+                        }
+                        if (atom.kind === 'date' && typeof atom.date === 'string') {
+                            return atom.date;
                         }
                     }
                 }
@@ -2391,7 +2588,7 @@ export class OntologyModal extends BaseModal {
             throw new Error('incoming rule editValue missing');
         }
 
-        if (!['tag', 'text', 'regex', 'value', 'and'].includes(kind)) {
+        if (!['tag', 'text', 'regex', 'value', 'date', 'and', 'or'].includes(kind)) {
             throw new Error(`Unknown incoming rule kind: ${kind}`);
         }
 

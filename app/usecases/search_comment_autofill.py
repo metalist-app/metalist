@@ -81,10 +81,11 @@ def _extract_positive_tag_terms(search_query: Optional[str]) -> tuple[str, ...]:
 
 
 def _extract_positive_property_conditions(search_query: Optional[str]) -> tuple[PropertyCondition, ...]:
-    """The first clause's property terms (jogging:miles=3); a stats term names no value."""
+    """The first clause's property terms (jogging:miles=3); a stats term names no value,
+    and a date term (@created>=2016) no tag."""
     if search_query is None or search_query.strip() == "":
         return ()
-    return parse_search_query(search_query).first_clause.without_stats_terms().required_properties
+    return parse_search_query(search_query).first_clause.without_stats_terms().without_date_terms().required_properties
 
 
 def compute_initial_tags_for_new_note(

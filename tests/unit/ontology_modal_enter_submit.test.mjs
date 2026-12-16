@@ -16,6 +16,43 @@ globalThis.sessionStorage = {
 
 const { OntologyModal } = await import('../../app/static/js/modules/modals/ontology-modal.js');
 
+// Enter in the condition dialog, the server accepting what it is asked about
+// (ontology_rule_check.test.mjs covers the check itself): the rule the dialog closes with, or
+// the problem it shows under the field.
+async function submitCondition(value) {
+    const modal = new OntologyModal();
+    modal._dialogState = { mode: 'incoming', focusTag: 'promise' };
+    modal._getDialogElements = () => ({ input: { value } });
+    const outcome = {};
+    modal._closeDialog = text => { outcome.text = text; };
+    modal._showDialogRuleProblem = (problem) => { if (problem !== '') outcome.error = problem; };
+    let asked = Promise.resolve();
+    modal._requestRuleProblem = () => {
+        asked = Promise.resolve('');
+        return asked;
+    };
+    modal._submitDialog();
+    // The answer is applied in the promise chain behind the request.
+    await asked.then(() => {});
+    return outcome;
+}
+
+test('incoming OR separates groups while quoted and lowercase OR remain atoms', async () => {
+    for (const condition of ['"I\'ll" OR "I owe"', '(work "I owe") OR /later/i', 'a b OR c d OR e']) {
+        assert.deepEqual(await submitCondition(condition), { text: `${condition} => promise` });
+    }
+    const terms = 'or "OR" /OR/ task:status="this OR that"';
+    assert.deepEqual(await submitCondition(terms), { text: `(${terms}) => promise` });
+});
+
+test('a misplaced OR leaves the condition open for correction', async () => {
+    for (const condition of ['OR work', 'work OR OR home']) {
+        assert.deepEqual(await submitCondition(condition), { error: 'OR needs a term before it' });
+    }
+    assert.deepEqual(await submitCondition('work OR'), { error: 'OR needs a term after it' });
+    assert.deepEqual(await submitCondition('work (home OR away)'), { error: 'Use OR between groups, outside parentheses.' });
+});
+
 for (const operation of ['refreshTagSearch', 'setFocusTag']) {
     test(`ontology ${operation} retries preserve the server error instead of throwing a redundant state error`, async (t) => {
         const originalDocument = globalThis.document;

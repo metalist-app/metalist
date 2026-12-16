@@ -73,6 +73,14 @@ STATS_TERM_TAGS = frozenset({"@sum", "@avg", "@min", "@max", "@count"})
 _STATS_TERM_START_RE = re.compile(r"^(?P<tag>@(?:sum|avg|min|max|count))(?=[:<>?])", re.IGNORECASE)
 _STATS_TERM_EXAMPLE = "{tag}:calories>2000"
 
+# The dates a note has, compared with a date in a search or a rule (note_date_terms.py):
+# the one written on it (`@datetime<2026-12-13`), when it was typed (`@created>=2016`) and
+# when it was last saved (`@updated<2026-01`). Not values: a note has them without a tag.
+DATETIME_TERM_TAG = "@datetime"
+CREATED_TERM_TAG = "@created"
+UPDATED_TERM_TAG = "@updated"
+NOTE_DATE_TERM_TAGS = frozenset({DATETIME_TERM_TAG, CREATED_TERM_TAG, UPDATED_TERM_TAG})
+
 VALUE_NUMBER = "number"
 VALUE_TEMPORAL = "temporal"
 VALUE_TIME = "time"
@@ -145,6 +153,9 @@ def _temporal_value(text: str) -> PropertyValue | None:
 
 
 def _valid_moment(year: int, month: int, day: int, *, hour: int, minute: int, second: int) -> datetime | None:
+    # The calendar starts at year 1: 0000-01-01 is no date (it raised ValueError, 2026-12-13).
+    if year < datetime.min.year:
+        return None
     if not 1 <= month <= len(calendar.month_abbr) - 1:
         return None
     if not 1 <= day <= calendar.monthrange(year, month)[1]:
@@ -279,13 +290,19 @@ class PropertyCondition:
     def reads_values(self) -> bool:
         """jogging:miles>2, jogging:miles, jogging:miles=MAX: about a value a note has,
         its own or inherited (docs/ui/search-semantics.md, Super Tag Searches); not a
-        missing one (jogging:miles?) or a stats figure, which stay the note's own."""
-        return self.operator != MISSING_OPERATOR and not self.is_stats
+        missing one (jogging:miles?), a stats figure or a date of the note, which stay the
+        note's own."""
+        return self.operator != MISSING_OPERATOR and not self.is_stats and not self.is_note_date
 
     @property
     def is_stats(self) -> bool:
         """@sum:calories>2000: about the figure a stats tag shows, not a value on a note."""
         return self.key[0] in STATS_TERM_TAGS
+
+    @property
+    def is_note_date(self) -> bool:
+        """@created>=2016, @datetime<2026-12-13: about a date the note has, not a value on a tag."""
+        return self.key[0] in NOTE_DATE_TERM_TAGS
 
     @property
     def is_text_match(self) -> bool:
@@ -299,6 +316,8 @@ class PropertyCondition:
         return unquote_value(self.value_text)
 
     def format(self) -> str:
+        if self.is_note_date:
+            return f"{self.tag}{self.operator}{self.value_text}"
         chain = "".join(f"{PROPERTY_SEPARATOR}{link.name}{link.operator}{link.value_text}" for link in self.chained)
         if self.tag != ANY_TAG and self.name == IMPLICIT_PROPERTY and _is_implicit_term(self.operator, self.value_text):
             return f"{self.tag}{self.operator}{self.value_text}{chain}"
@@ -489,6 +508,10 @@ def _split_property_term(token: str) -> Tuple[str, str, str, str]:
 def _condition_problem(tag: str, name: str, operator: str, value_text: str) -> str:
     if tag == RESERVED_OR:
         return "OR is reserved and cannot be used as a tag"
+    # `miles > 10` or `@created >= 2017`: the space ended the term, and the rest starts with
+    # the operator (the maintainer, 2026-12-13: "I'm guessing the spaces broke it").
+    if tag == "" and name == IMPLICIT_PROPERTY:
+        return "Write a comparison without spaces (for example jogging:miles>2)"
     if tag == "" or any(mark in tag for mark in (PROPERTY_ASSIGNMENT, PROPERTY_SEPARATOR)) or tag.startswith(META_TAG_PREFIX):
         return f"Name the tag before the property (for example jogging:miles>2), not {tag!r}"
     return _name_and_value_problem(name, operator, value_text)

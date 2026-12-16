@@ -271,6 +271,14 @@ Super tags carry values (`jogging:miles=3`, `drug:dosage=10mg`; see Super Tags i
 ### Stats Figures
 - `@sum:calories>2000` finds notes whose stats show a calorie total over 2000; also `@count:`, `@avg:`, `@min:`, `@max:`. Only notes showing that figure match (`@sum=calories`, or a plain `@sum` covering calories), never their parents; `@stats` is not searched. `@sum:calories` finds every such note; `=MAX`/`=MIN`, `-` and `OR` work as for super tags. The figure is the footer's, as shown; a dash never matches, 0 does (`@sum:calories=0`: days with nothing logged). A found note shows the notes under it. `@sum>2000` is refused: name a property. After `@sum:` the box suggests property names.
 
+### Date Terms
+- A search compares a note's dates with a date: `@created>=2016` (when the note was typed), `@updated<2026-01` (when it was last saved), `@datetime<2026-12-13` (the date written on it with `@datetime=…`). Every note has the first two with no tag; a note with no `@datetime` never matches an `@datetime` term.
+- Operators: `>`, `<`, `>=`, `<=`, and `=` for `@created` and `@updated`. `@datetime` alone and `@datetime=2026-10-24` stay a tag search.
+- The date: `2016`, `2016-01`, `2016-01-05` or `2016-01-05T10:30`. Without a time, a note counts by its day: `@created<=2026-12-13` keeps everything typed on the 13th. A month or a year alone is its first day (`@created>=2016` starts on 1 January 2016, `@created>2016` on 2 January). `=` takes one whole day: `@created=2026-12-13`.
+- Each note counts by its own dates, on the user's clock. `-` excludes, spaces combine, `OR` separates clauses: `apartment @created>=2016 @created<2026-12-13`.
+- Refused with how to write it: `@created` alone, a value that is no date ("Compare @created with a date (for example @created>=2026-01)"), `=` with a month or year ("After =, write one whole day").
+- A search with a date term takes no new note at its top. The same terms work on the left of a tag rule (Edit Tag Relationships): `apartment @created>=2016 @created<2026-12-13 => Ghallager`.
+
 ### UUID Terms
 - UUIDs in positive terms are treated as direct note targets (including when pasted as `[[UUID]]`).
 - This is additive with normal tag/text matching.

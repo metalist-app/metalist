@@ -295,6 +295,41 @@ Stats of a subtree); a search compares them in the super tag form, with a stats 
   (`@sum=calories`), then every property with numbers in the vault, most used first; after
   `=`, `MAX` and `MIN`. Tag suggestions read the rest of the clause without the stats terms.
 
+### Date Terms
+Built 2026-12-13 (the maintainer: "why can't @datetime be compared?", and "we need something
+for date time created and last updated"; `app/services/note_date_terms.py`). A note's dates
+compare with a date, in a search and on the left of a tag rule
+(`docs/design/ontology-rules-v1.md`, Date atom):
+
+- `@created>=2016`: when the note was typed. `@updated<2026-01`: when it was last saved.
+  `@datetime<2026-12-13`: the date written on it (`docs/ui/tag-bar.md`, Date meta tag). Every
+  note has the first two with no tag; a note with no `@datetime` never matches an
+  `@datetime` term (so `-@datetime<2030` keeps the notes with no written date).
+- Operators: `>`, `<`, `>=`, `<=`, and `=` for `@created` and `@updated`. `@datetime` alone and
+  `@datetime=2026-10-24` stay the tag search they have always been.
+- **The date compared with:** `2016`, `2016-01`, `2016-01-05` or `2016-01-05T10:30`. Without
+  a time, a note counts by its day: `@created<=2026-12-13` keeps everything typed on the
+  13th, `@created<2026-12-13` stops at the end of the 12th. A month or a year alone is its
+  first day, as a tag's date value is: `@created>2016` starts on 2 January 2016, and
+  `@created>=2016` on the 1st. With a time, the moment itself is compared. `=` takes one
+  whole day (`@created=2026-12-13`).
+- **Each note by its own dates.** A child typed in 2026 under a note typed in 2019 is not
+  found by `@created<2020`; it shows under its parent when the parent is found, as in any
+  search. Days are counted on the viewer's clock, as the Date range counts them
+  (`app/services/viewer_time.py`).
+- `-` excludes, spaces combine, `OR` separates clauses:
+  `apartment @created>=2016 @created<2026-12-13`.
+- Refused with how to write it: `@created` alone, `@created>soon`, `@created>2026-13`
+  ("Compare @created with a date (for example @created>=2026-01)"), and `=` with a month or
+  a year ("After =, write one whole day (for example @created=2026-12-13)"). The search box
+  says the same while typing (`search-syntax-service.js`).
+- A search with a date term takes no new note at its top, as any comparison (Creating Notes
+  From Search); a note added or pasted under one gets nothing from the date term. Tag
+  suggestions read the rest of the clause without it.
+- Read from the note tree, outside the search index's lock (`SearchIndex._tree_clause_note_ids`,
+  `NoteStore._read_note_dates`), as stats figures are. Tests: `tests/unit/test_note_date_terms.py`,
+  `tests/unit/search_date_terms.test.mjs`.
+
 ### UUID Terms
 - UUIDs in positive terms are treated as direct note targets (including when pasted as `[[UUID]]`).
 - This is additive with normal tag/text matching.

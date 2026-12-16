@@ -52,6 +52,7 @@ from app.services.tag_properties import (
     value_satisfies,
 )
 from app.services.link_titles import link_title_store
+from app.services.note_date_terms import NoteDates, is_note_date_term, note_date_meets
 from app.services.note_datetime import DATETIME_TAG, is_datetime_tag_term
 from app.services.ontology_rules_store import get_ontology_if_ready
 from app.services.tag_ontology import FOLDER_TAG_END, TagOntology
@@ -255,6 +256,9 @@ NOTHING_INHERITED = InheritedValues(from_ancestors={})
 # The values notes inherit, read from the note store's tree outside the index's lock, as
 # stats figures are: an InheritedValues for each note asked about.
 InheritedValuesReader = Callable[[FrozenSet[str]], Mapping[str, InheritedValues]]
+# The dates of the notes asked about, on the viewer's clock (note_date_terms.py); a note
+# deleted since the index found it is left out.
+NoteDatesReader = Callable[[FrozenSet[str]], Mapping[str, NoteDates]]
 
 
 def _note_noun(count: int) -> str:
@@ -286,6 +290,8 @@ class _NoteValues:
     (from the note tree; empty when the clause reads no values)."""
     own_values: Mapping[str, Mapping[Tuple[str, str], PropertyValue]]
     inherited: Mapping[str, InheritedValues]
+    # Their dates, for a clause with a date term (@created>=2016); empty otherwise.
+    dates: Mapping[str, NoteDates]
 
     def maps(self, note_id: str) -> Tuple[Mapping[Tuple[str, str], PropertyValue], ...]:
         """The note's values, a term holding when one map meets it: its own over its
@@ -387,16 +393,16 @@ def _parse_search_suggestion_context(raw_input: str) -> _SearchSuggestionContext
 
         is_partial = index >= length and not raw_input[-1].isspace()
         if is_partial:
-            # Typing a property term (jogging:mi, date>2, @sum:ca, :ver) suggests no tags.
-            if is_property_term(token) or is_stats_term(token) or is_tagless_property_term(token):
+            # Typing a property term (jogging:mi, date>2, @sum:ca, :ver, @created>20) suggests no tags.
+            if is_note_date_term(token) or is_property_term(token) or is_stats_term(token) or is_tagless_property_term(token):
                 return _SearchSuggestionContext(tuple(anchors), None, '', False)
             return _SearchSuggestionContext(
                 tuple(anchors), token, raw_input[clause_start:term_start], prefix == '-',
             )
 
-        if prefix == "-" or is_stats_term(token) or is_tagless_property_term(token):
+        if prefix == "-" or is_note_date_term(token) or is_stats_term(token) or is_tagless_property_term(token):
             # A stats term (@sum:calories>2000) anchors nothing: its tag is a meta tag; nor
-            # does a property on any tag (:version), which has none.
+            # does a date term (@created>=2016), or a property on any tag (:version), which has none.
             clause_term_count += 1
             continue
         # A property term anchors suggestions by its tag: jogging:miles>2 is jogging.
@@ -560,6 +566,8 @@ class SearchIndex:
         self._stats_reader: StatsFigureReader | None = None
         # And the values notes inherit (attach_inherited_values_reader).
         self._inherited_values_reader: InheritedValuesReader | None = None
+        # And the notes' dates (attach_note_dates_reader).
+        self._note_dates_reader: NoteDatesReader | None = None
 
         self._uuid_to_id: Dict[str, int] = {}
         self._id_to_uuid: List[str] = []
@@ -1007,7 +1015,8 @@ class SearchIndex:
     @staticmethod
     def _suggestion_clause(completed_clause: str, *, without_folders: bool) -> SearchClause:
         assert completed_clause.strip() != "", "a completed clause"
-        clause = parse_search_query(completed_clause).first_clause.without_stats_terms()
+        # A stats term or a date term (@created>=2016) narrows no suggestion.
+        clause = parse_search_query(completed_clause).first_clause.without_stats_terms().without_date_terms()
         if not without_folders:
             return clause
         return dataclasses.replace(
@@ -1404,9 +1413,9 @@ class SearchIndex:
         required_text_count = sum(len(clause.required_text) for clause in parsed.clauses)
         forbidden_text_count = sum(len(clause.forbidden_text) for clause in parsed.clauses)
 
-        if any(clause.has_stats_terms or clause.has_value_terms for clause in parsed.clauses):
-            # Stats figures and inherited values are read from the note tree, outside the
-            # lock; MAX and MIN are decided per clause, across the notes it finds.
+        if any(clause.reads_note_tree for clause in parsed.clauses):
+            # Stats figures, inherited values and notes' dates are read from the note tree,
+            # outside the lock; MAX and MIN are decided per clause, across the notes it finds.
             return {note_id for clause in parsed.clauses for note_id in self.query_clause_note_ids(clause)}
 
         t1 = time.perf_counter()
@@ -1472,10 +1481,18 @@ class SearchIndex:
         with self._lock:
             self._inherited_values_reader = reader
 
+    def attach_note_dates_reader(self, reader: NoteDatesReader) -> None:
+        """What answers date terms (@created>=2016): the note store, which holds when each
+        note was typed and saved."""
+        if not callable(reader):
+            raise TypeError("the note dates reader must be callable")
+        with self._lock:
+            self._note_dates_reader = reader
+
     def query_clause_note_ids(self, clause: SearchClause) -> Set[str]:
         if not isinstance(clause, SearchClause):
             raise TypeError(f"clause must be SearchClause, got {type(clause)}")
-        if clause.has_stats_terms or clause.has_value_terms:
+        if clause.reads_note_tree:
             return self._tree_clause_note_ids(clause)
         with self._lock:
             return {
@@ -1956,8 +1973,15 @@ class SearchIndex:
 
     def note_ids_for_property_term(self, condition: PropertyCondition) -> Set[str]:
         """The notes a super tag term can hold for: those with a value of its property on its
-        tag or a tag implying it, or, for a missing one (task:due?), those carrying such a tag."""
+        tag or a tag implying it, or, for a missing one (task:due?), those carrying such a tag.
+        A date term can hold for every note (each was typed and saved), or, about the
+        written date, for those carrying @datetime."""
         with self._lock:
+            if condition.is_note_date:
+                dated: Set[int] = self._alive
+                if condition.key[0] == DATETIME_TAG:
+                    dated = self._tag_family_posting_locked(DATETIME_TAG)
+                return {self._id_to_uuid[note_int_id] for note_int_id in dated if note_int_id in self._alive}
             notes: Set[int] = set()
             for tag_name in self._property_tags_locked(*condition.key):
                 if condition.operator == MISSING_OPERATOR:
@@ -2005,6 +2029,7 @@ class SearchIndex:
     def _note_satisfies_property_locked(self, note_int_id: int, condition: PropertyCondition) -> bool:
         """Whether a note's own values meet a property term (tag_properties.condition_holds);
         values on a tag implying the term's tag count (jogging for exercise)."""
+        assert not condition.is_note_date, "a note's dates are read from the note tree (_tree_clause_note_ids)"
         values: Dict[Tuple[str, str], PropertyValue] = {}
         if note_int_id in self._note_properties:
             values = self._note_properties[note_int_id]
@@ -2018,17 +2043,19 @@ class SearchIndex:
 
     def _tree_clause_note_ids(self, clause: SearchClause) -> Set[str]:
         """A clause with terms read from the note tree, outside the lock: values, which notes
-        inherit (jogging:miles>2, docs/ui/search-semantics.md), and stats figures
-        (@sum:calories>2000). The index finds the notes the rest of the clause holds for,
-        among those carrying each required term's tag (themselves or by inheritance); each
-        term then reads the note's values or figure. MAX and MIN come last, in the order
-        written, among the notes everything else finds."""
-        rest = clause.without_stats_terms().without_value_terms()
+        inherit (jogging:miles>2, docs/ui/search-semantics.md), stats figures
+        (@sum:calories>2000) and notes' dates (@created>=2016). The index finds the notes the
+        rest of the clause holds for, among those carrying each required term's tag
+        (themselves or by inheritance); each term then reads the note's values, figure or
+        date. MAX and MIN come last, in the order written, among the notes everything else
+        finds."""
+        rest = clause.without_stats_terms().without_value_terms().without_date_terms()
         conditions = clause.required_properties + clause.forbidden_properties
         with self._lock:
             candidates = self._candidate_note_ids_locked(rest)
             for condition in clause.required_properties:
-                if condition.is_stats:
+                # A stats figure needs its tag on the note, and a written date its @datetime.
+                if condition.is_stats or condition.key[0] == DATETIME_TAG:
                     candidates &= self._tag_family_posting_locked(condition.key[0])
                 elif condition.reads_values:
                     candidates &= self._carrying_property_tags_locked(condition)
@@ -2041,11 +2068,16 @@ class SearchIndex:
             }
             tag_names = {condition: self._property_tags_locked(*condition.key)
                          for condition in conditions if condition.reads_values}
-        values = _NoteValues(own_values=own_values, inherited=self._read_inherited_values(clause, frozenset(own_values)))
+        values = _NoteValues(
+            own_values=own_values, inherited=self._read_inherited_values(clause, frozenset(own_values)),
+            dates=self._read_note_dates(clause, frozenset(own_values)),
+        )
         matched = set(own_values)
         if clause.has_value_terms:
             # A note the tree no longer has (deleted since the index found it) is not found.
             matched &= set(values.inherited)
+        if clause.has_date_terms:
+            matched &= set(values.dates)
         for condition in clause.required_properties:
             if not condition.is_extreme:
                 matched = {note_id for note_id in matched if self._meets(note_id, condition, values, tag_names)}
@@ -2084,14 +2116,28 @@ class SearchIndex:
         assert inherited.keys() <= note_ids, "the reader answers only about the notes asked about"
         return inherited
 
+    def _read_note_dates(self, clause: SearchClause, note_ids: FrozenSet[str]) -> Mapping[str, NoteDates]:
+        """These notes' dates, when the clause has a date term (outside the lock)."""
+        if not clause.has_date_terms:
+            return {}
+        with self._lock:
+            reader = self._note_dates_reader
+        if reader is None:
+            raise RuntimeError("Date terms need the note store's reader (attach_note_dates_reader)")
+        dates = reader(note_ids)
+        assert dates.keys() <= note_ids, "the reader answers only about the notes asked about"
+        return dates
+
     def _meets(
         self, note_id: str, condition: PropertyCondition, values: _NoteValues,
         tag_names: Mapping[PropertyCondition, FrozenSet[str]],
     ) -> bool:
         """Whether a found note meets a term read from the tree: its values (own or
-        inherited, any one map of them) or its stats figure."""
+        inherited, any one map of them), its stats figure or one of its dates."""
         if condition.is_stats:
             return _figure_meets(self._require_stats_reader()(note_id, condition), condition)
+        if condition.is_note_date:
+            return note_date_meets(condition, values.dates[note_id])
         # A value term never asks for a missing value, the only kind reading own_tag_names.
         return any(
             condition_holds(condition, values=value_map, own_tag_names=frozenset(), tag_names=tag_names[condition])
@@ -2169,6 +2215,8 @@ class SearchIndex:
         meet the property term."""
         if not isinstance(condition, PropertyCondition) or not isinstance(tags, str):
             raise TypeError("draft_meets_property requires a PropertyCondition and a tag string")
+        if condition.is_note_date:
+            raise ValueError(f"{condition.format()} is about a note's dates, which a note not yet written has none of")
         values: Dict[Tuple[str, str], PropertyValue] = {}
         if PROPERTY_ASSIGNMENT in tags:
             _own_tag_names, values = tag_bar_values(tags)
@@ -2365,7 +2413,7 @@ class SearchIndex:
 
     def _matching_note_int_ids_for_clause_locked(self, clause: SearchClause) -> Set[int]:
         # Values and stats figures are read from the note tree (_tree_clause_note_ids).
-        assert not clause.has_value_terms and not clause.has_stats_terms, "the index alone answers this clause"
+        assert not clause.reads_note_tree, "the index alone answers this clause"
         candidate_ids = self._candidate_note_ids_locked(clause)
         if not clause.required_text and not clause.forbidden_text and not clause.has_property_terms:
             # Tags alone: the postings answer exactly. They hold only live notes (removing

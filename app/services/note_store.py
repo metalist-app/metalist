@@ -32,6 +32,7 @@ from app.services.hydration_state import hydration_state
 from app.services.hierarchy import hierarchy_depths
 from app.services.note_ordering import NoteOrdering
 from app.services.tag_ontology import TagOntology
+from app.services.note_date_terms import NO_NOTE_DATES, NoteDates, note_dates
 from app.services.note_image_tags import infer_image_tag_terms
 from app.services.ontology_rules_store import get_ontology, get_ontology_if_ready
 from app.services.search_index import (
@@ -40,6 +41,7 @@ from app.services.search_index import (
 from app.services.tag_ontology import rule_text_conditions
 from app.services.subtree_stats import stats_figure_values
 from app.services.tag_properties import PROPERTY_ASSIGNMENT, PropertyCondition, PropertyValue
+from app.services.viewer_time import in_server_zone, in_viewer_zone
 from app.utils.text_utils import strip_html, strip_sanitized_html_keeping_link_urls
 
 # Hydration reports its progress after every this many notes.
@@ -253,13 +255,16 @@ class NoteStore:
 
     @staticmethod
     def _value_inferred_terms_locked(record: NoteRecord, *, base_terms: FrozenSet[str]) -> FrozenSet[str]:
-        """The non-meta tags a note's own super tag values infer (TagOntology.value_rules),
-        its tags read as base_terms; none while the rules cannot be read."""
+        """The non-meta tags a note's own super tag values and dates infer
+        (TagOntology.value_rules), its tags read as base_terms; none while the rules cannot
+        be read."""
         ontology = get_ontology_if_ready()
         if ontology is None or not ontology.value_rules:
             return frozenset()
-        # Most notes have no value and no tag a value rule tests: nothing to read.
-        if PROPERTY_ASSIGNMENT not in record.tags and not ontology.missing_rule_tags_casefold.intersection(
+        reads_dates = ontology.value_rules_read_dates
+        # Most notes have no value and no tag a value rule tests: nothing to read, unless a
+        # rule tests a date (@created>=2016), which every note has.
+        if not reads_dates and PROPERTY_ASSIGNMENT not in record.tags and not ontology.missing_rule_tags_casefold.intersection(
             term.casefold() for term in record.non_meta_tag_terms
         ):
             return frozenset()
@@ -267,8 +272,15 @@ class NoteStore:
         plaintext = ""
         if ontology.value_rules_read_text:
             plaintext = strip_html(record.content)
+        dates = NO_NOTE_DATES
+        if reads_dates:
+            # On the server's clock: a note's tags never depend on who is looking.
+            dates = note_dates(
+                tags=record.tags, created_at=record.created_at, updated_at=record.updated_at, on_clock=in_server_zone,
+            )
         inferred = ontology.infer_value_tags(
             values=values, own_tag_names=own_tag_names, base_tags=base_terms | record.tag_terms, plaintext=plaintext,
+            dates=dates,
         )
         # Meta tags are never inherited, so a rule giving one adds nothing here.
         return frozenset(term for term in inferred if not term.startswith("@"))
@@ -473,6 +485,7 @@ class NoteStore:
         # terms about values (jogging:miles>2) the values each note inherits.
         search_index.attach_stats_reader(self._read_stats_figure)
         search_index.attach_inherited_values_reader(self._read_inherited_values)
+        search_index.attach_note_dates_reader(self._read_note_dates)
 
     def _read_stats_figure(self, note_id: str, condition: PropertyCondition) -> Optional[Tuple[PropertyValue, ...]]:
         """The note's stats figure for a search, read in one turn of the store; None (no figure,
@@ -497,6 +510,19 @@ class NoteStore:
                 if values is not None:
                     inherited[note_id] = values
         return inherited
+
+    def _read_note_dates(self, note_ids: FrozenSet[str]) -> Dict[str, NoteDates]:
+        """Each note's dates for a search's date terms (@created>=2016), on the viewer's
+        clock, as the Date range counts days (root_date_filter.py). A note deleted since the
+        search index found it is left out."""
+        with self._lock:
+            records = [self._note_map[note_id] for note_id in note_ids if note_id in self._note_map]
+        return {
+            record.id: note_dates(
+                tags=record.tags, created_at=record.created_at, updated_at=record.updated_at, on_clock=in_viewer_zone,
+            )
+            for record in records
+        }
 
     def _inherited_values_locked(self, note_id: str) -> Optional[InheritedValues]:
         """None when the note, or a note above it, is gone."""
@@ -929,6 +955,10 @@ class NoteStore:
             tag_sources_changed = current.tags != tags
             if current.proposed_tags != proposed_tags:
                 tag_sources_changed = True
+            # A rule on when a note was last saved (@updated>=2026-12 => fresh) can give or
+            # take a tag at any save.
+            if current.updated_at != updated_at and self._rules_read_updated():
+                tag_sources_changed = True
             tag_terms, non_meta_tag_terms = _derive_own_tag_terms(
                 tags=tags,
                 content_html=plaintext,
@@ -1037,13 +1067,23 @@ class NoteStore:
         self._publish_tag_updates(tag_updates)
 
     def set_updated_ats(self, updated_ats: Mapping[str, Optional[datetime]]) -> None:
-        """Notes' updated times (Reset Updated to Created), and nothing else."""
+        """Notes' updated times (Reset Updated to Created), and the tags a rule on them
+        gives (@updated>=2026-12 => fresh)."""
         if not self._loaded:
             return
+        tag_updates: Dict[str, FrozenSet[str]] = {}
         with self._lock:
             self._revision += 1
             for note_id, updated_at in updated_ats.items():
                 self._note_map[note_id] = replace(self._note_map[note_id], updated_at=updated_at)
+            if updated_ats and self._rules_read_updated():
+                tag_updates = self._recompute_effective_tag_terms_locked(updated_ats.keys())
+        self._publish_tag_updates(tag_updates)
+
+    @staticmethod
+    def _rules_read_updated() -> bool:
+        ontology = get_ontology_if_ready()
+        return ontology is not None and ontology.value_rules_read_updated
 
     def remove_note(self, note_id: str) -> None:
         if not self._loaded:

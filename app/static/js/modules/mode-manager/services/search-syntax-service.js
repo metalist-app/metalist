@@ -134,6 +134,16 @@ const PROPERTY_TERM_EXAMPLE = 'jogging:miles>2';
 const STATS_TERM_START_RE = /^(@(?:sum|avg|min|max|count))[:<>?]/i;
 const STATS_TERM_RE = /^@(?:sum|avg|min|max|count):\p{L}[^:=<>?]*(?:(?:>=|<=|>|<|=)[^<>?=]+)?$/iu;
 const STATS_TERM_EXAMPLE_PROPERTY = 'calories>2000';
+// A note's dates compared with a date (app/services/note_date_terms.py): @created>=2016,
+// @updated<2026-01, @datetime<2026-12-13. @datetime alone and @datetime=2026-10-24 stay
+// the tag; a longer word (@created-by) is another tag.
+const NOTE_DATE_TERM_START_RE = /^(@(?:created|updated)(?=[<>=:?]|$)|@datetime(?=[<>]))/i;
+// 2016, 2016-01, 2016-01-05 or 2016-01-05T10:30 after a comparison; one whole day after =.
+const NOTE_DATE_PATTERN = '\\d{4}(?:-\\d{2}(?:-\\d{2}(?:T\\d{2}:\\d{2}(?::\\d{2})?)?)?)?';
+const NOTE_DATE_TERM_RE = new RegExp(
+    `^@(?:created|updated|datetime)(?:(?:>=|<=|>|<)${NOTE_DATE_PATTERN}|=\\d{4}-\\d{2}-\\d{2})$`, 'i',
+);
+const NOTE_DATE_EQUALS_A_DATE_RE = new RegExp(`^@(?:created|updated)=${NOTE_DATE_PATTERN}$`, 'i');
 
 // Quoted values (docs/design/tag-properties.md, Quoted values): a quote straight after
 // = < > opens a value, author="Ursula Le Guin" (quoted-values.js). Checked with each
@@ -163,7 +173,7 @@ function maskQuotedValues(term) {
 }
 
 function isPropertyTerm(token) {
-    if (STATS_TERM_START_RE.test(token) || token.startsWith(PROPERTY_SEPARATOR)) {
+    if (STATS_TERM_START_RE.test(token) || NOTE_DATE_TERM_START_RE.test(token) || token.startsWith(PROPERTY_SEPARATOR)) {
         return true;
     }
     if (token.startsWith('@')) {
@@ -209,6 +219,10 @@ function describePropertyTermProblem(typedTerm) {
     if (typedTerm.split(/[:<>=]/)[0] === OR_OPERATOR) {
         return 'OR is reserved and cannot be used as a tag';
     }
+    const dateStart = NOTE_DATE_TERM_START_RE.exec(typedTerm);
+    if (dateStart) {
+        return describeNoteDateTermProblem(typedTerm, dateStart[1].toLowerCase());
+    }
     const term = maskQuotedValues(typedTerm);
     const emptyValue = EMPTY_QUOTED_VALUE_RE.exec(term);
     if (emptyValue) {
@@ -251,6 +265,18 @@ function describePropertyTermProblem(typedTerm) {
         return `Write a value after ${trailingOperator[1]}`;
     }
     return UNQUOTED_OPERATOR_PROBLEM;
+}
+
+// Same wording as the server (app/services/note_date_terms.py note_date_term_problem). The
+// server also refuses a date that is no real day (2026-13), with the same words.
+function describeNoteDateTermProblem(term, tag) {
+    if (NOTE_DATE_TERM_RE.test(term)) {
+        return '';
+    }
+    if (NOTE_DATE_EQUALS_A_DATE_RE.test(term)) {
+        return `After =, write one whole day (for example ${tag}=2026-12-13)`;
+    }
+    return `Compare ${tag} with a date (for example ${tag}>=2026-01)`;
 }
 
 // Same wording as the server (app/services/tag_properties.py _chain_problem): ?, MAX and

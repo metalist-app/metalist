@@ -1906,6 +1906,12 @@ body.ontology-modal-open #ontology-modal {
     background: rgba(var(--modal-ink-rgb), 0.14);
 }
 
+/* Add rule while the condition can't be saved (ontology-modal.js _showDialogRuleProblem). */
+#ontology-modal .ontology-dialog-footer button:disabled {
+    opacity: 0.4;
+    cursor: var(--skin-cursor-default, default);
+}
+
 #ontology-modal .ontology-dialog-secondary {
     background: rgba(var(--modal-ink-rgb), 0.04);
     color: rgba(var(--modal-ink-rgb), 0.7);

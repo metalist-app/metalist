@@ -9,6 +9,7 @@ from datetime import date
 import pytest
 
 from app.services.dictation_cleanup import clean_dictated_paste
+from app.services.note_date_terms import NO_NOTE_DATES
 from app.services.note_datetime import note_date_of_tags
 from app.services.ontology_rules_store import _replace_tag_tokens_in_line
 from app.services.quoted_values import (
@@ -128,7 +129,7 @@ def test_a_rule_reads_a_quoted_value() -> None:
     ontology = compile_rules(rules=[rule], filename="test")
     own_tags, values = tag_bar_values(NOTES["le-guin"])
     assert ontology.infer_value_tags(values=values, own_tag_names=own_tags, base_tags=frozenset({"book"}),
-                                     plaintext="") == {"earthsea"}
+                                     plaintext="", dates=NO_NOTE_DATES) == {"earthsea"}
     with pytest.raises(OntologyParseError, match="Close the quoted value"):
         parse_rules_text(text='book:title="Wizard of => earthsea\n', filename="test")
 
