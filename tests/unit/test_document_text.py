@@ -86,7 +86,9 @@ def test_an_rtf_keeps_its_paragraphs_bold_and_italics_and_drops_its_tables_of_fo
     ("empty.docx", _docx("").replace(b"word/document.xml", b"word/other.xml!!")),
     ("doctype.docx", b""),
     ("broken.rtf", b"plain text, no rtf"),
-])
+# Named: a case is otherwise called by its bytes too, and a document zipped now holds the
+# time, so two processes collecting a moment apart disagreed on the tests' names (pytest-xdist).
+], ids=["broken.docx", "empty.docx", "doctype.docx", "broken.rtf"])
 def test_a_document_that_cant_be_read_says_so(name: str, content: bytes) -> None:
     if name == "doctype.docx":
         out = BytesIO()

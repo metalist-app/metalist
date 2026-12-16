@@ -24,7 +24,7 @@ def test_publisher_and_local_release_driver_require_the_same_main_matrix() -> No
 
 def test_main_gate_requires_every_platform_job_and_skipped_publish() -> None:
     expected = gate.expected_main_jobs()
-    assert len(expected) == 30
+    assert len(expected) == 19
     gate.validate_main_jobs([
         {"name": name, "conclusion": conclusion}
         for name, conclusion in expected.items()
@@ -66,7 +66,7 @@ def test_main_gate_requires_exact_commit_identity() -> None:
     )["run_attempt"] == 2
 
 
-NEVER_STARTED = {"name": "Python (macos-latest, 3.11)", "conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": []}
+NEVER_STARTED = {"name": "macOS Python, package and update", "conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": []}
 RAN_AND_FAILED = {"name": "Browser smoke (Linux Chrome and Firefox)", "conclusion": "failure", "runner_id": 7,
                   "runner_name": "GitHub Actions 7", "steps": [{"name": "Run"}]}
 PASSED = {"name": "build", "conclusion": "success", "runner_id": 7, "runner_name": "GitHub Actions 7", "steps": [{"name": "Run"}]}

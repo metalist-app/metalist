@@ -7,7 +7,7 @@ name = "metalist"
 dynamic = ["version"]
 description = "A minimalist single-user note-taking app with SSR, fast in-memory tree operations, and efficient sync."
 readme = "README.md"
-requires-python = ">=3.11,<3.15"
+requires-python = ">=3.14,<3.15"
 dependencies = [
     "anthropic==1.12.1",
     "argon2-cffi==25.1.0",
@@ -56,6 +56,9 @@ dev = [
     "hypothesis==6.164.0",
     "pytest==9.1.1",
     "pytest-cov==7.1.0",
+    # Runs the Python suite on every core (docs/testing/harness.md). 3.8.0, not the 3.9.0 of
+    # 2026-12-11: a new dependency waits two weeks (docs/security/supply-chain.md).
+    "pytest-xdist==3.8.0",
     # Static-analysis report at development startup (docs/testing/harness.md).
     "shockharness==0.26.0",
     # Type checking against a baseline of known errors (scripts/check_types.py).
@@ -68,9 +71,9 @@ metalist-audit-encryption = "app.encryption_audit:cli"
 metalist-pack-snapshot = "app.services.snapshot_archive:cli"
 
 [tool.mypy]
-# The oldest supported Python, and one platform for every OS, so Windows, macOS and
+# The application runtime, and one platform for every OS, so Windows, macOS and
 # Linux report the same errors against the one baseline (scripts/check_types.py).
-python_version = "3.11"
+python_version = "3.14"
 platform = "linux"
 plugins = ["pydantic.mypy"]
 show_error_codes = true

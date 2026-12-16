@@ -202,7 +202,7 @@ def test_the_startup_line_says_why_and_how_to_fix_it() -> None:
     line = status_module.shared_vault_warning("OpenSSL 3.0.13 30 Jan 2024")
     assert "not protected against a future quantum computer" in line
     assert "OpenSSL 3.0.13 30 Jan 2024" in line and "OpenSSL 3.5 or later" in line
-    assert line.endswith("install MetaList again with: uv tool install --managed-python metalist")
+    assert line.endswith("install MetaList again with: uv tool install --managed-python --python 3.14 --force metalist")
 
 
 @pytest.mark.parametrize(("host", "profile", "can", "says"), [
@@ -252,5 +252,5 @@ def test_version_info_shows_the_two_rows_only_to_someone_signed_in_on_a_server(
     assert answered == {
         "openssl_version": ssl.OPENSSL_VERSION,
         "uses_post_quantum": status_module.key_exchange_status().uses_post_quantum,
-        "fix_command": "uv tool install --managed-python metalist",
+        "fix_command": "uv tool install --managed-python --python 3.14 --force metalist",
     }

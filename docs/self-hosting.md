@@ -11,7 +11,7 @@ This page is a map, not a tutorial.
 - A server you keep updated, and a domain pointing at it.
 - A reverse proxy that ends TLS, such as Caddy or nginx.
 - MetaList installed as on your own computer:
-  `uv tool install --managed-python metalist`. This gives it a Python 3.11 or later of uv's own,
+  `uv tool install --managed-python --python 3.14 metalist`. This gives it a Python 3.14 of uv's own,
   with a current OpenSSL.
 - **Post-quantum key exchange is decided by your proxy,** since the proxy ends every connection
   from a browser. MetaList can't see that handshake, so it can't warn you about it. The proxy needs

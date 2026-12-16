@@ -19,7 +19,7 @@ def real_powershell(monkeypatch):
     if not executables:
         if "GITHUB_ACTIONS" in os.environ and os.environ["GITHUB_ACTIONS"] == "true":
             pytest.fail("Release CI requires PowerShell for process-cleanup regressions")
-        pytest.skip("PowerShell runtime is not installed")
+        pytest.skip("Requires PowerShell")
     executable = executables[0]
     monkeypatch.setattr(windows_process_control, "_resolve_powershell_path", lambda: executable)
     if sys.platform != "win32":

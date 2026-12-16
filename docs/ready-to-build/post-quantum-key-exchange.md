@@ -1,5 +1,7 @@
 # Post-quantum key exchange: connections that a recording can't open later (decided)
 
+**2026-12-15 update.** MetaList now requires Python 3.14. New installations use `uv tool install --managed-python --python 3.14 metalist`. Stop an older installation and reinstall with `uv tool install --managed-python --python 3.14 --force metalist`. The measurements and commands below describe the original December 2 investigation.
+
 **Status:** Decided by the maintainer 2026-12-02. Filed and measured the same day (§2, §6). **Nothing in MetaList needed changing for the key exchange itself** (§2). **Built 2026-12-03:** the warning (§3: the startup line, Version Info's two rows, AI Agent Settings' line, each saying how to fix it) and the install docs (§4: `README.md` gives `uv tool install --managed-python metalist`; the self-hosting page's outline says what a proxy needs). **The self-hosting page is written (2026-12-05):** `docs/self-hosting.md` says what the proxy needs, without claiming anything. Not done: the hosted service's own verification (§0). Until then, still no "post-quantum" claim anywhere (§0).
 
 ---

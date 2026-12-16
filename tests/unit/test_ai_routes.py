@@ -242,7 +242,7 @@ def test_openai_credential_routes_use_authenticated_session(
     )
 
     # Every answer also says whether what is sent uses post-quantum key exchange on this install.
-    sends = {"uses_post_quantum": key_exchange_status().uses_post_quantum, "fix_command": "uv tool install --managed-python metalist"}
+    sends = {"uses_post_quantum": key_exchange_status().uses_post_quantum, "fix_command": "uv tool install --managed-python --python 3.14 --force metalist"}
     assert status.model_dump() == {"configured": False, "persistent": False, **sends}
     assert saved.model_dump() == {"configured": True, "persistent": False, **sends}
     assert cleared.model_dump() == {"configured": False, "persistent": False, **sends}

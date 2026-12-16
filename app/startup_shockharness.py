@@ -1,6 +1,6 @@
 """ShockHarness at development startup: a report, never a gate (docs/testing/harness.md).
 
-ShockHarness (the dev extra in pyproject.toml; it runs on Python 3.11+) is a
+ShockHarness (the dev extra in pyproject.toml; run here on Python 3.14) is a
 strict static-analysis policy for Python and JavaScript: exception
 transparency, no implicit defaults, no magic numbers, plus advisory
 complexity. MetaList's own startup sanity gates stay as they are. This step
@@ -23,8 +23,8 @@ from pathlib import Path
 from app.services.exception_capture import CapturedExceptionContext
 
 
-SHOCKHARNESS_REQUIREMENT = "shockharness==0.17.0"
-SHOCKHARNESS_INSTALL_HINT = f'.venv/bin/pip install "{SHOCKHARNESS_REQUIREMENT}" (needs Python 3.11+)'
+SHOCKHARNESS_REQUIREMENT = "shockharness==0.26.0"
+SHOCKHARNESS_INSTALL_HINT = f'.venv/bin/pip install "{SHOCKHARNESS_REQUIREMENT}" (Python 3.14)'
 SHOCKHARNESS_REPORT_RELATIVE_PATH = Path("logs") / "shockharness" / "latest.json"
 # The overview names the rules and files with the most findings, this many of each.
 _TOP_RULES = 8

@@ -18,17 +18,16 @@ import urllib.request
 
 WORKFLOW = "publish-pypi.yml"
 WORKFLOW_NAME = "Publish to PyPI"
-SYSTEMS = ("ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest")
-PYTHONS = ("3.11", "3.14")
+SEPARATE_JOB_SYSTEMS = ("ubuntu-latest", "ubuntu-24.04-arm", "windows-latest")
+PYTHONS = ("3.14",)
 BROWSER_LABELS = (
     "Linux Chrome and Firefox",
-    "macOS Chrome and Firefox",
     "Windows Chrome and Firefox",
     "Windows Edge HTTPS",
 )
-# Counted by hand as a cross-check of expected_main_jobs(): build and publish; per system a
-# JavaScript job plus a Python and a package job per Python; per browser label a smoke and a soak.
-EXPECTED_MAIN_JOB_COUNT = 30
+# Build and skipped publish, nine Linux/Windows platform jobs, six browser jobs
+# and two combined macOS jobs. Keep this independent of the computed job list.
+EXPECTED_MAIN_JOB_COUNT = 19
 GITHUB_API_TIMEOUT_SECONDS = 30
 
 
@@ -49,11 +48,13 @@ BROWSER_SUITES = Workflow(file="browser-suites.yml", name="Browser suites")
 
 def expected_main_jobs() -> dict[str, str]:
     jobs = {"build": "success", "publish": "skipped"}
-    for system in SYSTEMS:
+    for system in SEPARATE_JOB_SYSTEMS:
         jobs[f"JavaScript and sanity ({system})"] = "success"
         for python_version in PYTHONS:
             jobs[f"Python ({system}, {python_version})"] = "success"
             jobs[f"Package and update ({system}, {python_version})"] = "success"
+    jobs["macOS Python, package and update"] = "success"
+    jobs["macOS JavaScript, sanity, browser smoke and soak"] = "success"
     for label in BROWSER_LABELS:
         jobs[f"Browser smoke ({label})"] = "success"
         jobs[f"Browser soak ({label})"] = "success"

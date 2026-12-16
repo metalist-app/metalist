@@ -103,7 +103,7 @@ The inventory covers shipped top-level bundles. It is not a separately resolved 
 
 `requirements/runtime.txt` and `requirements/ci.txt` are deterministic, hash-bearing exports of `uv.lock`. The CI file includes the `dev` extra and `release` dependency group. Build/test tools are pinned in `pyproject.toml`; runtime dependency versions were retained. CI installs with pip's `--require-hashes`, checks both exports against the lock, validates vendor inventory/checksums/licenses and full Action commit pins, then audits every locked version and vendor version. Network/audit errors fail the build; reports are retained for diagnosis. No advisory ignore list or `continue-on-error` bypass is added.
 
-The build uses `python -m build --no-isolation`, so the pinned setuptools/wheel/build tools are actually used. Distribution verification checks runtime resources and rejects obsolete vendor JavaScript as well as missing/stale files. One verified wheel/source-distribution pair is reused by every downstream job. Each clean platform environment installs hash-verified runtime dependencies and then that wheel with `--no-deps`, outside the checkout. Dependency consistency and actual installed CLI/HTTP/HTTPS startup run on Windows, macOS, and Linux at the supported Python endpoints, 3.11 and 3.14. GitHub caches downloaded packages and locked browser tooling, while pip hash verification and the npm lockfile remain mandatory on every clean installation.
+The build uses `python -m build --no-isolation`, so the pinned setuptools/wheel/build tools are actually used. Distribution verification checks runtime resources and rejects obsolete vendor JavaScript as well as missing/stale files. One verified wheel/source-distribution pair is reused by every downstream job. Each clean platform environment installs hash-verified runtime dependencies and then that wheel with `--no-deps`, outside the checkout. Dependency consistency and actual installed CLI/HTTP/HTTPS startup run on Windows, macOS, and Linux on Python 3.14. GitHub caches downloaded packages and locked browser tooling, while pip hash verification and the npm lockfile remain mandatory on every clean installation.
 
 Publication requires build, all platform/Python unit jobs, per-OS JavaScript/sanity, every installed-package/update job, browser smoke, and browser soak, using the same tested distributions. Manual dispatch cannot publish. **Before creating any release tag**, the exact commit must already have a successful complete main workflow run. The tag job independently verifies that run's jobs and artifact, then publishes the same files without repeating the matrix. Local checks, a previous commit, or a pending/skipped/canceled/failed job do not meet that gate. The full cross-platform matrix runs once on the main push, not on feature branches. Local macOS validation does not establish Windows/Linux success.
 
@@ -122,6 +122,9 @@ newest of each was days old. Raise those pins deliberately, through the same che
 2026-08-24; it has no dependencies of its own and ships one stable-ABI wheel per
 platform (Python 3.10 and later). It is a small, single-maintainer binding (MIT) of
 the resvg renderer, and the SVG it is given is checked first (`docs/security/README.md`).
+`pytest-xdist` (added 2026-12-13 to run the Python suite on every core; a CI-only
+dependency, in the dev extra) is pinned at 3.8.0, released 2025-07-01, since 3.9.0 was
+two days old; its one new dependency, `execnet` 2.1.2, is from 2025-11-12.
 
 ### Managed update installer
 

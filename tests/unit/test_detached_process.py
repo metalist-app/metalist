@@ -40,7 +40,7 @@ def test_elsewhere_the_process_gets_a_session_of_its_own(platform: str) -> None:
     assert detached_process_options(platform=platform) == {"start_new_session": True}
 
 
-@pytest.mark.skipif(sys.platform != WINDOWS, reason="the Windows constants exist in subprocess on Windows only")
+@pytest.mark.skipif(sys.platform != WINDOWS, reason="Windows only")
 def test_the_windows_flags_are_the_ones_python_names() -> None:
     assert WINDOWS_CREATE_NO_WINDOW == subprocess.CREATE_NO_WINDOW
     assert WINDOWS_CREATE_NEW_PROCESS_GROUP == subprocess.CREATE_NEW_PROCESS_GROUP
@@ -79,11 +79,11 @@ def _console_process_count() -> int:
     return int(ctypes.windll.kernel32.GetConsoleProcessList(listed, len(listed)))
 
 
-@pytest.mark.skipif(sys.platform != WINDOWS, reason="a console's window closing stops its processes on Windows only")
+@pytest.mark.skipif(sys.platform != WINDOWS, reason="Windows only")
 def test_started_as_before_the_process_shared_its_starters_console(tmp_path: Path) -> None:
     """The check above can tell: without the options the process is on its starter's console."""
     if _console_process_count() == 0:
-        pytest.skip("these tests run without a console here, so there is none to share")
+        pytest.skip("Requires a Windows console")
     said = tmp_path / "said.txt"
     process = subprocess.Popen([sys.executable, "-c", _SAYS_WHETHER_DETACHED, str(said), str(os.getpid())])
     assert process.wait(timeout=60) == 0

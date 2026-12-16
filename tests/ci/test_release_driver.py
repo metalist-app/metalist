@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import zipfile
 
 import pytest
+import yaml
 
 from app.version import __version__
 
@@ -26,11 +27,13 @@ def successful_jobs(*, is_tag: bool) -> list[dict[str, str]]:
             {"name": name, "conclusion": conclusion, "status": "completed"}
             for name, conclusion in (
                 ("build", "skipped"),
-                ("Python (${{ matrix.os }}, ${{ matrix.python-version }})", "skipped"),
+                ("Python (${{ matrix.os }}, 3.14)", "skipped"),
                 ("JavaScript and sanity (${{ matrix.os }})", "skipped"),
-                ("Package and update (${{ matrix.os }}, ${{ matrix.python-version }})", "skipped"),
+                ("Package and update (${{ matrix.os }}, 3.14)", "skipped"),
                 ("Browser smoke (${{ matrix.label }})", "skipped"),
                 ("Browser soak (${{ matrix.label }})", "skipped"),
+                ("macOS Python, package and update", "skipped"),
+                ("macOS JavaScript, sanity, browser smoke and soak", "skipped"),
                 ("publish", "success"),
             )
         ]
@@ -43,18 +46,14 @@ def successful_jobs(*, is_tag: bool) -> list[dict[str, str]]:
 def test_required_matrix_is_symmetric_and_publish_is_event_specific() -> None:
     main = release.expected_jobs(publish_conclusion="skipped")
     tag = successful_jobs(is_tag=True)
-    assert len(main) == 30
-    assert len(tag) == 7
-    assert {name for name in main if name.startswith("Python (")} == {
-        f"Python ({system}, {version})"
-        for system in release.SUPPORTED_SYSTEMS
-        for version in release.SUPPORTED_PYTHONS
-    }
-    assert {name for name in main if name.startswith("Package and update (")} == {
-        f"Package and update ({system}, {version})"
-        for system in release.SUPPORTED_SYSTEMS
-        for version in release.SUPPORTED_PYTHONS
-    }
+    assert len(main) == 19
+    assert len(tag) == 9
+    for system in ("ubuntu-latest", "ubuntu-24.04-arm", "windows-latest"):
+        assert main[f"Python ({system}, 3.14)"] == "success"
+        assert main[f"Package and update ({system}, 3.14)"] == "success"
+        assert main[f"JavaScript and sanity ({system})"] == "success"
+    assert main["macOS Python, package and update"] == "success"
+    assert main["macOS JavaScript, sanity, browser smoke and soak"] == "success"
     assert main["publish"] == "skipped"
     assert [job["name"] for job in tag if job["conclusion"] == "success"] == ["publish"]
 
@@ -66,25 +65,58 @@ def test_release_driver_matrix_matches_workflow_source() -> None:
     assert "  pull_request:" not in workflow
     assert "  schedule:" not in workflow
     assert "${{ github.event_name }}-${{ github.ref }}" in workflow
-    full_systems = '["ubuntu-latest","ubuntu-24.04-arm","macos-latest","windows-latest"]'
-    python_matrix = 'python-version: ["3.11", "3.14"]'
+    full_systems = '["ubuntu-latest","ubuntu-24.04-arm","windows-latest"]'
     assert workflow.count(full_systems) == 2
-    assert "os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]" in workflow
-    assert workflow.count(python_matrix) == 2
+    assert "os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]" in workflow
+    assert "matrix.python-version" not in workflow
     assert "default: branch" in workflow
     for label in (
         "Linux Chrome and Firefox",
-        "macOS Chrome and Firefox",
         "Windows Chrome and Firefox",
         "Windows Edge HTTPS",
     ):
         assert workflow.count(f"label: {label}") == 2
     # Fast branch runs default to Linux checks; main push and explicit full dispatch run all platforms.
     assert workflow.count("if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}") == 3
-    assert workflow.count("if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}") == 3
+    assert workflow.count("if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}") == 5
     assert workflow.count("if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')") == 1
     assert "run-id: ${{ steps.validation.outputs.run_id }}" in workflow
     assert "python scripts/resolve_release_validation.py" in workflow
+
+
+def test_two_mac_runners_execute_the_same_release_checks() -> None:
+    workflow = SCRIPT.parents[1] / ".github/workflows/publish-pypi.yml"
+    jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+    mac_jobs = {key for key, job in jobs.items() if job["runs-on"] == "macos-latest"}
+    assert mac_jobs == {"macos-python", "macos-browser"}
+    expected = release.expected_jobs(publish_conclusion="skipped")
+    for key in mac_jobs:
+        assert expected[jobs[key]["name"]] == "success"
+        assert jobs[key]["needs"] == "build"
+        assert all("continue-on-error" not in step for step in jobs[key]["steps"])
+
+    def commands(key: str) -> list[str]:
+        return [step["run"] for step in jobs[key]["steps"] if "run" in step]
+
+    for key, sources in (
+        ("macos-python", ("python-tests", "installed-package")),
+        ("macos-browser", ("platform-checks", "browser-smoke", "browser-soak")),
+    ):
+        mac_steps = jobs[key]["steps"]
+        downloads = [step for step in mac_steps if "uses" in step and "download-artifact@" in step["uses"]]
+        assert [step["with"]["name"] for step in downloads] == ["pypi-distributions"]
+        mac_commands = iter(commands(key))
+        for source in sources:
+            for step in jobs[source]["steps"]:
+                if "run" in step and "Linux x64 only" not in step["name"]:
+                    assert step["run"] in mac_commands, step["name"]
+        assert all("if" not in step for step in mac_steps if "run" in step)
+    browser = jobs["macos-browser"]
+    assert browser["strategy"]["matrix"]["include"] == [
+        {"arguments": "--browser chrome --browser firefox", "artifact": "macos-chrome-firefox"}
+    ]
+    artifacts = [step["with"]["name"] for step in browser["steps"] if "uses" in step and "upload-artifact@" in step["uses"]]
+    assert artifacts == ["browser-smoke-${{ matrix.artifact }}", "browser-soak-${{ matrix.artifact }}"]
 
 
 @pytest.mark.parametrize("is_tag", [False, True])
@@ -198,7 +230,7 @@ def wait_for_main(client: FakeRunClient, monkeypatch: pytest.MonkeyPatch) -> dic
 
 
 def test_jobs_github_never_started_are_rerun_and_the_release_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    first = jobs_with(never_started_job("Python (macos-latest, 3.11)"), never_started_job("Browser soak (macOS Chrome and Firefox)"))
+    first = jobs_with(never_started_job("macOS Python, package and update"), never_started_job("macOS JavaScript, sanity, browser smoke and soak"))
     client = FakeRunClient(
         states=[
             {"status": "completed", "conclusion": "failure", "run_attempt": 1},
@@ -214,7 +246,7 @@ def test_jobs_github_never_started_are_rerun_and_the_release_goes_on(monkeypatch
 def test_a_job_that_ran_and_failed_is_never_rerun(monkeypatch: pytest.MonkeyPatch) -> None:
     client = FakeRunClient(
         states=[{"status": "completed", "conclusion": "failure", "run_attempt": 1}],
-        attempts={1: jobs_with(failed_job("Browser smoke (Linux Chrome and Firefox)"), never_started_job("Python (macos-latest, 3.11)"))},
+        attempts={1: jobs_with(failed_job("Browser smoke (Linux Chrome and Firefox)"), never_started_job("macOS Python, package and update"))},
     )
     with pytest.raises(release.ReleaseError, match="failed"):
         wait_for_main(client, monkeypatch)
@@ -247,7 +279,7 @@ def test_reruns_of_jobs_that_never_started_are_limited(monkeypatch: pytest.Monke
     attempts = {}
     for attempt in range(1, release.MAX_NEVER_STARTED_RERUNS + 2):
         states.append({"status": "completed", "conclusion": "failure", "run_attempt": attempt})
-        attempts[attempt] = jobs_with(never_started_job("Python (macos-latest, 3.11)"))
+        attempts[attempt] = jobs_with(never_started_job("macOS Python, package and update"))
     client = FakeRunClient(states=states, attempts=attempts)
     with pytest.raises(release.ReleaseError, match="never started"):
         wait_for_main(client, monkeypatch)
@@ -509,6 +541,14 @@ def configure_preflight(
 
     monkeypatch.setattr(release, "run_command", record_command)
     return commands
+
+
+def test_preflight_refuses_an_unsupported_release_interpreter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    commands = configure_preflight(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(release, "sys", SimpleNamespace(version_info=(3, 13, 0)))
+    with pytest.raises(release.ReleaseError, match="Python 3.14"):
+        release.preflight(tmp_path, version="1.2.3", console=release.Console(file=StringIO()))
+    assert commands == []
 
 
 def test_preflight_accepts_only_clean_synchronized_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -29,3 +29,13 @@ def test_importing_app_works_normally():
     environ = {key: value for key, value in os.environ.items() if key != "PYTHONOPTIMIZE"}
     result = _import_app(flags=[], environ=environ)
     assert result.returncode == 0, result.stderr
+
+
+def test_source_launch_refuses_an_unsupported_python_before_loading_the_app():
+    for minor in (13, 15):
+        result = subprocess.run(
+            [sys.executable, "-c", f"import sys; sys.version_info = (3, {minor}, 0); import app"],
+            cwd=_REPO_ROOT, capture_output=True, encoding="utf-8", check=False,
+        )
+        assert result.returncode != 0
+        assert "MetaList requires Python 3.14" in result.stderr

@@ -158,7 +158,7 @@ def test_shell_session_marks_timeout_and_kills_process(monkeypatch: pytest.Monke
     assert completed["stderr"] == "partial stderr\n"
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='POSIX process-group integration test')
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX only')
 def test_namespace_reset_stops_worker_and_drops_output(monkeypatch):
     service = shell_session_service.ShellSessionService()
     monkeypatch.setattr(shell_session_service, '_resolve_shell_command', lambda **kwargs: [
@@ -181,7 +181,7 @@ def test_namespace_reset_stops_worker_and_drops_output(monkeypatch):
     assert not record.monitor_thread.is_alive()
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='Actual POSIX process-group regression; Windows tree command is tested separately')
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX only')
 def test_shell_output_cap_stops_run_and_bounds_output(monkeypatch):
     monkeypatch.setattr(shell_session_service, 'SHELL_OUTPUT_BYTES', 4096)
     monkeypatch.setattr(shell_session_service, '_resolve_shell_command', lambda **kwargs: [sys.executable,'-c',"print('x'*65536)"])
@@ -195,7 +195,7 @@ def test_shell_output_cap_stops_run_and_bounds_output(monkeypatch):
         service.reset()
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='Actual POSIX process-group regression')
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX only')
 def test_shell_cleans_descendants_after_parent_exits(monkeypatch):
     script = "import subprocess,sys; subprocess.Popen([sys.executable,'-c','import time; time.sleep(10)']); print('parent done')"
     monkeypatch.setattr(shell_session_service, '_resolve_shell_command', lambda **kwargs:[sys.executable,'-c',script])
@@ -211,7 +211,7 @@ def test_shell_cleans_descendants_after_parent_exits(monkeypatch):
         service.reset()
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='Actual POSIX process-group regression')
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX only')
 def test_shell_limits_admission_and_zero_timeout_uses_server_deadline(monkeypatch):
     monkeypatch.setattr(shell_session_service, 'SHELL_SECONDS', 1)
     monkeypatch.setattr(shell_session_service, 'SHELL_RUNS', 1)
@@ -229,7 +229,7 @@ def test_shell_limits_admission_and_zero_timeout_uses_server_deadline(monkeypatc
         service.reset()
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='Actual POSIX process-group regression')
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX only')
 def test_completed_shell_output_expires_without_polling(monkeypatch):
     monkeypatch.setattr(shell_session_service, '_COMPLETED_RETENTION_SECONDS', 0.05)
     monkeypatch.setattr(shell_session_service, '_resolve_shell_command', lambda **kwargs: [sys.executable, '-c', "print('temporary output')"])

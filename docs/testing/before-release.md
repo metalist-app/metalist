@@ -197,10 +197,10 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 ## Post-quantum key exchange (2026-12-03)
 
-1. **An install that can't:** on a Python with OpenSSL older than 3.5 (the python.org 3.11 or 3.12 installers), start MetaList with a vault shared on the network.
+1. **An install that can't:** on a Python 3.14 build without the required TLS group, start MetaList with a vault shared on the network.
 
-   Expected: at start, one line saying connections from other computers aren't protected against a future quantum computer, naming the OpenSSL version and ending with `uv tool install --managed-python metalist`. Version Info shows `OpenSSL` and `Post-quantum key exchange: No. To fix it, …`. AI Agent Settings, Keys, says "Sent without post-quantum key exchange on this install." A vault that isn't shared prints no line.
-2. **The fix:** `uv tool install --managed-python metalist --force`, then start it again.
+   Expected: at start, one line saying connections from other computers aren't protected against a future quantum computer, naming the OpenSSL version and ending with `uv tool install --managed-python --python 3.14 --force metalist`. Version Info shows `OpenSSL` and `Post-quantum key exchange: No. To fix it, …`. AI Agent Settings, Keys, says "Sent without post-quantum key exchange on this install." A vault that isn't shared prints no line.
+2. **The fix:** `uv tool install --managed-python --python 3.14 --force metalist`, then start it again.
 
    Expected: no startup line; Version Info says `Yes`; no line in AI Agent Settings.
 

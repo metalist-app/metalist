@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs browser suites on Linux, as GitHub's "Browser suites" workflow does, in a Docker container:
-# Linux fonts, Python 3.12, Node 22, Firefox 160 and Chromium (Google Chrome has no arm64 Linux
+# Linux fonts, Python 3.14, Node 22, Firefox 160 and Chromium (Google Chrome has no arm64 Linux
 # build; the font metrics are what differ from macOS). The repository is mounted read-only and
 # copied in (committed and changed files), so this checkout's node_modules and .venv are untouched.
 #

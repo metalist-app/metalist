@@ -4,7 +4,7 @@ Terminology: MetaList's own "tabs" are "search contexts" in the interface (2026-
 
 ## Mandatory refactor compatibility
 - Read `docs/testing/compatibility-gates.md` before refactoring or changing networking, startup, security boundaries, limits, or persistence. No incidental changes to keep-alive, binding/ports, TLS, framing/compression, accepted requests/workloads, or recovery behavior. Review the last working diff before diagnosing a regression; HTTP 200 or localhost success is not browser/LAN validation.
-- Release gates build one distribution pair, run Python tests and clean installed-package/update validation on Windows/macOS/Linux at the supported Python endpoints 3.11 and 3.14, run JavaScript/sanity once per OS, and run independent browser smoke/soak jobs (Chrome+Firefox every OS, Edge over non-loopback HTTPS on Windows). Focused checks support feature development; the full matrix runs once on the exact main commit before tagging. The tag workflow reuses that run's tested artifact instead of repeating its matrix.
+- Release gates build one distribution pair, run Python tests and clean installed-package/update validation on Windows/macOS/Linux on Python 3.14 only, run JavaScript/sanity once per OS, and run browser smoke and soak in separate environments (Chrome+Firefox every OS, Edge over non-loopback HTTPS on Windows). macOS uses two jobs, one for Python and package/update and one for JS, sanity, types and browsers. Focused checks support feature development; the full matrix runs once on the exact main commit before tagging. The tag workflow reuses that run's tested artifact instead of repeating its matrix.
 
 ## Enforced standards (September 2026)
 - Managed updater: `update_installer.py` selects checksum-pinned private uv 0.12.17 on Windows, macOS, and Linux before preflight; the verified archive stays cached and the extracted executable is checked against it before every use. The global uv is neither executed nor replaced. Release CI requires the isolated managed cache and real self-update on every OS/Python leg. The one-time published 0.7.1 repair validation has been retired. The expanded matrix and publish job passed for v0.7.3 at commit `dc68aead`; later changes require their own exact-commit matrix before release. See `docs/security/recovery.md`.
@@ -190,16 +190,16 @@ Terminology: MetaList's own "tabs" are "search contexts" in the interface (2026-
 
 ## Setup
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-# Python support: >=3.11,<3.15
+python3.14 -m venv .venv && source .venv/bin/activate
+# Python support: >=3.14,<3.15
 # published install/run:
-uvx metalist
+uvx --python 3.14 metalist
 # or persistent:
-uv tool install --managed-python metalist && metalist
+uv tool install --managed-python --python 3.14 metalist && metalist
 # or from source:
 # uv pip install .
 # uv pip install -e .[dev] for local development
-# npm install            # only for Node-based JS unit tests / Mermaid rendering
+# npm ci            # only for Node-based JS unit tests / Mermaid rendering
 metalist
 ```
 
@@ -221,7 +221,7 @@ metalist
 - Security: `app/security/encryption.py` (encrypt/decrypt + key derivation).
 - Runtime hardening: `app/services/runtime_hardening.py` (core-dump disable by default; optional strict macOS swap/hibernation checks can fail startup when enabled).
 - Runtime diagnostics: `~/MetaList/logs/<namespace>-server.log` (allow-listed safe events only, before and after login) and `<namespace>-server.fault.log`; while unlocked, fault output is off and direct stdout/stderr writes entering `namespace-*.log` are encrypted per record under a DEK-derived key (until 2026-11-11 an unreadable `<namespace>-server.auth-*.log.enc` was written per login; existing ones are left in place). Direct append logs are compacted to a bounded tail when oversized; each vault's logs stay under about 125 MB and go a day after their vault does (`log_retention.py`).
-- Startup sanity: `main._run_startup_sanity_gates(...)` always prints the mode resolved by `app/startup_environment.py`; in `development` it runs Python AST/transaction checks plus the Python tree-sitter JS sanity pass, while `production` skips both. An explicit `METALIST_ENVIRONMENT` overrides `.env`; unknown values fail startup. Development source checkouts scan the full repository, and the checker remains Node-free. After both gates, `app/startup_shockharness.py` prints a ShockHarness report (the `shockharness==0.17.0` dev extra, Python 3.11+, scoped by `.shockharness.toml`): an overview on the console ending with the time and the per-file cache's hits/misses (`.shockharness-cache/`, gitignored; `AnalysisOptions(cache=CACHE_CONFIGURED)`), the full JSON at `logs/shockharness/latest.json`; it never fails startup (not installed or `ShockHarnessError` are reported and skipped), and CI does not run it.
+- Startup sanity: `main._run_startup_sanity_gates(...)` always prints the mode resolved by `app/startup_environment.py`; in `development` it runs Python AST/transaction checks plus the Python tree-sitter JS sanity pass, while `production` skips both. An explicit `METALIST_ENVIRONMENT` overrides `.env`; unknown values fail startup. Development source checkouts scan the full repository, and the checker remains Node-free. After both gates, `app/startup_shockharness.py` prints a ShockHarness report (the `shockharness==0.26.0` dev extra, Python 3.14, scoped by `.shockharness.toml`): an overview on the console ending with the time and the per-file cache's hits/misses (`.shockharness-cache/`, gitignored; `AnalysisOptions(cache=CACHE_CONFIGURED)`), the full JSON at `logs/shockharness/latest.json`; it never fails startup (not installed or `ShockHarnessError` are reported and skipped), and CI does not run it.
 - DB guard: `app/db/session.py` (begin_writer/connect_reader + post-startup SELECT guard).
 - Undo: `app/services/undo_state.py`.
 - Ontology rules (v1): `app/services/tag_ontology.py` + `app/services/ontology_rules_store.py` (SQLite-backed, cached in memory).

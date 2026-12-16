@@ -52,7 +52,7 @@ function response(version) {
         version, database_user_version:1, namespace:'test', authenticated:true,
         has_password:false, encryption_enabled:false, cache_ready:true,
         vault_version:null, kdf_algorithm:null, kdf_memory_cost_kib:null, kdf_parallelism:null,
-        key_exchange: {openssl_version: 'OpenSSL 3.0.13 30 Jan 2024', uses_post_quantum: false, fix_command: 'uv tool install --managed-python metalist'},
+        key_exchange: {openssl_version: 'OpenSSL 3.0.13 30 Jan 2024', uses_post_quantum: false, fix_command: 'uv tool install --managed-python --python 3.14 --force metalist'},
     })};
 }
 
@@ -102,7 +102,7 @@ test('malformed version information still fails loudly', async t => {
 
 test('the TLS rows say whether connections use post-quantum key exchange, and how to fix it when not', async () => {
     const {keyExchangeRows} = await import('../../app/static/js/modules/modals/version-info-modal.js');
-    const fix = 'uv tool install --managed-python metalist';
+    const fix = 'uv tool install --managed-python --python 3.14 --force metalist';
     assert.deepEqual(keyExchangeRows({key_exchange: {openssl_version: 'OpenSSL 3.6.3', uses_post_quantum: true, fix_command: fix}}), [
         ['OpenSSL', 'OpenSSL 3.6.3'], ['Post-quantum key exchange', 'Yes'],
     ]);

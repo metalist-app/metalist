@@ -12,8 +12,8 @@ clean: commit first. Each check writes its whole output to logs/checks/<time>/<c
 the summary gives each one's result, time and last line. Exit status 1 when any check fails.
 Only the newest runs' log folders are kept (KEPT_RUN_LOGS); a run removes older ones as it starts.
 
-Python versions: the local .venv, plus one environment per supported version in
-.venv-py<version> (created with uv on first use, then kept in sync with requirements/ci.txt).
+Python 3.14 in the development .venv and a clean CI environment in
+.venv-py314 (created with uv on first use, then kept in sync with requirements/ci.txt).
 """
 
 from __future__ import annotations
@@ -31,8 +31,8 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# The release matrix's endpoints (scripts/release.py SUPPORTED_PYTHONS; a unit test keeps them equal).
-SUPPORTED_PYTHONS = ("3.11", "3.14")
+# The release runtime (scripts/release.py SUPPORTED_PYTHONS; a unit test keeps them equal).
+SUPPORTED_PYTHONS = ("3.14",)
 LOCAL_PYTHON = ROOT / ".venv" / "bin" / "python"
 CI_REQUIREMENTS = ROOT / "requirements" / "ci.txt"
 SANITY_CODE = (
@@ -111,8 +111,17 @@ def _python_environment(version: str) -> Path:
     return ROOT / f".venv-py{version.replace('.', '')}"
 
 
+# Each pytest run's own processes (pytest-xdist). Three runs go at once (development,
+# clean CI dependencies and the Windows-style clone), with two processes each. A run alone
+# takes `-n auto` (docs/testing/harness.md).
+PYTEST_PROCESSES = 2
+
+
 def _pytest(python: Path, cwd: Path) -> Command:
-    return Command((str(python), "-m", "pytest", "-q", "tests/unit", "tests/ci", "-p", "no:cacheprovider"), cwd)
+    return Command(
+        (str(python), "-m", "pytest", "-q", "-n", str(PYTEST_PROCESSES), "tests/unit", "tests/ci", "-p", "no:cacheprovider"),
+        cwd,
+    )
 
 
 def _supported_python_check(version: str) -> Check:
@@ -191,6 +200,9 @@ def main() -> int:
                         help="skip the browser suite (COMMIT FEATURE; GitHub runs the whole browser suite on push)")
     options = parser.parse_args()
 
+    if f"{sys.version_info.major}.{sys.version_info.minor}" not in SUPPORTED_PYTHONS:
+        print("Run full checks with the Python 3.14 development environment.")
+        return 1
     if _git("status", "--porcelain", "--", ".", INBOX_PATHSPEC):
         print("Uncommitted changes: commit first. The ShockHarness gate and the Windows clone read commits only.")
         return 1

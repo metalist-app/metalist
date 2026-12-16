@@ -1,6 +1,7 @@
 """Isolate application imports and subprocesses from personal namespace storage, and keep
 tests away from the user's running MetaList servers."""
 
+from collections import Counter
 import os
 import sys
 import subprocess
@@ -30,6 +31,52 @@ _HAS_PROCESS_GROUPS = sys.platform != 'win32'
 
 def pytest_unconfigure(config):
     _test_data.cleanup()
+
+
+# Presentation only. Keep the original outcome for JUnit and other consumers.
+_NOT_APPLICABLE = "not applicable"
+_PLATFORM_REQUIREMENTS = frozenset({
+    "Requires PowerShell", "Windows only", "Requires a Windows console",
+    "Linux ARM64 only", "All platforms except Linux ARM64", "POSIX only",
+})
+
+
+def _requirement(report):
+    _, _, reason = report.longrepr
+    return reason.removeprefix("Skipped: ")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_report_teststatus(report):
+    if not report.skipped or hasattr(report, "wasxfail") or not isinstance(report.longrepr, tuple):
+        return None
+    if _requirement(report) in _PLATFORM_REQUIREMENTS:
+        return _NOT_APPLICABLE, "-", ("N/A", {"cyan": True})
+    return None
+
+
+def pytest_terminal_summary(terminalreporter):
+    if _NOT_APPLICABLE in terminalreporter.stats:
+        reasons = Counter(_requirement(report) for report in terminalreporter.stats[_NOT_APPLICABLE])
+        breakdown = " · ".join(f"{reason} ({count})" for reason, count in sorted(reasons.items()))
+        terminalreporter.write_line(f"Not applicable here — {breakdown}")
+
+
+# Loaded only once a test has imported the app: importing it here would do so before a test
+# sets what it needs first.
+_SENSITIVE_CACHE_MODULE = 'app.security.sensitive_cache'
+
+
+@pytest.fixture(autouse=True)
+def _sensitive_caches_start_on():
+    """Every test starts with the sensitive caches on, as a started MetaList has them. A
+    lock, a logout or a failed request switches them off for the whole process
+    (disable_and_clear_sensitive_caches), and a test that ends there left them off for the
+    next one: test_sensitive_memo_refusals passed only when the tests before it happened to
+    switch them back on (found 2026-12-13, running the suite in parallel)."""
+    if _SENSITIVE_CACHE_MODULE in sys.modules:
+        sys.modules[_SENSITIVE_CACHE_MODULE].enable_sensitive_caches()
+    yield
 
 
 @pytest.fixture(autouse=True)

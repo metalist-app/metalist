@@ -54,18 +54,26 @@ see the detailed [security architecture and threat model](docs/security/README.m
 ## Development
 
 ### Setup
+
+MetaList requires Python 3.14 on every platform. The in-app updater keeps the interpreter used at installation. If you installed with an older Python, stop MetaList, reinstall once, then restart it. A direct install bypasses the updater’s automatic backup, so make a backup first.
+
+```bash
+uv tool install --managed-python --python 3.14 --force metalist
+metalist
+```
+
 For a published one-off run with uv:
 ```bash
-uvx metalist
+uvx --python 3.14 metalist
 ```
 
 For a persistent uv tool install:
 ```bash
-uv tool install --managed-python metalist
+uv tool install --managed-python --python 3.14 metalist
 metalist
 ```
 
-`--managed-python` makes uv install MetaList on a Python of its own instead of one already on the computer. uv's Pythons carry OpenSSL 3.5 or later on every system, which connections need for post-quantum key exchange; many Pythons already installed (python.org's 3.11 and 3.12, Ubuntu 24.04's) don't. The in-app updater keeps the Python an install started with, so an existing install changes only by installing again with this command. MetaList says when an install can't: at start for a vault shared on the network, in Version Info, and in AI Agent Settings ([details](docs/ready-to-build/post-quantum-key-exchange.md)).
+`--managed-python` makes uv install MetaList on a Python of its own instead of one already on the computer. uv's Pythons carry OpenSSL 3.5 or later on every system, which connections need for post-quantum key exchange; many Pythons already installed (python.org's 3.11 and 3.12, Ubuntu 24.04's) don't. MetaList says when an install can't: at start for a vault shared on the network, in Version Info, and in AI Agent Settings ([details](docs/ready-to-build/post-quantum-key-exchange.md)).
 
 For a persistent uv installation, you can update from inside MetaList: type **update** in the menu, open **Version Info**, and choose **Update to …** when a newer release is available. Each browser load or refresh asks the server to check PyPI asynchronously. A reminder-style notice links to Version Info the first time a newer version is discovered; the announced version is remembered in that namespace's client preferences. A slow or failed check does not block the app. Version Info can retry a failed check.
 
@@ -83,18 +91,18 @@ Backups are saved to `~/MetaList/namespaces/<namespace>/backups/<namespace>-<tim
 
 Only after all backups pass does the updater hand off to an external PowerShell process on Windows or `/bin/sh` on macOS/Linux so the installed environment can unlock. It delegates installation to uv, pinning the current base interpreter and the exact tested package/dependency versions, using the cache populated during preflight with network access disabled. It then launches MetaList again, and reports the installed version (for example, `MetaList updated to v0.5.0.`). This protection requires an installed version containing the backup safeguard and applies to `metalist update` and the in-app update action; direct pip/uv install commands do not run it.
 
-For pip, users can run `pip install metalist`. For a non-editable local install from this checkout, use `uv pip install .` or `pip install .` instead of the editable command below.
+With Python 3.14, users can run `python -m pip install metalist`. For a non-editable local install from this checkout, use `uv pip install .` or `pip install .` instead of the editable command below.
 
 ```bash
-python3 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
 python -m pip install --require-hashes -r requirements/ci.txt
 python -m pip install --no-deps --no-build-isolation -e ".[dev]"
 
-npm install
+npm ci
 ```
 
-On Windows, create the same `.venv` with `python -m venv .venv` and activate it with `.venv\Scripts\Activate.ps1` in PowerShell. Run the same `python -m pip` commands after activation. Node dependencies are developer tooling; the application itself does not require Node.
+On Windows, create the same `.venv` with `py -3.14 -m venv .venv` and activate it with `.venv\Scripts\Activate.ps1` in PowerShell. Run the same `python -m pip` commands after activation. Node dependencies are developer tooling; the application itself does not require Node.
 
 ### Run
 
@@ -210,19 +218,19 @@ The preflight is a disposable empty namespace; it cannot guarantee startup again
 ### Publishing
 For the real user-facing install flow:
 ```bash
-uvx metalist
+uvx --python 3.14 metalist
 # or:
-uv tool install --managed-python metalist
+uv tool install --managed-python --python 3.14 metalist
 metalist
 ```
 
-This repo now packages itself under the PyPI distribution name `metalist`. Current releases support Python 3.11 through 3.14.
+The PyPI distribution `metalist` requires Python 3.14.
 
 Recommended release path:
 1. In the existing PyPI project `metalist`, configure GitHub Trusted Publishing for `metalist-app/metalist` and the workflow file `.github/workflows/publish-pypi.yml`.
-2. Develop and review the candidate on a feature branch with focused checks. Merge it into `main` and push `main` once. This runs the full `Publish to PyPI` validation matrix for that exact commit. GitHub-hosted Windows, macOS, and Linux runners install the built wheel and test application startup outside the source checkout on the supported Python endpoints, 3.11 and 3.14. Every installed-package matrix job also exercises the real `metalist update` path with uv, backups, interpreter preservation, and two-namespace restart against a local release index. The old-version fixture carries the candidate updater so this validates the mechanism being shipped; it does not retroactively fix older installed updaters. You do not need those operating systems locally. Archive verification checks runtime files, including agent Markdown resources, against both the wheel and source distribution.
+2. Develop and review the candidate on a feature branch with focused checks. Merge it into `main` and push `main` once. This runs the full `Publish to PyPI` validation matrix for that exact commit. GitHub-hosted Windows, macOS, and Linux runners install the built wheel and test application startup outside the source checkout on Python 3.14. Every installed-package matrix job also exercises the real `metalist update` path with uv, backups, interpreter preservation, and two-namespace restart against a local release index. The old-version fixture carries the candidate updater so this validates the mechanism being shipped; it does not retroactively fix older installed updaters. You do not need those operating systems locally. Archive verification checks runtime files, including agent Markdown resources, against both the wheel and source distribution.
 3. Wait for the exact-commit main release matrix to pass, then run `.venv/bin/python scripts/release.py X.Y.Z` to create and push the tag. Any intervening change requires a new main validation run before tagging.
-4. The tag job independently verifies every main-job conclusion and reuses the wheel and source distribution from that run for GitHub Trusted Publishing; it does not repeat the matrix. Manual dispatch cannot publish. The release driver compares PyPI hashes with the tested artifact and checks a clean public install. Users can then run it with `uvx metalist`, install it persistently with `uv tool install metalist`, or install it with `pip install metalist`.
+4. The tag job independently verifies every main-job conclusion and reuses the wheel and source distribution from that run for GitHub Trusted Publishing; it does not repeat the matrix. Manual dispatch cannot publish. The release driver compares PyPI hashes with the tested artifact and checks a clean public install. Users can then run it with `uvx --python 3.14 metalist`, install it persistently with `uv tool install --managed-python --python 3.14 metalist`, or install it with `pip install metalist`.
 
 ### Run Tests
 

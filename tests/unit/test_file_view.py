@@ -255,7 +255,9 @@ def test_a_word_document_shows_without_pictures_that_would_make_it_too_large(mon
     _full_word_document(_PLAN, picture=_PICTURE, styles='<!DOCTYPE x [<!ENTITY a "aaaa">]>' + _STYLES),
     _full_word_document("<w:p><w:r><w:t>broken", picture=_PICTURE, styles=_STYLES),
     b"not a zip",
-])
+# Named: a case is otherwise called by its bytes, and a document zipped now holds the time,
+# so two processes collecting a moment apart disagreed on the tests' names (pytest-xdist).
+], ids=["a DTD in a part", "XML cut short", "not a zip"])
 def test_a_word_document_that_cant_be_read_safely_has_no_preview(content: bytes) -> None:
     assert build_file_view(original_filename="plan.docx", content_bytes=content).status == "not_readable"
 

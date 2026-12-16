@@ -1,7 +1,7 @@
 # GitHub's Linux browser-suite runner, close enough to reproduce its failures here (run-suites.sh):
-# Linux fonts, Python 3.12, Node 22, Firefox 160, and Debian's Chromium standing in for Google
+# Linux fonts, Python 3.14, Node 22, Firefox 160, and Debian's Chromium standing in for Google
 # Chrome (no arm64 Linux build), with lsof, which the server uses to free its ports.
-FROM python:3.12-bookworm
+FROM python:3.14-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
       lsof procps chromium fonts-dejavu-core fonts-liberation fonts-noto-color-emoji fontconfig \
       xz-utils bzip2 rsync ca-certificates curl libgtk-3-0 libdbus-glib-1-2 libasound2 libx11-xcb1 \

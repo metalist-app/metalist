@@ -27,6 +27,7 @@ from app.db.upgrade_snapshot import (
 )
 from app.db.version import CURRENT_DATABASE_VERSION, EXIT_VAULT_NEEDS_NEWER_METALIST, NO_DATABASE_VERSION
 from app.deployment_profile import DEPLOYMENT_VARIABLE_NAME, DEPLOYMENT_PROFILES, HOSTED_DEPLOYMENT
+from app.models.database import SafeSession
 from app.services import backup_service
 from app.services.auth_service import AuthService
 from app.version import __version__
@@ -159,7 +160,11 @@ def test_a_hosted_vault_without_a_password_is_not_copied_before_it_upgrades(tmp_
 
 
 def test_a_hosted_vault_is_not_copied_before_it_upgrades_at_unlock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    connection = _encrypted_legacy_connection(tmp_path / "namespace.db")
+    # The injected connection bypasses SafeSession setup. Point the claim check at
+    # this fixture even when an earlier test used an in-memory vault.
+    database_path = tmp_path / "namespace.db"
+    monkeypatch.setattr(SafeSession, "_use_memory", False)
+    monkeypatch.setattr(SafeSession, "_db_path", database_path)
     events: list[str] = []
     monkeypatch.setattr("app.services.auth_service.create_timestamped_backup", lambda: events.append("backup"))
     monkeypatch.setattr("app.services.auth_service.trim_safety_backups", lambda: events.append("trim"))
@@ -168,8 +173,9 @@ def test_a_hosted_vault_is_not_copied_before_it_upgrades_at_unlock(tmp_path: Pat
     claims: list[Path] = []
     monkeypatch.setattr("app.services.auth_service.require_claim_held", claims.append)
 
-    result = AuthService(_DatabaseHandle(connection)).run_authenticated_database_migrations(dek=b"d" * 32)
-    assert len(claims) == 1
+    with closing(_encrypted_legacy_connection(database_path)) as connection:
+        result = AuthService(_DatabaseHandle(connection)).run_authenticated_database_migrations(dek=b"d" * 32)
+    assert claims == [tmp_path]
 
     assert result.final_version == CURRENT_DATABASE_VERSION
     assert events == ["trim"]

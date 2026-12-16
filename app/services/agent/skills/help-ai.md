@@ -15,7 +15,7 @@ sent may be used to improve Google's products and read by people, so a key with
 billing turned on is the one to use. When this install's Python can't use post-quantum
 key exchange (OpenSSL older than 3.5), Keys says "Sent without post-quantum key exchange
 on this install.": a recording of what is sent could be read by a future quantum computer.
-The fix is to install MetaList again with `uv tool install --managed-python metalist`. Below it are
+The fix is to install MetaList again with `uv tool install --managed-python --python 3.14 --force metalist`. Below it are
 **Web access** (Off, Links in your notes, Any public page), the privacy rules **Never
 send notes with (blacklist)** and **Only send notes with (whitelist)**, and **Model window
 used**: the one context limit, a percentage (1–100) of the chat model's own context window,

@@ -22,16 +22,18 @@ The command requires a clean `main` checkout exactly synchronized with
 `origin/main`, the requested version in `app/version.py`, and GitHub credentials
 available through `GITHUB_TOKEN` or the configured git credential helper. It:
 
-1. waits for the exact main commit's complete 30-job release matrix;
-2. requires Python 3.11 and 3.14 on Windows, macOS, and Linux (x64 and arm64), including all
-   browser smoke and soak jobs;
-   a job GitHub never started (cancelled with no runner and no step, when no
+1. waits for the exact main commit's complete release matrix (18 successes and a skipped publish job);
+2. requires Python 3.14 on Windows, macOS, and Linux (x64 and arm64), including all
+   browser smoke and soak checks. macOS runs Python plus packaging and updates
+   on one machine and JavaScript, sanity, type checks and browsers on another.
+   Both machines consume the same verified build.
+   A job GitHub never started (cancelled with no runner and no step, when no
    machine was free) has no result: the driver reruns it, up to three times, and
    accepts the rerun only when every job it ran again had never started. A job
    that ran and failed is never rerun; it needs a fix in a new commit;
 3. creates and pushes the annotated version tag only after that matrix passes;
 4. waits for the tag's publication-only GitHub Trusted Publishing job; that job
-   independently checks the exact main run's 25 conclusions and downloads its
+   independently checks the exact main run's 19 conclusions and downloads its
    tested distribution artifact, without repeating the matrix;
 5. downloads the same main-run wheel and source distribution and compares their
    SHA-256 hashes with the public PyPI files, once PyPI lists both (it lists

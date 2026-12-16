@@ -32,16 +32,17 @@ REPOSITORY = "metalist-app/metalist"
 WORKFLOW = "publish-pypi.yml"
 WORKFLOW_NAME = "Publish to PyPI"
 # ubuntu-24.04-arm: Linux on arm64, which the hosted service's servers run (2026-12-02).
-SUPPORTED_SYSTEMS = ("ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest")
-SUPPORTED_PYTHONS = ("3.11", "3.14")
+SEPARATE_JOB_SYSTEMS = ("ubuntu-latest", "ubuntu-24.04-arm", "windows-latest")
+SUPPORTED_PYTHONS = ("3.14",)
+_MAJOR_MINOR_PARTS = 2
 POLL_SECONDS = 15
 WORKFLOW_TIMEOUT_SECONDS = 3 * 60 * 60
 PYPI_TIMEOUT_SECONDS = 5 * 60
 HTTP_REQUEST_TIMEOUT_SECONDS = 30
 ARTIFACT_DOWNLOAD_TIMEOUT_SECONDS = 60
-# Jobs in the publish workflow: build and publish; per system, JavaScript and sanity plus
-# Python and Package-and-update per Python version; smoke and soak per browser leg.
-PUBLISH_WORKFLOW_JOB_COUNT = 30
+# Build and skipped publish, nine Linux/Windows platform jobs, six browser jobs
+# and two combined macOS jobs. Keep this independent of the computed job list.
+PUBLISH_WORKFLOW_JOB_COUNT = 19
 SHORT_COMMIT_LENGTH = 12
 # Notes the maintainer drops into inbox/ at any time (AGENTS.md, "Design Inbox") are not
 # part of a release: they do not count as uncommitted work (as in full_checks.py).
@@ -151,17 +152,18 @@ def read_version(root: Path) -> str:
 
 def expected_jobs(*, publish_conclusion: str) -> dict[str, str]:
     jobs = {"build": "success", "publish": publish_conclusion}
-    for system in SUPPORTED_SYSTEMS:
+    for system in SEPARATE_JOB_SYSTEMS:
         jobs[f"JavaScript and sanity ({system})"] = "success"
         for python_version in SUPPORTED_PYTHONS:
             jobs[f"Python ({system}, {python_version})"] = "success"
             jobs[f"Package and update ({system}, {python_version})"] = "success"
     browser_labels = (
         "Linux Chrome and Firefox",
-        "macOS Chrome and Firefox",
         "Windows Chrome and Firefox",
         "Windows Edge HTTPS",
     )
+    jobs["macOS Python, package and update"] = "success"
+    jobs["macOS JavaScript, sanity, browser smoke and soak"] = "success"
     for label in browser_labels:
         jobs[f"Browser smoke ({label})"] = "success"
         jobs[f"Browser soak ({label})"] = "success"
@@ -188,12 +190,13 @@ def validate_jobs(jobs: list[dict[str, object]], *, is_tag: bool) -> None:
         expected_skipped_prefixes = (
             "build", "Python (", "JavaScript and sanity (", "Package and update (",
             "Browser smoke (", "Browser soak (",
+            "macOS Python, package and update", "macOS JavaScript, sanity, browser smoke and soak",
         )
         if len(actual) != len(expected_skipped_prefixes) or any(
             sum(name.startswith(prefix) for name in actual) != 1
             for prefix in expected_skipped_prefixes
         ):
-            raise ReleaseError(f"Tag workflow did not skip exactly the six validation jobs: {actual}")
+            raise ReleaseError(f"Tag workflow did not skip exactly the eight validation jobs: {actual}")
         return
     expected = expected_jobs(publish_conclusion="skipped")
     if actual != expected:
@@ -443,6 +446,8 @@ def local_tag_target(root: Path, tag: str) -> str:
 
 
 def preflight(root: Path, *, version: str, console: Console) -> tuple[str, str, bool]:
+    if ".".join(map(str, sys.version_info[:_MAJOR_MINOR_PARTS])) not in SUPPORTED_PYTHONS:
+        raise ReleaseError("Run the release driver with Python 3.14")
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ReleaseError("Version must use X.Y.Z format")
     if git_output(root, "status", "--porcelain", "--", ".", INBOX_PATHSPEC):

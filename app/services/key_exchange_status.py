@@ -15,7 +15,7 @@ import ssl
 from app.security.tls_key_exchange import X25519MLKEM768, group_chosen_by, groups_offered_by
 
 # How every place that says it can't tells the person to fix it (the maintainer, 2026-12-02).
-FIX_COMMAND = "uv tool install --managed-python metalist"
+FIX_COMMAND = "uv tool install --managed-python --python 3.14 --force metalist"
 
 
 @dataclass(frozen=True)

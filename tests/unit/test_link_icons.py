@@ -263,14 +263,14 @@ EMOJI_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><tex
 DRAWS_NO_COLOR_EMOJI = sys.platform == "linux" and platform.machine() in {"aarch64", "arm64"}
 
 
-@pytest.mark.skipif(DRAWS_NO_COLOR_EMOJI, reason="resvg draws no color emoji on Linux arm64; the next test checks what happens there")
+@pytest.mark.skipif(DRAWS_NO_COLOR_EMOJI, reason="All platforms except Linux ARM64")
 def test_an_svg_s_own_text_is_drawn() -> None:
     drawn = normalized_icon_png(EMOJI_ICON.encode())
     assert drawn is not None
     assert Image.open(BytesIO(drawn)).convert("RGBA").getchannel("A").getbbox() is not None
 
 
-@pytest.mark.skipif(not DRAWS_NO_COLOR_EMOJI, reason="Linux arm64 only: elsewhere the previous test draws the emoji")
+@pytest.mark.skipif(not DRAWS_NO_COLOR_EMOJI, reason="Linux ARM64 only")
 def test_an_emoji_icon_that_draws_nothing_is_refused_as_blank() -> None:
     assert normalized_icon_png(EMOJI_ICON.encode()) is None
 

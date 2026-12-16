@@ -141,3 +141,9 @@ As of 2026-12-15, MetaList's code gate runs a local version of this warning for 
 **Startup probe before bind.** In the [Windows scale job](https://github.com/metalist-app/metalist/actions/runs/49184028617/job/151303352818), the readiness request came back as the reply while the child was still loading its cache. In a test harness, warn when code closes a temporary listener, passes its port to a spawned process and polls that port with HTTP before observing the child's bind signal. This needs data flow across helpers. Expect false positives for externally reserved ports and for servers that inherit an open socket.
 
 **Empty retry evidence.** In `scripts/release.py`, `all(never_started(job) for job in unsuccessful)` allowed a retry when the failed run had no unsuccessful job records at all. Warn when an `all(...)` condition authorizes a rerun without a nonempty check on the same collection. Include the equivalent early exit `if not all(...): raise`. Expect few false positives when limited to rerun calls, except where a helper already guarantees a nonempty result.
+
+## Proposed 2026-12-15 · Database mode leaking between tests
+
+Warn when a function-scoped pytest fixture calls a configured process-wide mode switch such as `SafeSession.use_memory_db()` without restoring the mode in teardown, a finalizer or a scoped patch. In MetaList, running `test_tag_notes_in_view.py` before the hosted unlock test in `test_upgrade_snapshot.py` left that worker in memory mode. The unlock test supplied a file connection but inherited the mode, bypassing the claim check. It now sets the mode and path together.
+
+Keep the rule advisory. Expect occasional false positives when a separate fixture or helper owns cleanup.
