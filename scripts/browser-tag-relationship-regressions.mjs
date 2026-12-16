@@ -378,14 +378,29 @@ function conditionCheck(page) {
   });
 }
 
+// What the page sends to save a new rule, kept in the page: Firefox's driver can't read a
+// request's body (request.postData() throws there).
+async function recordRuleSaves(page) {
+  await page.evaluate(() => {
+    const originalFetch = window.fetch;
+    window.ruleSaves = {originalFetch, bodies: []};
+    window.fetch = (url, options) => {
+      const isRuleSave = new URL(url, location.href).pathname.endsWith('/ontology/rules')
+        && options !== undefined && options.method === 'POST';
+      if (isRuleSave) window.ruleSaves.bodies.push(options.body);
+      return originalFetch(url, options);
+    };
+  });
+}
+
+function ruleSaves(page) {
+  return page.evaluate(() => window.ruleSaves.bodies);
+}
+
 async function typedConditionCase(page, ruleIds) {
   await openEditor(page);
   await chooseFocus(page);
-  const saves = [];
-  const noteSave = request => {
-    if (request.url().endsWith('/ontology/rules') && request.method() === 'POST') saves.push(request.postData());
-  };
-  page.on('request', noteSave);
+  await recordRuleSaves(page);
   try {
     await page.click('[data-action="add-left"]');
     await page.waitForFunction(() => document.activeElement.id === 'ontology-dialog-input');
@@ -402,7 +417,7 @@ async function typedConditionCase(page, ruleIds) {
     await page.keyboard.press('Enter');
     await idle(page);
     assert.deepEqual(await conditionCheck(page), refused, 'Enter leaves a refused condition open');
-    assert.deepEqual(saves, [], 'a refused condition is never sent to be saved');
+    assert.deepEqual(await ruleSaves(page), [], 'a refused condition is never sent to be saved');
     assert.equal(await fatalText(page), '', 'no fatal error');
 
     await clickAndSelectAll(page, '#ontology-dialog-input');
@@ -420,9 +435,9 @@ async function typedConditionCase(page, ruleIds) {
     ruleIds.push(id);
     await page.waitForSelector(`[data-action="edit-incoming"][data-rule-id="${id}"]`, {visible: true});
     await idle(page);
-    assert.deepEqual(saves, [JSON.stringify({text: `(${DATE_CONDITION}) => ${FOCUS}`})]);
+    assert.deepEqual(await ruleSaves(page), [JSON.stringify({text: `(${DATE_CONDITION}) => ${FOCUS}`})]);
   } finally {
-    page.off('request', noteSave);
+    await page.evaluate(() => { window.fetch = window.ruleSaves.originalFetch; });
   }
   await page.keyboard.press('Escape');
   await idle(page);
