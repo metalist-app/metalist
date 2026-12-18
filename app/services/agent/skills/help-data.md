@@ -23,7 +23,9 @@ This backup was made without it.", and the backup before an update says the same
 and the update goes on. The help action cannot invoke backup creation.
 Backup reminder (menu: Off, Daily, Weekly, Every 2 weeks, Monthly; Weekly by
 default) floats a card when this vault's newest backup is older than that;
-its Back Up Now opens Backup Settings and × hides it for a day.
+its Back Up Now opens Backup Settings and × hides it for a day. The card leaves
+with the click on Back Up Now and stays away while the backup is made; it
+comes back if the backup is cancelled or fails.
 On the hosted service (MetaList run for you) there is no backup folder: the
 service keeps hourly snapshots, and Download Your Own Copy… saves the whole
 vault (every note and file) as one encrypted backup file through the browser,

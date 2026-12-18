@@ -2788,7 +2788,12 @@ class CommandPaletteController {
         return check.unprotected_namespaces;
     }
 
+    // Back Up Now…, from the menu or the reminder's card, which is away until this ends.
     async createBackup() {
+        return BackupReminder.whileBackingUp(() => this._createBackup());
+    }
+
+    async _createBackup() {
         const modalResult = await this._openBackupSettingsModal();
         if (modalResult === null) {
             return;
@@ -3191,6 +3196,10 @@ class CommandPaletteController {
     // Download Your Own Copy… (the hosted service): the dialog says about how large the copy
     // is before it starts; the browser then saves it as any download, straight to disk.
     async downloadOwnCopy() {
+        return BackupReminder.whileBackingUp(() => this._downloadOwnCopy());
+    }
+
+    async _downloadOwnCopy() {
         const offer = readOwnCopyOffer(await this._authRequest(CONFIG.API.OWN_COPY.TICKET, 'POST', null));
         const confirmed = await this._confirmAction(
             'commandPalette.downloadOwnCopy.confirm',

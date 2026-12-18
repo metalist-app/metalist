@@ -558,3 +558,13 @@ On a Windows computer (the maintainer's dad's, or Joe's):
 2. **Do the same with ⇧⌘Enter.**
 
    Expected: the new note opens under the first one, which again keeps the letters as typed. Enter alone still takes the suggestion.
+
+## The backup reminder leaves with the click (2026-12-18)
+
+1. **When the card "Time to back up" shows at the bottom right, click Back Up Now, then Back Up in the dialog.**
+
+   Expected: the card is gone the moment you click, stays gone behind Backup Settings and while the backup is made, and does not come back after the result.
+
+2. **When it shows again another day, click Back Up Now, then Cancel.**
+
+   Expected: the card is gone while the dialog is open and back once you cancel.

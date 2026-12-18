@@ -161,6 +161,31 @@ async function useBackupFolder(page, folder) {
   }, folder);
 }
 
+// The request that makes the backup waits while held, so what shows during a backup can be read.
+async function holdBackupRun(page) {
+  await page.evaluate(() => {
+    const originalFetch = window.fetch;
+    const hold = {originalFetch, arrived: false, release: null};
+    hold.released = new Promise(resolve => { hold.release = resolve; });
+    window.backupRunHold = hold;
+    window.fetch = async (input, init) => {
+      const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+      if (url.pathname === '/api2/backup/run') {
+        hold.arrived = true;
+        await hold.released;
+      }
+      return originalFetch(input, init);
+    };
+  });
+}
+
+async function releaseBackupRun(page) {
+  await page.evaluate(() => {
+    window.fetch = window.backupRunHold.originalFetch;
+    window.backupRunHold.release();
+  });
+}
+
 function assertAtStackCorner(position, label) {
   assert.notEqual(position, null, `${label}: the card shows`);
   assert.equal(position.right, position.expectedRight, `${label}: card's right edge is ${STACK_EDGE_PX}px from the chat's tab`);
@@ -232,13 +257,16 @@ async function checkReminderCases(page, noteId, backupFolder) {
   assert.equal((await modeState(page)).editing, true, 'typing goes on in the note');
 
   // 4. Back Up Now while editing: the note saves and leaves edit mode, then Backup Settings opens.
+  // 11. The card goes with the click, before the dialog is up (the maintainer, 2026-12-18).
   await page.click('#backup-reminder-notice button:not([aria-label])');
+  assert.equal(await cardAt(page), null, 'Back Up Now takes the card away with the click');
   await page.waitForSelector('#backup-settings-modal', {visible: true});
   await idle(page);
+  assert.equal(await cardAt(page), null, 'no card behind Backup Settings');
   assert.equal((await modeState(page)).editing, false, 'Back Up Now leaves edit mode');
   assert.match(await noteText(page, noteId), /comes and goesabc/, 'the typing was saved');
 
-  // 6. Cancelling Backup Settings keeps the card.
+  // 6. Cancelling Backup Settings brings the card back: the backup is still due.
   await page.click('#backup-settings-cancel-btn');
   await waitForAppFinished(page);
   await idle(page);
@@ -302,7 +330,16 @@ async function checkReminderCases(page, noteId, backupFolder) {
   await page.click('#backup-reminder-notice button:not([aria-label])');
   await page.waitForSelector('#backup-settings-modal', {visible: true});
   await idle(page);
+  // 12. No card while the backup is being made: the dialog has closed and nothing is saved yet.
+  await holdBackupRun(page);
   await page.click('#backup-settings-run-btn');
+  await page.waitForFunction(() => {
+    const dialog = document.getElementById('backup-settings-modal');
+    return window.backupRunHold.arrived && (dialog === null || getComputedStyle(dialog).display === 'none');
+  });
+  assert.equal((await modeState(page)).modals, 0, 'Backup Settings has closed');
+  assert.equal(await cardAt(page), null, 'no card while the backup is being made');
+  await releaseBackupRun(page);
   await page.waitForSelector('#backup-result-modal', {visible: true});
   await idle(page);
   assert.equal(await cardAt(page), null, 'a successful backup removes the card');

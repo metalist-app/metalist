@@ -31,6 +31,8 @@ class BackupReminderService {
         // This namespace's backup times (ISO text), newest first; null until fetched.
         this._backupTimes = null;
         this._lastInteractionCheckAt = 0;
+        // How many backups are being made (whileBackingUp): the card is away meanwhile.
+        this._backupsUnderWay = 0;
         this._handleInteraction = this._handleInteraction.bind(this);
         this._handleVisibilityChange = this._handleVisibilityChange.bind(this);
         this._handleModeChange = this._handleModeChange.bind(this);
@@ -82,6 +84,23 @@ class BackupReminderService {
         await this.check();
     }
 
+    // Run a backup, or an own-copy download, from its first click to its last dialog: the card
+    // is away the whole time, since the person is already doing what it asks (the maintainer,
+    // 2026-12-18: it stayed behind Backup Settings and while the backup was made). When the
+    // run ends the card is decided again, so one that was cancelled or failed brings it back.
+    async whileBackingUp(run) {
+        if (typeof run !== 'function') {
+            throw new Error('BackupReminder.whileBackingUp requires the backup to run');
+        }
+        this._backupsUnderWay += 1;
+        this._removeNotice();
+        // However it ends; a failure of the run reaches the caller as it is.
+        return run().finally(() => {
+            this._backupsUnderWay -= 1;
+            return this.check();
+        });
+    }
+
     // A download of the vault's own copy has started (the hosted service): the card goes, as
     // the person acted on it. Whether the copy arrived whole is the server's to say, so the
     // clock is read from it again when the tab comes back; a download that failed shows the
@@ -98,8 +117,7 @@ class BackupReminderService {
         if (!this._started || document.visibilityState !== 'visible') {
             return;
         }
-        const frequency = this._frequency();
-        if (frequency === BACKUP_REMINDER_OFF) {
+        if (this._isCardAway()) {
             this._removeNotice();
             return;
         }
@@ -127,6 +145,11 @@ class BackupReminderService {
             return;
         }
         this._showNotice(this._wording.message({ newestBackupAt, now }));
+    }
+
+    // No card whatever the clock says: the reminder is Off, or a backup is being made.
+    _isCardAway() {
+        return [this._backupsUnderWay > 0, this._frequency() === BACKUP_REMINDER_OFF].includes(true);
     }
 
     _frequency() {
