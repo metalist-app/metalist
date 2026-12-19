@@ -109,6 +109,14 @@ jobs:
         env: &pytest-env
           PYTHONUTF8: "1"
           PYTHONFAULTHANDLER: "1"
+          # GitHub's Windows machines keep temporary files on C:, where a save takes ten times
+          # as long as on D:, which holds the runner's own temporary folder. The suite builds a
+          # database some 680 times, each with sixteen saves: with them on C: it took 10
+          # minutes, on D: 3 (measured 2026-12-19, run 50521742371; live virus scanning was off
+          # for both). Elsewhere both stay empty, which Python reads as not set. Set on the
+          # step: GitHub allows the runner context only there.
+          TEMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
+          TMP: ${{ runner.os == 'Windows' && runner.temp || '' }}
         # One process per core (pytest-xdist, 2026-12-13): one at a time the suite took 13
         # minutes on Windows and 4 to 6 elsewhere, and set how long a push to main waits.
         run: &unit-tests python -m pytest -q -rfE --tb=short --durations=20 --junitxml=pytest-report.xml -n auto tests/unit
