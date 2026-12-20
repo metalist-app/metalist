@@ -113,6 +113,8 @@ const CHANGING_COMMANDS = new Set([
     'action.reset_updated_at_to_created_at', 'action.tag_notes_in_view', 'action.replace_text',
     'action.delete_notes_in_view',
     'action.remove_all_tag_suggestions_current_context', 'form.proposals',
+    // The vault's zone decides tags its rules give: a read-only vault keeps the one it has.
+    'action.vault_time_zone',
 ]);
 const ROOT_REORDER_COMMANDS = new Set([
     'action.prioritize_tag_front',
@@ -217,6 +219,7 @@ export function buildCommandPaletteEndpoints(deps) {
     const exportCurrentViewAsHtml = requireAction(actions, 'exportCurrentViewAsHtml');
     const exportCurrentViewAsMarkdown = requireAction(actions, 'exportCurrentViewAsMarkdown');
     const reportProblem = requireAction(actions, 'reportProblem');
+    const openVaultTimeZone = requireAction(actions, 'openVaultTimeZone');
     const exportProblemReports = requireAction(actions, 'exportProblemReports');
     const printView = requireAction(actions, 'printView');
     const openOpenNamespace = requireAction(actions, 'openOpenNamespace');
@@ -774,6 +777,13 @@ export function buildCommandPaletteEndpoints(deps) {
             kind: 'action',
             label: 'Edit Tag Relationships…',
             execute: async () => openOntologyEditor(),
+        },
+        // The zone the vault's tag rules count days in (vault-time-zone-service.js).
+        {
+            id: 'action.vault_time_zone',
+            kind: 'action',
+            label: 'Time Zone…',
+            execute: async () => openVaultTimeZone(),
         },
         {
             id: 'action.export_html',

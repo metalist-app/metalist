@@ -16,6 +16,7 @@ from app.db.settings_sql import (
     update_model_timings_json,
     update_provider_rate_limits_json,
     update_tag_prefix_settings_json,
+    update_vault_time_zone,
 )
 from app.models.database import SafeSession
 from app.security.sensitive_cache import SensitiveMemo
@@ -28,6 +29,7 @@ from app.services.agent.cloud_privacy import CLOUD_PRIVACY_POLICY_PREFERENCE_KEY
 from app.services.agent.cloud_privacy import validate_cloud_privacy_policy_preference
 from app.services.agent.privacy_guard import cloud_privacy_revision
 from app.services.preference_values import preference_or_default
+from app.services.viewer_time import is_zone_name
 from app.services.agent.retrieval_settings import OPENAI_MAX_PAGE_APPROXIMATE_TOKENS_PREFERENCE_KEY
 from app.services.agent.retrieval_settings import AGENT_WINDOW_PERCENT_PREFERENCE_KEY
 from app.services.agent.retrieval_settings import validate_agent_window_percent_preference
@@ -86,6 +88,9 @@ _ALLOWED_CLIENT_PREFERENCES = {
     "pref.backup_reminder": {"off", "daily", "weekly", "every_2_weeks", "monthly"},
     # Until when the dismissed backup reminder stays hidden.
     "pref.backup_reminder_hidden_until": "utc_timestamp",
+    # The browser zones the vault's own zone was kept against (vault-time-zone-service.js): a
+    # browser in one of them does not ask again whether to switch.
+    "pref.vault_time_zone_kept_against": "time_zone_list",
     # When this vault's own copy was last sent to a browser whole (own_copy.py): the clock of
     # the hosted reminder. The server sets it.
     "pref.own_copy_downloaded_at": "utc_timestamp",
@@ -358,6 +363,8 @@ def _validate_client_preferences(preferences: dict[str, object]) -> dict[str, st
                 )
         elif allowed_values == "note_id_list":
             _validate_note_id_list_preference(key=key, value=value)
+        elif allowed_values == "time_zone_list":
+            _validate_time_zone_list_preference(key=key, value=value)
         elif allowed_values == "search_embed_fold_list":
             _validate_search_embed_fold_list_preference(key=key, value=value)
         elif allowed_values == "note_id":
@@ -399,6 +406,24 @@ def _validate_note_id_list_preference(*, key: str, value: str) -> None:
             raise ClientStateValidationError(f"Client preference {key} must be a list of note ids")
     if len(set(note_ids)) != len(note_ids):
         raise ClientStateValidationError(f"Client preference {key} must not repeat a note id")
+
+
+# The zones a person can have declined to switch to: a few places they travel between.
+_MAX_TIME_ZONE_LIST_LENGTH = 16
+
+
+def _validate_time_zone_list_preference(*, key: str, value: str) -> None:
+    """A JSON list of distinct IANA zone names."""
+    try:
+        zone_names = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise ClientStateValidationError(f"Client preference {key} must be a list of time zones") from error
+    if not isinstance(zone_names, list) or len(zone_names) > _MAX_TIME_ZONE_LIST_LENGTH:
+        raise ClientStateValidationError(f"Client preference {key} must be a list of time zones")
+    if not all(is_zone_name(zone_name) for zone_name in zone_names):
+        raise ClientStateValidationError(f"Client preference {key} must be a list of time zones")
+    if len(set(zone_names)) != len(zone_names):
+        raise ClientStateValidationError(f"Client preference {key} must not repeat a time zone")
 
 
 # A fold is the note's id, |, then the embedded search, which a search link keeps under this length.
@@ -716,6 +741,12 @@ def rewrite_client_state_storage(
             "model_timings_encryption_nonce",
             "model_timings_encryption_tag",
         ),
+        # The zone the vault's tag rules count days in (vault_time_zone.py): where its owner lives.
+        (
+            "vault_time_zone",
+            "vault_time_zone_encryption_nonce",
+            "vault_time_zone_encryption_tag",
+        ),
     )
     settings = fetch_settings(connection)
     if settings is None:
@@ -762,6 +793,13 @@ def rewrite_client_state_storage(
                 provider_rate_limits_json=stored_value,
                 provider_rate_limits_encryption_nonce=next_nonce,
                 provider_rate_limits_encryption_tag=next_tag,
+            )
+        elif value_column == "vault_time_zone":
+            update_vault_time_zone(
+                connection,
+                vault_time_zone=stored_value,
+                vault_time_zone_encryption_nonce=next_nonce,
+                vault_time_zone_encryption_tag=next_tag,
             )
         elif value_column == "model_timings_json":
             update_model_timings_json(

@@ -84,6 +84,9 @@ def fetch_settings(connection: GuardedConnection | SessionGuardedConnection | sq
         "model_timings_json": row["model_timings_json"],
         "model_timings_encryption_nonce": row["model_timings_encryption_nonce"],
         "model_timings_encryption_tag": row["model_timings_encryption_tag"],
+        "vault_time_zone": row["vault_time_zone"],
+        "vault_time_zone_encryption_nonce": row["vault_time_zone_encryption_nonce"],
+        "vault_time_zone_encryption_tag": row["vault_time_zone_encryption_tag"],
         "session_timeout_minutes": row["session_timeout_minutes"],
         "created_at": datetime.fromisoformat(row["created_at"]),
         "updated_at": datetime.fromisoformat(row["updated_at"]),
@@ -413,6 +416,36 @@ def update_model_timings_json(
             model_timings_json,
             model_timings_encryption_nonce,
             model_timings_encryption_tag,
+            _serialize_datetime(datetime.now(timezone.utc)),
+        ),
+    )
+
+
+def update_vault_time_zone(
+    connection: GuardedConnection | SessionGuardedConnection | sqlite3.Connection,
+    *,
+    vault_time_zone: str,
+    vault_time_zone_encryption_nonce: bytes | None,
+    vault_time_zone_encryption_tag: bytes | None,
+) -> None:
+    """The zone a vault's tag rules count days in (app/services/vault_time_zone.py)."""
+    if not isinstance(vault_time_zone, str) or vault_time_zone == "":
+        raise TypeError("vault_time_zone must be a zone's stored name")
+
+    conn = _conn(connection)
+    conn.execute(
+        f"""
+        UPDATE {APP_SETTINGS_TABLE}
+        SET vault_time_zone = ?,
+            vault_time_zone_encryption_nonce = ?,
+            vault_time_zone_encryption_tag = ?,
+            updated_at = ?
+        WHERE id = 1
+        """,
+        (
+            vault_time_zone,
+            vault_time_zone_encryption_nonce,
+            vault_time_zone_encryption_tag,
             _serialize_datetime(datetime.now(timezone.utc)),
         ),
     )

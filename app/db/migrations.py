@@ -580,6 +580,35 @@ def add_note_revisions(
     return 0
 
 
+VAULT_TIME_ZONE_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("vault_time_zone", "TEXT"),
+    ("vault_time_zone_encryption_nonce", "BLOB"),
+    ("vault_time_zone_encryption_tag", "BLOB"),
+)
+
+
+def add_vault_time_zone_columns(
+    *,
+    connection: sqlite3.Connection,
+    encryption_enabled: bool,  # noqa: ARG001
+    encryption_service: EncryptionService | None,  # noqa: ARG001
+) -> int:
+    """Version 23→24: the zone a vault's tag rules count days in, encrypted like the other
+    settings (app/services/vault_time_zone.py). The on-open schema helper may have added some or
+    all of the columns already; the missing ones are added, then the shape is checked. Nothing is
+    saved until a browser first opens the vault."""
+    columns = _table_columns(connection, table="app_settings")
+    for column, sql_type in VAULT_TIME_ZONE_COLUMNS:
+        if column not in columns:
+            connection.execute(f"ALTER TABLE app_settings ADD COLUMN {column} {sql_type}")
+    missing = {column for column, _sql_type in VAULT_TIME_ZONE_COLUMNS} - _table_columns(
+        connection, table="app_settings",
+    )
+    if missing:
+        raise RuntimeError(f"Database migration 23→24 left the vault time zone columns missing: {sorted(missing)}")
+    return 0
+
+
 # One step per database version, in order: the step at position N upgrades version N to N + 1.
 _MIGRATION_STEPS: tuple[Callable[..., int], ...] = (
     _migration_0_to_1,
@@ -605,6 +634,7 @@ _MIGRATION_STEPS: tuple[Callable[..., int], ...] = (
     add_import_origins_table,
     add_applied_changes_table,
     add_note_revisions,
+    add_vault_time_zone_columns,
 )
 _MIGRATIONS: dict[int, Callable[..., int]] = dict(enumerate(_MIGRATION_STEPS))
 assert len(_MIGRATION_STEPS) == CURRENT_DATABASE_VERSION, "every database version below the current one needs a step"

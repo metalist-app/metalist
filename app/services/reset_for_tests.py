@@ -15,6 +15,7 @@ from app.services.ai_chat_live import ai_chat_live
 from app.services.tab_state import tab_state_store
 from app.services.link_titles import link_title_store
 from app.services.reminders import reminder_store
+from app.services.vault_time_zone import vault_time_zone_store
 from app.services.search_history import search_history_store
 from app.services.tokens import token_service
 from app.services.view_cache import view_cache
@@ -44,6 +45,7 @@ def reset_state_for_tests() -> None:
     tab_state_store.clear_persisted_state_for_tests()
     link_title_store.reset()
     reminder_store.reset()
+    vault_time_zone_store.reset()
     search_history_store.reset()
     token_service.reset()
 

@@ -117,6 +117,9 @@ CREATE TABLE IF NOT EXISTS {APP_SETTINGS_TABLE} (
     model_timings_json TEXT,
     model_timings_encryption_nonce BLOB,
     model_timings_encryption_tag BLOB,
+    vault_time_zone TEXT,
+    vault_time_zone_encryption_nonce BLOB,
+    vault_time_zone_encryption_tag BLOB,
     session_timeout_minutes INTEGER,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -409,6 +412,9 @@ def initialize_schema(connection: Connection) -> None:
             "model_timings_json": "TEXT",
             "model_timings_encryption_nonce": "BLOB",
             "model_timings_encryption_tag": "BLOB",
+            "vault_time_zone": "TEXT",
+            "vault_time_zone_encryption_nonce": "BLOB",
+            "vault_time_zone_encryption_tag": "BLOB",
             "session_timeout_minutes": "INTEGER",
         },
     )

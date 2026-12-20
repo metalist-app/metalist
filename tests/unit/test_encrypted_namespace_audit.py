@@ -1248,6 +1248,42 @@ def test_version_23_requires_each_notes_revision(tmp_path: Path, version: int, h
     assert report.startup_allowed is allowed, report.render_text()
 
 
+_VAULT_TIME_ZONE_COLUMNS = ("vault_time_zone", "vault_time_zone_encryption_nonce", "vault_time_zone_encryption_tag")
+
+
+# Version 24 adds the vault's time zone (an encrypted payload). Before 24 it may be missing or
+# already added on open; from 24 it is required.
+@pytest.mark.parametrize(("version", "has_columns", "allowed"), [(23, False, True), (23, True, True), (24, True, True), (24, False, False)])
+def test_version_24_requires_the_vaults_time_zone(tmp_path: Path, version: int, has_columns: bool, allowed: bool) -> None:
+    namespaces_directory = tmp_path / "namespaces"
+    database_path = _create_namespace_database(namespaces_directory, namespace="private", encryption_enabled=True)
+    with sqlite3.connect(database_path) as connection:
+        if not has_columns:
+            for column in _VAULT_TIME_ZONE_COLUMNS:
+                connection.execute(f"ALTER TABLE app_settings DROP COLUMN {column}")
+        connection.execute(f"PRAGMA user_version = {version}")
+
+    report = audit_all_namespaces(namespaces_directory=namespaces_directory)
+
+    assert report.startup_allowed is allowed, report.render_text()
+    if not allowed:
+        assert {(finding.table, finding.field) for finding in report.fatal_findings} == {
+            ("app_settings", column) for column in _VAULT_TIME_ZONE_COLUMNS
+        }
+
+
+def test_a_plaintext_time_zone_in_an_encrypted_namespace_is_reported(tmp_path: Path) -> None:
+    namespaces_directory = tmp_path / "namespaces"
+    database_path = _create_namespace_database(namespaces_directory, namespace="private", encryption_enabled=True)
+    with sqlite3.connect(database_path) as connection:
+        connection.execute("UPDATE app_settings SET vault_time_zone = 'Europe/Paris'")
+
+    report = audit_all_namespaces(namespaces_directory=namespaces_directory)
+
+    assert report.startup_allowed is False
+    assert ("app_settings", "vault_time_zone") in {(finding.table, finding.field) for finding in report.fatal_findings}
+
+
 _ENCRYPTED_IMPORT_RECORD = ("Y2lwaGVydGV4dA==", b"n" * 12, b"t" * 16)
 _PLAINTEXT_IMPORT_RECORD = ('{"folderName": "Secret recipes", "files": [["Bread.md", "f", "r", "w"]]}', None, None)
 

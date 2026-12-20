@@ -289,6 +289,10 @@
       "tags": ["tag", "ontology", "relationships", "synonym", "imply", "graph"]
     },
     {
+      "id": "action.vault_time_zone",
+      "tags": ["time", "zone", "timezone", "clock", "date", "day", "midnight", "travel", "rules", "created", "updated"]
+    },
+    {
       "id": "action.export_html",
       "tags": ["export", "html", "download", "share", "notes", "current", "view"]
     },

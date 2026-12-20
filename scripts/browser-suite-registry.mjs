@@ -166,6 +166,7 @@ export const SUITE_REGISTRY = Object.freeze({
     },
   },
   'backup-reminder': simpleSuite('./browser-backup-reminder-regressions.mjs', 'checkBackupReminder', 'backup reminder regressions', false),
+  'vault-time-zone': simpleSuite('./browser-vault-time-zone-regressions.mjs', 'checkVaultTimeZone', 'vault time zone regressions', false),
   'dialog-buttons': simpleSuite('./browser-dialog-button-regressions.mjs', 'checkDialogButtons', 'dialog button regressions', false),
   'tag-dialog-lists': simpleSuite('./browser-tag-dialog-list-regressions.mjs', 'checkTagDialogLists', 'tag dialog list regressions', false),
   'dialog-keys': simpleSuite('./browser-dialog-key-regressions.mjs', 'checkDialogKeys', 'dialog key regressions', false),

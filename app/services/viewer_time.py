@@ -53,6 +53,17 @@ def leave_request(token: Token[tzinfo | None]) -> None:
     _viewer_zone.reset(token)
 
 
+def viewer_zone_name() -> str:
+    """The IANA name of the zone the page named, for the vault to take as its own
+    (vault_time_zone.py). A request that named none cannot give it one."""
+    zone = _viewer_zone.get()
+    if zone is NO_VIEWER_ZONE:
+        raise InputRejected("This request names no time zone")
+    if not isinstance(zone, ZoneInfo):
+        raise TypeError("A viewer's zone is an IANA zone")
+    return zone.key
+
+
 def in_viewer_zone(moment: datetime) -> datetime:
     """A stored time as the viewer's clock read it then. With no viewer, the server's zone as it
     stood on that date (its own daylight-saving offset, not today's)."""
@@ -65,9 +76,8 @@ def in_viewer_zone(moment: datetime) -> datetime:
 
 
 def in_server_zone(moment: datetime) -> datetime:
-    """A stored time on the server's own clock, whoever is looking: what a note's tags are
-    decided from (a rule's @created and @updated, note_date_terms.py), so that two people
-    in two zones never give one note two sets of tags."""
+    """A stored time on the server's own clock, whoever is looking: what a rule's @created and
+    @updated read in a vault no browser has opened yet (vault_time_zone.in_vault_zone)."""
     if moment.tzinfo is None:
         raise ValueError("A stored time carries its zone")
     return moment.astimezone()

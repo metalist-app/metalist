@@ -249,6 +249,13 @@ export const CONFIG = {
             UNUSED: `${API_FILES_BASE}/unused`,
         },
 
+        // The vault's own time zone (app/api/routes/vault_time_zone.py).
+        VAULT_TIME_ZONE: {
+            READ: `${API_BASE}/vault-time-zone`,
+            SET: `${API_BASE}/vault-time-zone`,
+            FIRST_BROWSER: `${API_BASE}/vault-time-zone/first-browser`,
+        },
+
         REMINDERS: {
             LIST: API_REMINDERS_BASE,
             CREATE: API_REMINDERS_BASE,

@@ -54,7 +54,7 @@ assert set(_COMPARISONS) == set(COMPARISON_OPERATORS), "every comparison a term 
 @dataclass(frozen=True, slots=True)
 class NoteDates:
     """One note's dates, each as a clock showed it (no zone): the viewer's for a search, the
-    server's for a rule. None for a date the note does not have."""
+    vault's for a rule. None for a date the note does not have."""
 
     # Its own @datetime; a date alone is the start of its day.
     written: datetime | None
@@ -83,7 +83,7 @@ def note_dates(
     *, tags: str, created_at: datetime | None, updated_at: datetime | None, on_clock: Callable[[datetime], datetime],
 ) -> NoteDates:
     """A note's dates from what is stored of it; on_clock places a stored time in a zone
-    (viewer_time.in_viewer_zone for a search, in_server_zone for a rule)."""
+    (viewer_time.in_viewer_zone for a search, vault_time_zone.in_vault_zone for a rule)."""
     return NoteDates(
         written=note_moment_of_tags(tags),
         created=_clock_reading(created_at, on_clock),

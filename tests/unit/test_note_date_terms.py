@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 import app.api.routes.ontology as ontology_route
+import app.api.routes.vault_time_zone as vault_time_zone_route
 import app.services.note_store as note_store_module
 from app.services import viewer_time
 from app.services.input_errors import InputRejected
@@ -23,6 +24,7 @@ from app.services.search_index import SearchIndex, tag_bar_values
 from app.services.search_query import parse_search_query
 from app.services.tag_ontology import OntologyParseError, TagOntology, compile_rules, parse_rules_text
 from app.services.tag_properties import VALUE_TEMPORAL, VALUE_TEXT, parse_property_value
+from app.services.vault_time_zone import vault_time_zone_store
 
 BOILER = "11111111-1111-4111-8111-111111111111"
 BOILER_CHILD = "22222222-2222-4222-8222-222222222222"
@@ -56,8 +58,9 @@ def _ontology(rules: str) -> TagOntology:
 _STORE: dict[str, NoteStore] = {}
 
 
-def _load(monkeypatch: pytest.MonkeyPatch, *, rules: str) -> SearchIndex:
-    """The notes above in a store of their own, with these rules, every clock on UTC."""
+def _load(monkeypatch: pytest.MonkeyPatch, *, rules: str, vault_zone: str) -> SearchIndex:
+    """The notes above in a store of their own, with these rules, the vault's clock in
+    vault_zone."""
     ontology = _ontology(rules)
     rows = [
         dict(id=note_id, parent_id=parent, is_collapsed=False, created_at=created, updated_at=updated,
@@ -72,7 +75,7 @@ def _load(monkeypatch: pytest.MonkeyPatch, *, rules: str) -> SearchIndex:
     monkeypatch.setattr(note_store_module, "search_index", index)
     monkeypatch.setattr(note_store_module, "get_ontology", lambda: _ONTOLOGY["now"])
     monkeypatch.setattr(note_store_module, "get_ontology_if_ready", lambda: _ONTOLOGY["now"])
-    monkeypatch.setattr(note_store_module, "in_server_zone", lambda moment: moment.astimezone(timezone.utc))
+    monkeypatch.setattr(vault_time_zone_store, "_zone_name", vault_zone)
     monkeypatch.setattr(note_store_module, "get_cached_content", lambda note_id: NOTES[note_id][1])
     monkeypatch.setattr(note_store_module, "get_cached_text", lambda note_id: NOTES[note_id][1])
     monkeypatch.setattr(note_store_module, "get_cached_tags", lambda note_id: NOTES[note_id][2])
@@ -218,7 +221,7 @@ def test_a_search_reads_a_date_term_as_a_condition() -> None:
 
 
 def test_a_search_finds_notes_by_when_they_were_typed_and_saved(monkeypatch, viewer_in_utc) -> None:
-    index = _load(monkeypatch, rules="")
+    index = _load(monkeypatch, rules="", vault_zone="UTC")
     assert index.query_note_ids("@created<2016") == {OLD_FLAT}
     assert index.query_note_ids("@created>=2026-12-20") == {BOILER_CHILD, NEW_PLACE}
     assert index.query_note_ids("@created=2026-12-20") == {BOILER_CHILD, NEW_PLACE}
@@ -231,7 +234,7 @@ def test_a_search_finds_notes_by_when_they_were_typed_and_saved(monkeypatch, vie
 
 
 def test_a_search_compares_the_date_written_on_a_note(monkeypatch, viewer_in_utc) -> None:
-    index = _load(monkeypatch, rules="")
+    index = _load(monkeypatch, rules="", vault_zone="UTC")
     assert index.query_note_ids("@datetime>=2030") == {DENTIST}
     assert index.query_note_ids("@datetime<2031 @datetime>2030-01-03T16:00") == {DENTIST}
     assert index.query_note_ids("@datetime<2030") == set()
@@ -241,7 +244,7 @@ def test_a_search_compares_the_date_written_on_a_note(monkeypatch, viewer_in_utc
 
 
 def test_a_search_counts_days_on_the_viewers_clock(monkeypatch) -> None:
-    index = _load(monkeypatch, rules="")
+    index = _load(monkeypatch, rules="", vault_zone="UTC")
     # Noon UTC on 20 December is already the 21st in Kiritimati (UTC+14).
     token = viewer_time.enter_request(ZoneInfo("Pacific/Kiritimati"))
     try:
@@ -277,7 +280,7 @@ def test_a_malformed_date_term_in_a_rule_says_how_to_write_it(line: str, message
 
 
 def test_a_rule_gives_its_tag_by_when_a_note_was_typed(monkeypatch, viewer_in_utc) -> None:
-    index = _load(monkeypatch, rules=RULES)
+    index = _load(monkeypatch, rules=RULES, vault_zone="UTC")
     # The 2019 apartment note, and its child, which inherits the tag as any tag a rule gives.
     assert index.query_note_ids("Ghallager") == {BOILER, BOILER_CHILD}
     assert index.query_note_ids("far-off") == {DENTIST}
@@ -285,7 +288,7 @@ def test_a_rule_gives_its_tag_by_when_a_note_was_typed(monkeypatch, viewer_in_ut
 
 
 def test_saving_a_notes_text_gives_it_the_tag_of_a_rule_on_its_updated_date(monkeypatch, viewer_in_utc) -> None:
-    index = _load(monkeypatch, rules=RULES)
+    index = _load(monkeypatch, rules=RULES, vault_zone="UTC")
     store = _STORE["store"]
     assert BOILER not in index.query_note_ids("fresh")
     store.update_note_content(
@@ -296,14 +299,14 @@ def test_saving_a_notes_text_gives_it_the_tag_of_a_rule_on_its_updated_date(monk
 
 
 def test_resetting_updated_dates_takes_the_tag_away_again(monkeypatch, viewer_in_utc) -> None:
-    index = _load(monkeypatch, rules=RULES)
+    index = _load(monkeypatch, rules=RULES, vault_zone="UTC")
     store = _STORE["store"]
     store.set_updated_ats({NEW_PLACE: _utc("2026-12-20T12:00")})
     assert index.query_note_ids("fresh") == set()
 
 
 def test_saving_a_rule_with_a_date_term_retags_the_notes_it_concerns(monkeypatch, viewer_in_utc) -> None:
-    index = _load(monkeypatch, rules="")
+    index = _load(monkeypatch, rules="", vault_zone="UTC")
     store = _STORE["store"]
     assert index.query_note_ids("Ghallager") == set()
     _ONTOLOGY["now"] = _ontology(RULES)
@@ -313,16 +316,36 @@ def test_saving_a_rule_with_a_date_term_retags_the_notes_it_concerns(monkeypatch
     assert index.query_note_ids("far-off") == {DENTIST}
 
 
-def test_a_rule_counts_days_on_the_servers_clock_whoever_looks(monkeypatch) -> None:
-    index = _load(monkeypatch, rules="@created=2026-12-20 => that-day\n")
+def test_a_rule_counts_days_on_the_vaults_clock_whoever_looks(monkeypatch) -> None:
+    index = _load(monkeypatch, rules="@created=2026-12-20 => that-day\n", vault_zone="UTC")
     token = viewer_time.enter_request(ZoneInfo("Pacific/Kiritimati"))
     try:
         store = _STORE["store"]
         store.refresh_tags_for_value_rules(rule_texts=["@created=2026-12-20 => that-day"])
-        # The viewer's 21st is still the server's 20th: the tag does not follow the viewer.
+        # The viewer's 21st is still the vault's 20th: the tag does not follow the viewer.
         assert index.query_note_ids("that-day") == {BOILER_CHILD, NEW_PLACE}
     finally:
         viewer_time.leave_request(token)
+
+
+def test_a_rules_day_starts_at_the_vaults_midnight_not_at_midnight_utc(monkeypatch, viewer_in_utc) -> None:
+    # Noon UTC on 20 December is already the 21st in Kiritimati (UTC+14).
+    index = _load(monkeypatch, rules="@created=2026-12-21 => that-day\n", vault_zone="Pacific/Kiritimati")
+    assert index.query_note_ids("that-day") == {BOILER_CHILD, NEW_PLACE}
+
+
+def test_changing_the_vaults_zone_decides_the_date_rules_tags_again(monkeypatch, viewer_in_utc) -> None:
+    index = _load(monkeypatch, rules="@created=2026-12-21 => that-day\n", vault_zone="UTC")
+    assert index.query_note_ids("that-day") == set()
+    monkeypatch.setattr(vault_time_zone_route, "note_store", _STORE["store"])
+    monkeypatch.setattr(vault_time_zone_route, "get_ontology", lambda: _ONTOLOGY["now"])
+    monkeypatch.setattr(vault_time_zone_store, "_zone_name", "Pacific/Kiritimati")
+    vault_time_zone_route._decide_date_rule_tags_again()
+    assert index.query_note_ids("that-day") == {BOILER_CHILD, NEW_PLACE}
+    # Back again: the same tags as before, nothing kept from the other zone.
+    monkeypatch.setattr(vault_time_zone_store, "_zone_name", "UTC")
+    vault_time_zone_route._decide_date_rule_tags_again()
+    assert index.query_note_ids("that-day") == set()
 
 
 def test_saving_a_rule_with_a_date_term_warns_of_no_missing_property() -> None:

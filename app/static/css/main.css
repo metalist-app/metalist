@@ -716,6 +716,15 @@ html:has(> body > .login-page[style*="display: flex"]:not(.login-page-covering):
     width: min(480px, 92vw);
 }
 
+/* Time Zone… (docs/ui/controls.md, "Vault time zone"). */
+.vault-time-zone-modal-content {
+    width: min(420px, 92vw);
+}
+
+.vault-time-zone-modal-content select {
+    width: 100%;
+}
+
 .problem-report-modal-content textarea {
     resize: vertical;
 }
@@ -12704,6 +12713,27 @@ body.ai-tagging-locked .ai-chat-confirmation button:enabled { cursor: var(--skin
     flex-wrap: wrap;
 }
 .read-only-vault-text { white-space: nowrap; }
+/* The time zone card (vault-time-zone-service.js): likewise its words above its two buttons
+   where the window is narrow. The buttons stay side by side, × at the card's right edge, and
+   a long zone name wraps inside its button instead of pushing × out of the card. */
+.vault-time-zone-notice {
+    width: max-content;
+    max-width: min(560px, calc(100vw - 36px));
+    flex-wrap: wrap;
+}
+.vault-time-zone-text { overflow-wrap: anywhere; }
+.vault-time-zone-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    margin-left: auto;
+}
+.app-update-notice .vault-time-zone-switch {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
 .version-update-section { margin-top: 18px; }
 .version-update-log { overflow-wrap: anywhere; font-size: 0.85em; }
 

@@ -74,6 +74,7 @@ from app.services.ontology_rules_store import ensure_rules_decrypted_and_compile
 from app.services.link_titles import link_title_store
 from app.services.pdf_first_pages import pdf_first_pages
 from app.services.reminders import reminder_store
+from app.services.vault_time_zone import vault_time_zone_store
 from app.services.search_history import search_history_store
 from app.services.runtime_lock import purge_decrypted_runtime_state
 from app.services.shell_session_service import shell_session_service
@@ -471,6 +472,7 @@ def _reset_runtime_state_after_restore() -> bool:
     tab_state_store.reset()
     link_title_store.reset()
     reminder_store.reset()
+    vault_time_zone_store.reset()
     search_history_store.reset()
     clear_all_locks()
     token_service.revoke_all_tokens()
@@ -500,6 +502,7 @@ def _reset_runtime_state_after_restore() -> bool:
             tab_state_store.bootstrap(connection=connection)
             link_title_store.bootstrap(connection=connection)
             reminder_store.bootstrap(connection=connection)
+            vault_time_zone_store.bootstrap(connection=connection)
             if not password_required or database_version == CURRENT_DATABASE_VERSION:
                 search_history_store.bootstrap(connection=connection)
                 ai_chat_store.bootstrap(connection=connection)
@@ -773,6 +776,7 @@ def _open_password_session(*, request: Request, response: Response, db: SafeSess
     ai_chat_store.ensure_decrypted(token="")
     link_title_store.ensure_decrypted(token="")
     reminder_store.ensure_decrypted(token="")
+    vault_time_zone_store.ensure_decrypted(token="")
     search_history_store.ensure_decrypted(token="")
 
     invalidate_runtime_work()

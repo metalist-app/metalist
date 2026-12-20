@@ -307,6 +307,17 @@ _APPLIED_CHANGES_DATABASE_VERSION = 22
 # because opening a database adds it ahead of the migration.
 _NOTE_REVISION_COLUMNS = frozenset({"revision"})
 _NOTE_REVISION_DATABASE_VERSION = 23
+# Migration 23→24 added the zone a vault's tag rules count days in, encrypted like the other
+# settings (app/services/vault_time_zone.py). Before version 24 it may be missing, or already
+# present because opening a database adds it ahead of the migration.
+_VAULT_TIME_ZONE_COLUMNS = frozenset(
+    {
+        "vault_time_zone",
+        "vault_time_zone_encryption_nonce",
+        "vault_time_zone_encryption_tag",
+    }
+)
+_VAULT_TIME_ZONE_DATABASE_VERSION = 24
 
 _PROPOSED_TAG_COLUMNS = frozenset(
     {
@@ -343,6 +354,7 @@ _MAIN_SCHEMA_BEFORE_CONTENT_MIGRATIONS = {
             *_AI_PROVIDER_CREDENTIAL_COLUMNS,
             *_PROVIDER_RATE_LIMIT_COLUMNS,
             *_MODEL_TIMING_COLUMNS,
+            *_VAULT_TIME_ZONE_COLUMNS,
             "session_timeout_minutes", "created_at", "updated_at",
         }
     ),
@@ -499,6 +511,10 @@ _MAIN_PAYLOADS_WITHOUT_SEARCH_HISTORY = (
     _PayloadSpec(
         "app_settings", "model_timings_json", "model_timings_encryption_nonce",
         "model_timings_encryption_tag", "text", is_nullable=True,
+    ),
+    _PayloadSpec(
+        "app_settings", "vault_time_zone", "vault_time_zone_encryption_nonce",
+        "vault_time_zone_encryption_tag", "text", is_nullable=True,
     ),
     _PayloadSpec(
         "app_settings", "client_preferences_json", "client_preferences_encryption_nonce",
@@ -695,6 +711,8 @@ _MIGRATION_DEFERRED_PLAINTEXT_FIELDS_BY_DATABASE_VERSION = dict(enumerate((
     frozenset(),
     # version 22
     frozenset(),
+    # version 23
+    frozenset(),
 )))
 
 
@@ -781,6 +799,16 @@ def _main_schema_for_database_version(
         resolved_schema = {table: columns for table, columns in resolved_schema.items() if table != _IMPORT_ORIGINS_TABLE}
     if database_version < _APPLIED_CHANGES_DATABASE_VERSION and _APPLIED_CHANGES_TABLE not in actual_tables:
         resolved_schema = {table: columns for table, columns in resolved_schema.items() if table != _APPLIED_CHANGES_TABLE}
+    # Before version 24 the vault's time zone may be absent, or already added by the on-open schema helper.
+    if database_version < _VAULT_TIME_ZONE_DATABASE_VERSION and _VAULT_TIME_ZONE_COLUMNS.isdisjoint(
+        actual_app_settings_columns
+    ):
+        if not _VAULT_TIME_ZONE_COLUMNS.issubset(resolved_schema["app_settings"]):
+            raise RuntimeError("Current audit schema is missing the vault time zone columns")
+        resolved_schema = {
+            **resolved_schema,
+            "app_settings": resolved_schema["app_settings"] - _VAULT_TIME_ZONE_COLUMNS,
+        }
     # Before version 23 each note's revision may be absent, or already added by the on-open schema helper.
     if database_version < _NOTE_REVISION_DATABASE_VERSION and _NOTE_REVISION_COLUMNS.isdisjoint(actual_notes_columns):
         resolved_schema = {**resolved_schema, "notes": resolved_schema["notes"] - _NOTE_REVISION_COLUMNS}

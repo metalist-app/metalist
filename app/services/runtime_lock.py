@@ -19,6 +19,7 @@ from app.services.link_titles import link_title_store
 from app.services.note_store import store as note_store
 from app.services.ontology_rules_store import lock_ontology_rules_store
 from app.services.reminders import reminder_store
+from app.services.vault_time_zone import vault_time_zone_store
 from app.services.remote_image_proxy import remote_image_proxy_registry
 from app.services.search_history import search_history_store
 from app.services.sync import reset_state as reset_sync_state
@@ -43,6 +44,7 @@ def _rebootstrap_encrypted_store_metadata() -> None:
             ai_chat_store.bootstrap(connection=connection)
             link_title_store.bootstrap(connection=connection)
             reminder_store.bootstrap(connection=connection)
+            vault_time_zone_store.bootstrap(connection=connection)
             search_history_store.bootstrap(connection=connection)
     finally:
         session.close()
@@ -68,6 +70,7 @@ def purge_decrypted_runtime_state() -> bool:
     tab_state_store.reset()
     link_title_store.reset()
     reminder_store.reset()
+    vault_time_zone_store.reset()
     remote_image_proxy_registry.reset()
     search_history_store.reset()
     reset_sync_state()

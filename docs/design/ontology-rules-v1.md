@@ -129,10 +129,14 @@ last saved, `@datetime` the date written on it (a note with none never matches).
 Date atom notes:
 - A rule with one is decided from the note alone, like a super tag rule, and the tag it gives
   is the note's own: children inherit it, whenever they were typed.
-- Days are counted on the server's clock, never the viewer's (`viewer_time.in_server_zone`):
-  a note's tags must not depend on who is looking. On a personal MetaList that is the user's
-  own clock. On the hosted service the server runs in UTC, so a rule's day starts at
-  midnight UTC there (open: a vault's own time zone).
+- Days are counted in the vault's own time zone, never the viewer's
+  (`vault_time_zone.in_vault_zone`): a note's tags must not depend on who is looking. The
+  first browser to open the vault gives it its zone, and Time Zone… changes it
+  (`docs/ui/controls.md`, "Vault time zone"; decided 2026-12-19, since on the hosted service
+  the server runs in UTC and a rule's day started at midnight UTC). Changing the zone
+  decides these rules' tags again for every note; the notes' times are stored in UTC, so
+  nothing is lost and changing back gives the same tags. A vault no browser has opened yet
+  counts on the server's clock.
 - A rule on `@updated` can give or take its tag at any save of the note, also one that
   changes no tag (`NoteStore.update_note_content`), and at Reset Updated to Created.
 - Saving a rule with a date atom recomputes every note's tags (`@datetime`: the notes

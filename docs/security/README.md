@@ -35,7 +35,8 @@ and persisted AI API keys (one slot per provider: OpenAI, and from database
 version 11 Claude and Gemini), and from database version 15 each model's saved rate limits
 (`app_settings.provider_rate_limits_json`: endpoint, model and its limits per minute, which
 say which models you use), and from database version 16 each model's saved timing
-(`app_settings.model_timings_json`: endpoint, model, its startup cost and time per token). The authoritative payload/schema inventory is
+(`app_settings.model_timings_json`: endpoint, model, its startup cost and time per token), and from database version 24 the vault's
+own time zone (`app_settings.vault_time_zone`: an IANA zone name, which says where its owner lives). The authoritative payload/schema inventory is
 in `app/encryption_audit.py`.
 
 A folder dropped on the page for import is encrypted while it waits, with or
@@ -470,7 +471,12 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   boundary: the page says it is a phone itself, and a desktop may use those routes.
 - Every request from a page names its IANA time zone (`X-Metalist-Time-Zone`), so the dates a
   person sees follow their clock (`app/services/viewer_time.py`). It is checked against the IANA
-  database before any route runs; anything else is refused with 400. It is not stored.
+  database before any route runs; anything else is refused with 400. It is not stored, with
+  one exception: the first browser to open a vault gives the vault its own time zone, the zone
+  its tag rules count days in (`app/services/vault_time_zone.py`, database version 24). That
+  one name is stored as an encrypted payload (`app_settings.vault_time_zone` with its nonce and
+  tag columns), readable only while the vault is unlocked. The browser zones its owner chose to
+  keep it against are a client preference, encrypted with the others.
 - `notes.revision` (database version 23) is an integer raised by every change the user makes to a
   note's text or tags: readable structural metadata. It says how often a note changed, not what
   changed. `GET /notes/{id}/revision` returns it to a signed-in view.

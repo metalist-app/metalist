@@ -55,6 +55,7 @@ test('buildCommandPaletteEndpoints includes utility action endpoints', async () 
             exportCurrentViewAsHtml: noop,
             exportCurrentViewAsMarkdown: noop,
             reportProblem: noop,
+            openVaultTimeZone: noop,
             exportProblemReports: noop,
             printView: noop,
             attachFileToCurrentNote: noop,

@@ -126,6 +126,18 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
    Expected: the file's name and the time inside it are the new clock's.
 
+## Vault time zone (2026-12-19)
+
+1. **First open after updating:** open MetaList, then ☰ → Time Zone….
+
+   Expected: the list is on your computer's zone, and no card asked anything.
+2. **Another zone:** set the computer to another zone (such as Europe/Paris) and reload MetaList.
+
+   Expected: a card at the bottom right says "This vault's time zone is" your zone, with "Switch to Europe/Paris" and ×. × takes it away, and a reload does not bring it back.
+3. **A rule's day:** add a rule `inbox @created=` today's date ` => today-note` (Edit Tag Relationships…), add a note tagged `inbox`, and search `today-note`. Then ☰ → Time Zone…, choose a zone where the date is another one right now (`Pacific/Kiritimati` is a day ahead of the Americas for most of the day) → Save.
+
+   Expected: the note is found before the change and gone after it, without a reload. Changing the zone back finds it again.
+
 ## Tags written in an Obsidian note (2026-12-02)
 
 1. **A vault with `#tags` in its text:** Import… → Obsidian vault, choose a vault whose notes say tags in their text (`Talked about the #budget`), split at paragraphs, import. Search for one of those tags.

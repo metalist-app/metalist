@@ -130,6 +130,9 @@ none never matches). Example: `apartment @created<2026-12-13 @created>=2016 => G
 Date atom notes:
 - The tag it gives is the note's own: children inherit it, whenever they were typed.
 - A rule on `@updated` can give or take its tag each time the note is saved.
+- A rule counts days in the vault's own time zone, whoever is looking and from wherever
+  (a search counts them in the zone of the device searching). `Time Zone…` in the menu shows
+  and changes it; changing it decides these rules' tags again, and no note's times change.
 - In Edit Tag Relationships it is an incoming condition shown as written.
 
 ## Semantics

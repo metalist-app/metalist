@@ -13,6 +13,7 @@ from app.services.link_titles import link_title_store
 from app.services.note_store import store
 from app.services.ontology_rules_store import bootstrap_ontology_rules_store, ensure_rules_decrypted_and_compiled
 from app.services.reminders import reminder_store
+from app.services.vault_time_zone import vault_time_zone_store
 from app.services.search_history import search_history_store
 from app.services.session_timeout_service import reset_session_timeout_cache
 from app.services.ai_chat import ai_chat_store
@@ -99,6 +100,7 @@ def reload_runtime_from_database(*, was_loaded: bool, dek: bytes | None) -> None
             link_title_store.reset()
             link_title_store.bootstrap(connection=connection)
             reminder_store.bootstrap(connection=connection)
+            vault_time_zone_store.bootstrap(connection=connection)
             search_history_store.bootstrap(connection=connection)
             bootstrap_file_registry()
             if was_loaded and (not encrypted or dek is not None):
@@ -107,6 +109,7 @@ def reload_runtime_from_database(*, was_loaded: bool, dek: bytes | None) -> None
                 ai_chat_store.ensure_decrypted(token='')
                 link_title_store.ensure_decrypted(token='')
                 reminder_store.ensure_decrypted(token='')
+                vault_time_zone_store.ensure_decrypted(token='')
                 search_history_store.ensure_decrypted(token='')
                 rows = populate_cache_from_db(session, saved_searches=tab_state_store)
                 store.load_from_db(None, prefetched_rows=rows)

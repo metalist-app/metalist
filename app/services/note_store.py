@@ -41,7 +41,8 @@ from app.services.search_index import (
 from app.services.tag_ontology import rule_text_conditions
 from app.services.subtree_stats import stats_figure_values
 from app.services.tag_properties import PROPERTY_ASSIGNMENT, PropertyCondition, PropertyValue
-from app.services.viewer_time import in_server_zone, in_viewer_zone
+from app.services.vault_time_zone import in_vault_zone
+from app.services.viewer_time import in_viewer_zone
 from app.utils.text_utils import strip_html, strip_sanitized_html_keeping_link_urls
 
 # Hydration reports its progress after every this many notes.
@@ -274,9 +275,10 @@ class NoteStore:
             plaintext = strip_html(record.content)
         dates = NO_NOTE_DATES
         if reads_dates:
-            # On the server's clock: a note's tags never depend on who is looking.
+            # On the vault's own clock: a note's tags never depend on who is looking, or on
+            # where the server runs.
             dates = note_dates(
-                tags=record.tags, created_at=record.created_at, updated_at=record.updated_at, on_clock=in_server_zone,
+                tags=record.tags, created_at=record.created_at, updated_at=record.updated_at, on_clock=in_vault_zone,
             )
         inferred = ontology.infer_value_tags(
             values=values, own_tag_names=own_tag_names, base_tags=base_terms | record.tag_terms, plaintext=plaintext,

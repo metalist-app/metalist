@@ -55,7 +55,8 @@ test('the command menu leaves out what changes the vault, and keeps the rest', (
         'action.insert_latex', 'action.insert_csv', 'action.insert_mermaid', 'action.insert_password',
         'action.add_excalidraw_diagram', 'action.trim_unused_files', 'pref.trim_reminder', 'action.prioritize_tag_front',
         'action.alphabetize_root_notes_asc', 'action.reset_updated_at_to_created_at', 'action.tag_notes_in_view',
-        'action.delete_notes_in_view', 'action.remove_all_tag_suggestions_current_context', 'form.proposals']) {
+        'action.delete_notes_in_view', 'action.remove_all_tag_suggestions_current_context', 'form.proposals',
+        'action.vault_time_zone']) {
         assert.equal(isCommandAvailable(id, takesChanges), true, id);
         assert.equal(isCommandAvailable(id, readOnly), false, id);
     }

@@ -83,6 +83,8 @@ import { setOldeWordsActive } from '../skin-olde-words.js';
 import { setSkinPointerActive } from '../skin-pointer.js';
 import { exportNotes } from '../mode-manager/services/export-service.js';
 import { ProblemReportModal } from '../modals/problem-report-modal.js';
+import { VaultTimeZoneModal } from '../modals/vault-time-zone-modal.js';
+import { VaultTimeZone } from '../vault-time-zone-service.js';
 import { ProblemReportsExportModal } from '../modals/problem-reports-export-modal.js';
 import { exportKeptReports, exportUserReport, exportedReportsFileName, keptReports, saveAsFile } from '../problem-reports/report-maker.js';
 
@@ -523,6 +525,7 @@ class CommandPaletteController {
         this._memoryUsageModal = null;
         this._storageModal = null;
         this._problemReportModal = null;
+        this._vaultTimeZoneModal = null;
         this._problemReportsExportModal = null;
         // Whether a problem report is kept, for Export Problem Reports… (asked at start, then
         // set by each report made here).
@@ -608,6 +611,7 @@ class CommandPaletteController {
                 exportCurrentViewAsHtml: this.exportCurrentViewAsHtml.bind(this),
                 exportCurrentViewAsMarkdown: this.exportCurrentViewAsMarkdown.bind(this),
                 reportProblem: this.reportProblem.bind(this),
+                openVaultTimeZone: this.openVaultTimeZone.bind(this),
                 exportProblemReports: this.exportProblemReports.bind(this),
                 printView: this.printView.bind(this),
                 attachFileToCurrentNote: this.attachFileToCurrentNote.bind(this),
@@ -2003,6 +2007,33 @@ class CommandPaletteController {
         await this._markdownExportWizard.open();
     }
 
+    // Time Zone… (docs/ui/controls.md, "Vault time zone"): the zone the vault's tag rules count
+    // days in. Saving another one decides the tags of the date rules again and redraws the list.
+    async openVaultTimeZone() {
+        const isReady = await this._prepareForModalOpen('commandPalette.openVaultTimeZone');
+        if (!isReady) {
+            return;
+        }
+        if (this._vaultTimeZoneModal === null) {
+            this._vaultTimeZoneModal = new VaultTimeZoneModal();
+        }
+        const zone = await this._vaultTimeZoneModal.ask(VaultTimeZone.zoneTheDialogOpensOn());
+        if (zone === null) {
+            return;
+        }
+        await CommandGate.run('commandPalette.vaultTimeZone.change', async () => VaultTimeZone.change(zone));
+    }
+
+    // The card's Switch (vault-time-zone-service.js): the list is drawn again with the tags
+    // the date rules now give, so a note being edited is saved and left first, as before a dialog.
+    async switchVaultTimeZone(zone) {
+        const isReady = await this._prepareForModalOpen('commandPalette.switchVaultTimeZone');
+        if (!isReady) {
+            return;
+        }
+        await CommandGate.run('commandPalette.vaultTimeZone.switch', async () => VaultTimeZone.change(zone));
+    }
+
     // Report a Problem… (docs/ready-to-build/error-reports.md §1): the sentence typed goes into
     // the report as typed; the report is kept and saved as a file to send.
     async reportProblem() {
@@ -3159,6 +3190,7 @@ class CommandPaletteController {
             await this._startOwnCopyReminder();
         }
         await this._startOtherReminders();
+        await this._startVaultTimeZone();
     }
 
     async _startFolderBackupReminder() {
@@ -3216,6 +3248,17 @@ class CommandPaletteController {
         }
         startOwnCopyDownload(ownCopyDownloadAddress(CONFIG.API.OWN_COPY.DOWNLOAD, offer.ticket));
         await BackupReminder.ownCopyDownloadStarted();
+    }
+
+    async _startVaultTimeZone() {
+        await VaultTimeZone.start({
+            preferences: this._preferences,
+            readZone: () => this._authRequest(CONFIG.API.VAULT_TIME_ZONE.READ, 'GET', null),
+            takeFirstBrowsersZone: () => this._authRequest(CONFIG.API.VAULT_TIME_ZONE.FIRST_BROWSER, 'POST', {}),
+            setZone: (zone) => this._authRequest(CONFIG.API.VAULT_TIME_ZONE.SET, 'PUT', { zone }),
+            switchZone: (zone) => this.switchVaultTimeZone(zone),
+            afterChange: async () => actionRefreshAndMaybeSelect({}),
+        });
     }
 
     async _startOtherReminders() {
