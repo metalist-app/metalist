@@ -56,8 +56,8 @@
   {
     "id": "action.vault_time_zone",
     "label": "Time Zone…",
-    "selector": "#vault-time-zone-modal",
-    "presentation": "dialog"
+    "selector": "#command-palette-modal",
+    "presentation": "palette"
   },
   {
     "id": "action.open_keyboard_shortcuts_help",

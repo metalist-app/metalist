@@ -1,6 +1,8 @@
 import { HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
 
 // Dialog destinations open their forms; operation destinations only highlight a menu entry.
+// A dialog destination's command must return once its form is open: the AI's request waits for it.
+// A command that waits for its dialog's answer (Report a Problem…, Time Zone…) is a palette destination.
 const ERROR_DIALOG_TEXT = '#error-dialog .error-dialog-text';
 
 // Highlights the palette row or opens the dialog: false when the palette does not offer the row or
