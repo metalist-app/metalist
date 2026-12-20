@@ -2,6 +2,19 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.37.0
+
+- **MetaList now needs Python 3.14.** The updater keeps the Python MetaList was installed with. If that is an older one: make a backup, stop MetaList, reinstall once with `uv tool install --managed-python --python 3.14 --force metalist`, then start it again.
+- **Dates in searches and tag rules.** `@created` (when a note was typed), `@updated` (when it was last saved) and `@datetime` (the date written on it) compare with a date, using `<`, `>`, `<=`, `>=` and `=`: `@created>=2017 @created<2019` finds the notes typed in 2017 and 2018, and a rule such as `apartment @created<2020 => old-apartment` tags them.
+- **Each vault has a time zone**, the one its tag rules count days in, so a note gets the same tags on every device. The first browser to open a vault sets it, `Time Zone…` in the menu changes it, and a browser in another zone asks whether to switch. Searches and the dates you see still follow your device.
+- A tag rule's condition is checked as you type it: Add condition and Edit incoming rule say above the field why a condition can't be saved.
+- In Edit Tag Relationships, a condition with `OR` is one line you can edit.
+- The backup reminder leaves as soon as you click Back Up Now, and comes back only if the backup is cancelled or fails.
+- This release upgrades each vault when it is first opened (database version 24). An older MetaList cannot open an upgraded vault.
+- Fixed: with suggestions open under the tag bar, ⌘Enter, ⇧⌘Enter and ⌥⌘Enter added their note and also replaced the tag being typed with the highlighted suggestion.
+- Fixed: a note being edited in one view and changed in another could, at its next save, replace the other view's change without saying so.
+- Fixed: a tag rule MetaList can't read showed "Something went wrong." instead of saying what to change.
+
 ## Changes in 0.36.2
 
 - Fixed: on Windows, closing the terminal that started MetaList stopped it. MetaList now keeps running after the window is closed, as on macOS and Linux.

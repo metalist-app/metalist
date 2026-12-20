@@ -5,6 +5,19 @@ What changed in each MetaList version, newest first, from its changelog
 Compare with installed_version from the help lookup to tell the user whether
 they already have a release. Version info offers updates (see the data topic).
 
+## 0.37.0
+
+- **MetaList now needs Python 3.14.** The updater keeps the Python MetaList was installed with. If that is an older one: make a backup, stop MetaList, reinstall once with `uv tool install --managed-python --python 3.14 --force metalist`, then start it again.
+- **Dates in searches and tag rules.** `@created` (when a note was typed), `@updated` (when it was last saved) and `@datetime` (the date written on it) compare with a date, using `<`, `>`, `<=`, `>=` and `=`: `@created>=2017 @created<2019` finds the notes typed in 2017 and 2018, and a rule such as `apartment @created<2020 => old-apartment` tags them.
+- **Each vault has a time zone**, the one its tag rules count days in, so a note gets the same tags on every device. The first browser to open a vault sets it, `Time Zone…` in the menu changes it, and a browser in another zone asks whether to switch. Searches and the dates you see still follow your device.
+- A tag rule's condition is checked as you type it: Add condition and Edit incoming rule say above the field why a condition can't be saved.
+- In Edit Tag Relationships, a condition with `OR` is one line you can edit.
+- The backup reminder leaves as soon as you click Back Up Now, and comes back only if the backup is cancelled or fails.
+- This release upgrades each vault when it is first opened (database version 24). An older MetaList cannot open an upgraded vault.
+- Fixed: with suggestions open under the tag bar, ⌘Enter, ⇧⌘Enter and ⌥⌘Enter added their note and also replaced the tag being typed with the highlighted suggestion.
+- Fixed: a note being edited in one view and changed in another could, at its next save, replace the other view's change without saying so.
+- Fixed: a tag rule MetaList can't read showed "Something went wrong." instead of saying what to change.
+
 ## 0.36.2
 
 - Fixed: on Windows, closing the terminal that started MetaList stopped it. MetaList now keeps running after the window is closed, as on macOS and Linux.
@@ -202,26 +215,5 @@ they already have a release. Version info offers updates (see the data topic).
 - An experiment, off unless turned on: virtual folders, a folder tree beside the notes.
 - Fixed: restoring the open vault no longer sends the page to Session locked; keys typed while a clicked note opens are no longer lost; adding a note to the AI chat no longer resets its history.
 - Vaults are upgraded (database version 14) when first unlocked: an older MetaList cannot open them afterwards.
-
-## 0.25.0
-
-- **Claude and Gemini beside OpenAI.** AI Agent Settings has a key for each provider, on your own account; you pick the model in the chat, and a conversation carries on when you switch provider.
-- **Stats of a note's subtree.** `@stats` shows, under a note's own text, the Total, Min, Max and Count of each number property in it and the notes under it; `@sum=calories` (and `@avg`, `@min`, `@max`, `@count`) shows one figure, and a plain `@sum` covers every property. With nothing logged yet, a sum or count reads 0. **Stats Style** in the command palette: Strip, Tiles or Ledger. Search the figures with `@sum:calories>2000`: the days over 2000, each with the notes under it.
-- **Four built-in tags renamed:** `@highlighter` is now `@highlight`, `@llm` `@ai`, `@list-bulleted` `@bullets` and `@list-numbered` `@numbered`. Each vault converts its notes and saved searches once, the first time it is unlocked after the update; the old names stop working. `@gray` works as well as `@grey`.
-- **Light and Dark everywhere:** dialogs, menus, the command palette, reminder cards and the tag rules editor follow the theme, and changing the theme cross-fades the page. After logging in, the login screen fades out over your notes.
-- References: typing `[[` suggests notes to link or embed; `[[note|text]]` shows your own link text; a link to a password or username note shows its copyable row. A folded note reads as one line.
-- The tag bar suggests a super tag with last time's values (`jogging:miles=12`), and property names for a tag that has none yet (`calories=` for a new `salad:`).
-- Markdown tables: `<br>` breaks a line in a cell, rows with too few or too many cells and escaped `\|` work, and a wide table scrolls instead of squeezing its columns.
-- Web links show their site's icon, their title and their domain.
-- Under 640 px wide (a phone), MetaList shows a read-only layout with a box to capture new notes.
-- Dialogs are consistent: the main action on the right, Cancel beside it, and Enter never confirms a deletion. Messages float instead of moving the page. The command palette keeps its order while it is open, and its box says "Type keywords".
-- A new mark and favicon.
-- Fixed: changing the sort order while the list was still loading could open it partway down; a refresh asked for during another could be dropped, leaving deleted notes or old search results on screen; a dropped file could land out of sight; tag suggestions failed on a note whose only tags were `@` tags.
-- Vaults are upgraded (database version 12) when first unlocked: an older MetaList cannot open them afterwards.
-- Security: msgpack 1.2.4 (CVE-2026-114613) in the tools that build and test MetaList; MetaList itself does not use msgpack.
-
-## 0.24.2
-
-- ⇧⌘V pastes a copied note as a child again. Since 0.21.0, in Chrome, it put the copied note's text into the selected note instead.
 
 Older versions are in the releases-2 help topic.
