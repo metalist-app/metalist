@@ -247,6 +247,10 @@ test('viewing 250 pictures keeps 200, revokes the dropped ones nothing shows, an
     const shownNotes = [];
     const inactiveTabNotes = [];
     const urlOf = new Map();
+    // Whether the engine has let go of a shown picture's element, for the message of the last
+    // check: "still held" means the forced collection left it, "collected" that the cache
+    // kept the URL of an element that is gone.
+    const shownImageOf = new Map();
     // Pictures 1-10 stay on screen; 11-20 move to an inactive tab's notes (held, out of the
     // document); every other note is drawn, then thrown away.
     async function view(number) {
@@ -260,6 +264,7 @@ test('viewing 250 pictures keeps 200, revokes the dropped ones nothing shows, an
         urlOf.set(number, image.src);
         if (number <= 10) {
             shownNotes.push(note);
+            shownImageOf.set(number, new WeakRef(image));
             return;
         }
         note.remove();
@@ -301,9 +306,14 @@ test('viewing 250 pictures keeps 200, revokes the dropped ones nothing shows, an
     removeAll(shownNotes);
     await collectGarbage();
     await view(252);
+    // Failed once on GitHub (Linux, Node 22.24.0, 2026-12-21, "picture 8") and never again in
+    // hundreds of runs: the message says which it was, should it come back.
+    const elementState = (number) => (shownImageOf.get(number).deref() === undefined ? 'collected' : 'still held');
+    const notRevoked = [];
     for (let number = 1; number <= 10; number += 1) {
-        assert.equal(fake.revoked.has(urlOf.get(number)), true, `picture ${number}`);
+        if (!fake.revoked.has(urlOf.get(number))) notRevoked.push(`picture ${number} (its element is ${elementState(number)})`);
     }
+    assert.deepEqual(notRevoked, [], 'every picture that left the page is revoked');
     for (let number = 11; number <= 20; number += 1) {
         assert.equal(fake.revoked.has(urlOf.get(number)), false, `picture ${number} in an inactive tab`);
     }
