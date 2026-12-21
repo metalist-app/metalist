@@ -2,6 +2,10 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.38.0
+
+- **A search counts days in the vault's time zone**, as tag rules do: `@created` and `@updated` typed in a search find the same notes from every device, and a search and a tag rule always agree about a note. Today, the Date range and the dates you see still follow your device, so on a device in another zone the Date range and an `@created` term can count a note on different days. Changing the vault's zone (`Time Zone…`) answers the search on screen again.
+
 ## Changes in 0.37.0
 
 - **MetaList now needs Python 3.14.** The updater keeps the Python MetaList was installed with. If that is an older one: make a backup, stop MetaList, reinstall once with `uv tool install --managed-python --python 3.14 --force metalist`, then start it again.
