@@ -136,7 +136,8 @@ Date atom notes:
   the server runs in UTC and a rule's day started at midnight UTC). Changing the zone
   decides these rules' tags again for every note; the notes' times are stored in UTC, so
   nothing is lost and changing back gives the same tags. A vault no browser has opened yet
-  counts on the server's clock.
+  counts on the server's clock. A search's `@created` and `@updated` count the same days
+  (decided 2026-12-20), so a search and a rule always agree about a note.
 - A rule on `@updated` can give or take its tag at any save of the note, also one that
   changes no tag (`NoteStore.update_note_content`), and at Reset Updated to Created.
 - Saving a rule with a date atom recomputes every note's tags (`@datetime`: the notes

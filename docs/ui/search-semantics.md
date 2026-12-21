@@ -315,8 +315,11 @@ compare with a date, in a search and on the left of a tag rule
   whole day (`@created=2026-12-13`).
 - **Each note by its own dates.** A child typed in 2026 under a note typed in 2019 is not
   found by `@created<2020`; it shows under its parent when the parent is found, as in any
-  search. Days are counted on the viewer's clock, as the Date range counts them
-  (`app/services/viewer_time.py`).
+  search. Days are counted in the vault's own time zone, as a tag rule counts them
+  (`app/services/vault_time_zone.py`; `docs/ui/controls.md`, "Vault time zone"; decided
+  2026-12-20): the same words find the same notes from every browser. The Date range
+  counts days on the viewer's clock, so the two can differ by a day for a browser away
+  from the vault's zone.
 - `-` excludes, spaces combine, `OR` separates clauses:
   `apartment @created>=2016 @created<2026-12-13`.
 - Refused with how to write it: `@created` alone, `@created>soon`, `@created>2026-13`

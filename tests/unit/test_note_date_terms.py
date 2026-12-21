@@ -243,13 +243,29 @@ def test_a_search_compares_the_date_written_on_a_note(monkeypatch, viewer_in_utc
     assert index.query_note_ids("apartment -@datetime>=2030") == {BOILER, BOILER_CHILD, NEW_PLACE, OLD_FLAT}
 
 
-def test_a_search_counts_days_on_the_viewers_clock(monkeypatch) -> None:
+def test_a_search_counts_days_on_the_vaults_clock_whoever_looks(monkeypatch) -> None:
     index = _load(monkeypatch, rules="", vault_zone="UTC")
     # Noon UTC on 20 December is already the 21st in Kiritimati (UTC+14).
     token = viewer_time.enter_request(ZoneInfo("Pacific/Kiritimati"))
     try:
-        assert index.query_note_ids("@created=2026-12-21") == {BOILER_CHILD, NEW_PLACE}
-        assert index.query_note_ids("@created=2026-12-20") == set()
+        # The viewer's 21st is still the vault's 20th: the same words find the same notes.
+        assert index.query_note_ids("@created=2026-12-20") == {BOILER_CHILD, NEW_PLACE}
+        assert index.query_note_ids("@created=2026-12-21") == set()
+    finally:
+        viewer_time.leave_request(token)
+
+
+def test_a_searchs_day_starts_at_the_vaults_midnight_not_at_midnight_utc(monkeypatch, viewer_in_utc) -> None:
+    index = _load(monkeypatch, rules="", vault_zone="Pacific/Kiritimati")
+    assert index.query_note_ids("@created=2026-12-21") == {BOILER_CHILD, NEW_PLACE}
+    assert index.query_note_ids("@created=2026-12-20") == set()
+
+
+def test_a_search_and_a_rule_agree_about_a_notes_day_whoever_looks(monkeypatch) -> None:
+    index = _load(monkeypatch, rules="@created=2026-12-21 => that-day\n", vault_zone="Pacific/Kiritimati")
+    token = viewer_time.enter_request(ZoneInfo("America/Los_Angeles"))
+    try:
+        assert index.query_note_ids("@created=2026-12-21") == index.query_note_ids("that-day") == {BOILER_CHILD, NEW_PLACE}
     finally:
         viewer_time.leave_request(token)
 

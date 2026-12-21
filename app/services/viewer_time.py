@@ -76,8 +76,9 @@ def in_viewer_zone(moment: datetime) -> datetime:
 
 
 def in_server_zone(moment: datetime) -> datetime:
-    """A stored time on the server's own clock, whoever is looking: what a rule's @created and
-    @updated read in a vault no browser has opened yet (vault_time_zone.in_vault_zone)."""
+    """A stored time on the server's own clock, whoever is looking: what @created and @updated
+    read, in a rule and in a search, in a vault no browser has opened yet
+    (vault_time_zone.in_vault_zone)."""
     if moment.tzinfo is None:
         raise ValueError("A stored time carries its zone")
     return moment.astimezone()

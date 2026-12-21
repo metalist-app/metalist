@@ -1,11 +1,11 @@
 // The vault's own time zone (docs/ui/controls.md, "Vault time zone"; app/services/
-// vault_time_zone.py): the zone its tag rules count days in.
+// vault_time_zone.py): the zone its tag rules and its searches count days in.
 // - The first browser to open the vault gives it its zone, without asking.
 // - A browser in another zone asks once whether to switch: a card in the notice stack,
 //   taking no space and never taking focus. Keeping the vault's zone is remembered for that
 //   browser zone, in the vault, so nobody travelling is asked twice.
 // - Time Zone… in the menu changes it at any time (modals/vault-time-zone-modal.js).
-// What a person sees (Today, the dates of a search) follows the browser either way.
+// What a person sees (Today, the Date range, the dates on notes) follows the browser either way.
 
 import { ApplicationState } from './application-state.js';
 import { appNoticeStack } from './app-notice-stack.js';
@@ -14,7 +14,7 @@ import { asksToSwitch, cardText, keepLabel, keptAgainstAfterKeeping, switchLabel
 
 export const VAULT_TIME_ZONE_KEPT_AGAINST_PREFERENCE = 'pref.vault_time_zone_kept_against';
 const NOTICE_ID = 'vault-time-zone-notice';
-export const VAULT_TIME_ZONE_TOOLTIP = 'Tag rules with @created or @updated count days in the vault\'s time zone.';
+export const VAULT_TIME_ZONE_TOOLTIP = 'Searches and tag rules with @created or @updated count days in the vault\'s time zone.';
 
 export function browserTimeZone() {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -35,7 +35,8 @@ class VaultTimeZoneService {
 
     // readZone, takeFirstBrowsersZone and setZone(zone) each resolve to { is_set, zone };
     // switchZone(zone) is the card's Switch, run as a command that ends in change(zone);
-    // afterChange redraws the list once the tags of the date rules are decided again.
+    // afterChange redraws the list once the tags of the date rules are decided again (a search
+    // with @created or @updated is answered again too).
     async start({ preferences, readZone, takeFirstBrowsersZone, setZone, switchZone, afterChange }) {
         if (this._started) {
             return;

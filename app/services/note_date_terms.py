@@ -83,7 +83,7 @@ def note_dates(
     *, tags: str, created_at: datetime | None, updated_at: datetime | None, on_clock: Callable[[datetime], datetime],
 ) -> NoteDates:
     """A note's dates from what is stored of it; on_clock places a stored time in a zone
-    (viewer_time.in_viewer_zone for a search, vault_time_zone.in_vault_zone for a rule)."""
+    (vault_time_zone.in_vault_zone, for a search and for a rule alike)."""
     return NoteDates(
         written=note_moment_of_tags(tags),
         created=_clock_reading(created_at, on_clock),

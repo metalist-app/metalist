@@ -42,7 +42,6 @@ from app.services.tag_ontology import rule_text_conditions
 from app.services.subtree_stats import stats_figure_values
 from app.services.tag_properties import PROPERTY_ASSIGNMENT, PropertyCondition, PropertyValue
 from app.services.vault_time_zone import in_vault_zone
-from app.services.viewer_time import in_viewer_zone
 from app.utils.text_utils import strip_html, strip_sanitized_html_keeping_link_urls
 
 # Hydration reports its progress after every this many notes.
@@ -514,14 +513,15 @@ class NoteStore:
         return inherited
 
     def _read_note_dates(self, note_ids: FrozenSet[str]) -> Dict[str, NoteDates]:
-        """Each note's dates for a search's date terms (@created>=2016), on the viewer's
-        clock, as the Date range counts days (root_date_filter.py). A note deleted since the
-        search index found it is left out."""
+        """Each note's dates for a search's date terms (@created>=2016), on the vault's
+        clock, as a rule's date terms read them: the same words find the same notes from
+        every browser (the maintainer, 2026-12-20). A note deleted since the search index
+        found it is left out."""
         with self._lock:
             records = [self._note_map[note_id] for note_id in note_ids if note_id in self._note_map]
         return {
             record.id: note_dates(
-                tags=record.tags, created_at=record.created_at, updated_at=record.updated_at, on_clock=in_viewer_zone,
+                tags=record.tags, created_at=record.created_at, updated_at=record.updated_at, on_clock=in_vault_zone,
             )
             for record in records
         }

@@ -274,5 +274,25 @@ async function checkCases(page, note, realZone, ruleIds) {
   await page.click('#vault-time-zone-notice .vault-time-zone-switch');
   await idle(page);
   assert.deepEqual(await shownNoteIds(page), [note.id], 'back in Kiritimati the note has the rule\'s tag again');
+
+  // 11. A search's day is the vault's too, whichever zone the browser is in: from a browser
+  // in Niue, where the note was typed a day earlier, the same words find the same note.
+  const niueDay = dayIn(NIUE, note.createdAt);
+  await setBrowserZone(page, NIUE);
+  await reloadApp(page);
+  assert.deepEqual(await vaultZone(page), {is_set: true, zone: KIRITIMATI}, 'the vault stays in Kiritimati');
+  await searchFor(page, `${TAG} @created=${niueDay}`);
+  assert.deepEqual(await shownNoteIds(page), [], 'a browser in Niue: the search does not count the browser\'s day');
+  await searchFor(page, `${TAG} @created=${kiritimatiDay}`);
+  assert.deepEqual(await shownNoteIds(page), [note.id], 'a browser in Niue: the search counts the vault\'s day');
+
+  // 12. Switching the vault's zone answers the search on screen again: in Niue the note was
+  // typed a day earlier, so the list empties without a reload.
+  await page.click('#vault-time-zone-notice .vault-time-zone-switch');
+  await idle(page);
+  assert.deepEqual(await vaultZone(page), {is_set: true, zone: NIUE}, 'switched: the vault is in Niue');
+  assert.deepEqual(await shownNoteIds(page), [], 'switched: the search on screen is answered in the new zone');
+  await searchFor(page, `${TAG} @created=${niueDay}`);
+  assert.deepEqual(await shownNoteIds(page), [note.id], 'in Niue the note was typed that day');
   await searchFor(page, '');
 }

@@ -1,5 +1,5 @@
-"""The vault's own time zone (app/services/vault_time_zone.py): the zone its tag rules count
-days in. The first browser to open the vault gives it its zone; Time Zone… changes it."""
+"""The vault's own time zone (app/services/vault_time_zone.py): the zone its tag rules and its
+searches count days in. The first browser to open the vault gives it its zone; Time Zone… changes it."""
 
 from __future__ import annotations
 

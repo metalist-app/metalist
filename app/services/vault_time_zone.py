@@ -1,16 +1,18 @@
-"""A vault's own time zone (the maintainer, 2026-12-19): the zone its tag rules count days in.
+"""A vault's own time zone (the maintainer, 2026-12-19): the zone its tag rules and its searches
+count days in.
 
 A rule such as `@created<2026-12-13 => old` gives a note a tag, and a note's tags must not
 depend on who is looking or on where the server runs. So a rule's day is the vault's: it starts
 at midnight in the zone kept here, on a personal MetaList and on the hosted service alike (whose
-servers run in UTC). What a person sees (Today, a search's dates, the day groups) still follows
-their own browser (viewer_time.py).
+servers run in UTC). A search's `@created` and `@updated` count the same days (2026-12-20), so a
+search and a rule always agree about a note. What a person sees (Today, the Date range, the day
+groups, the dates on notes) still follows their own browser (viewer_time.py).
 
 - The first browser to open the vault sets it (`set_if_unset`), and a setting changes it
   (`set_zone`). Nothing else does: someone travelling keeps their tags until they say otherwise.
 - A named IANA zone is kept, never an offset, so daylight saving is right for old notes too.
-- Until a browser has opened the vault it has none, and rules count on the server's own clock,
-  as they did before version 24.
+- Until a browser has opened the vault it has none, and rules and searches count on the
+  server's own clock, as rules did before version 24.
 
 Kept in app_settings.vault_time_zone (database version 24), encrypted like the other settings
 while the vault has a password: it says where its owner lives. Read once into memory (at
@@ -176,7 +178,7 @@ def vault_zone() -> tzinfo | None:
 
 def in_vault_zone(moment: datetime) -> datetime:
     """A stored time on the vault's own clock, whoever is looking and wherever the server runs:
-    what a note's tags are decided from (a rule's @created and @updated, note_date_terms.py).
+    what @created and @updated read, in a rule and in a search (note_date_terms.py).
     On the server's clock for a vault no browser has opened yet."""
     if moment.tzinfo is None:
         raise ValueError("A stored time carries its zone")

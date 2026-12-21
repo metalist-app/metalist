@@ -778,7 +778,7 @@ export function buildCommandPaletteEndpoints(deps) {
             label: 'Edit Tag Relationships…',
             execute: async () => openOntologyEditor(),
         },
-        // The zone the vault's tag rules count days in (vault-time-zone-service.js).
+        // The zone the vault's tag rules and searches count days in (vault-time-zone-service.js).
         {
             id: 'action.vault_time_zone',
             kind: 'action',

@@ -473,7 +473,7 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   person sees follow their clock (`app/services/viewer_time.py`). It is checked against the IANA
   database before any route runs; anything else is refused with 400. It is not stored, with
   one exception: the first browser to open a vault gives the vault its own time zone, the zone
-  its tag rules count days in (`app/services/vault_time_zone.py`, database version 24). That
+  its tag rules and searches count days in (`app/services/vault_time_zone.py`, database version 24). That
   one name is stored as an encrypted payload (`app_settings.vault_time_zone` with its nonce and
   tag columns), readable only while the vault is unlocked. The browser zones its owner chose to
   keep it against are a client preference, encrypted with the others.

@@ -137,6 +137,9 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 3. **A rule's day:** add a rule `inbox @created=` today's date ` => today-note` (Edit Tag Relationships…), add a note tagged `inbox`, and search `today-note`. Then ☰ → Time Zone…, choose a zone where the date is another one right now (`Pacific/Kiritimati` is a day ahead of the Americas for most of the day) → Save.
 
    Expected: the note is found before the change and gone after it, without a reload. Changing the zone back finds it again.
+4. **A search's day (2026-12-20):** search `@created=` today's date, then ☰ → Time Zone…, choose a zone where the date is another one right now (`Pacific/Kiritimati`) → Save.
+
+   Expected: the notes typed today are found before the change and gone after it, without a reload; `@created=` the other zone's date finds them. Changing the zone back finds them again.
 
 ## Tags written in an Obsidian note (2026-12-02)
 
