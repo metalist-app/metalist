@@ -105,6 +105,7 @@ export const CONFIG = {
             TAB_STATE_REFERENCE_PAGE: `${API_NOTES_BASE}/tab-state/reference-page`,
             // Multi-view editing step 4: a search box left, a root taken over from another view.
             TAB_STATE_SEARCH_LOCK_RELEASE: `${API_NOTES_BASE}/tab-state/search-lock/release`,
+            RELEASE_EDITING: `${API_NOTES_BASE}/edit-lock/release`,
             TAKE_OVER_EDITING: `${API_NOTES_BASE}/edit-lock/take-over`,
             TAG_INTERACTIONS: `${API_NOTES_BASE}/tag-interactions`,
             MEMORY_USAGE: `${API_NOTES_BASE}/memory-usage`,

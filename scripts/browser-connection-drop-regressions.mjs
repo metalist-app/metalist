@@ -390,6 +390,33 @@ function loginShows(page) {
   return page.evaluate(() => getComputedStyle(document.getElementById('login-page')).display !== 'none');
 }
 
+async function assertLoginWithoutConnectionWarning(page) {
+  const state = await page.evaluate(async () => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return {
+      card: document.querySelector('.floating-message[data-key="connection"]') !== null,
+      dialog: document.getElementById('error-dialog') !== null,
+      banner: mode.connectionErrorBannerVisible,
+      connected: mode.isConnected,
+    };
+  });
+  assert.deepEqual(state, {card: false, dialog: false, banner: false, connected: false},
+    'login clears the warning but the workspace waits for a successful sign-in');
+}
+
+async function retryPassword(page) {
+  await assertLoginWithoutConnectionWarning(page);
+  await page.type('#login-password', 'wrong-password');
+  await page.evaluate(async () => {
+    const {ErrorHandler} = await import('/static/js/modules/error-handler.js');
+    ErrorHandler.handleNetworkError('a workspace request failed late');
+  });
+  await assertLoginWithoutConnectionWarning(page);
+  await page.click('#login-form button[type="submit"]');
+  await page.waitForSelector('#login-error', {visible: true});
+  await assertLoginWithoutConnectionWarning(page);
+}
+
 // Case 4, a password: the login screen comes over the page; once logged in, the page is as it was
 // and the text is sent.
 async function restartWithPassword(page, ids, restartServer) {
@@ -402,18 +429,23 @@ async function restartWithPassword(page, ids, restartServer) {
   await search(page, TAG);
   await editNote(page, ids.shopping, ' tea');
   const before = await attention(page);
+  await cutConnection(page);
+  assert.equal(await waitForCard(page, CONNECTION_LOST_TEXT), true, 'the workspace warned before the restart');
   await restartServer();
+  await restoreConnection(page);
   await askRemindersUnawaited(page);
   await page.waitForSelector(LOGIN_FIELD, {visible: true, timeout: CONNECTION_WAIT_MS});
   assert.equal(await fatalErrorShows(page), false, 'restart with a password: a request refused before the page noticed shows no red error');
   assert.equal(new URL(page.url()).pathname, '/', 'restart with a password: the page stays, with the login over it');
   assert.equal(await page.evaluate(id => document.querySelector(`#notes-container .note[data-note-id="${id}"]`) !== null, ids.shopping), true,
     'restart with a password: the notes stay underneath');
+  await retryPassword(page);
   await page.type('#login-password', PASSWORD);
   await page.click('#login-form button[type="submit"]');
   await page.waitForFunction(() => getComputedStyle(document.getElementById('login-page')).display === 'none', {timeout: LOGIN_TIMEOUT_MS});
   await waitUntilSent(page);
   assert.equal(await loginShows(page), false, 'restart with a password: the login screen goes');
+  assert.equal(await page.$('.note-content.disconnected-state'), null, 'sign-in enables editing again');
   assert.ok((await saved(page, ids.shopping)).includes('jam tea'), 'restart with a password: the text typed before the restart is saved');
   const after = await editor(page, ids.shopping);
   assert.equal(after.editedNoteId, ids.shopping, 'restart with a password: Shopping is still being edited');

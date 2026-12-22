@@ -335,7 +335,7 @@ test('fresh search input keeps the active tab sort and the typed query', async (
     assert.equal(ModeContext.searchQuery, 'journal entry');
 });
 
-test('fresh search input clears same-query render cache and active DOM', async (t) => {
+test('fresh search input resets the diff but keeps the current list until rendering', async (t) => {
     const restoreDom = installSearchEventsDom(t);
 
     const [{ resetActiveTabForSearchExecution }, { ModeContextInstance: ModeContext }] = await Promise.all([
@@ -362,7 +362,7 @@ test('fresh search input clears same-query render cache and active DOM', async (
 
     resetActiveTabForSearchExecution('journal', { isFreshSearchInput: true });
     assert.equal(ModeContext.getTabNoteHashCount(tabId), 0);
-    assert.equal(restoreDom.notesContainer.childNodes.length, 0);
+    assert.equal(restoreDom.notesContainer.childNodes.length, 1);
 });
 
 // Browser suites wait for an idle MetaList (scripts/browser-app-idle.mjs); a search

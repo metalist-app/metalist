@@ -68,7 +68,7 @@ from app.services.note_store import store as note_store
 from app.services.sync import clear_all_locks
 from app.services.tab_state import tab_state_store
 from app.services.tag_suggestions import keep_tag_list_current
-from app.services.edit_locks import edit_locks
+from app.services.edit_locks import EDITOR_PAGE_HEADER, edit_locks
 from app.services.view_cache import view_cache
 from app.services import auth_cache_state
 from app.services.ontology_rules_store import ensure_rules_decrypted_and_compiled
@@ -946,8 +946,11 @@ def auth_status(
         if "user-agent" in request.headers:
             user_agent = request.headers["user-agent"]
         edit_locks.heard_from(view_id=view_id, token=token, user_agent=user_agent)
+        page_id = ""
+        if EDITOR_PAGE_HEADER in request.headers:
+            page_id = request.headers[EDITOR_PAGE_HEADER]
         edit_lock = edit_locks.sync_editing(
-            view_id=view_id, note_id=request.headers["x-metalist-editing"], tells_taken=True,
+            view_id=view_id, note_id=request.headers["x-metalist-editing"], tells_taken=True, page_id=page_id,
         )
     # An open view's check: the tag list its tag bars will ask for is worked out ahead of them
     # (nothing is done for a vault still locked, or while nothing changed).

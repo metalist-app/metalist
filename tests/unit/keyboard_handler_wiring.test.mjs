@@ -94,7 +94,7 @@ test('switching to a tab by program credits no search', async () => {
         {
             ModeContext: {
                 isUntaggedView: false, activeTabSortMode: 'normal', isEditing: false,
-                activeTabId: 'first', tabOrder: ['first', 'second'],
+                activeTabId: 'first', tabOrder: ['first', 'second'], getTabNoteHashCount: () => 1,
                 beginIgnoreScrollEvents: sync('beginIgnoreScrollEvents'),
                 endIgnoreScrollEvents: sync('endIgnoreScrollEvents'),
                 switchToTab: (tabId) => { calls.push(`switchToTab ${tabId}`); },

@@ -288,6 +288,93 @@ async function searchLockCase(here, there) {
   await here.waitForFunction(() => !document.getElementById('search-input').readOnly, {timeout: SEARCH_LOCK_ENDS_WITHIN_MS});
 }
 
+async function closeAndObserve(here, editor, id) {
+  // Chrome can focus a third tab while dismissing the leave prompt.
+  // runBeforeUnload returns before the page closes. A hidden observer
+  // deliberately does not poll, so bring it forward after the close.
+  const closed = new Promise(resolve => editor.once('close', resolve));
+  await editor.close({runBeforeUnload: true});
+  await closed;
+  await here.bringToFront();
+  assert.equal(await here.evaluate(() => document.hidden), false);
+  await waitForNoMarker(here, id);
+}
+
+async function closingEditor(here, there, browser, id) {
+  const editor = await browser.newPage();
+  await installRequestMonitor(editor);
+  await editor.goto(here.url());
+  await editor.waitForSelector('[data-app-ready="true"]');
+  const errors = [];
+  editor.on('pageerror', error => errors.push(error.message));
+  await editor.evaluate(async () => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    // Firefox may discard keepalive fetches on close. Drop the direct
+    // notification deterministically and require the other tab to relay it.
+    const original = window.fetch;
+    window.fetch = (resource, init) => {
+      if (String(resource).endsWith('/edit-lock/release')) return Promise.resolve(new Response());
+      return original(resource, init);
+    };
+    const entering = (field, value) => {
+      if (field !== 'editing' || !value) return;
+      window.hiddenDuringEntry = mode.currentContent === null;
+      Object.defineProperty(document, 'visibilityState', {configurable: true, value: 'hidden'});
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.visibilityState;
+      mode.removeListener(entering);
+    };
+    mode.addListener(entering);
+  });
+  await editThere(editor, id);
+  assert.equal(await editor.evaluate(() => window.hiddenDuringEntry), true);
+  assert.deepEqual(errors, [], 'hiding during entry can never save the preview');
+  await here.bringToFront();
+  await waitForMarker(here, id);
+  assert.equal(await isEditing(editor, id), true, 'switching tabs leaves the editor open');
+  // The focused tab can change while the browser closes the editor.
+  // Even a hidden sibling must deliver the release, without starting a poll.
+  assert.equal(await there.evaluate(() => document.hidden), true);
+  await Promise.all([
+    there.waitForResponse(reply => reply.url().endsWith('/edit-lock/release') && reply.ok(),
+      {timeout: SHOWS_WITHIN_MS}),
+    closeAndObserve(here, editor, id),
+  ]);
+  assert.ok(await here.$(`#notes-container > .note[data-note-id="${id}"]`), 'the root itself remains');
+}
+
+// The server has saved the typing but the page still has that request pending.
+// Exercise a real close before the acknowledgement reaches the editor.
+async function closeBeforeSaveReply(here, browser, id) {
+  const editor = await browser.newPage();
+  await installRequestMonitor(editor);
+  await editor.goto(here.url());
+  await editor.waitForSelector('[data-app-ready="true"]');
+  await editThere(editor, id);
+  await editor.bringToFront();
+  await editor.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (response.url.endsWith('/save') && response.ok) {
+        window.saveReplyPending = true;
+        await new Promise(resolve => window.addEventListener('pagehide', resolve, {once: true}));
+      }
+      return response;
+    };
+  });
+  await editor.keyboard.type(TYPED_THERE);
+  await editor.waitForFunction(text => document.activeElement.textContent.includes(text),
+    {timeout: SHOWS_WITHIN_MS}, TYPED_THERE.trim());
+  await here.bringToFront();
+  await editor.waitForFunction(() => window.saveReplyPending, {timeout: SHOWS_WITHIN_MS, polling: BACKGROUND_POLL_MS});
+  await waitForMarker(here, id);
+  await closeAndObserve(here, editor, id);
+  await here.waitForFunction((id, text) => document.querySelector(
+    `#notes-container > .note[data-note-id="${id}"] > .note-content`).textContent.includes(text),
+    {timeout: SHOWS_WITHIN_MS}, id, TYPED_THERE.trim());
+}
+
 export async function checkEditLocks(here, browser) {
   await here.bringToFront();
   const there = await browser.newPage();
@@ -305,6 +392,8 @@ export async function checkEditLocks(here, browser) {
     await there.reload();
     await there.waitForSelector('[data-app-ready="true"]');
     await here.bringToFront();
+    await closingEditor(here, there, browser, ids['Root 1']);
+    await closeBeforeSaveReply(here, browser, ids['Root 1']);
     await markerCase(here, there, ids);
     await clickTakesOverCase(here, there, ids);
     await arrowTakesOverCase(here, there, ids);

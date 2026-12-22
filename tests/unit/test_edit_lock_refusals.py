@@ -29,7 +29,7 @@ def phone_edits_the_root(live_database):  # noqa: F811  (the fixture above)
     apply_insert_note("locked-root", None, None, None, "", content="the root", tags="", proposed_tags="")
     apply_insert_note("other-root", None, "locked-root", None, "", content="another", tags="", proposed_tags="")
     edit_locks.heard_from(view_id=PHONE, token="phone-sign-in", user_agent="iPhone")
-    assert edit_locks.sync_editing(view_id=PHONE, note_id="locked-root", tells_taken=True) == {}
+    assert edit_locks.sync_editing(view_id=PHONE, note_id="locked-root", tells_taken=True, page_id="") == {}
     yield
     edit_locks.reset()
 
@@ -42,7 +42,7 @@ def reloads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _as_mac():
-    return edit_locks.enter_request(view_id=MAC, token="mac-sign-in", user_agent="Macintosh")
+    return edit_locks.enter_request(view_id=MAC, token="mac-sign-in", user_agent="Macintosh", page_id="")
 
 
 def test_a_change_refused_before_any_write_reloads_nothing(phone_edits_the_root, reloads) -> None:

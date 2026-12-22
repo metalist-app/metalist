@@ -2,6 +2,13 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.38.2
+
+- Search results stay in place until the next results are ready. A saved search can reopen at its previous scroll position immediately. When a search finds nothing, the old notes fade out over 300 milliseconds. A new result interrupts the fade.
+- Pasted searches run immediately. Closing a quote no longer repeats a search whose results are already on screen.
+- Switching browser tabs keeps the editor open. Closing the editing tab releases the pencil in other views after the last save. A late refresh can no longer replace a newer edit.
+- The “Not saved, reconnecting…” warning clears when the login screen appears. Signing back in lets a waiting draft resume saving.
+
 ## Changes in 0.38.1
 
 - Expanding a note or switching searches on hosted MetaList could freeze the page for tens of seconds. The regular check for changes and the folder refresh now run from memory. Requests that need the database take turns opening it.

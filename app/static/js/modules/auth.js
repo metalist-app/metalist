@@ -240,6 +240,8 @@ export const Auth = {
             this._app.resumeAfterSigningBackIn();
             return;
         }
+        // Close any connection dialog before capturing focus for the return to the draft.
+        this._app.clearConnectionWarningForLogin();
         const selection = window.getSelection();
         const ranges = [];
         for (let index = 0; index < selection.rangeCount; index++) ranges.push(selection.getRangeAt(index));

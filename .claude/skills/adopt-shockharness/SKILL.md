@@ -52,14 +52,14 @@ root.
 The version is always an exact pin; nothing updates to `latest`. Pick one:
 
 ```bash
-uv tool install 'shockharness==0.26.0'                    # isolated tool environment; any repository, JavaScript included
-uvx --from 'shockharness==0.26.0' shockharness version     # one-off run, nothing installed
-pip install 'shockharness==0.26.0'                        # Python project: keep the pin in pyproject.toml (a dev extra) or requirements-dev.txt
+uv tool install 'shockharness==0.37.1'                    # isolated tool environment; any repository, JavaScript included
+uvx --from 'shockharness==0.37.1' shockharness version     # one-off run, nothing installed
+pip install 'shockharness==0.37.1'                        # Python project: keep the pin in pyproject.toml (a dev extra) or requirements-dev.txt
 ```
 
 The analyzer needs Python 3.11 or newer to run; the analyzed code may be
-Python, JavaScript, TypeScript or C#. Its only runtime dependencies are `tree-sitter`,
-`tree-sitter-javascript`, `tree-sitter-typescript` and `tree-sitter-c-sharp`. The pin that CI installs must live where an updater
+Python, JavaScript, TypeScript, C# or Rust. Its only runtime dependencies are `tree-sitter`,
+`tree-sitter-javascript`, `tree-sitter-typescript`, `tree-sitter-c-sharp` and `tree-sitter-rust`. The pin that CI installs must live where an updater
 can read it (`pyproject.toml`, a requirements file, or the workflow input in
 step 4), never only inside a shell command.
 
@@ -130,12 +130,12 @@ permissions:
   contents: read
 jobs:
   shockharness:
-    uses: evolvingstuff/ShockHarness/.github/workflows/check.yml@v0.26.0
+    uses: evolvingstuff/ShockHarness/.github/workflows/check.yml@v0.37.1
     permissions:
       contents: read
       security-events: write
     with:
-      shockharness-version: "0.26.0"
+      shockharness-version: "0.37.1"
       base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
 ```
 
@@ -170,6 +170,7 @@ prints one line naming the command; `notify_missing = false` under
 shockharness skills install --agent claude                              # .claude/skills/<name>/SKILL.md in this repository
 shockharness skills install --agent claude --hook                       # also: findings after every edit (.claude/settings.json)
 shockharness skills install --agent claude --hook --lock                # also: a lock file the project's configuration cannot loosen
+shockharness skills install --agent claude --stop-hook                  # also: no "done" while the gate against the session's start fails
 shockharness skills install --agent codex                               # .agents/skills/<name>/SKILL.md in this repository
 shockharness skills install --agent generic --project docs/agent-skills # any agent; prints the line to add to AGENTS.md
 shockharness skills update --agent claude --check                       # exit 1 when an installed skill is stale or edited
@@ -189,7 +190,7 @@ Each command's output confirms one step.
 
 | Step | Command | Output that confirms it |
 |---|---|---|
-| Install | `shockharness version` | `shockharness 0.26.0` |
+| Install | `shockharness version` | `shockharness 0.37.1` |
 | Policy | `shockharness config validate` | a line starting `shockharness: configuration is valid` naming `profile strict`, exit 0 |
 | Analysis | `shockharness check .` | a report whose last lines start with `gate: PASS (exit 0)` or `gate: FAIL (exit 1)`; exit 2 or 3 means the setup is wrong, not the code |
 | Baseline, if used | `shockharness check . --baseline .shockharness-baseline.json` | `gate: PASS (exit 0)` followed by `N legacy finding(s) matched the baseline` |

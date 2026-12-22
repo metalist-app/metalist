@@ -2,7 +2,7 @@
 
 On 2026-12-22 the first sign-in after a successful test restore included a 13-second pause choosing a saved search. Later selections felt immediate. After a reload the same symptom returned twice, during note expansion and a search change.
 
-**Release check pending.** Filed from `inbox/incident.md`. The code paths below were checked at `v0.38.0` (`9873fd4a`). Concurrent database opens on EFS reproduced the stalls without a restore or any notes. The original server did not time individual SQLite operations.
+**0.38.1 test follow-up below.** Filed from `inbox/incident.md`. The code paths below were checked at `v0.38.0` (`9873fd4a`). Concurrent database opens on EFS reproduced the stalls without a restore or any notes. The original server did not time individual SQLite operations.
 
 ## Evidence
 
@@ -99,4 +99,11 @@ The 0.38.0 EFS batch hit its time budget. Both slow pairs spent at least 29.9 se
 - The tree is a repeatable POST read. It keeps the bulk lock for one consistent set of counts, tags and totals. It neither claims the mutation slot nor checks a change ID, even if an older page sends one. A slow count could still hold the bulk lock.
 - A verified workspace poll carrying `X-Metalist-Editing` (including the empty value sent by 0.38.0 while browsing) keeps its edit heartbeat, server run, access mode and revisions without opening the status database. Ordinary status calls and lost sessions still get the full answer needed at startup or reconnect. Save order and database recovery are unchanged.
 - [Slow request logging](../ready-to-build/error-reports.md#6a-how-busy-the-computer-was-on-each-slow-request) now splits the wait, lock hold, database, index and count times. See `tests/unit/test_search_switch_reads.py` for the controlled hold, both overlapping writes with retry and readback, and exclusive WAL setup for both databases, and `tests/unit/test_safe_log.py` for the actual HTTP logs.
-- **Still open.** Repeat the [hosted check](../testing/before-release.md#switching-searches-after-a-hosted-restore) with the new server and page. Correlate any slow request with its step times. Keep the blocker open until the deployed test build passes the page-level check.
+
+## Hosted test follow-up, 2026-12-22
+
+Hosted reported ten switches on 0.38.1 without a request taking a second. The saved text matched in both views and scroll returned. The first search after reload still felt slow. Its 584,105-byte view took 674 ms at the application, including 606 ms building view state. The subsequent 1.16 s gap before a folder request cannot establish when results appeared. The test did not establish overlap with a pending edit or a tree refresh.
+
+The updated page keeps the latest local browser Performance measure per path. `metalist.search.cold` is the first uncached switch, `metalist.search.restored` the cached rows appearing, `metalist.search.cached` their server refresh and `metalist.search.input` a field search. The request measures separate time before fetch, response headers, body and JSON decoding, preparation, DOM application and the following frame. Two animation frames estimate a paint opportunity. These numbers contain no query or note text. The input path starts at the input event after any paste cleanup.
+
+**Open with Hosted.** Repeat the [hosted check](../testing/before-release.md#switching-searches-after-a-hosted-restore) after the follow-up is released. Compare cold and repeated searches, check folder totals and correlate slow samples with request steps. MetaList Hosted owns infrastructure and deployment. Hosted reported an end-to-end AWS test on 2026-12-22. Synthetic watchdog and slow HTTP 200 completion entries at 17:00 and 17:01 UTC produced one signal each. Exclude both from real incidents. The alarm entered ALARM at 17:01:32 and recovered at 17:12:32 UTC. No notification actions or parent alarms were configured.

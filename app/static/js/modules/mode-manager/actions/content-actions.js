@@ -69,6 +69,9 @@ export function editedNoteHoldsUnsavedWork(noteId) {
     if (ModeContext.currentNoteId !== noteId) {
         throw new Error(`Cannot ask about note ${noteId} - not the current note being edited (${ModeContext.currentNoteId})`);
     }
+    // Selecting a note sets editing before its editable HTML arrives. Until then
+    // the DOM holds the read-only preview, which must never become a draft.
+    if (ModeContext.currentContent === null) return false;
     const noteElement = getNoteElementIfPresent(noteId);
     if (noteElement === null) return false;
     if (ModeContext.isDirty) return true;

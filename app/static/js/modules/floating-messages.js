@@ -323,7 +323,8 @@ export const FloatingMessages = {
             // Loaded when needed: the dialog brings the app's mode state, which this module's
             // unit tests (and the login page) do without.
             const { isErrorDialogOpen, showErrorDialogClosedBy } = await import('./modals/error-dialog.js');
-            if (!keyedCard(key) || isErrorDialogOpen() || !Object.hasOwn(floatingState.escalations, key)) {
+            if (!keyedCard(key) || isErrorDialogOpen() || !Object.hasOwn(floatingState.escalations, key)
+                || floatingState.escalations[key].timer !== timer) {
                 return;
             }
             const { close } = showErrorDialogClosedBy([{ text, fieldId: null }]);
@@ -345,6 +346,14 @@ export const FloatingMessages = {
         const remaining = { ...floatingState.escalations };
         delete remaining[key];
         floatingState.escalations = remaining;
+    },
+
+    // The login screen replaces the workspace immediately. Do not fade its
+    // connection warning over the form or let the delayed dialog steal focus.
+    clearProblem(key) {
+        this.endEscalation(key);
+        const card = keyedCard(key);
+        if (card) card.remove();
     },
 
     // Every card leaves.

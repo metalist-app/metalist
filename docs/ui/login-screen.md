@@ -96,7 +96,10 @@ A restart (an update, a crash) ends every sign-in with the old process. A page t
 was signed in finds itself signed out under a new server run (`server_run_id` in
 `/auth/status`) and signs back in where it stands: without a password at once; with
 one, this login screen comes over the page, which stays as it was underneath, the note
-being edited and its unsent text included. While it shows, the page's own keys and
+being edited and its unsent text included. As the form opens, the workspace's
+"Not saved, reconnecting…" card and its timer or dialog go away. A late request
+cannot bring them back during password entry or a retry. A refused password still
+shows its reason on the form. While it shows, the page's own keys and
 clicks stand aside (`unlessDiagramEditorOpen`, as for the diagram editor). Once the
 password is accepted and the notes are loaded, the screen goes, the scroll position,
 focus and caret are put back, and the text is sent (`auth.js`, `signBackInAfterRestart`;

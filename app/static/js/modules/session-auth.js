@@ -4,6 +4,8 @@ import { personActivity } from './person-activity.js';
 
 // isPhone: this page shows the phone layout (phone-mode.js says so as it lays the page out).
 const sessionIdentity = ApplicationState.createFields('session-auth', {tabId: null, isPhone: false});
+// A reload keeps the tab ID but gets a new document identity for its editing lease.
+export const EDITOR_PAGE_HEADERS = Object.freeze({ 'X-Metalist-Page': createUuid() });
 
 // The phone layout on or off (phone-mode.js): its requests then say they come from a phone.
 export function declarePhoneLayout(isPhone) {

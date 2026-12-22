@@ -26,6 +26,7 @@ import { ModeContextInstance as ModeContext } from '../mode-context.js';
 // as two native edits: one Cmd+Z brings back exactly what was pasted.
 const moduleState = ApplicationState.createFields('dictation-paste-service', {
     rawInsertInProgress: false,
+    finalInsertInProgress: false,
     // Pastes whose cleanup has been asked for and whose text is not yet inserted.
     cleanupsInProgress: 0,
     // In a paste into a note, this phrase starts the tags (Dictation settings).
@@ -113,6 +114,16 @@ function requireTarget(target) {
     return PASTE_TARGETS[target];
 }
 
+export function isFinalPasteInsertion() {
+    return moduleState.finalInsertInProgress;
+}
+
+function insertFinalPaste(text) {
+    moduleState.finalInsertInProgress = true;
+    insertAsNativeEdit(text);
+    moduleState.finalInsertInProgress = false;
+}
+
 function insertAsNativeEdit(text) {
     let inserted;
     if (text === '') {
@@ -158,7 +169,7 @@ export async function pasteDictatedText(input, target, pastedText) {
     input.setSelectionRange(insertStart, insertStart + rawPadded.length);
     let cleaned = response.text;
     if (separator === '\n') cleaned = cleaned.split(' ').join('\n');
-    insertAsNativeEdit(padForInsertion(cleaned, textBefore, textAfter, separator));
+    insertFinalPaste(padForInsertion(cleaned, textBefore, textAfter, separator));
 }
 
 // Paste listener for the search input and the tag bar input.
@@ -176,7 +187,7 @@ export function handleDictationPasteEvent(event, target) {
         // Inside a quoted phrase the paste is text to find, inserted as copied.
         const quoteChar = findOpenQuoteAtIndex(event.target.value, event.target.selectionStart);
         if (quoteChar !== '') {
-            insertAsNativeEdit(quotePastedSearchText(pastedText, quoteChar));
+            insertFinalPaste(quotePastedSearchText(pastedText, quoteChar));
             return;
         }
     }

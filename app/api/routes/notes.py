@@ -177,7 +177,7 @@ from app.config import VERSION
 from app.services.view_cache import view_cache
 from app.services.view_diff import generate_diff_ops
 from app.services.tab_state import tab_state_store
-from app.services.edit_locks import SearchLockedElsewhere, edit_locks, root_of
+from app.services.edit_locks import EDITOR_SAVE_HEADER, SearchLockedElsewhere, edit_locks, root_of
 from app.services.backlinks import list_backlinks_for_note
 from app.services.reference_lines import NO_NOTE, first_line_of, note_lines, note_named_by_id
 from app.services.reference_suggestions import suggest_references
@@ -456,7 +456,9 @@ def view_diff(payload: ViewDiffRequest):
     held_note_id = ""
     if normalized_editing_note_id is not None:
         held_note_id = normalized_editing_note_id
-    edit_lock = edit_locks.sync_editing(view_id=view_id, note_id=held_note_id, tells_taken=False)
+    edit_lock = edit_locks.sync_editing(
+        view_id=view_id, note_id=held_note_id, tells_taken=False, page_id=edit_locks.request_page_id(),
+    )
     if "lockedWhere" in edit_lock:
         normalized_editing_note_id = None
     # A note edited in a floating window: held as above, drawn in the list as any note another
@@ -585,6 +587,17 @@ def release_search_lock(view_id: ViewId) -> Dict[str, object]:
     """This view left its search box: the other views may type the search again."""
     edit_locks.release_search(view_id=view_id)
     return {"released": True}
+
+
+@router.post("/notes/edit-lock/release")
+@read_only_route
+def release_editing(request: Request, view_id: ViewId) -> Dict[str, object]:
+    """A document going away releases only its own root, after any final save."""
+    after_save = ""
+    if EDITOR_SAVE_HEADER in request.headers:
+        after_save = request.headers[EDITOR_SAVE_HEADER]
+    edit_locks.depart(view_id=view_id, page_id=edit_locks.request_page_id(), after_save=after_save)
+    return {"status": "ok"}
 
 
 @router.post("/notes/edit-lock/take-over")

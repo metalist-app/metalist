@@ -151,7 +151,8 @@ export async function runCoreSuite({page, browser, directory, origin, getLogs, e
   const collapsedEditSession = await page.evaluate(async noteId => {
     const {collapseNote} = await import('/static/js/modules/mode-manager/actions/note-actions.js');
     const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
-    await collapseNote(noteId);
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    await CommandGate.runWhenFree('smoke.collapse', () => collapseNote(noteId));
     return {
       isEditing: ModeContextInstance.isEditing,
       currentNoteId: ModeContextInstance.currentNoteId,

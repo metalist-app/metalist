@@ -333,6 +333,18 @@ export async function checkOpenQuoteSearch(page) {
   assert.deepEqual(await shownRootTexts(page), ['lqneural network'], 'a further letter narrows the notes');
   assert.equal(await searchField(page), '"lqneural', 'the field keeps the quote open while typing');
 
+  const views = [];
+  const recordView = request => {
+    if (request.url().endsWith('/notes/view')) views.push(JSON.parse(request.postData()).search);
+  };
+  page.on('request', recordView);
+  await page.keyboard.type('"');
+  await idle(page);
+  page.off('request', recordView);
+  assert.deepEqual(views, [], 'typing the implicit closing quote keeps the rendered result');
+  assert.equal(await searchField(page), '"lqneural"');
+  assert.deepEqual(await shownRootTexts(page), ['lqneural network']);
+
   // 2. Excluded text hides notes as it is typed.
   await typeIntoEmptySearch(page, '-"lqdra');
   assert.equal(await executedSearch(page), '-"lqdra"');

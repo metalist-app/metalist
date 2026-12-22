@@ -10,7 +10,7 @@ import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.
 import { ErrorHandler } from './error-handler.js';
 import { computeScrollAnchor } from './mode-manager/services/scroll-anchor-service.js';
 import { CommandGate } from './mode-manager/services/command-gate-service.js';
-import { buildSessionHeaders } from './session-auth.js';
+import { buildSessionHeaders, EDITOR_PAGE_HEADERS } from './session-auth.js';
 import { sanitizeNoteHtmlForStorage } from './note-html-sanitizer.js';
 import { describeApiFailure } from './api-error-diagnostics.js';
 import { inTransferSlot } from './file-transfer-slots.js';
@@ -232,6 +232,7 @@ export const NotesAPI = {
             delete fetchOptions.outlivesPage;
             delete fetchOptions.repeatsSafely;
             delete fetchOptions.editorSaveId;
+            delete fetchOptions.viewTiming;
 
             // Add sync context to request body for non-GET requests
             let requestBody = fetchOptions.body;
@@ -276,6 +277,10 @@ export const NotesAPI = {
                 ...buildSessionHeaders(true),
                 ...fetchOptions.headers
             };
+            if (typeof options.editorSaveId === 'string') {
+                Object.assign(headers, EDITOR_PAGE_HEADERS);
+                headers['X-Metalist-Editor-Save'] = options.editorSaveId;
+            }
             if (isChange && !repeatsSafely) headers[CHANGE_ID_HEADER] = crypto.randomUUID();
 
             const init = {
@@ -285,7 +290,9 @@ export const NotesAPI = {
                 keepalive: outlivesPage && fitsKeepalive(requestBody),
             };
             const startedGeneration = signInGeneration();
+            if (options.viewTiming) options.viewTiming.fetchStart = performance.now();
             const response = isChange ? await fetchChange(url, init) : await fetch(url, init);
+            if (options.viewTiming) options.viewTiming.headers = performance.now();
 
             if (response.status === HTTP_STATUS.BAD_REQUEST && response.headers.get('content-type')?.includes('application/json')) {
                 const rejection = await response.clone().json();
@@ -325,6 +332,7 @@ export const NotesAPI = {
             }
 
             const data = await response.json();
+            if (options.viewTiming) options.viewTiming.decoded = performance.now();
             // Sent again after its answer was lost: the server had applied it (fetchChange).
             if (isChange && data !== null && data.alreadyApplied === true) {
                 throw new ChangeAlreadyApplied(url);
@@ -416,7 +424,7 @@ export const NotesAPI = {
     // baseRevision: the note's revision this save starts from (ModeContext.beginEditorSave); a save from an
     // older one is refused (NoteChangedElsewhereError). editPass: the editing pass it belongs to
     // (ModeContext.editPassId): the saves of one pass make one undo step.
-    // editorSaveId identifies the exact request for local conflict handling only.
+    // editorSaveId ties both a conflict and a page departure to the exact request.
     async saveNote(noteId, content, tags, baseRevision, editPass, editorSaveId) {
         if (!Number.isInteger(baseRevision) || baseRevision < 1) {
             throw new Error('NotesAPI.saveNote requires the note revision it starts from');
@@ -1201,7 +1209,7 @@ export const NotesAPI = {
         return noteElement;
     },
 
-    async fetchView(noteId, searchQuery, tabId, visibleRootRange, startAtListEnd) {
+    async fetchView(noteId, searchQuery, tabId, visibleRootRange, startAtListEnd, viewTiming) {
         if (typeof noteId === 'undefined') {
             throw new Error('NotesAPI.fetchView requires noteId (use null when not editing)');
         }
@@ -1240,6 +1248,8 @@ export const NotesAPI = {
 
         const response = await this._apiCall(CONFIG.API.NOTES.VIEW, {
             method: 'POST',
+            viewTiming,
+            headers: EDITOR_PAGE_HEADERS,
             // A view only reads, so sending it again is harmless.
             repeatsSafely: true,
             body: JSON.stringify(payload)

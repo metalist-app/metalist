@@ -12,10 +12,10 @@ import { CONFIG } from '../../config.js';
 import { ErrorHandler } from '../../error-handler.js';
 import { HttpRequestError, rethrowUnexpectedError } from '../../expected-errors.js';
 import { FloatingMessages } from '../../floating-messages.js';
-import { buildSessionHeaders } from '../../session-auth.js';
+import { buildSessionHeaders, EDITOR_PAGE_HEADERS, getRequiredTabId } from '../../session-auth.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { CommandGate } from './command-gate-service.js';
-import { askOtherTabsToCheckNow } from '../../views-in-this-browser.js';
+import { announceEditorClosed, askOtherTabsToCheckNow } from '../../views-in-this-browser.js';
 
 const MARKER_CLASS = 'note-edit-lock';
 // A take-over asks this often until the other view has let go (the server answers ready within
@@ -335,4 +335,20 @@ export async function releaseTypedSearch() {
         ErrorHandler.handleApiError(null, response);
         throw new HttpRequestError(`Releasing the search failed with status ${response.status}`);
     }
+}
+
+// A pagehide handler cannot wait for a network reply. Send the identity of
+// the last save so a faster departure cannot unlock its root ahead of it.
+export async function releaseDepartingEditor(saveId) {
+    const tabId = getRequiredTabId();
+    const pageId = EDITOR_PAGE_HEADERS['X-Metalist-Page'];
+    announceEditorClosed(tabId, pageId, saveId);
+    return sendEditorDeparture(tabId, pageId, saveId);
+}
+
+export async function sendEditorDeparture(tabId, pageId, saveId) {
+    const headers = { ...buildSessionHeaders(false), 'X-Metalist-Tab-Id': tabId, 'X-Metalist-Page': pageId };
+    if (saveId !== null) headers['X-Metalist-Editor-Save'] = saveId;
+    const response = await fetch(CONFIG.API.NOTES.RELEASE_EDITING, { method: 'POST', headers, keepalive: true });
+    if (!response.ok) throw new HttpRequestError(`Releasing a closed editor failed (${response.status})`);
 }

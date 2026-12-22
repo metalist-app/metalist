@@ -10,7 +10,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.phone_client import PHONE_HEADER, PHONE_REFUSAL, refuses_phone
 from app.services import applied_changes, viewer_time
-from app.services.edit_locks import edit_locks
+from app.services.edit_locks import EDITOR_PAGE_HEADER, EDITOR_SAVE_HEADER, edit_locks
 from app.services.last_interaction import PERSON_ACTIVE_HEADER, PERSON_ACTIVE_VALUE, last_interaction
 from app.api.request_auth import read_request_auth_token
 from app.services.tokens import token_service
@@ -183,13 +183,22 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if not viewer_time.is_zone_name(zone_name):
                 return JSONResponse(status_code=HTTPStatus.BAD_REQUEST, content={"detail": "X-Metalist-Time-Zone must name an IANA time zone"})
             zone = viewer_time.zone_named(zone_name)
+        page_id = ""
+        if EDITOR_PAGE_HEADER in request.headers:
+            page_id = request.headers[EDITOR_PAGE_HEADER]
         view_token = edit_locks.enter_request(
-            view_id=request.headers["x-metalist-tab-id"], token=token, user_agent=user_agent,
+            view_id=request.headers["x-metalist-tab-id"], token=token, user_agent=user_agent, page_id=page_id,
         )
         change_token = applied_changes.enter_request(change_id)
         zone_token = viewer_time.enter_request(zone)
         try:
-            return await call_next(request)
+            response = await call_next(request)
+            # Only a successful response from the committed save can finish a departure.
+            if (response.status_code == HTTPStatus.OK and request.method == "PUT"
+                    and path.endswith("/save") and EDITOR_SAVE_HEADER in request.headers):
+                edit_locks.saved(view_id=request.headers["x-metalist-tab-id"], page_id=page_id,
+                                 save_id=request.headers[EDITOR_SAVE_HEADER])
+            return response
         finally:
             viewer_time.leave_request(zone_token)
             applied_changes.leave_request(change_token)

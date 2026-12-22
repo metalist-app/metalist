@@ -15,7 +15,7 @@ from them, not decided case by case. When a new case comes up, reason from these
 2. **Only the user's action changes the screen.** Anything the user did not directly
    cause (scrolling, flashing, expanding, collapsing, extra spacing) is noise that
    costs attention. MetaList adds no motion, emphasis or state change of its own.
-   One exception is agreed (built 2026-11-28: `docs/ui/phone.md`, "Screens"), and is not a precedent: on the phone a full-screen
+   The phone panels are one exception (built 2026-11-28: `docs/ui/phone.md`, "Screens"), and is not a precedent: on the phone a full-screen
    panel slides in over the notes and back, always on the user's tap or swipe, short, and
    instant with Reduce Motion. There are two such panels, mirrored as their columns are on
    the desktop: the AI chat from the right (2026-10-27) and the folders from the left
@@ -24,6 +24,14 @@ from them, not decided case by case. When a new case comes up, reason from these
    one spatial model on every device (2026-11-28, §5b there): folders left, notes in the
    middle, the AI and reference pages right; every slide, arrow, chevron and button position
    agrees with it.
+
+   A second exception applies only when a search goes from showing notes to
+   showing none (2026-12-22). On a context switch, typed search or paste, keep
+   the old notes still while waiting. Once the current answer confirms zero
+   results, fade just those notes in place over 300 ms. A new search or an incoming
+   result interrupts the fade immediately. The controls stay visible. All other
+   search replacements, background updates, Reduce Motion and disabled animated
+   transitions skip this effect.
 
 3. **Never lose sight of what was just acted on.** This is the only reason MetaList
    may move things itself. If keeping the point still would leave it out of sight,

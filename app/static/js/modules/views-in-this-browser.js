@@ -33,3 +33,23 @@ export function whenAskedToCheckNow(check) {
         }
     });
 }
+
+// A browser can drop the closing page's last fetch. Another page of this
+// vault can deliver the same idempotent release. Only identities travel.
+const EDITOR_CLOSED = 'editor-closed';
+
+export function announceEditorClosed(tabId, pageId, saveId) {
+    openChannel().postMessage({ type: EDITOR_CLOSED, tabId, pageId, saveId });
+}
+
+export function whenEditorClosed(relay) {
+    openChannel().addEventListener('message', event => {
+        const message = event.data;
+        if (message === null || typeof message !== 'object' || message.type !== EDITOR_CLOSED) return;
+        if (typeof message.tabId !== 'string' || typeof message.pageId !== 'string'
+            || (message.saveId !== null && typeof message.saveId !== 'string')) {
+            throw new Error('Invalid editor departure');
+        }
+        return relay(message.tabId, message.pageId, message.saveId);
+    });
+}

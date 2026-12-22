@@ -59,7 +59,7 @@ function requireSearchInputRow() {
 
 // A still copy of the column, fixed where it is on screen, with nothing in it that
 // code looking for the live notes could find.
-function buildColumnGhost(notesContainer) {
+export function buildColumnGhost(notesContainer, className) {
     const rect = notesContainer.getBoundingClientRect();
     const ghost = notesContainer.cloneNode(true);
     ghost.removeAttribute('id');
@@ -72,7 +72,7 @@ function buildColumnGhost(notesContainer) {
     for (const element of ghost.querySelectorAll('[contenteditable]')) {
         element.removeAttribute('contenteditable');
     }
-    ghost.classList.add(GHOST_CLASS);
+    ghost.classList.add(className);
     ghost.setAttribute('aria-hidden', 'true');
     ghost.inert = true;
     ghost.style.top = `${rect.top}px`;
@@ -119,7 +119,7 @@ export function beginReferenceViewTransition(direction) {
     const isAnimated = isMotionEnabled();
     let ghost = null;
     if (isAnimated) {
-        ghost = buildColumnGhost(notesContainer);
+        ghost = buildColumnGhost(notesContainer, GHOST_CLASS);
         notesContainer.style.visibility = 'hidden';
         document.documentElement.classList.add(SLIDING_ROOT_CLASS);
     }

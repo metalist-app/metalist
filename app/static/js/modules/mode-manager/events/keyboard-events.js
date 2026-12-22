@@ -70,7 +70,7 @@ import {
 import { getActiveDateFilter } from '../services/date-range-filter-service.js';
 import { showSearchLock } from '../services/edit-lock-service.js';
 import { getActiveFileFilterKind } from '../services/file-filter-service.js';
-import { cacheNotesDomForTab, restoreNotesDomForTab, cloneNotesDomForTab, clearCachedNotesDomForTab, clearActiveNotesDom } from '../services/tab-dom-cache-service.js';
+import { holdListForReplacement, measureCachedResults, cacheNotesDomForTab, restoreNotesDomForTab, cloneNotesDomForTab, clearCachedNotesDomForTab, clearActiveNotesDom } from '../services/tab-dom-cache-service.js';
 import { finalizeDuplicatedTabClone, getDuplicateTabCloneOptions } from '../services/tab-duplication-service.js';
 import { areScrollAnchorsEqual, computeScrollAnchor } from '../services/scroll-anchor-service.js';
 import {
@@ -3905,6 +3905,7 @@ async function reloadTabsWithNoViewRequestInFlight() {
 }
 
 export async function switchToTabContext(tabId, options) {
+    const searchStartedAt = performance.now();
 	if (options === null || typeof options !== 'object') {
 		throw new Error('switchToTabContext requires options object');
 	}
@@ -3939,11 +3940,18 @@ export async function switchToTabContext(tabId, options) {
 
 		await settleViewRequestsBeforeTabChange();
 		ModeContext.switchToTab(tabId, { force: true });
-		cacheNotesDomForTab(previousTabId);
-		const restoredDom = restoreNotesDomForTab(tabId);
-		if (restoredDom.restored) {
-			ModeContext.restoreScrollForActiveTabNow();
-		}
+        const cold = ModeContext.getTabNoteHashCount(tabId) === 0;
+        if (cold) {
+            clearCachedNotesDomForTab(tabId);
+            holdListForReplacement(previousTabId);
+        } else {
+            cacheNotesDomForTab(previousTabId);
+            const restoredDom = restoreNotesDomForTab(tabId);
+            if (restoredDom.restored) {
+                ModeContext.restoreScrollForActiveTabNow();
+                measureCachedResults(searchStartedAt);
+            }
+        }
 
 		syncSearchInputField();
 		// Into or out of a reference view, the tree follows once the slide lands (navigateWithReferenceSlide).
@@ -3952,22 +3960,26 @@ export async function switchToTabContext(tabId, options) {
 		}
 		updateSearchContextsList();
 
-		// Persist new tab selection and any newly created tab immediately
-		await persistTabStateSnapshot();
-
-		const startedAt = performance.now();
-		const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
-		await actionRefreshAndMaybeSelect({
-			startedAt,
-			context: perfContext,
+        // The outgoing state is already saved. The view names its destination
+        // explicitly, so it can load while the server records the shown tab.
+        const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
+        const switchedQuery = ModeContext.searchQuery;
+        const anchor = cold ? ModeContext.tabs[tabId].anchorRootId : null;
+        const tasks = await Promise.allSettled([persistTabStateSnapshot(), actionRefreshAndMaybeSelect({
+            searchStartedAt, searchKind: cold ? 'cold' : 'cached', context: perfContext,
+            stillRequested: () => ModeContext.searchQuery === switchedQuery,
+            visibleRootAnchorId: anchor,
+            startAtListTop: cold && !anchor,
 			animateNoteChanges: options.animateNoteChanges !== false
                 && canAnimatePreviousView
                 && ModeContext.activeTabSortMode === 'normal'
                 && !isViewingReferenceSource(),
 			expectedUpdatedNotesMax: options.expectedUpdatedNotesMax,
 			expectedVdomOpsMax: options.expectedVdomOpsMax,
-		});
-
+        })]);
+        for (const task of tasks) {
+            if (task.status === 'rejected') throw task.reason;
+        }
 		ModeContext.restoreScrollForActiveTab();
 	})().finally(() => {
 		ModeContext.endIgnoreScrollEvents();

@@ -35,6 +35,7 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot, editor = null }
         get editPassId() { return editState.editPassId; },
         get savedEditorTags() { return editState.savedEditorTags; },
         receiveEditorView: (...args) => editState.receiveEditorView(...args),
+        resetTabDiffCache(tab) { calls.push(`reset:${tab}`); },
         isEditing: true, currentNoteId: 'edited-note', currentContent: '<p>saved</p>',
         activeTabId: 'tab', isInitialPageLoad: false, isCaretHidden: false,
         knownRootCount: 1, noteCount: 1,
@@ -56,7 +57,7 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot, editor = null }
     const dependencies = {
         CommandGate: gateWithTheTurn(),
         ModeContext,
-        setSearchHighlightPhrases() {},
+        replaceHeldList() {}, setSearchHighlightPhrases() {},
         // No reference pages closed with their notes in these views.
         noticeClosedReferencePages() {},
         recordNotesShown() {},
@@ -115,7 +116,7 @@ function refreshHarness({ isRemoved, isAnimated, isFullSnapshot, editor = null }
         editState.finishEditorSave(save);
         return save.revision;
     }
-    return { refresh, ModeContext, calls, baseRevision };
+    return { refresh, ModeContext, calls, baseRevision, editState };
 }
 
 for (const isFullSnapshot of [false, true]) {
@@ -204,4 +205,18 @@ test('clearEditingStateForHiddenFilteredNote clears editing selection and editor
         ['setEditing', false],
         ['setCurrentNoteId', null],
     ]);
+});
+
+test('an editor view overtaken by a completed exit cannot draw or acknowledge the previous pass', async () => {
+    const editor = {before: null, redrawn: true, serverRevision: 4, serverTags: 'old'};
+    const {refresh, ModeContext, calls, editState} = refreshHarness({
+        isRemoved: false, isAnimated: false, isFullSnapshot: true, editor,
+    });
+    const answer = refresh({});
+    editState.setEditing(false);
+    ModeContext.isEditing = false;
+    ModeContext.currentNoteId = null;
+    await answer;
+    assert.deepEqual(calls, ['reset:tab']);
+    assert.equal(editState.savedEditorTags, null);
 });

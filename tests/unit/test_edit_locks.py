@@ -79,7 +79,7 @@ class _As:
         self.args = {"view_id": view_id, "token": browser, "user_agent": agent}
 
     def __enter__(self) -> None:
-        self.entered = edit_locks.enter_request(**self.args)
+        self.entered = edit_locks.enter_request(page_id="", **self.args)
 
     def __exit__(self, *_exc: object) -> None:
         edit_locks.leave_request(self.entered)
@@ -94,7 +94,7 @@ def as_phone() -> _As:
 
 
 def _mac_edits_the_child() -> None:
-    assert edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True) == {}
+    assert edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True, page_id="") == {}
 
 
 def _notes_table() -> sqlite3.Connection:
@@ -115,17 +115,17 @@ def test_editing_a_child_locks_its_whole_root_for_the_other_views() -> None:
         _save(ROOT)
     assert refused.value.root_id == ROOT and refused.value.where == ON_ANOTHER_COMPUTER
     assert edit_locks.locked_roots_for(view_id=PHONE) == {ROOT: ON_ANOTHER_COMPUTER}
-    assert edit_locks.sync_editing(view_id=PHONE, note_id=ROOT, tells_taken=True) == {
+    assert edit_locks.sync_editing(view_id=PHONE, note_id=ROOT, tells_taken=True, page_id="") == {
         "rootId": ROOT, "lockedWhere": ON_ANOTHER_COMPUTER,
     }
 
 
 def test_the_marker_says_where_the_root_is_being_edited() -> None:
-    edit_locks.sync_editing(view_id=PHONE, note_id=ROOT, tells_taken=True)
+    edit_locks.sync_editing(view_id=PHONE, note_id=ROOT, tells_taken=True, page_id="")
 
     assert edit_locks.locked_roots_for(view_id=MAC) == {ROOT: ON_YOUR_PHONE}
-    edit_locks.sync_editing(view_id=PHONE, note_id="", tells_taken=True)
-    edit_locks.sync_editing(view_id=MAC_TAB_TWO, note_id=ROOT, tells_taken=True)
+    edit_locks.sync_editing(view_id=PHONE, note_id="", tells_taken=True, page_id="")
+    edit_locks.sync_editing(view_id=MAC_TAB_TWO, note_id=ROOT, tells_taken=True, page_id="")
     assert edit_locks.locked_roots_for(view_id=MAC) == {ROOT: IN_ANOTHER_TAB}
 
 
@@ -195,10 +195,10 @@ def test_a_lock_holds_while_its_view_is_heard_from_and_lapses_after() -> None:
 
 def test_ending_the_edit_or_switching_roots_lets_go() -> None:
     _mac_edits_the_child()
-    edit_locks.sync_editing(view_id=MAC, note_id=OTHER_ROOT, tells_taken=True)
+    edit_locks.sync_editing(view_id=MAC, note_id=OTHER_ROOT, tells_taken=True, page_id="")
     assert edit_locks.locked_roots_for(view_id=PHONE) == {OTHER_ROOT: ON_ANOTHER_COMPUTER}
 
-    edit_locks.sync_editing(view_id=MAC, note_id="", tells_taken=True)
+    edit_locks.sync_editing(view_id=MAC, note_id="", tells_taken=True, page_id="")
     assert edit_locks.locked_roots_for(view_id=PHONE) == {}
 
 
@@ -208,11 +208,11 @@ def test_take_over_waits_for_the_editing_view_to_save_and_leave() -> None:
     assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False) is False
     with as_mac():
         _save(CHILD)
-    assert edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True) == {
+    assert edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True, page_id="") == {
         "rootId": ROOT, "takenWhere": ON_YOUR_PHONE, "maySave": True, "isForChange": False,
     }
     assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False) is False, "the Mac is still saving"
-    edit_locks.sync_editing(view_id=MAC, note_id="", tells_taken=True)
+    edit_locks.sync_editing(view_id=MAC, note_id="", tells_taken=True, page_id="")
 
     assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False) is True
     assert edit_locks.locked_roots_for(view_id=MAC) == {ROOT: ON_YOUR_PHONE}
@@ -225,7 +225,7 @@ def test_a_take_over_for_a_change_says_so_to_the_editing_view() -> None:
     _mac_edits_the_child()
 
     assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=True) is False
-    assert edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True) == {
+    assert edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True, page_id="") == {
         "rootId": ROOT, "takenWhere": ON_YOUR_PHONE, "maySave": True, "isForChange": True,
     }
 
@@ -243,7 +243,7 @@ def test_take_over_goes_ahead_when_the_editing_view_does_not_answer() -> None:
 
 def test_signing_out_lets_go_of_that_browsers_roots_only() -> None:
     _mac_edits_the_child()
-    edit_locks.sync_editing(view_id=PHONE, note_id=OTHER_ROOT, tells_taken=True)
+    edit_locks.sync_editing(view_id=PHONE, note_id=OTHER_ROOT, tells_taken=True, page_id="")
 
     edit_locks.forget_browsers(tokens=[MAC_BROWSER])
 
@@ -318,7 +318,7 @@ def test_a_views_own_editing_does_not_move_the_revision_it_is_told() -> None:
     phone_while_editing = edit_locks.revision(view_id=PHONE)
     assert phone_while_editing > phone_before, "the phone shows the marker"
 
-    edit_locks.sync_editing(view_id=MAC, note_id="", tells_taken=True)
+    edit_locks.sync_editing(view_id=MAC, note_id="", tells_taken=True, page_id="")
     assert edit_locks.revision(view_id=MAC) == mac_before, "leaving its own edit"
     assert edit_locks.revision(view_id=PHONE) > phone_while_editing, "the phone takes the marker away"
 
@@ -342,3 +342,61 @@ def test_a_lock_that_lapses_moves_the_revision_of_the_other_views() -> None:
     edit_locks.heard_from(view_id=PHONE, token=PHONE_BROWSER, user_agent=PHONE_AGENT)
 
     assert edit_locks.revision(view_id=PHONE) > phone_before
+
+
+def test_page_departure_releases_only_its_own_edit_and_rejects_late_heartbeats() -> None:
+    edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True, page_id="old")
+    before = edit_locks.revision(view_id=PHONE)
+    edit_locks.depart(view_id=MAC, page_id="old", after_save="")
+    assert edit_locks.revision(view_id=PHONE) == before + 1
+    edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=False, page_id="old")
+    assert edit_locks.locked_roots_for(view_id=PHONE) == {}
+
+
+def test_old_departure_cannot_release_a_reloaded_or_taken_over_root() -> None:
+    for page in ("old", "reload"):
+        edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True, page_id=page)
+    edit_locks.depart(view_id=MAC, page_id="old", after_save="")
+    assert edit_locks.locked_roots_for(view_id=MAC_TAB_TWO) == {ROOT: IN_ANOTHER_TAB}
+    assert not edit_locks.take_over(view_id=PHONE, note_id=CHILD, is_for_change=False)
+    edit_locks.depart(view_id=MAC, page_id="reload", after_save="")
+    assert edit_locks.locked_roots_for(view_id=MAC_TAB_TWO) == {ROOT: ON_YOUR_PHONE}
+
+
+@pytest.mark.parametrize("save_first", [True, False])
+def test_departing_editor_waits_for_its_own_successful_save(save_first: bool) -> None:
+    edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True, page_id="page")
+    if save_first:
+        edit_locks.saved(view_id=MAC, page_id="page", save_id="last")
+    edit_locks.depart(view_id=MAC, page_id="page", after_save="last")
+    if not save_first:
+        edit_locks.saved(view_id=MAC, page_id="page", save_id="previous")
+        assert edit_locks.locked_roots_for(view_id=MAC_TAB_TWO) == {ROOT: IN_ANOTHER_TAB}
+        edit_locks.saved(view_id=MAC, page_id="page", save_id="last")
+    assert edit_locks.locked_roots_for(view_id=MAC_TAB_TWO) == {}
+
+
+def test_duplicate_departure_relay_cannot_release_the_next_document() -> None:
+    edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True, page_id="closing")
+    edit_locks.depart(view_id=MAC, page_id="closing", after_save="last")
+    edit_locks.depart(view_id=MAC, page_id="closing", after_save="last")
+    assert ROOT in edit_locks.locked_roots_for(view_id=PHONE)
+    edit_locks.saved(view_id=MAC, page_id="closing", save_id="last")
+    assert ROOT not in edit_locks.locked_roots_for(view_id=PHONE)
+    edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True, page_id="new")
+    edit_locks.depart(view_id=MAC, page_id="closing", after_save="last")
+    assert ROOT in edit_locks.locked_roots_for(view_id=PHONE)
+
+
+def test_refresh_during_handover_does_not_refuse_the_outgoing_editor_before_its_save() -> None:
+    _mac_edits_the_child()
+    assert not edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False)
+    notice = edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=True, page_id="")
+    assert notice["maySave"] is True
+    # A refresh from this same status can get to the server before the final save.
+    assert edit_locks.sync_editing(view_id=MAC, note_id=CHILD, tells_taken=False, page_id="") == {}
+    assert not edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False)
+    with as_mac():
+        _save(CHILD)
+    edit_locks.sync_editing(view_id=MAC, note_id="", tells_taken=False, page_id="")
+    assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False)

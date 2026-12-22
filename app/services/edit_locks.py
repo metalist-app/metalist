@@ -34,6 +34,8 @@ from app.db.session import note_change_refused
 from app.services.input_errors import InputRejected
 
 NO_VIEW = ""
+EDITOR_PAGE_HEADER = "x-metalist-page"
+EDITOR_SAVE_HEADER = "x-metalist-editor-save"
 # A lock outlasts about three missed checks of a hidden tab (browsers slow its timers to once a minute).
 LEASE_SECONDS = 180
 # How long the view a root was taken from may still save it.
@@ -105,9 +107,17 @@ class _ComposerLock:
 @dataclass(frozen=True)
 class _RequestView:
     view_id: str
+    page_id: str
 
 
-_request_view: ContextVar[_RequestView] = ContextVar("edit_locks_request_view", default=_RequestView(view_id=NO_VIEW))
+@dataclass
+class _EditorPage:
+    page_id: str
+    last_save: str
+    leaving_after: str
+
+
+_request_view: ContextVar[_RequestView] = ContextVar("edit_locks_request_view", default=_RequestView(view_id=NO_VIEW, page_id=""))
 _rewriting_storage: ContextVar[bool] = ContextVar("edit_locks_rewriting_storage", default=False)
 
 
@@ -160,6 +170,9 @@ class EditLocks:
         self._lock = RLock()
         self._views: Dict[str, _View] = {}
         self._roots: Dict[str, _Lock] = {}
+        # Reloads reuse the tab ID. A departure belongs only to one document.
+        self._pages: dict[str, _EditorPage] = {}
+        self._departed: dict[tuple[str, str], float] = {}
         self._searches: Dict[str, _SearchLock] = {}
         # The AI message box: the view typing a question, and its text, shown in the others.
         self._composer: Optional[_ComposerLock] = None
@@ -174,10 +187,10 @@ class EditLocks:
 
     # --- Who asks ----------------------------------------------------------------------------
 
-    def enter_request(self, *, view_id: str, token: str, user_agent: str) -> Token:
+    def enter_request(self, *, view_id: str, token: str, user_agent: str, page_id: str) -> Token:
         """A signed-in view's request: it is heard from, and its writes are checked as its own."""
         self.heard_from(view_id=view_id, token=token, user_agent=user_agent)
-        return _request_view.set(_RequestView(view_id=view_id))
+        return _request_view.set(_RequestView(view_id=view_id, page_id=page_id))
 
     def heard_from(self, *, view_id: str, token: str, user_agent: str) -> None:
         """Any request of a signed-in view, its status checks included: its locks last."""
@@ -245,7 +258,56 @@ class EditLocks:
 
     # --- Editing -----------------------------------------------------------------------------
 
-    def sync_editing(self, *, view_id: str, note_id: str, tells_taken: bool) -> Dict[str, object]:
+    @staticmethod
+    def request_page_id() -> str:
+        return _request_view.get().page_id
+
+    def _retire_page_locked(self, view_id: str, page_id: str) -> None:
+        now = monotonic()
+        self._departed = {key: end for key, end in self._departed.items() if end > now}
+        self._departed[view_id, page_id] = now + LEASE_SECONDS
+
+    def _accept_page_locked(self, view_id: str, page_id: str) -> bool:
+        if not page_id:
+            return True  # Clients loaded before page IDs still use the lease.
+        identity = (view_id, page_id)
+        if identity in self._departed and self._departed[identity] > monotonic():
+            return False
+        if view_id in self._pages:
+            current = self._pages[view_id]
+            if current.page_id == page_id:
+                return not current.leaving_after
+            self._retire_page_locked(view_id, current.page_id)
+        self._pages[view_id] = _EditorPage(page_id=page_id, last_save="", leaving_after="")
+        return True
+
+    def depart(self, *, view_id: str, page_id: str, after_save: str) -> None:
+        """A close and its last keepalive save can arrive in either order."""
+        with self._lock:
+            if not page_id:
+                return
+            if view_id not in self._pages or self._pages[view_id].page_id != page_id:
+                self._retire_page_locked(view_id, page_id)
+                return
+            page = self._pages[view_id]
+            if after_save and after_save != page.last_save:
+                page.leaving_after = after_save
+                return
+            self._retire_page_locked(view_id, page_id)
+            del self._pages[view_id]
+            for root in [key for key, lock in self._roots.items() if lock.view_id == view_id]:
+                self._release_root_locked(root)
+
+    def saved(self, *, view_id: str, page_id: str, save_id: str) -> None:
+        with self._lock:
+            if view_id not in self._pages or self._pages[view_id].page_id != page_id:
+                return
+            page = self._pages[view_id]
+            page.last_save = save_id
+            if save_id and save_id == page.leaving_after:
+                self.depart(view_id=view_id, page_id=page_id, after_save="")
+
+    def sync_editing(self, *, view_id: str, note_id: str, tells_taken: bool, page_id: str) -> Dict[str, object]:
         """What the view edits now ("" for nothing): it holds that note's root, or is told why not.
         Answers {} when it holds it (or edits nothing); {"rootId", "lockedWhere"} when another view
         holds it; with tells_taken (its status check), {"rootId", "takenWhere", "maySave",
@@ -253,6 +315,8 @@ class EditLocks:
         saved; isForChange: taken for a change there, not to edit)."""
         with self._lock:
             now = monotonic()
+            if not self._accept_page_locked(view_id, page_id):
+                return {}
             held = [root_id for root_id, lock in self._roots.items() if lock.view_id == view_id]
             if view_id in self._taken_from and not tells_taken:
                 return {}
@@ -275,6 +339,10 @@ class EditLocks:
             root_id = root_of(note_id)
             lock = self._live_lock_locked(root_id, now)
             if lock is not None and lock.view_id != view_id:
+                # The poll that delivered the takeover may also start a refresh.
+                # The outgoing editor still owns its draft until it saves and leaves.
+                if lock.handing_over_from == view_id and now < lock.handover_until:
+                    return {}
                 return {"rootId": root_id, "lockedWhere": self._where_locked(view_id, lock.view_id)}
             for other in held:
                 if other != root_id:
@@ -495,7 +563,10 @@ class EditLocks:
             del self._searches[tab_id]
         if self._composer is not None and self._composer.view_id in gone:
             self._composer = None
+        self._departed = {key: end for key, end in self._departed.items() if key[0] not in gone}
         for view_id in gone:
+            if view_id in self._pages:
+                del self._pages[view_id]
             del self._views[view_id]
             if view_id in self._taken_from:
                 del self._taken_from[view_id]

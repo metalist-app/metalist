@@ -112,7 +112,7 @@ function buildPollingHarness(auth, fetchImpl) {
       handleApiError() { errors += 1; },
     },
     Auth: auth,
-    buildSessionHeaders: () => ({}),
+    buildSessionHeaders: () => ({}), EDITOR_PAGE_HEADERS: { 'X-Metalist-Page': 'test-page' },
     noticeStatusRevisions() {},
     noteVaultAccess(next) { if (next !== undefined) vaultAccess = next; },
     ReadOnlyVault: {async followVaultAccess() {}},

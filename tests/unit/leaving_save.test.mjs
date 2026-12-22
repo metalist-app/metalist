@@ -11,7 +11,8 @@ const source = readFileSync(new URL('../../app/static/js/modules/mode-manager/ev
 
 function harness({ isEditing, holdsUnsavedWork }) {
     const listeners = { document: {}, window: {} };
-    const listenOn = (target) => (type, handler) => {
+    const listenOn = (target) => (type, handler, options) => {
+        if (options?.capture) type = 'capture:' + type;
         assert.equal(target[type], undefined, `one ${type} listener`);
         target[type] = handler;
     };
@@ -20,10 +21,11 @@ function harness({ isEditing, holdsUnsavedWork }) {
     const ModeContext = {
         isEditing,
         isConnected: true,
-        currentNoteId: 'shopping',
+        currentNoteId: 'shopping', pendingEditorSaveId: null,
         isEditingNote(noteId) { return this.isEditing && noteId === this.currentNoteId; },
     };
     const saves = [];
+    const departures = [];
     const typeAhead = [];
     const gate = { waiting: [], names: [] };
     const CommandGate = {
@@ -35,6 +37,7 @@ function harness({ isEditing, holdsUnsavedWork }) {
     };
     const dependencies = {
         ModeContext, CommandGate, document, window,
+        releaseDepartingEditor: async id => { departures.push(id); },
         Logger: { logInit() {}, logDebug() {} },
         TypeAhead: {
             NONE: 0,
@@ -53,7 +56,7 @@ function harness({ isEditing, holdsUnsavedWork }) {
     function closeEvent() {
         return { prevented: false, returnValue: undefined, preventDefault() { this.prevented = true; } };
     }
-    return { listeners, document, ModeContext, saves, typeAhead, gate, freeGate, closeEvent };
+    return { listeners, document, ModeContext, saves, departures, typeAhead, gate, freeGate, closeEvent };
 }
 
 test('hiding the page saves the note being edited at once', async () => {
@@ -76,7 +79,7 @@ test('hiding the page with nothing unsaved starts no command', () => {
     const h = harness({ isEditing: true, holdsUnsavedWork: false });
     h.document.visibilityState = 'hidden';
     h.listeners.document.visibilitychange();
-    h.listeners.window.pagehide();
+    h.listeners.window.pagehide({persisted: false});
     assert.deepEqual(h.gate.names, []);
 });
 
@@ -89,7 +92,7 @@ test('hiding the page while no note is edited starts no command', () => {
 
 test('the page going away saves the note being edited', async () => {
     const h = harness({ isEditing: true, holdsUnsavedWork: true });
-    h.listeners.window.pagehide();
+    h.listeners.window.pagehide({persisted: false});
     await h.freeGate();
     assert.deepEqual(h.saves, ['shopping']);
 });
@@ -167,4 +170,28 @@ test('a note save outlives its page when its body fits the browser\'s limit', as
     const saveNote = source.slice(source.indexOf('async saveNote('), source.indexOf('async addSelectedTextTag('));
     assert.match(saveNote, /outlivesPage: true/);
     assert.match(source, /keepalive: outlivesPage && fitsKeepalive\(requestBody\)/);
+});
+
+test('only a real departure releases the editor, identifying a pending save', async () => {
+    const h = harness({isEditing:true, holdsUnsavedWork:false});
+    h.document.visibilityState = 'hidden';
+    h.listeners.document.visibilitychange();
+    h.listeners.window.pagehide({persisted:true});
+    assert.deepEqual(h.departures, []);
+    h.ModeContext.pendingEditorSaveId = 'last';
+    await h.listeners.window.pagehide({persisted:false});
+    assert.deepEqual(h.departures, ['last']);
+});
+
+test('the close notice survives a missed pagehide listener and is sent once per event', async () => {
+    for (const delivery of [['capture:pagehide'], ['pagehide'], ['capture:pagehide', 'pagehide']]) {
+        for (const pending of [null, 'last']) {
+            const h = harness({isEditing: true, holdsUnsavedWork: false});
+            h.ModeContext.pendingEditorSaveId = pending;
+            const event = {persisted: false};
+            for (const phase of delivery) await h.listeners.window[phase](event);
+            assert.deepEqual(h.departures, [pending]);
+            assert.deepEqual(h.saves, []);
+        }
+    }
 });

@@ -119,6 +119,7 @@ class ModeContext {
         this._tabRootCountTotals = Object.create(null);
         this._tabSearchRootCountTotals = Object.create(null);
         this._tabExecutedSearchQuery = Object.create(null);
+        this._searchRendered = false;
         this._tabRevealedRedactions = Object.create(null);
         this._ensureTabContainers(this._activeTabId);
         this._lowestVisibleRootId = null;
@@ -248,11 +249,23 @@ class ModeContext {
         this._ensureTabContainers(targetTabId);
         const normalized = typeof query === 'string' ? query : '';
         this._assertStateChanged('executedSearchQuery', this._tabExecutedSearchQuery[targetTabId], normalized);
+        if (targetTabId === this.activeTabId && this._searchRendered) this._searchRendered = false;
         this._tabExecutedSearchQuery[targetTabId] = normalized;
         if (targetTabId === this._activeTabId) {
             this._notifyListeners('executedSearchQuery', normalized);
         }
         return this;
+    }
+
+    // Setting the executed query starts a request. Only the completed render
+    // authorizes reusing it when the person types the implicit closing quote.
+    hasRenderedSearch(query) {
+        return this._searchRendered && this.getExecutedSearchQuery() === query;
+    }
+
+    markSearchRendered(tabId, query) {
+        if (tabId !== this.activeTabId || this.getExecutedSearchQuery() !== query) return;
+        if (!this._searchRendered) this._searchRendered = true;
     }
 
     clearActiveTabDiffCacheForSearchExecution(executedQuery, options) {
@@ -350,6 +363,7 @@ class ModeContext {
 
         this._ensureTabContainers(tabId);
         if (tabId === this._activeTabId) {
+            if (this._searchRendered) this._searchRendered = false;
             this._scrollRestoreVersion += 1;
         }
         if (this._tabNoteHashes[tabId].size > 0) this._tabNoteHashes[tabId].clear();
@@ -702,6 +716,10 @@ class ModeContext {
             content, tags, dirty: this.isDirty,
         };
         return immutableSnapshot(this._pendingEditSave);
+    }
+
+    get pendingEditorSaveId() {
+        return this._pendingEditSave === null ? null : this._pendingEditSave.id;
     }
 
     isPendingEditorSave(save) {
@@ -1737,6 +1755,7 @@ class ModeContext {
 
         // Switch to new tab
         const oldTabId = this._activeTabId;
+        if (this._searchRendered) this._searchRendered = false;
         this._activeTabId = tabId;
 
         // Initialize tab if it doesn't exist

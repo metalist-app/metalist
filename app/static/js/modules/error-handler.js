@@ -5,6 +5,7 @@
 import { parseDecimalInteger } from './decimal-integer.js';
 import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
 import { Auth } from './auth.js';
+import { isLoginOverPage } from './excalidraw/excalidraw-editor-state.js';
 import { classifyApiFailure } from './api-failure-classification-service.js';
 import { MS_PER_SECOND } from './time-units.js';
 import { FloatingMessages } from './floating-messages.js';
@@ -43,6 +44,14 @@ function isEditedNoteText(element) {
     if (!ModeContext.isEditing) return false;
     const note = element.closest('.note');
     return note !== null && note.dataset.noteId === ModeContext.currentNoteId;
+}
+
+// The server answered, but the workspace must stay offline until sign-in succeeds.
+// Nothing here acknowledges a save or changes the draft.
+export function clearConnectionWarningForLogin() {
+    if (!ModeContext.connectionErrorBannerVisible) return;
+    ModeContext.setConnectionErrorBannerVisible(false);
+    FloatingMessages.clearProblem(CONNECTION_CARD_KEY);
 }
 
 export const ErrorHandler = {
@@ -101,6 +110,8 @@ export const ErrorHandler = {
         if (typeof message !== 'string' || message.length === 0) {
             throw new Error('ErrorHandler.handleNetworkError requires message string');
         }
+        // An outstanding workspace request can still fail behind the login form.
+        if (isLoginOverPage()) return;
         if (_isRestoreTransitionActive()) {
             console.log('[ErrorHandler] Suppressed network error during restore transition');
             return;
@@ -156,8 +167,9 @@ export const ErrorHandler = {
                     key: null,
                     action: null,
                 });
-                this.enableEditingUI();
             }
+            // Signing back in can restore editing after the login form cleared the card.
+            this.enableEditingUI();
         }
         // If already connected, do nothing silently
         return wasLost;

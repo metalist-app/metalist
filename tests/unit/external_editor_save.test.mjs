@@ -9,15 +9,17 @@ const source = readFileSync(new URL('../../app/static/js/modules/mode-manager/ac
 globalThis.sessionStorage = { getItem: () => null, setItem() {} };
 const {ModeContextInstance} = await import('../../app/static/js/modules/mode-manager/mode-context.js');
 
-function harness() {
+function harness(initializing = false) {
     const saves = [];
     const during = {save: () => {}};
     const note = {innerHTML:'<p>Choas</p>', dataset:{noteTags:''}, tags:''};
     const mode = new ModeContextInstance.constructor();
     mode.setCurrentNoteId('note-1');
     mode.setEditing(true);
-    mode.setCurrentContent(note.innerHTML);
-    mode.receiveEditorView('note-1', mode.editPassId, 3, '', false);
+    if (!initializing) {
+        mode.setCurrentContent(note.innerHTML);
+        mode.receiveEditorView('note-1', mode.editPassId, 3, '', false);
+    }
     let revision = 3;
     const dependencies = {
         ModeContext:mode,
@@ -235,4 +237,13 @@ test('a note that is not edited, not shown or still opening has no text to compa
     h.recordTextEditorKeptThroughRefresh(null, '<p>Choas</p>');
     h.recordTextEditorKeptThroughRefresh('<p>Choas</p>', null);
     assert.equal(h.mode.isDirty, false);
+});
+
+test('hiding a tab during editor startup never compares a missing base to the preview', () => {
+    const h = harness(true);
+    assert.equal(h.editedNoteHoldsUnsavedWork('note-1'), false);
+    h.mode.receiveEditorView('note-1', h.mode.editPassId, 3, '', false);
+    h.mode.setCurrentContent(h.note.innerHTML);
+    h.note.innerHTML = '<p>typed before hiding</p>';
+    assert.equal(h.editedNoteHoldsUnsavedWork('note-1'), true);
 });

@@ -1,6 +1,6 @@
 ---
 name: async-lifecycle
-description: Keep asynchronous work observable in a repository that runs shockharness. Use when writing or changing async Python (asyncio, anyio, trio) or JavaScript (Promises, async functions), when a call to an async function is not awaited, when starting background tasks, when using asyncio.gather(return_exceptions=True) or Promise.allSettled, when scrolling or animating to a position after awaiting something that changes the page, and when shockharness reports ASYNC001, ASYNC002 or ASYNC003. Explains each finding and the owned, awaited or returned alternatives.
+description: Keep asynchronous work observable in a repository that runs shockharness. Use when writing or changing async Python (asyncio, anyio, trio) or JavaScript (Promises, async functions), when a call to an async function is not awaited, when starting background tasks, when using asyncio.gather(return_exceptions=True) or Promise.allSettled, when scrolling or animating to a position after awaiting something that changes the page, when a command or a lock waits on an animation, and when shockharness reports ASYNC001, ASYNC002, ASYNC003 or ASYNC004. Explains each finding and the owned, awaited or returned alternatives.
 ---
 
 # Async lifecycle
@@ -22,6 +22,7 @@ awaited).
 | `ASYNC001` | calls an async function (or `fetch`, `asyncio.sleep`, ...) as a statement, or with `void`, and drops the coroutine or Promise | `await` it, `return` it, or hand it to an owner; a top-level JavaScript entry point ends in `.catch(...)` that reports and sets the exit code |
 | `ASYNC002` | `asyncio.create_task(...)` / `ensure_future(...)` as a statement: the task's handle is dropped | start it in a `TaskGroup`, or keep the handle and await or cancel it |
 | `ASYNC003` | `gather(..., return_exceptions=True)` / `Promise.allSettled` whose results are thrown away or never checked for failure | check every result and raise or report the failures; use plain `gather` / `Promise.all` when the first failure should fail the batch |
+| `ASYNC004` | a command run under a gate (a command queue, `navigator.locks.request`) awaits an animation's `.finished`, directly or through the functions it awaits; a page that is not drawn never settles it, so the gate stays held and every later command waits | let the command return and the animation finish on its own (`.then(cleanUp).catch(report)`: `.finished` rejects when the animation is cancelled), or skip the animation when `document.hidden`; never `void` it away |
 
 `ASYNC001` finds project functions declared `async` across files through the call graph;
 a call matched only by name is reported as `unknown`. Without type information an
@@ -143,6 +144,38 @@ await refreshList();
 animateScrollTo(() => window.scrollY + row.getBoundingClientRect().top);
 ```
 
+## Writes that run later
+
+Code after an `await`, and a handler for an event that teardown fires (`blur` and
+`focusout` when closing hides a focused field), runs in a later state than the one it was
+written for: the dialog may be closed, the lookup cancelled and replaced, the value already
+set by the previous run. A write that assumes the earlier state fails there, or loudly when
+the store refuses it (a closed dialog, a change that changes nothing). Check, at the write,
+what the write depends on.
+
+```javascript
+input.onblur = () => {
+  if (!dialog.isOpen) return; // closing blurred the field after the dialog's state went
+  const state = dialog.getState();
+  if (!state.isDropdownOpen && state.selected === NO_SELECTION) return; // nothing changes
+  dialog.setState({ isDropdownOpen: false, selected: NO_SELECTION });
+};
+```
+
+A value read before the wait is one of two things, and the code looks the same for both.
+It may name what the command was asked about: the item being saved, the tab the user chose a
+sort order on. Keep it, since the command acts on that one whatever is shown when the wait
+ends. Or it may be the state the work applies to: the tab shown, the edges of a list, the
+text in a box. Read that after the wait, or compare it there with the value read before.
+
+```javascript
+async function refresh() {
+  await waitForRequestIdle();
+  const tabId = view.activeTabId; // read after the wait: what went first may have switched tabs
+  return await fetchList(tabId);
+}
+```
+
 ## Checklist
 
 - [ ] Every call to an async function is awaited, returned, or handed to an owner.
@@ -151,6 +184,8 @@ animateScrollTo(() => window.scrollY + row.getBoundingClientRect().top);
 - [ ] No `void` on a Promise; top-level entry points end in a `.catch` that reports and sets the exit code.
 - [ ] Tests await what they call: an unawaited coroutine in a test makes it pass without checking anything.
 - [ ] After an await that changes the page, a scroll is placed at once or re-measures its element each frame, never animated to a position measured once.
+- [ ] Code after an await, and a blur or focusout handler, checks at the write what the write depends on (still open, still current, the value differs).
+- [ ] Each value read before an await is either what the command was asked about, kept on purpose, or state the work applies to, read again after the wait.
 
 ## Setting ShockHarness up
 

@@ -22,9 +22,10 @@ import { queueMermaidDiagramRendering } from './mode-manager/services/mermaid-re
 import { ErrorHandler } from './error-handler.js';
 import { leaveEditingInReadOnlyVault, sendUnsentTextAfterReconnecting } from './mode-manager/services/reconnect-save-service.js';
 
+export { clearConnectionWarningForLogin } from './error-handler.js';
 export { closeAllFloatingNotes } from './mode-manager/services/floating-note-service.js';
 
-// Signed back in after a server restart (auth.js): the connection card says so, and the note
+// Signed back in after a server restart (auth.js): editing resumes and the note
 // being edited sends the text the server lacks.
 export function resumeAfterSigningBackIn() {
     ErrorHandler.handleConnectionRestored();

@@ -6,13 +6,13 @@ import * as Logger from '../mode-logger.js';
 import { ErrorHandler } from '../../error-handler.js';
 import { Auth } from '../../auth.js';
 import { CONFIG } from '../../config.js';
-import { buildSessionHeaders } from '../../session-auth.js';
+import { buildSessionHeaders, EDITOR_PAGE_HEADERS } from '../../session-auth.js';
 import { CommandGate } from './command-gate-service.js';
 import { checkBackgroundWork } from './background-work-cards.js';
 import { notesMayHaveChanged } from '../../notes-change-signal.js';
 import { noticeStatusRevisions } from './live-changes-service.js';
-import { leaveTakenOverEditing } from './edit-lock-service.js';
-import { askOtherTabsToCheckNow, whenAskedToCheckNow } from '../../views-in-this-browser.js';
+import { leaveTakenOverEditing, sendEditorDeparture } from './edit-lock-service.js';
+import { askOtherTabsToCheckNow, whenAskedToCheckNow, whenEditorClosed } from '../../views-in-this-browser.js';
 import { statusCheckIntervalMs } from '../../status-check-interval.js';
 import { sendUnsentTextAfterReconnecting } from './reconnect-save-service.js';
 import { noteVaultAccess } from '../../deployment-profile.js';
@@ -98,6 +98,12 @@ export function startPolling() {
         document.addEventListener('visibilitychange', handleVisibilityChange);
         // Another tab of this browser took over the note edited here: hear it now.
         whenAskedToCheckNow(runConnectivityCheck);
+        whenEditorClosed((tabId, pageId, saveId) => {
+            // The browser may still be choosing the next visible tab. Relay
+            // the idempotent release even then. Only a visible tab polls now.
+            if (!ModeContext.isConnected || Auth.isSigningBackIn) return;
+            return sendEditorDeparture(tabId, pageId, saveId).then(handleVisibilityChange);
+        });
     }
 
     Logger.logInit('Unified polling started (connectivity + updates)');
@@ -178,7 +184,7 @@ async function pingAuthStatus() {
         method: 'GET',
         cache: 'no-store',
         // This header also identifies a revision poll, even when no note is being edited.
-        headers: { ...buildSessionHeaders(false), 'X-Metalist-Editing': editingHeader() },
+        headers: { ...buildSessionHeaders(false), ...EDITOR_PAGE_HEADERS, 'X-Metalist-Editing': editingHeader() },
     });
 
     if (response.ok) {
@@ -197,12 +203,12 @@ async function pingAuthStatus() {
         handleLinkTitleRevision(status);
         handleFirstPageRevision(status);
         handleNotesRevision(status);
-        // Notes and search contexts changed in another view, shown here (multi-view step 3).
-        noticeStatusRevisions(status);
-        // Another view took over the root edited here (multi-view step 4).
+        // Give the departing editor its turn to save before this same poll's
+        // changed lock revision can refresh the list as read-only.
         if (status.authenticated === true && Object.hasOwn(status.edit_lock, 'takenWhere')) {
             leaveTakenOverEditing(status.edit_lock);
         }
+        noticeStatusRevisions(status);
         const hasReconnected = ErrorHandler.handleConnectionRestored();
         // The text typed while disconnected is sent (reconnect-save-service.js).
         if (hasReconnected && status.authenticated === true) sendUnsentTextAfterReconnecting();

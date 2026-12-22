@@ -1,7 +1,11 @@
+import { buildColumnGhost } from './reference-view-transition-service.js';
 import { ApplicationState } from '../../application-state.js';
 
 const moduleState = ApplicationState.createFields('tab-dom-cache-service', {
     tabDomCache: new Map(),
+    // The outgoing nodes still on screen until a full replacement is ready.
+    heldList: null,
+    emptyFade: null,
 });
 
 
@@ -36,7 +40,62 @@ function clearContainer(container) {
     }
 }
 
+// A failed fetch leaves the last list visible but inert. A retry or another
+// switch must dispose of those same nodes under their original owner.
+export function holdListForReplacement(cacheUnder) {
+    if (moduleState.heldList !== null) return;
+    const list = requireNotesContainer();
+    moduleState.heldList = { cacheUnder, list };
+    list.inert = true;
+}
+
+const EMPTY_SEARCH_FADE_MS = 300;
+
+function stopEmptyFade() {
+    const active = moduleState.emptyFade;
+    if (active === null) return;
+    moduleState.emptyFade = null;
+    active.input.removeEventListener('input', stopEmptyFade);
+    document.removeEventListener('visibilitychange', stopEmptyFade);
+    active.animation.cancel();
+    active.copy.remove();
+}
+
+// Only the inert copy fades. The live list accepts another answer immediately,
+// even if the browser suspends the animation before its first frame.
+function fadeHeldResults(list) {
+    if (document.hidden || !list.querySelector('.note')
+        || !document.body.classList.contains('pref-animated-transitions')
+        || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const input = document.getElementById('search-input');
+    const copy = buildColumnGhost(list, 'empty-search-fade');
+    const animation = copy.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: EMPTY_SEARCH_FADE_MS, easing: 'ease-out', fill: 'forwards',
+    });
+    moduleState.emptyFade = { copy, animation, input };
+    animation.addEventListener('finish', () => {
+        if (moduleState.emptyFade?.animation === animation) stopEmptyFade();
+    }, { once: true });
+    input.addEventListener('input', stopEmptyFade);
+    document.addEventListener('visibilitychange', stopEmptyFade);
+}
+
+export function replaceHeldList(fadeToEmpty) {
+    stopEmptyFade();
+    const held = moduleState.heldList;
+    if (held === null) return;
+    if (fadeToEmpty) fadeHeldResults(held.list);
+    moduleState.heldList = null;
+    held.list.inert = false;
+    if (held.cacheUnder === null) clearRows();
+    else cacheNotesDomForTab(held.cacheUnder);
+}
+
 export function cacheNotesDomForTab(tabId) {
+    if (moduleState.heldList !== null) {
+        replaceHeldList(false);
+        return { moved: 0 };
+    }
     requireTabId(tabId);
     const notesContainer = requireNotesContainer();
     const cacheContainer = ensureCacheContainer(tabId);
@@ -50,7 +109,20 @@ export function cacheNotesDomForTab(tabId) {
     return { moved };
 }
 
+// Cached rows can paint before the server replies. Measure that first
+// opportunity separately from the validation request and its render.
+export function measureCachedResults(start) {
+    if (document.hidden) return;
+    const name = 'metalist.search.restored';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (document.hidden) return;
+        performance.clearMeasures(name);
+        performance.measure(name, { start, end: performance.now() });
+    }));
+}
+
 export function restoreNotesDomForTab(tabId) {
+    stopEmptyFade();
     requireTabId(tabId);
     const notesContainer = requireNotesContainer();
     const cacheContainer = moduleState.tabDomCache.get(tabId);
@@ -131,6 +203,12 @@ export function clearCachedNotesDomForTab(tabId) {
 }
 
 export function clearActiveNotesDom() {
+    stopEmptyFade();
+    if (moduleState.heldList !== null) replaceHeldList(false);
+    clearRows();
+}
+
+function clearRows() {
     const notesContainer = requireNotesContainer();
     if (typeof notesContainer.replaceChildren === 'function') {
         notesContainer.replaceChildren();

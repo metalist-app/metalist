@@ -7,6 +7,7 @@ import { NotesAPI } from '../../api-client.js';
 import { editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh } from './content-actions.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { CONFIG } from '../../config.js';
+import { replaceHeldList } from '../services/tab-dom-cache-service.js';
 import { applyDifferentialView } from '../services/differential-view-service.js';
 import { clearTagBar, syncTagBar } from '../services/tag-bar-service.js';
 import { initializeEditSessionCollapseStateFromNoteElement } from '../services/edit-session-collapse-service.js';
@@ -293,7 +294,9 @@ export async function actionRefreshAndMaybeSelect(options) {
     return await (async () => {
         const requestStartedAt = performance.now();
         const visibleRootRange = resolveVisibleRootRange(options, requestTabId);
-        const viewResponse = await NotesAPI.fetchView(noteId, requestSearchQuery, requestTabId, visibleRootRange, startAtListEnd);
+        const timing = Number.isFinite(options.searchStartedAt) ? { start: options.searchStartedAt } : null;
+        const viewResponse = await NotesAPI.fetchView(noteId, requestSearchQuery, requestTabId,
+            visibleRootRange, startAtListEnd, timing);
         if (!viewResponse || typeof viewResponse.snapshot !== 'object') {
             throw new Error('notes.view response missing snapshot payload');
         }
@@ -305,6 +308,18 @@ export async function actionRefreshAndMaybeSelect(options) {
             );
         }
         const { snapshot } = viewResponse;
+        // Never draw a reply over another edit, even when the same note was
+        // reopened. The server has advanced its diff base, so ask in full next.
+        if (requestPassId !== ModeContext.editPassId || noteId !== ModeContext.currentNoteId) {
+            ModeContext.resetTabDiffCache(requestTabId, { preserveRootAnchor: true });
+            return null;
+        }
+        // The next search must start from a full snapshot if this one is
+        // superseded. The server already advanced its diff base.
+        if (options.stillRequested && !options.stillRequested()) {
+            ModeContext.resetTabDiffCache(requestTabId, { preserveRootAnchor: false });
+            return null;
+        }
         recordNotesShown(snapshot.notesRevision);
         recordEditedRootMovedElsewhere(snapshot.editedRootMovedElsewhere);
         noticeClosedReferencePages(snapshot);
@@ -357,6 +372,11 @@ export async function actionRefreshAndMaybeSelect(options) {
         }
 
         const renderStartedAt = performance.now();
+        // An empty diff can still describe a populated view. Only the actual
+        // root list confirms that a user search has no results.
+        const fadeToEmpty = (options.searchKind === 'input' || options.searchKind === 'cold')
+            && Array.isArray(snapshot.rootIds) && snapshot.rootIds.length === 0;
+        replaceHeldList(fadeToEmpty);
         // Roots entering or leaving the band above the viewport must not move
         // what the user is reading. A render that ends at the top needs no hold.
         let viewportRoot = null;
@@ -521,10 +541,32 @@ export async function actionRefreshAndMaybeSelect(options) {
             }
         }
 
+        if (timing !== null) measureSearchPaint(timing, renderStartedAt, options.searchKind);
         return result;
     })().finally(() => {
         moduleState.viewRequestInFlight = false;
     });
+}
+
+// One local, content-free performance entry per path. The second frame bounds the
+// first paint opportunity after the synchronous DOM update, not physical display time.
+function measureSearchPaint(timing, rendering, kind) {
+    if (document.hidden) return;
+    const applied = performance.now();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (document.hidden) return;
+        const end = performance.now();
+        const name = `metalist.search.${kind}`;
+        performance.clearMeasures(name);
+        performance.measure(name, { start: timing.start, end, detail: {
+            beforeFetchMs: timing.fetchStart - timing.start,
+            toHeadersMs: timing.headers - timing.fetchStart,
+            bodyAndDecodeMs: timing.decoded - timing.headers,
+            prepareMs: rendering - timing.decoded,
+            applyMs: applied - rendering,
+            nextPaintMs: end - applied,
+        } });
+    }));
 }
 
 // Roots the browser can see; the server builds the band of loaded roots

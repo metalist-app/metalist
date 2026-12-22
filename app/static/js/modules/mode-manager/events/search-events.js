@@ -10,12 +10,12 @@ import { CommandGate } from '../services/command-gate-service.js';
 import { isDebouncedSearchPending, scheduleDebouncedSearchExecution } from '../services/search-debounce-service.js';
 import { primeActiveSearchInteractionState } from '../services/search-interaction-service.js';
 import { initializeSearchSuggestions, updateSearchSuggestions } from '../services/search-suggestions-service.js';
-import { clearActiveNotesDom, clearCachedNotesDomForTab } from '../services/tab-dom-cache-service.js';
+import { holdListForReplacement, clearCachedNotesDomForTab } from '../services/tab-dom-cache-service.js';
 import {
     dismissReferenceSourceModeForActiveTab,
     isViewingReferenceSource,
 } from '../services/reference-source-navigation-service.js';
-import { handleDictationPasteEvent, isDictationRawInsertInProgress } from '../services/dictation-paste-service.js';
+import { handleDictationPasteEvent, isDictationRawInsertInProgress, isFinalPasteInsertion } from '../services/dictation-paste-service.js';
 import { noteSearchTyped, releaseTypedSearch } from '../services/edit-lock-service.js';
 import { MS_PER_SECOND } from '../../time-units.js';
 
@@ -36,7 +36,7 @@ export function resetActiveTabForSearchExecution(searchQuery, options) {
         forceClear: isFreshSearchInput,
     });
     if (isFreshSearchInput) {
-        clearActiveNotesDom();
+        holdListForReplacement(null);
         clearCachedNotesDomForTab(ModeContext.activeTabId);
     }
 }
@@ -98,6 +98,10 @@ export function handleSearchInput(event) {
     updateSearchContextsList();
 
     const searchRequestedAt = performance.now();
+    const inputTabId = ModeContext.activeTabId;
+    const previous = analyzeSearchQueryInput(previousSearchQuery);
+    const closesQuote = !wasUntaggedView && previous.endsInOpenQuote
+        && previous.closedText === analysis.normalizedText && analysis.isComplete;
 
     const executeSearchWhenIdle = () => {
         const waitedMs = performance.now() - searchRequestedAt;
@@ -109,6 +113,7 @@ export function handleSearchInput(event) {
             return;
         }
 
+        if (ModeContext.activeTabId !== inputTabId) return;
         const currentAnalysis = analyzeSearchQueryInput(ModeContext.searchQuery);
 
         if (!currentAnalysis.isComplete) {
@@ -120,6 +125,9 @@ export function handleSearchInput(event) {
         }
         // An open last quote runs closed: "neur searches for "neur".
         const currentSearch = currentAnalysis.closedText;
+        // Check after the gate is free. An in-flight search may have succeeded
+        // or failed since the final quote was typed.
+        if (closesQuote && ModeContext.hasRenderedSearch(currentSearch)) return;
 
         void CommandGate.run('search.execute', async () => {
             Logger.logAction('executeSearch', { searchQuery: currentSearch });
@@ -128,7 +136,7 @@ export function handleSearchInput(event) {
             }
             resetActiveTabForSearchExecution(currentSearch, { isFreshSearchInput });
             ModeContext.resetRootTracking({ clear: true });
-            window.scrollTo(0, 0);
+            // Move to the top only when the replacement has been drawn.
             // A fresh search can start while the tab is already at the top.
             if (ModeContext.getTabScrollPosition(ModeContext.activeTabId) !== 0) {
                 ModeContext.updateActiveTabScroll(0);
@@ -142,12 +150,24 @@ export function handleSearchInput(event) {
                 ModeContext.setRootAnchorId(null);
             }
             // Refresh the view with the search query (let errors crash)
-            await actionRefreshAndMaybeSelect({ context: 'search' });
+            await actionRefreshAndMaybeSelect({
+                context: 'search', searchKind: 'input', startAtListTop: true, scrollToTopAfterRender: true,
+                searchStartedAt: searchRequestedAt,
+                stillRequested: () => {
+                    const latest = analyzeSearchQueryInput(ModeContext.searchQuery);
+                    if (!latest.isComplete) return true;
+                    return latest.closedText === currentSearch;
+                },
+            });
+            const latest = analyzeSearchQueryInput(ModeContext.searchQuery);
+            if (latest.closedText === currentSearch) ModeContext.markSearchRendered(inputTabId, currentSearch);
             primeActiveSearchInteractionState();
         });
     };
 
-    scheduleDebouncedSearchExecution(CONFIG.SEARCH.DEBOUNCE_MS, executeSearchWhenIdle);
+    // A cleaned paste arrives as a single native insertion, already complete.
+    const pasted = isFinalPasteInsertion();
+    scheduleDebouncedSearchExecution(pasted ? 0 : CONFIG.SEARCH.DEBOUNCE_MS, executeSearchWhenIdle);
 }
 
 /**
@@ -167,7 +187,7 @@ export function closeOpenSearchQuote() {
     searchInput.value = analysis.closedText;
     // Usually the open quote's search has run already, closed: the field and the tab's
     // search change, the list does not. Otherwise this is new typing, searched as such.
-    const isAlreadyRun = ModeContext.getExecutedSearchQuery() === analysis.closedText;
+    const isAlreadyRun = ModeContext.hasRenderedSearch(analysis.closedText);
     if (!isAlreadyRun || isDebouncedSearchPending()) {
         searchInput.dispatchEvent(new Event('input'));
         return;

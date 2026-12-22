@@ -37,6 +37,7 @@ the full detection guarantees.
 | `STATE001` / `IMPORT001` / `DOM001` | module state written from functions / a side effect at import time / `event.target instanceof HTMLElement` before `.closest(...)`, which drops clicks on SVG icons (test `instanceof Element`) | warning |
 | `ASYNC001`-`ASYNC003` | a coroutine or Promise dropped, a task started without an owner, a settled batch never checked for failures (see `async-lifecycle`) | warning |
 | `PROCESS001` / `RESULT001` / `RETRY001` / `BATCH001` | a shell command built from data or an unchecked exit status / a must-use result thrown away / a retry with no limit / a loop that drops per-item failures | warning |
+| `PROCESS002` | the program run again as `[sys.executable, *sys.argv]`: `sys.argv[0]` is no file when an installed command started it on Windows; build the command where `sys.argv[0]` is tested | warning |
 | `TYPE001` / `SLEEP001` / `STUB003` | `Any`, `cast`, `# type: ignore` / a fixed sleep instead of a condition / a check that always returns `True` | review |
 | `INPUT001` / `INPUT002` | request data reaching a shell, query, path or redirect without a validator / an environment variable passed on unchecked | warning / review |
 | `PROV001` / `GUARD001` | a made-up identifier where the other callers pass an issued one / a call without the check its other callers make | review |
@@ -71,6 +72,26 @@ a plain `check`; see the `refactor-complexity` skill.
    `x ?? v`, `os.getenv("X", "3")`, `process.env.PORT || 3000`. Read required
    data with indexing (`raw["PORT"]`, `env.PORT` followed by validation) so a
    missing value fails loudly, once, at load time.
+
+   The same holds for behavior. A function that can skip its work (busy, already
+   running, nothing changed) makes skipping the caller's explicit choice: by default it
+   does the work, waits for it, or fails. A default that logs and returns `null` turns
+   every caller that did not know into a silent drop.
+
+   ```javascript
+   // Silent by default: a caller that forgets { requireExecution: true } loses its refresh.
+   async function refreshOrDrop({ requireExecution = false }) {
+     if (busy && !requireExecution) return null;
+     return render(await load());
+   }
+
+   // Skipping is named at the call that wants it.
+   async function refresh({ whenBusy }) {
+     if (busy && whenBusy === "skip") return SKIPPED;
+     if (busy) await idle();
+     return render(await load());
+   }
+   ```
 4. **No numeric literal other than 0, 1 or -1.** A number in code needs a contract:
    variable policy (timeouts, limits, page sizes) becomes a required,
    validated configuration parameter; a fixed value (a spec's exit code, a
@@ -114,6 +135,37 @@ a plain `check`; see the `refactor-complexity` skill.
      }
      return ids;
    }
+   ```
+
+   Blank means no visible character. `strip()` (Python) and `trim()` (JavaScript) remove
+   whitespace but not the characters with no width: U+200B to U+200D and U+2060, and in
+   Python U+FEFF. Text a person typed or pasted (rich text, HTML, a copy from a chat or a
+   web page) often carries them, so `text.strip() == ""` calls a note that holds only a
+   zero-width space non-empty. Test such text through one shared blank check that removes
+   them first, never a hand-written `strip()` / `trim()` comparison. No rule reports this:
+   whether text came from a person is not in the syntax.
+
+   ```javascript
+   const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+   export function isBlank(text) {
+     return text.replace(INVISIBLE, "").trim() === "";
+   }
+   ```
+
+   A save that replaces state from a client checks the version the client read. A
+   snapshot taken before another change (a sort, a rename) can arrive after it; replacing
+   the stored state and bumping the version then undoes that change, and the last writer
+   wins without anyone seeing it. Take the version the client read with the snapshot,
+   refuse or merge when it is older than the stored one, and keep what the client could
+   not have known.
+
+   ```python
+   def save_snapshot(self, tabs: dict[str, Tab], read_at_version: int) -> None:
+       if read_at_version != self._version:
+           raise StaleWrite(f"read at {read_at_version}, stored {self._version}")
+       self._tabs = tabs
+       self._version += 1
    ```
 8. **Prefer immutable values.** A value nobody can change needs no owner, cannot
    be altered behind a caller's back, and makes the order of calls irrelevant.
@@ -171,6 +223,46 @@ a plain `check`; see the `refactor-complexity` skill.
    def next_step(plan: Plan) -> Step:
        assert plan.steps, "a scheduled plan always has a step"
        return plan.steps[0]
+   ```
+
+   A refusal comes before the first write. When code refuses a file, database or
+   configuration it cannot handle (a newer format version, another owner, a wrong kind), it
+   reads what decides that through a read-only handle, before anything opens the resource
+   for writing. Setting up tables, stamping a version or writing defaults first changes the
+   very thing being refused, so a newer copy is left altered by an older program. Put the
+   check where every way of opening the resource passes. A check after a write that confirms
+   the write worked (an integrity check of a copy just made, a migration's new column) is a
+   different thing and stays where it is. No rule reports this: from the code alone, a
+   refusal after a write looks the same as such a confirmation.
+
+   ```python
+   def require_supported(path: Path) -> None:
+       """Refuse a database saved by a newer version, before anything writes to it."""
+       with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as reader:
+           version = reader.execute("PRAGMA user_version").fetchone()[0]
+       if version > SUPPORTED_VERSION:
+           raise NewerFormat(f"{path} is at version {version}; this build reads up to {SUPPORTED_VERSION}")
+   ```
+
+   A clamp on a measured value is the same decision made silently. `Math.max(0, offset)`
+   or `clampNumber(offset, 0, height)` on a value the code believes can never be negative
+   hides the case where it is. If the value is saved and added back later, the lost part
+   moves the result, and no line says why. Assert the bound where it must hold, or make the
+   out-of-range value impossible where it is chosen (skip the candidate that would produce
+   it). A clamp is right when the bound is part of the request itself: a slice that starts
+   at index 0, a scroll target inside the page. No rule reports this.
+
+   ```javascript
+   // Hidden: a note still below the line gets offset 0, and coming back lands 80px off.
+   const offset = clampNumber(lineY - rect.top, 0, rect.height);
+
+   // Made impossible where the anchor is chosen (in the loop over candidates) ...
+   if (rect.top > lineY) continue; // a note below the line cannot be the anchor
+   // ... and checked where it is saved: a throw, since console.assert only logs.
+   const offset = lineY - rect.top;
+   if (offset < 0 || offset > rect.height) {
+     throw new Error(`the anchor does not cross the line (offset ${offset})`);
+   }
    ```
 10. **Declare property contracts where the repository has them**
    (`rules.property_contracts`; the `property-contracts` skill has the details). Put a
@@ -334,6 +426,8 @@ nothing is a `SUPP002` warning.
 ## Checklist
 
 - [ ] Every value the code needs is a required parameter or a validated settings field; no `=` default in a signature, no `.get(k, v)`, `or`, `??`, `getenv("X", v)`.
+- [ ] A function that can skip its work does the work, waits or fails by default; skipping is an option the caller names.
+- [ ] A save that replaces state from a client compares the version the client read with the stored one.
 - [ ] No `try`/`catch` outside a boundary declared in `.shockharness.toml`; each approved `try` wraps one operation and re-raises a typed error with its cause.
 - [ ] No numeric literal other than `0` or `1`; each number lives in configuration or a cited, named constant.
 - [ ] Each `0` or `1` that means something (exit code, sentinel, flag) has a name.
@@ -343,8 +437,12 @@ nothing is a `SUPP002` warning.
 - [ ] Each function whose result carries a promise (non-empty, sorted, bounded, a known key set) checks it before returning and raises on violation.
 - [ ] Records are frozen and collections immutable where nothing needs to change them; functions prefer returning new values to mutating their inputs (local variables may be mutated freely), and any input they do mutate is named as such.
 - [ ] Internal invariants are asserted where they must hold; input from outside is checked with a typed error, never an assert; the entry point refuses `python -O` only when the code asserts.
+- [ ] Code that refuses a file, database or configuration (a newer version, another owner) reads what decides it through a read-only handle before anything writes to it, at the place every way of opening it passes.
+- [ ] No clamp (`max(0, x)`, `clampNumber(x, 0, n)`) stands in for a bound the code believes always holds: that bound is asserted, or made impossible where the value is chosen.
+- [ ] Text a person typed or pasted is tested for blankness through one shared check that removes zero-width characters (U+200B-U+200D, U+2060, U+FEFF), never a hand-written `strip()` / `trim()` comparison.
 - [ ] Where the repository declares property contracts, each new function on a declared pipeline states its `requires` first and its `produces`/`preserves` on return; nothing produces a property it has not established.
 - [ ] Where code rejects a value outside a set ("not a known tag") that other code offers the user (suggestions, a menu), both build from one function, and a test checks that every offered value of each kind is accepted: separately built lists drift, and no static check sees across an HTTP request.
+- [ ] What is drawn and what a click or a key acts on come from one function: the rows a list shows and the item its index selects are the same list, never two filters of the same field kept in step by hand (they drift, and a row then runs another item).
 
 ## Setting ShockHarness up
 

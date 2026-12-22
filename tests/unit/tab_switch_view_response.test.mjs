@@ -31,7 +31,7 @@ function deferred() {
     return { promise, resolve };
 }
 
-function buildHarness() {
+function buildHarness(persist, fade) {
     const events = [];
     const heldFetch = deferred();
     let fetchCount = 0;
@@ -47,7 +47,7 @@ function buildHarness() {
         getRootCountTotals: () => ({ rootCountTotal: 1, searchRootCountTotal: 1 }),
         setRootCountTotals() {}, hasNoteHash: () => false,
         beginIgnoreScrollEvents() {}, endIgnoreScrollEvents() {}, restoreScrollForActiveTab() {},
-        resetTabDiffCache() {},
+        resetTabDiffCache(tabId) { events.push(`reset:${tabId}`); },
         switchToTab(tabId) { events.push(`switch:${tabId}`); this.activeTabId = tabId; },
         restoreScrollForActiveTabNow() { events.push(`scroll-now:${this.activeTabId}`); },
     };
@@ -55,7 +55,10 @@ function buildHarness() {
         MS_PER_SECOND,
         // These tests set a refresh against a tab switch themselves, as before every refresh took a turn.
         CommandGate: gateWithTheTurn(),
-        setSearchHighlightPhrases() {},
+        measureSearchPaint() {}, replaceHeldList(fadeToEmpty) {
+            if (fadeToEmpty) events.push('fade');
+            return fade;
+        }, setSearchHighlightPhrases() {},
         // No reference pages closed with their notes in these views.
         noticeClosedReferencePages() {},
         recordNotesShown() {},
@@ -111,7 +114,9 @@ function buildHarness() {
         isViewingReferenceSource: () => false,
         async actionSaveAndExitEditingWithoutRefreshing() {},
         clearCachedNotesDomForTab() {}, clearActiveNotesDom() {},
-        async persistCurrentTabState() {}, async persistTabStateSnapshot() {},
+        async persistCurrentTabState() {}, async persistTabStateSnapshot() { if (persist) await persist.promise; },
+        holdListForReplacement(tabId) { events.push(`hold:${tabId}`); },
+        measureCachedResults() {},
         cacheNotesDomForTab(tabId) { events.push(`cache:${tabId}`); },
         restoreNotesDomForTab(tabId) { events.push(`restore:${tabId}`); return { restored: true, moved: 1 }; },
         syncSearchInputField() {}, showFolderOfActiveContext() {}, isReferenceViewTransitionPending: () => false, updateSearchContextsList() {}, closeOpenSearchQuote() {},
@@ -169,4 +174,47 @@ test('a refresh that waited behind a tab switch asks for the tab shown now', asy
     assert.equal(tabsAsked.length, 3);
     assert.deepEqual(tabsShownIn, tabsAsked);
     assert.equal(tabsAsked[tabsAsked.length - 1], 'B', 'the last view is of the tab shown');
+});
+
+test('a cold search fetches while selection persists and holds the old tab until its answer', async () => {
+    const persist = deferred();
+    const { events, heldFetch, uiActions, switchToTabContext } = buildHarness(persist);
+    uiActions.ModeContext.getTabNoteHashCount = () => 0;
+    const switching = switchToTabContext('B', {});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, ['switch:B', 'hold:A', 'fetch:B']);
+    heldFetch.resolve();
+    persist.resolve();
+    await switching;
+    assert.deepEqual(events.slice(-2), ['fade', 'apply:B']);
+});
+
+test('a superseded empty answer cannot fade or replace a list and invalidates the server diff base', async () => {
+    const { events, heldFetch, uiActions } = buildHarness();
+    let requested = true;
+    const searching = uiActions.actionRefreshAndMaybeSelect({searchKind: 'input', stillRequested: () => requested});
+    requested = false;
+    heldFetch.resolve();
+    await searching;
+    assert.deepEqual(events, ['fetch:A', 'reset:A']);
+});
+
+test('an empty background answer never starts a search fade', async () => {
+    const { events, heldFetch, uiActions } = buildHarness();
+    heldFetch.resolve();
+    await uiActions.actionRefreshAndMaybeSelect({context: 'poll'});
+    assert.deepEqual(events, ['fetch:A', 'apply:A']);
+});
+
+test('a new view can arrive while the old empty-result fade is still playing', async () => {
+    const fade = deferred();
+    const {events, heldFetch, uiActions} = buildHarness(null, fade.promise);
+    heldFetch.resolve();
+    const first = uiActions.actionRefreshAndMaybeSelect({searchKind: 'input', stillRequested: () => true});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, ['fetch:A', 'fade', 'apply:A']);
+    await uiActions.actionRefreshAndMaybeSelect({context: 'changed-elsewhere'});
+    assert.deepEqual(events, ['fetch:A', 'fade', 'apply:A', 'fetch:A', 'apply:A']);
+    fade.resolve();
+    await first;
 });

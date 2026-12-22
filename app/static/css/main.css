@@ -8288,7 +8288,8 @@ body:not(.pref-show-search-results-count) .controls .search-results-count {
     }
 }
 
-/* The still copy of the column that slides out while the new one slides in. */
+/* A still copy of the outgoing column for a reference slide or empty search. */
+.empty-search-fade,
 .reference-slide-ghost {
     position: fixed;
     z-index: 1;

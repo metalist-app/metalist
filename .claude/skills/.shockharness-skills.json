@@ -4,19 +4,19 @@
   "skills": {
     "adopt-shockharness": {
       "path": "adopt-shockharness/SKILL.md",
-      "sha256": "1a640755840a23895134a5a59b0962577488944a34d2b20f38f08c25a895ba08"
+      "sha256": "c63564e7be4d765c854d0879dcd5b46d4be57e41436ee97e0e5ccfadd64ac7d4"
     },
     "async-lifecycle": {
       "path": "async-lifecycle/SKILL.md",
-      "sha256": "3f134247ff6b27d6f2a67e587707431ca192c59ccd01d79d196136912a07a0f2"
+      "sha256": "c7a7326df95058757d036b83b930aaf87b7d65a5524ddb49fc33149389d8dd38"
     },
     "fix-violations": {
       "path": "fix-violations/SKILL.md",
-      "sha256": "c44d6d26bf51bced3d0046416d439840b6d6fb24c906da7938873d1d66f1a17b"
+      "sha256": "3a32c909c1618064f5a1d3e52950032dd0bc492d4196e9f6b7eddf6e65d556c7"
     },
     "pre-commit-review": {
       "path": "pre-commit-review/SKILL.md",
-      "sha256": "e55194e18434b44b4dd88a8b18f54c7787f10083949ecd4a6e9427fdb4a3124a"
+      "sha256": "29ebbfb218ed4a4de7cfc1680d82b592d5f61b9fce611ef71120b46321966c82"
     },
     "property-contracts": {
       "path": "property-contracts/SKILL.md",
@@ -28,12 +28,12 @@
     },
     "verification-integrity": {
       "path": "verification-integrity/SKILL.md",
-      "sha256": "3ce4758f9af170eead03cc8dcedc13a5301d27a8c2c00bd43ffda4eebe8d06c3"
+      "sha256": "864cecc638b1b2653699684a3c068f038e6f4329f521c7518e56a72118fb90e2"
     },
     "write-compliant-code": {
       "path": "write-compliant-code/SKILL.md",
-      "sha256": "9da5089dd7dd1bf0d5a6e8260920bc62bc3dc48acf37d7cc977dc162ebc02c2a"
+      "sha256": "f9634ef2aee225e178503a89a217081fad02a8333bd8be52df73a570a1064a18"
     }
   },
-  "tool_version": "0.26.0"
+  "tool_version": "0.37.1"
 }

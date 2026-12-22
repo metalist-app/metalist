@@ -9,6 +9,8 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 On a restored **test** vault, sign in with two views. Use several saved searches, nested folders and enough notes to scroll. Fold a note, scroll, and choose another search as the tree refreshes. Reload, expand a note and change the search again. Repeat while the second view polls. Both the expanded note and the next search should appear without a multi-second pause. Compare time to visible results on the first and later switches. Repeat with an edit in progress and switch back. Check the scroll position, the saved text in both views and the counts after the switch. For any request taking a second or more, match `request.busy` to `request.step` by request ID. See the [open incident](../design/hosted-search-stall.md).
 
+Switch between populated searches, then paste a match and a no-match. Only existing results going to zero fade for 300 ms. Check Reduce Motion, interrupt a fade, and close the quote on a search already shown. Compare the cold and restored Performance measures described in the [incident](../design/hosted-search-stall.md). Hide the editing browser tab while the note opens, then type and switch away. Check that the editor and pencil stay. Close it and check the other view for the final text and prompt removal of the pencil.
+
 ## Saves that survive a bad connection (steps 1 and 2, checkpoint 6777a905)
 
 `docs/ui/state-handling.md`, "A lost connection or a server restart".
@@ -24,7 +26,7 @@ On a restored **test** vault, sign in with two views. Use several saved searches
    Expected: "Reconnected" shows, the note is still open with the caret where it was, and a second tab shows every word.
 3. **A restart with a password:** do the same with a vault that has a password, restarting MetaList while typing.
 
-   Expected: the login screen comes over the page; after logging in, the page is as it was and the text is saved.
+   Expected: the login screen immediately clears the reconnecting card and any connection dialog. Try a wrong password. Only the login error shows. After signing in, the page is as it was and the text is saved.
 4. **A Lock still locks:** Lock from another tab or device while a note is open here.
 
    Expected: this tab goes to Session locked, as before.

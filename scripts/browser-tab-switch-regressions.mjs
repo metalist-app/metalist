@@ -351,6 +351,168 @@ async function checkNumberKeysSwitchContexts(page, firstTabId, secondTabId) {
   await idle(page);
 }
 
+// Hold the reply through two real paint opportunities. An empty DOM even for one frame
+// is a visible flash. A genuine no-match may clear the list only after the reply.
+async function duringReplacement(page, action) {
+  await page.evaluate(() => {
+    const original = window.fetch;
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const trace = {blank: 0, views: 0, waiting: true, frames: 0};
+    const observe = () => {
+      if (!trace.waiting) return;
+      trace.frames++;
+      if (!document.querySelector('#notes-container .note')) trace.blank++;
+      requestAnimationFrame(observe);
+    };
+    requestAnimationFrame(observe);
+    window.fetch = async (resource, init) => {
+      const reply = await original(resource, init);
+      if (reply.url.endsWith('/notes/view')) {
+        trace.views++;
+        await frame();
+        await frame();
+        trace.waiting = false;
+      }
+      return reply;
+    };
+    window.finishReplacementTrace = () => {
+      trace.waiting = false;
+      window.fetch = original;
+      return trace;
+    };
+  });
+  await action();
+  const trace = await page.evaluate(() => window.finishReplacementTrace());
+  assert.ok(trace.frames > 0);
+  assert.equal(trace.views, 1);
+  return trace.blank;
+}
+
+async function pasteSearch(page, text) {
+  await clickAndSelectAll(page, '#search-input');
+  await page.evaluate(text => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    // Firefox drops clipboardData passed to the event constructor.
+    const event = new ClipboardEvent('paste', {bubbles: true, cancelable: true});
+    document.querySelector('#search-input').dispatchEvent(Object.defineProperty(event, 'clipboardData', {value: clipboardData}));
+  }, text);
+  await idle(page);
+}
+
+async function checkSearchReplacements(page, first, second) {
+  await reload(page);
+  await page.evaluate(() => {
+    const list = document.querySelector('#notes-container');
+    const originalMotion = window.matchMedia.bind(window);
+    const animated = document.body.classList.contains('pref-animated-transitions');
+    document.body.classList.add('pref-animated-transitions');
+    window.matchMedia = query => query === '(prefers-reduced-motion: reduce)'
+      ? {matches: window.reduceSearchMotion === true} : originalMotion(query);
+    window.endFadeChecks = () => {
+      window.matchMedia = originalMotion;
+      document.body.classList.toggle('pref-animated-transitions', animated);
+      Element.prototype.animate = animate;
+    };
+    const input = document.querySelector('#search-input');
+    const animate = Element.prototype.animate;
+    window.listFades = [];
+    Element.prototype.animate = function(frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this !== list && !this.classList.contains('empty-search-fade')) return animation;
+      const keys = animation.effect.getKeyframes();
+      if (keys.at(-1).opacity === '0') {
+        if (window.pauseForRefresh) {
+          animation.pause();
+          animation.currentTime = 150;
+          window.pausedFade = animation;
+          window.pauseForRefresh = false;
+        }
+        if (window.replaceDuringFade) {
+          animation.pause();
+          animation.currentTime = 150;
+          const top = this.querySelector('.note').getBoundingClientRect().top;
+          const next = window.replaceDuringFade;
+          queueMicrotask(() => {
+            input.value = next;
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+          });
+          window.fadeInterruptedAt = top;
+          window.replaceDuringFade = null;
+        }
+        window.listFades.push({
+          from: keys[0].opacity, duration: animation.effect.getTiming().duration,
+          notes: this.querySelectorAll('.note').length > 0, controls: !this.contains(input),
+        });
+      }
+      return animation;
+    };
+  });
+  const cold = await duringReplacement(page, () => clickTab(page, first));
+  expectTab(await viewState(page), first, TAB_QUERIES[0], 'first visit after reload');
+  const cached = await duringReplacement(page, () => clickTab(page, second));
+  expectTab(await viewState(page), second, TAB_QUERIES[1], 'immediate cached return');
+  const match = await duringReplacement(page, () => pasteSearch(page, TAB_QUERIES[0]));
+  expectTab(await viewState(page), second, TAB_QUERIES[0], 'pasted query');
+  assert.deepEqual(await page.evaluate(() => window.listFades), [], 'nonempty replacements are immediate');
+  const empty = await duringReplacement(page, () => pasteSearch(page, '"nomatchxyznever"'));
+  assert.equal(await page.$$eval('#notes-container .note', rows => rows.length), 0);
+  assert.deepEqual(await page.evaluate(() => window.listFades), [
+    {from: '1', duration: 300, notes: true, controls: true},
+  ], 'only confirmed no-match fades the outgoing notes');
+  await pasteSearch(page, '"nomatchagainxyz"');
+  assert.equal(await page.evaluate(() => window.listFades.length), 1, 'empty to empty stays instant');
+  await pasteSearch(page, TAB_QUERIES[1]);
+  assert.equal(await page.evaluate(() => window.listFades.length), 1, 'empty to results stays instant');
+  assert.deepEqual({cold, cached, match, empty}, {cold: 0, cached: 0, match: 0, empty: 0});
+  await clickAndSelectAll(page, '#search-input');
+  await page.keyboard.type('"neverfoundtyped"');
+  await idle(page);
+  assert.equal(await page.evaluate(() => window.listFades.length), 2, 'typed no-match fades');
+  await clickTab(page, first);
+  await clickTab(page, second);
+  assert.equal(await page.evaluate(() => window.listFades.length), 3, 'switch to confirmed empty fades once');
+  for (const reduced of [true, false]) {
+    await pasteSearch(page, TAB_QUERIES[1]);
+    await page.evaluate(reduced => {
+      window.reduceSearchMotion = reduced;
+      document.body.classList.toggle('pref-animated-transitions', reduced);
+    }, reduced);
+    await pasteSearch(page, '"nothingherexyz"');
+    assert.equal(await page.evaluate(() => window.listFades.length), 3, 'motion preference skips the fade');
+  }
+  await pasteSearch(page, TAB_QUERIES[1]);
+  const top = await page.evaluate(next => {
+    document.body.classList.add('pref-animated-transitions');
+    window.replaceDuringFade = next;
+    return document.querySelector('#notes-container .note').getBoundingClientRect().top;
+  }, TAB_QUERIES[0]);
+  await pasteSearch(page, '"interruptedxyz"');
+  assert.equal(await page.evaluate(() => window.fadeInterruptedAt), top, 'the outgoing list stays still');
+  expectTab(await viewState(page), second, TAB_QUERIES[0], 'typing during the fade wins');
+  // Even a background result with no keystroke must displace a fade.
+  // Keep it paused until real matching data arrives from the server.
+  await page.evaluate(() => { window.pauseForRefresh = true; });
+  await pasteSearch(page, '"arrivedwhilefading"');
+  const state = await page.evaluate(async () => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const {actionRefreshAndMaybeSelect} = await import('/static/js/modules/mode-manager/actions/ui-actions.js');
+    const fade = window.pausedFade;
+    const before = fade.playState;
+    const created = await NotesAPI.createNote(null, '');
+    await NotesAPI.saveNoteAtCurrentRevision(created.id, '<p>arrivedwhilefading</p>', '');
+    await actionRefreshAndMaybeSelect({context: 'changed-elsewhere'});
+    const live = document.querySelector('#notes-container');
+    const result = {before, after: fade.playState, visible: live.textContent.includes('arrivedwhilefading'),
+      opacity: getComputedStyle(live).opacity, oldList: fade.effect.target.isConnected};
+    await NotesAPI.deleteNote(created.id);
+    return result;
+  });
+  assert.deepEqual(state, {before: 'paused', after: 'idle', visible: true, opacity: '1', oldList: false});
+  await page.evaluate(() => window.endFadeChecks());
+  await pasteSearch(page, TAB_QUERIES[1]);
+}
+
 export async function checkTabSwitching(page) {
   const ids = await createNotes(page);
   await page.reload();
@@ -370,6 +532,7 @@ export async function checkTabSwitching(page) {
     assert.notEqual(secondTabId, firstTabId, 'a new tab is active');
     await searchFor(page, TAB_QUERIES[1]);
     expectTab(await viewState(page), secondTabId, TAB_QUERIES[1], 'second tab searched');
+    await checkSearchReplacements(page, firstTabId, secondTabId);
     for (let round = 1; round <= ROUND_TRIPS; round += 1) {
       await clickTab(page, firstTabId);
       expectTab(await viewState(page), firstTabId, TAB_QUERIES[0], `round ${round}, back to the first tab`);
