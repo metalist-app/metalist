@@ -4,7 +4,7 @@ from http import HTTPStatus
 from functools import partial
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, SecretStr, field_validator
-from typing import Annotated, Optional
+from typing import Annotated, Iterator, Optional
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 import os
@@ -55,6 +55,7 @@ from app.server_runtime import resolve_namespace_directory
 from app.server_runtime import resolve_namespaced_database_path
 from app.server_runtime import validate_namespace
 from app.services import safe_log
+from app.services.request_history import RequestStep, measuring
 from app.services.encryption import EncryptionService
 from app.services.server_restart import restart_in_place
 from app.services.tokens import environ_for_restart, token_service
@@ -911,11 +912,24 @@ def create_passwordless_session(
     return SessionResponse(message="Session established")
 
 
+def _status_database(
+    request: Request, token: Annotated[Optional[str], Depends(_verify_token)],
+) -> Iterator[SafeSession | None]:
+    """A signed-in workspace polls only the in-memory revisions. A lost session
+    needs the full answer, including has_password, to sign back in after a restart."""
+    # Only the workspace heartbeat supplies Editing, including an empty value
+    # while browsing. This also covers pages open across a server upgrade.
+    if token is not None and "x-metalist-editing" in request.headers:
+        yield None
+        return
+    yield from get_db()
+
+
 @router.get("/status")
 @one_step_read_route
 def auth_status(
     request: Request,
-    db: Annotated[SafeSession, Depends(get_db)],
+    db: Annotated[SafeSession | None, Depends(_status_database)],
     token: Annotated[Optional[str], Depends(_verify_token)],
 ):
     # The view asking: what every view shares is counted as that view sees it (its own search lock
@@ -938,7 +952,39 @@ def auth_status(
     # An open view's check: the tag list its tag bars will ask for is worked out ahead of them
     # (nothing is done for a vault still locked, or while nothing changed).
     if asking_view_id != "":
-        keep_tag_list_current()
+        with measuring(RequestStep.STATUS_INDEX):
+            keep_tag_list_current()
+    with measuring(RequestStep.STATUS_REVISIONS):
+        status = _view_status(asking_view_id, edit_lock, authenticated=token is not None)
+    if db is not None:
+        with measuring(RequestStep.STATUS_SETTINGS):
+            status.update(_full_status_fields(db, token))
+    return status
+
+
+def _view_status(asking_view_id: str, edit_lock: dict[str, object], *, authenticated: bool) -> dict[str, object]:
+    return {
+        "authenticated": authenticated,
+        # This server process's run: a new one means a sign-in was lost to a restart (auth.js).
+        "server_run_id": token_service.run_id,
+        # Whether the vault takes changes, as this run was started: a page open across a restart
+        # hears it here, without a reload (a hosted account's state changed; vault_access.py).
+        "vault_access": vault_access().access,
+        "link_title_revision": link_title_store.get_revision(),
+        # A PDF's first page drawn in the background: its galleries are drawn again.
+        "first_page_revision": pdf_first_pages.revision(),
+        # Any change to the notes, from any tab or computer: an open Password Audit updates.
+        "notes_revision": note_store.revision,
+        # The search contexts every view shares changed (another tab, the phone): each view takes
+        # them again (multi-view editing step 3).
+        "search_contexts_revision": tab_state_store.shared_revision(view_id=asking_view_id),
+        # Notes and searches being edited in a view: the others show markers (multi-view step 4).
+        "edit_locks_revision": edit_locks.revision(view_id=asking_view_id),
+        "edit_lock": edit_lock,
+    }
+
+
+def _full_status_fields(db: SafeSession, token: str | None) -> dict[str, object]:
     auth = AuthService(db)
     settings = auth.get_settings()
     database_user_version_row = db.connection().execute("PRAGMA user_version").fetchone()
@@ -957,12 +1003,6 @@ def auth_status(
         "database_user_version": database_user_version,
         # The next login backs up and upgrades this database (the login screen says so).
         "database_upgrade_pending": database_user_version < CURRENT_DATABASE_VERSION,
-        "authenticated": token is not None,
-        # This server process's run: a new one means a sign-in was lost to a restart (auth.js).
-        "server_run_id": token_service.run_id,
-        # Whether the vault takes changes, as this run was started: a page open across a restart
-        # hears it here, without a reload (a hosted account's state changed; vault_access.py).
-        "vault_access": vault_access().access,
         # Same answer as AuthService.has_password(), from the row already read.
         "has_password": settings is not None and bool(settings.encryption_enabled),
         "encryption_enabled": settings.encryption_enabled if settings else False,
@@ -973,17 +1013,6 @@ def auth_status(
         "kdf_parallelism": settings.kdf_parallelism if settings else None,
         "cache_ready": not auth_cache_state.cache_refresh_needed(),
         "namespace": ACTIVE_NAMESPACE,
-        "link_title_revision": link_title_store.get_revision(),
-        # A PDF's first page drawn in the background: its galleries are drawn again.
-        "first_page_revision": pdf_first_pages.revision(),
-        # Any change to the notes, from any tab or computer: an open Password Audit updates.
-        "notes_revision": note_store.revision,
-        # The search contexts every view shares changed (another tab, the phone): each view takes
-        # them again (multi-view editing step 3).
-        "search_contexts_revision": tab_state_store.shared_revision(view_id=asking_view_id),
-        # Notes and searches being edited in a view: the others show markers (multi-view step 4).
-        "edit_locks_revision": edit_locks.revision(view_id=asking_view_id),
-        "edit_lock": edit_lock,
         "client_preferences": client_preferences,
         "key_exchange": _key_exchange_shown(authenticated=token is not None),
     }

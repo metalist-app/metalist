@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 from threading import RLock
+from time import perf_counter
 from typing import Iterator, Optional
 
 from app.db.vault_claim import require_claim_held
@@ -16,6 +17,7 @@ from app.db.durability import synchronous_pragma
 from app.db.live_recovery import recover_pending_change
 from app.db.schema import initialize_schema
 from app.services import safe_log
+from app.services.request_history import RequestStep, measuring, record_step
 
 _MEMORY_URI = "file:metalist_memory?mode=memory&cache=shared"
 _MODE_BANNER_RULE_WIDTH = 50
@@ -57,34 +59,46 @@ class SafeSession:
     _memory_anchor: Optional[sqlite3.Connection] = None
 
     def __init__(self) -> None:
-        self._connection = self._create_connection()
+        with measuring(RequestStep.DATABASE_OPEN):
+            self._connection = self._create_connection()
         self._closed = False
 
     @classmethod
     def _create_connection(cls) -> sqlite3.Connection:
-        if cls._use_memory:
-            conn = sqlite3.connect(
-                _MEMORY_URI,
-                uri=True,
-                check_same_thread=False,
-                isolation_level="DEFERRED",
-            )
-        else:
-            recover_pending_change(cls._db_path)
+        if not cls._use_memory:
+            with measuring(RequestStep.RECOVERY_CHECK):
+                recover_pending_change(cls._db_path)
             cls._db_path.parent.mkdir(parents=True, exist_ok=True)
+        # Two simultaneous journal_mode calls on EFS blocked for up to 30 s.
+        # Serialize setup through the schema check, never the session's lifetime.
+        # Recovery stays outside this lock (it can invalidate schema bootstrap).
+        started = perf_counter()
+        with cls._schema_lock:
+            record_step(RequestStep.SETUP_WAIT, perf_counter() - started)
+            return cls._open_database()
+
+    @classmethod
+    def _open_database(cls) -> sqlite3.Connection:
+        with measuring(RequestStep.SQLITE_CONNECT):
+            if cls._use_memory:
+                target = _MEMORY_URI
+            else:
+                target = str(cls._db_path)
             conn = sqlite3.connect(
-                str(cls._db_path),
+                target,
+                uri=cls._use_memory,
                 check_same_thread=False,
                 isolation_level="DEFERRED",
             )
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
-        conn.execute("PRAGMA journal_mode=WAL")
+        with measuring(RequestStep.JOURNAL_MODE):
+            conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA secure_delete=ON")
         conn.execute(synchronous_pragma(environ=os.environ))
         conn.execute("PRAGMA temp_store=MEMORY")
         conn.execute(cache_size_pragma(environ=os.environ))
-        with cls._schema_lock:
+        with measuring(RequestStep.SCHEMA_CHECK):
             if cls._use_memory:
                 key = ('memory', id(cls._memory_anchor))
             else:
@@ -184,8 +198,10 @@ class SafeSession:
     def commit(self) -> None:
         # A write is committed only while this process holds the vault's claim (vault_claim.py).
         if self._connection.in_transaction and not type(self)._use_memory:
-            require_claim_held(type(self)._db_path.parent)
-        self._connection.commit()
+            with measuring(RequestStep.CLAIM_CHECK):
+                require_claim_held(type(self)._db_path.parent)
+        with measuring(RequestStep.DATABASE_COMMIT):
+            self._connection.commit()
 
     def rollback(self) -> None:
         self._connection.rollback()
@@ -214,7 +230,8 @@ class SafeSession:
     def close(self) -> None:
         if self._closed:
             return
-        self._connection.close()
+        with measuring(RequestStep.DATABASE_CLOSE):
+            self._connection.close()
         self._closed = True
 
 

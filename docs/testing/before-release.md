@@ -5,6 +5,10 @@ each change (agreed 2026-11-28). Every such change adds what to try here; the li
 when the release ships. Automated tests already cover each item. This list is for the real
 install: the user's own vault, a real Wi-Fi drop, a real update.
 
+## Switching searches after a hosted restore
+
+On a restored **test** vault, sign in with two views. Use several saved searches, nested folders and enough notes to scroll. Fold a note, scroll, and choose another search as the tree refreshes. Reload, expand a note and change the search again. Repeat while the second view polls. Both the expanded note and the next search should appear without a multi-second pause. Compare time to visible results on the first and later switches. Repeat with an edit in progress and switch back. Check the scroll position, the saved text in both views and the counts after the switch. For any request taking a second or more, match `request.busy` to `request.step` by request ID. See the [open incident](../design/hosted-search-stall.md).
+
 ## Saves that survive a bad connection (steps 1 and 2, checkpoint 6777a905)
 
 `docs/ui/state-handling.md`, "A lost connection or a server restart".

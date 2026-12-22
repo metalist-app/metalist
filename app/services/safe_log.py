@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 from fastapi.routing import iter_route_contexts
 from loguru import logger
 from starlette.routing import BaseRoute, Mount
+from app.services.request_history import RequestStep
 
 if TYPE_CHECKING:
     # Loguru's record type exists for type checkers only.
@@ -334,6 +335,10 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     },
     "request.exception": {**_REQUEST_FIELDS, "duration_ms": MILLISECONDS, **_ERROR_FIELDS},
     "request.slow": {**_REQUEST_FIELDS, "seconds": SECONDS, "has_query": FLAG},
+    "request.step": {
+        "request_id": REQUEST_ID, "step": _choice("request step", frozenset(step.value for step in RequestStep)),
+        "duration_ms": MILLISECONDS,
+    },
     # A request answered in 1 s or more, with how busy the computer and MetaList were (numbers
     # only, never a program's name; docs/ready-to-build/error-reports.md section 6a).
     "request.busy": {

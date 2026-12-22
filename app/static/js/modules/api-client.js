@@ -730,7 +730,9 @@ export const NotesAPI = {
     // Virtual folders, an experiment: whether the tree shows, the tab's folder filter, and
     // the folders the view's notes are filed in.
     async listVirtualFolders() {
-        return this._apiCall(CONFIG.API.VIRTUAL_FOLDERS.LIST, { method: 'POST', body: JSON.stringify(this.viewScope()) });
+        return this._apiCall(CONFIG.API.VIRTUAL_FOLDERS.LIST, {
+            method: 'POST', repeatsSafely: true, body: JSON.stringify(this.viewScope()),
+        });
     },
 
     // A folder renamed, moved into another ('' for the top) or deleted, with every folder below it.

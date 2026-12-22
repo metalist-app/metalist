@@ -653,6 +653,10 @@ def _remember_answered_request(
         metalist_cpu_percent=busy.metalist_cpu_percent,
         metalist_memory_bytes=busy.metalist_memory_bytes,
     )
+    for step, seconds in request.state.diagnostic_wait.steps.copy().items():
+        safe_log.log_event(
+            "WARNING", "request.step", request_id=request_id, step=step.value, duration_ms=seconds * MS_PER_SECOND,
+        )
     request_history.REQUEST_HISTORY.record_slow(request_history.SlowRequest(
         request_id=request_id, method=method, route=route, status=status, duration_ms=duration_ms,
         waited_ms=waited_ms, busy=busy, answered_at=answered_at,

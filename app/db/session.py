@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable, Iterator, Optional
 
 from app.models.database import SafeSession
+from app.services.request_history import RequestStep, measuring
 from app.db.live_recovery import LiveDatabaseRecovery, MemoryDatabaseRecovery
 
 
@@ -174,10 +175,11 @@ def begin_request_transaction() -> Iterator[None]:
     succeeded = False
     try:
         yield
-        if state.session is not None:
-            state.session.commit()
-        for recovery in state.recoveries.values():
-            recovery.commit()
+        with measuring(RequestStep.TRANSACTION_FINISH):
+            if state.session is not None:
+                state.session.commit()
+            for recovery in state.recoveries.values():
+                recovery.commit()
         succeeded = True
     finally:
         try:

@@ -41,7 +41,10 @@ class FileSession:
     _use_memory = False
 
     def __init__(self) -> None:
-        self._connection = self._create_connection()
+        # As for the notes database, two WAL opens on the same EFS file can
+        # block each other. The catalog has its own lock, released before use.
+        with type(self)._lock:
+            self._connection = self._create_connection()
         self._closed = False
 
     @classmethod

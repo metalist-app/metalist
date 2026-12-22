@@ -15,9 +15,11 @@ Nothing here is written to disk; the safe log writes its own line for a slow req
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from enum import StrEnum
 import threading
 import time
 
@@ -43,12 +45,40 @@ CPU_COUNTER_WAIT_LIMIT_SECONDS = 2.0
 NO_ERROR = ""
 
 
+class RequestStep(StrEnum):
+    """Fixed labels only. Nested steps describe part of their parent's time."""
+
+    SLOT_WAIT = "slot_wait"
+    LOCK_WAIT = "lock_wait"
+    LOCK_HELD = "lock_held"
+    TRANSACTION_SETUP = "transaction_setup"
+    TRANSACTION_FINISH = "transaction_finish"
+    CHANGE_LOOKUP = "change_lookup"
+    DATABASE_OPEN = "database_open"
+    RECOVERY_CHECK = "recovery_check"
+    SETUP_WAIT = "setup_wait"
+    SQLITE_CONNECT = "sqlite_connect"
+    JOURNAL_MODE = "journal_mode"
+    SCHEMA_CHECK = "schema_check"
+    CLAIM_CHECK = "claim_check"
+    DATABASE_COMMIT = "database_commit"
+    DATABASE_CLOSE = "database_close"
+    STATUS_SETTINGS = "status_settings"
+    STATUS_INDEX = "status_index"
+    STATUS_REVISIONS = "status_revisions"
+    FOLDER_COUNTS = "folder_counts"
+    FOLDER_TOTALS = "folder_totals"
+    FOLDER_TAGS = "folder_tags"
+    INDEX_REVISION = "index_revision"
+
+
 @dataclass
 class RequestWait:
-    """How long one request waited for its turn to change the vault; written by
-    app/api/transactions.py while the request runs, read when it is answered."""
+    """Time waiting for the mutation slot or bulk lock, and the steps measured
+    across this request's workers. Read when the request is answered."""
 
     waited_seconds: float
+    steps: dict[RequestStep, float]
 
 
 # The request being answered; None outside one (a route called directly by a test).
@@ -56,9 +86,26 @@ _CURRENT_WAIT: ContextVar[RequestWait | None] = ContextVar("current_request_wait
 
 
 def begin_request_wait() -> RequestWait:
-    wait = RequestWait(waited_seconds=0.0)
+    wait = RequestWait(waited_seconds=0.0, steps={})
     _CURRENT_WAIT.set(wait)
     return wait
+
+
+def record_step(step: RequestStep, seconds: float) -> None:
+    wait = _CURRENT_WAIT.get()
+    if wait is not None:
+        if step not in wait.steps:
+            wait.steps[step] = 0.0
+        wait.steps[step] += seconds
+
+
+@contextmanager
+def measuring(step: RequestStep) -> Iterator[None]:
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        record_step(step, time.perf_counter() - started)
 
 
 def add_wait(seconds: float) -> None:

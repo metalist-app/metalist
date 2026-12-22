@@ -143,8 +143,7 @@ export function updateVirtualFolders() {
     return moduleState.latestUpdate;
 }
 
-/** Done when the tree's latest read is: the server takes one write at a time and this read counts
- * as one, so work that writes again and again waits for it (several dropped files, 2026-11-08). */
+/** Done when the tree's latest read is. Several dropped files wait for the tree between writes. */
 export function virtualFoldersUpToDate() {
     return moduleState.latestUpdate;
 }

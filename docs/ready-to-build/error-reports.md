@@ -103,16 +103,17 @@ A script (`scripts/` …, name to choose) turns a report into a browser suite of
 
 ### 6a. How busy the computer was, on each slow request
 
-Agreed with the maintainer 2026-11-12, not built. Why: the maintainer's dad (Windows) finds MetaList slow while the maintainer does not, who suspects another program on the dad's computer. Nothing today records whether the computer was busy at the time.
+**Built.** Agreed with the maintainer 2026-11-12 to help distinguish a busy computer from a slow request. After the [hosted search stall](../design/hosted-search-stall.md), the safe log also records how long individual steps took.
 
-- **When:** a request that takes 1 s or more to answer. *Found when filing:* the safe log has no such threshold for every request yet. 1 s applies only to static-file loads (`_SLOW_STATIC_LOAD_MS`, `app/main.py`), and the `request.slow` event (`app/services/safe_log.py`) comes from the in-flight watchdog for a request still running after 10 s (`_SLOW_REQUEST_SECONDS`, `app/services/diagnostics.py`). Building this adds the 1 s check on every answered request.
-- **What:** one more allow-listed event in the safe log, numbers only:
+- **When** an answered request took at least 1 s, `_remember_answered_request` in `app/main.py` logs `request.busy` and keeps a copy for reports (`SLOW_REQUEST_MS` in `app/services/request_history.py`).
+- **Step times** for the same slow requests appear in the log as `request.step` with the request ID, a fixed `RequestStep` name and milliseconds. Synchronous transactions separate the mutation slot wait, bulk lock wait and hold, transaction setup and finish, and duplicate check. Other steps cover notes database opens (including recovery, setup lock wait, SQLite connect, journal mode and schema check), claim checks, commits, closes, status checks, index revisions and folder counts, tags and totals. Repeated steps accumulate. Steps can nest (recovery is part of opening the database), so do not add them. No search text, payloads, paths or credentials are recorded.
+- **Machine readings** in `request.busy` are numbers only.
   - the whole computer's CPU % and available memory, and swap in use if cheap to read;
   - MetaList's own process CPU % and memory;
   - the request's duration, and how long it waited for its turn to change the vault (the mutation slot, `_mutation_slot` / `_async_mutation_slot` in `app/api/transactions.py`, `bulk_operation_guard`).
 - **And when a report is made** (added 2026-11-12): one more reading of the same numbers, measured over 0.3 s (`SNAPSHOT_SECONDS`, `app/services/request_history.py`), short enough that saving the report does not feel stuck. macOS updates the computer's CPU counters in bursts, frozen for up to about 0.95 s (measured 2026-11-12): a window that saw them frozen read 0%, so the snapshot then waits until they move (at most 2 s, then it fails loudly); a report usually takes 0.3 s, at worst about 1.3 s. It is the report's `machine` field (§2); it is not written to the safe log.
 - **How to read it:** the computer at 95% with MetaList at 3% means something else is the cause; MetaList at 80% means MetaList is. A long wait for its turn with both low means one change queued behind another.
-- **Needs `psutil`,** a new dependency: `os.getloadavg()` does not exist on Windows, and memory and per-process CPU have no standard-library reading on every platform. Adding it goes through the supply-chain check and the dependency audit (`scripts/full_checks.py`), with wheels on Windows, macOS and Linux at Python 3.11 and 3.14.
+- **Machine readings** come from `psutil`, pinned in `pyproject.toml`.
 - **Not part of the design, a possible later addition:** the browser's own long-task measure (`PerformanceObserver` with `longtask`), to tell a slow tab from a slow server.
 - **Numbers only, never program names** (decided by the maintainer 2026-11-12): the names of the busiest programs would say what someone runs, and a process name is free text outside MetaList's lists, which the safe log refuses.
 

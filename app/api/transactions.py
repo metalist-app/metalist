@@ -18,7 +18,7 @@ from app.services import applied_changes
 from app.services.input_errors import InputRejected
 from app.services.request_recovery import register_runtime_recovery
 from app.services.maintenance_mode import maintenance_service
-from app.services.request_history import add_wait
+from app.services.request_history import RequestStep, add_wait, measuring, record_step
 from app.services.vault_access import refuse_change_when_read_only
 
 
@@ -37,8 +37,23 @@ _STORAGE_TRANSITIONS = frozenset({"create_password", "remove_password", "restore
 @contextmanager
 def _mutation_slot():
     """A sync request's turn to change the vault: it waits for the change running, if any."""
+    started = time.perf_counter()
     with bulk_operation_guard.track_mutation():
+        elapsed = time.perf_counter() - started
+        record_step(RequestStep.SLOT_WAIT, elapsed)
+        add_wait(elapsed)
         yield
+
+
+@contextmanager
+def _measured_lock():
+    started = time.perf_counter()
+    with bulk_operation_guard.lock:
+        elapsed = time.perf_counter() - started
+        record_step(RequestStep.LOCK_WAIT, elapsed)
+        add_wait(elapsed)
+        with measuring(RequestStep.LOCK_HELD):
+            yield
 
 
 @asynccontextmanager
@@ -148,19 +163,20 @@ def transactional_route(func: Callable[..., Any]) -> Callable[..., Any]:
             refuse_change_when_read_only()
         # The slot first, holding nothing while it waits: an async change holding it may need
         # the lock (a bulk operation starting on the event loop takes it).
-        waiting_since = time.perf_counter()
         with _mutation_slot():
-            with bulk_operation_guard.lock:
-                add_wait(time.perf_counter() - waiting_since)
+            with _measured_lock():
                 _check_bulk_guard(func.__name__)
                 maintenance = nullcontext()
                 if func.__name__ in _STORAGE_TRANSITIONS:
                     maintenance = maintenance_service.hold_for_transaction("Updating vault storage")
                 with maintenance:
                     with begin_request_transaction():
-                        register_runtime_recovery()
+                        with measuring(RequestStep.TRANSACTION_SETUP):
+                            register_runtime_recovery()
                         # A change sent again after its answer was lost applies once (applied_changes.py).
-                        if applied_changes.has_been_applied():
+                        with measuring(RequestStep.CHANGE_LOOKUP):
+                            repeated = applied_changes.has_been_applied()
+                        if repeated:
                             return applied_changes.already_applied_answer()
                         try:
                             result = sync_func(*args, **kwargs)
@@ -187,9 +203,7 @@ def serialized_read_route(func: Callable[P, R]) -> Callable[P, R]:
 
     @wraps(func)
     def serialized_wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        waiting_since = time.perf_counter()
-        with bulk_operation_guard.lock:
-            add_wait(time.perf_counter() - waiting_since)
+        with _measured_lock():
             return func(*args, **kwargs)
 
     # FastAPI reads the route's parameters from its signature.
@@ -210,11 +224,9 @@ def one_step_read_route(func: Callable[P, R]) -> Callable[P, R]:
 
 def read_only_route(func: Callable[P, R]) -> Callable[P, R]:
     """A POST that changes nothing: it works only from what it is sent (a body too large or too
-    private for a URL), or from what stays consistent beside a change (search suggestions read the
-    search index and history under their own locks, 2026-11-14), so it never waits for a change or
-    is refused while one runs. The edit preview was refused with a fatal "409 Conflict" while
-    another request changed the vault (the maintainer, 2026-11-11). A route that reads the note
-    tree in several steps takes serialized_read_route instead."""
+    private for a URL), or reads state protected by its own locks. It never takes the mutation
+    slot. A POST reading the note tree in several steps also takes serialized_read_route so a
+    synchronous write cannot land between those steps."""
     if inspect.iscoroutinefunction(func):
         raise TypeError(f"read_only_route needs a synchronous route: {func.__name__}")
     setattr(func, _READ_ONLY_ROUTE_MARKER, True)

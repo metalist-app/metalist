@@ -1,5 +1,14 @@
 # Known Bugs
 
+## Hosted note expansion and search stalls (release check pending, 2026-12-22)
+
+On hosted 0.38.0, a status poll overlapped a folder refresh, then on two more
+occasions a write after expanding a note or changing search. Two SQLite opens
+on EFS reproduced the long pause during WAL setup. Each database now serializes
+connection setup. The folder list and signed-in workspace polls avoid opening
+the notes database. Verify the released server with the actual page in test.
+See [request timings and the controlled comparison](design/hosted-search-stall.md).
+
 ----
 
 ## Text dictated while an edited note was moved was reverted on leaving it (fixed 2026-12-03, found 2026-12-03)

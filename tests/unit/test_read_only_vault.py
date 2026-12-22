@@ -54,7 +54,7 @@ OPEN_IN_A_READ_ONLY_VAULT = sorted([
     "POST /api2/notes/{note_id}/collapse", "POST /api2/notes/{note_id}/expand",
     "POST /api2/notes/set-collapsed-bulk", "POST /api2/notes/set-collapsed-in-context",
     "POST /api2/notes/{note_id}/set-collapsed-subtree",
-    "POST /api2/virtual-folders", "POST /api2/virtual-folders/tree-shown", "POST /api2/virtual-folders/folder-context",
+    "POST /api2/virtual-folders/tree-shown", "POST /api2/virtual-folders/folder-context",
     # What MetaList keeps about use, and the titles and icons it fetches for links: no note changes.
     "POST /api2/notes/tag-interactions", "POST /api2/notes/tag-interactions/search-suggestion",
     "POST /api2/notes/tag-interactions/tab-selection", "DELETE /api2/notes/tag-interactions",

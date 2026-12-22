@@ -176,6 +176,8 @@ function editingHeader() {
 async function pingAuthStatus() {
     const response = await fetch(CONFIG.API.AUTH.STATUS, {
         method: 'GET',
+        cache: 'no-store',
+        // This header also identifies a revision poll, even when no note is being edited.
         headers: { ...buildSessionHeaders(false), 'X-Metalist-Editing': editingHeader() },
     });
 

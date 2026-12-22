@@ -2,6 +2,10 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.38.1
+
+- Expanding a note or switching searches on hosted MetaList could freeze the page for tens of seconds. The regular check for changes and the folder refresh now run from memory. Requests that need the database take turns opening it.
+
 ## Changes in 0.38.0
 
 - **A search counts days in the vault's time zone**, as tag rules do: `@created` and `@updated` typed in a search find the same notes from every device, and a search and a tag rule always agree about a note. Today, the Date range and the dates you see still follow your device, so on a device in another zone the Date range and an `@created` term can count a note on different days. Changing the vault's zone (`Time Zone…`) answers the search on screen again.

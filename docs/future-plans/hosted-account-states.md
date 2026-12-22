@@ -52,7 +52,7 @@ Three notes lean on these states and none defines them:
 
 - **Open:** signing in and out, Lock and unlock, changing the password, the session timeout, preferences, tab and view state (sort, filters, scroll, which notes are folded), the folder tree shown or hidden and a folder chosen in it, search and its suggestions, export, the own-copy ticket, the AI chat and its settings, link titles and site icons (a cache, not the person's notes), problem reports.
 - **Refused:** every edit of a note, its tags, its files and its order; uploads; imports; Trim Unused Files; every change to a tag rule or a reminder (both open for reading, below; the page doesn't start reminders, so none fires); creating, renaming and deleting virtual folders; Undo and Redo; accepting or rejecting AI-proposed tags.
-- **The list is pinned:** `tests/unit/test_read_only_vault.py` holds the 68 routes that stay open, read from the real app, so opening one more is a change someone makes on purpose.
+- **The list is pinned:** `tests/unit/test_read_only_vault.py` holds the transactional routes that stay open, read from the real app, so opening one more is a change someone makes on purpose.
 - **Outside a route's own transaction** two places change notes and ask too: `apply_bulk_proposals`, and an AI tagging run (`TaggingRun.validate_current`), which answers in the chat that no tags were proposed or changed and calls no model.
 - **Folding a note counts as reading,** although the fold is saved on the note: it changes nothing a person wrote, and a vault that can't be folded can't be read.
 - Restore and the folder backups were already refused on hosted (`deployment-profiles.md`).

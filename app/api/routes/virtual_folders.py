@@ -11,7 +11,8 @@ from typing_extensions import TypedDict
 
 from app.api.note_requests import Identifier, Nonnegative, Text, UndoContext, Viewport, ViewScope
 from app.api.request_auth import require_request_auth_token
-from app.api.transactions import transactional_route, works_in_read_only_vault
+from app.api.transactions import read_only_route, serialized_read_route, transactional_route, works_in_read_only_vault
+from app.services.request_history import RequestStep, measuring
 from app.services.undo_state import reset_undo_stack
 from app.services.input_errors import InputRejected
 from app.services.files_of_deleted_notes import files_of_notes_to_delete
@@ -67,8 +68,8 @@ class ChooseFolderRequest(TypedDict):
 
 
 @router.post("")
-@transactional_route
-@works_in_read_only_vault
+@read_only_route
+@serialized_read_route
 def list_virtual_folders(request: Request, body: ViewScope) -> Dict[str, object]:
     """The folders the search chooses, and every folder in the vault: the whole tree whatever the
     view shows (the maintainer, 2026-11-01: a tree following the search was confusing), each
@@ -76,22 +77,29 @@ def list_virtual_folders(request: Request, body: ViewScope) -> Dict[str, object]
     from the search (`Projects/`), and the counts read the search without its folders, so choosing
     one doesn't dim the others (folder-tags-in-search.md §3)."""
     require_request_auth_token(request)
-    if body["isUntaggedView"]:
-        # Untagged notes are in no folder.
-        counts = {path: 0 for path in [NO_FOLDER, *folder_paths()]}
-    else:
-        counts = folder_note_counts(without_folder_terms(body["search"]))
+    # The POST carries a view, never a change. Keep the tree consistent across the reads
+    # without opening SQLite to look for a change ID (even from an older page).
+    with measuring(RequestStep.FOLDER_COUNTS):
+        if body["isUntaggedView"]:
+            # Untagged notes are in no folder.
+            counts = {path: 0 for path in [NO_FOLDER, *folder_paths()]}
+        else:
+            counts = folder_note_counts(without_folder_terms(body["search"]))
     chosen = chosen_folders_of(body["search"])
+    with measuring(RequestStep.FOLDER_TAGS):
+        folders = all_folder_tags()
+    with measuring(RequestStep.FOLDER_TOTALS):
+        totals = folder_note_totals()
     return {
         # "folders": its folder terms, in every OR clause; "top": none (`/`); "none": a search
         # not finished, nothing marked.
         "chosenKind": chosen.kind,
         "chosenFolders": list(chosen.folders),
-        "folders": all_folder_tags(),
+        "folders": folders,
         "noteCounts": counts,
         # Each folder's count with no search: a count the search narrows reads out of it
         # (docs/ready-to-build/folder-counts.md).
-        "noteTotals": folder_note_totals(),
+        "noteTotals": totals,
     }
 
 

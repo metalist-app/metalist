@@ -181,6 +181,37 @@ def _run_real_app(script: str, tmp_path: Path) -> str:
     return result.stdout + result.stderr
 
 
+def test_slow_read_steps_follow_the_request_across_workers_without_its_search(tmp_path) -> None:
+    output = _run_real_app('''
+from app.services import request_history
+request_history.SLOW_REQUEST_MS = 0
+with TestClient(app, base_url="http://localhost") as client:
+    full = client.get(API_PREFIX + "/auth/status", headers=headers)
+    poll = client.get(API_PREFIX + "/auth/status", headers={
+        **headers, "X-Metalist-Editing": "",
+    })
+    folder = client.post(API_PREFIX + "/virtual-folders", headers={
+        **headers, "X-Metalist-Change-Id": "6f1c2a7e-4b1d-4c8a-9e2f-0a1b2c3d4e5f",
+    }, json={"search": MARKER, "tabId": "tab", "isUntaggedView": False})
+    for name, response in (("full", full), ("poll", poll), ("folder", folder)):
+        assert response.status_code == 200, response.text
+        print(name, response.headers["X-Request-Id"])
+logger.complete()
+''', tmp_path)
+    assert MARKER not in output
+    lines = output.splitlines()
+
+    def steps(name):
+        request_id = next(line.split()[1] for line in lines if line.startswith(name + " "))
+        return {line.split("step=")[1].split()[0] for line in lines
+                if "| request.step " in line and f"request_id={request_id}" in line}
+
+    assert {"database_open", "sqlite_connect", "journal_mode", "schema_check", "status_settings"} <= steps("full")
+    assert {"status_index", "status_revisions"} <= steps("poll")
+    assert {"folder_counts", "folder_totals", "lock_held"} <= steps("folder")
+    assert not {"slot_wait", "database_open", "change_lookup"} & (steps("poll") | steps("folder"))
+
+
 def test_every_answer_carries_its_request_id_and_static_successes_are_not_logged(tmp_path) -> None:
     output = _run_real_app('''
 def fixture_failure():

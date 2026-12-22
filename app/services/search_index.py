@@ -11,6 +11,7 @@ import time
 from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Set, Tuple, TypeVar
 
 from app.services import safe_log
+from app.services.request_history import RequestStep, measuring
 
 from app.services.quoted_values import canonical_valued_token, quote_value, token_end, unquote_value
 from app.services.content_formatting import (
@@ -1358,7 +1359,7 @@ class SearchIndex:
     @property
     def revision(self) -> int:
         """Counts every change to the index, so a result kept from it can tell it is stale."""
-        with self._lock:
+        with measuring(RequestStep.INDEX_REVISION), self._lock:
             return self._revision
 
     def note_ids_containing_words(self, words: Tuple[str, ...]) -> FrozenSet[str]:

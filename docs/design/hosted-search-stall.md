@@ -1,0 +1,102 @@
+# Hosted MetaList 0.38.0 — stalls expanding a note and switching searches
+
+On 2026-12-22 the first sign-in after a successful test restore included a 13-second pause choosing a saved search. Later selections felt immediate. After a reload the same symptom returned twice, during note expansion and a search change.
+
+**Release check pending.** Filed from `inbox/incident.md`. The code paths below were checked at `v0.38.0` (`9873fd4a`). Concurrent database opens on EFS reproduced the stalls without a restore or any notes. The original server did not time individual SQLite operations.
+
+## Evidence
+
+All requests below succeeded. Times are UTC. The server records end times, total time and time waiting to enter the mutation slot and lock. Different operations overlap. Do not add their durations.
+
+| Finished | Operation | Total | Recorded wait |
+|---|---|---:|---:|
+| 05:31:04.016 | Status poll | 15,361 ms | 0 ms |
+| 05:31:04.022 | List virtual folders | 15,262 ms | 0.02 ms |
+| 05:31:04.027 | Second status poll | 14,484 ms | 0 ms |
+| 05:31:04.050 | Record search selection | 13,586 ms | 13,552 ms |
+| 05:31:04.111 | Persist scroll position | 13,478 ms | 13,413 ms |
+| 05:31:04.305 | Show tab | 95 ms | unreported |
+| 05:31:04.473 | Refresh results | 87 ms | unreported |
+
+The search index finished rebuilding at 05:30:35.303. Six earlier folder requests took 34–55 ms. The next six selection records took 27–78 ms. No further requests of one second or more appeared through 05:36 UTC. EC2 showed CPU credits available, no failed status checks and no sustained CPU saturation. EFS PercentIOLimit peaked at 0.05% across the two affected minute buckets. These metrics cannot exclude individual slow I/O operations.
+
+The slow folder response and all six earlier ones were 95 bytes each. A small answer can still take work to count. Fourteen in-memory chat polls took about 3–4 ms each during the stall, so the server kept answering other requests. The first status poll started about 105 ms before the folder request. The three slow reads finished within 12 ms of one another.
+
+### Two more stalls after a reload
+
+The page loaded at 06:30:06.178. Each pair below started within 5 ms of one another. Both writes acquired their turn in 0.02 ms. Neither waited for a folder refresh.
+
+| Finished | Operation | Total |
+|---|---|---:|
+| 06:30:34.817 | Status poll | 25,402 ms |
+| 06:30:34.862 | Credit the expanded note's tags | 25,451 ms |
+| 06:31:00.006 | Status poll | 11,004 ms |
+| 06:31:00.040 | Save scroll position | 11,038 ms |
+
+The actual expand took 144 ms. In `actions/note-actions.js`, `setNoteCollapse` then waits for `recordNoteInteractionIfNew` before refreshing the view. Saving the new search took 85 ms, then the page waited for the old scroll position to be saved. In both cases the view appeared after the write. The next folder lists each took about 57 ms.
+
+## Why a folder refresh could hold up a search in 0.38.0
+
+The refresh began **before the click**. A collapse finished at 05:30:48.560, the notes view at 05:30:48.674, and the folder request started around 05:30:48.760. In `actions/ui-actions.js`, each view refresh starts `updateVirtualFolders()` in the background. Outside a reference view it asks for the tree even when hidden. A collapse advances `note_store.revision`, invalidating both count caches.
+
+1. The folder tree reads the in-memory index and note store. But `api-client.js` sent a change ID because the view was posted in the body. In `app/api/routes/virtual_folders.py`, `list_virtual_folders` took the single writer's turn and the bulk lock via `transactional_route`. Then `applied_changes.has_been_applied` opened SQLite to check for a duplicate change **before counting any folders**. The 0.02 ms measured only the wait to get in.
+2. The status polls took no writer slot. Each opened the same database for settings and the version even when the page only needed revisions and an edit heartbeat. Each file-backed open in `SafeSession` checks for pending recovery under a shared lock. Both routes also consult the index revision under its own lock, through `keep_tag_list_current` and the folder count caches. The old logs timed neither resource.
+3. The selection counter runs independently in `chooseSearchContext`. But `switchToTabContext` in `events/keyboard-events.js` waits for `persistCurrentTabState` before changing tabs. In `services/tab-state-service.js`, the snapshot writer waits for pending saves and changed scrolls. The scroll request spent 13,413 of 13,478 ms waiting for its turn. The new results themselves took 87 ms.
+
+## What differs on hosted
+
+On the test host the vault directory is on Amazon EFS. A file-backed session resolves the database path, checks for a recovery directory, opens SQLite, sets the journal mode and checks the database file identity. On a laptop with a local vault those operations stay on local storage. Hosted also waits for durable commits and checks the vault claim before writes. Those two write safeguards do not explain why the first status read was already slow.
+
+No host restart or NFS timeout appeared in the available console evidence. The NFS flow timestamped 05:31:04 belonged to a different mount target from the vault's. [Flow timestamps](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html) can also be off by up to a minute. The records do not establish a reconnect. [PercentIOLimit](https://docs.aws.amazon.com/efs/latest/ug/efs-metrics.html) measures proximity to an I/O limit, so a low value cannot rule out a slow individual operation.
+
+For a repeat, compare step times with host-side filesystem operation latency and retry counts. An alert can use the five `request.slow` warnings at 05:31:00–02 and five corresponding `request.busy` completions at 05:31:04 as one test incident. All returned 200.
+
+## What the replay establishes
+
+As a check on the cost of recounting, a synthetic vault had 4,987 notes, 626 distinct tags, no named folders, 123 roots and a simple tag search matching 11 roots. The last three choices are illustrative. The reply was 95 bytes. Alternating collapse and expand forced 100 recounts. The local handler including JSON encoding took a median 1.14 ms and a maximum 14.47 ms. The exact hosted search and tree are unknown.
+
+With a temporary database, pause the first full status request inside the recovery lock in `app/db/live_recovery.py`. Start a folder refresh with a change ID, another full status request and a changed scroll. Hold the check for 1.1 seconds after all have started, then release it.
+
+| Measurement in one local replay | 0.38.0 | With the change |
+|---|---:|---:|
+| Folder request, total | 1,108.89 ms | 0.92 ms |
+| Scroll request, wait for the writer and lock | 1,108.13 ms | 0.03 ms |
+
+This reproduces a way to get the recorded pattern. The injected delay is artificial. A real scroll write still has to reach storage and in this replay waited there until the full status check was released. The incident data cannot distinguish storage, recovery, index contention or another shared wait.
+
+## Isolated comparison on AWS
+
+The same released container ran a synthetic SQLite workload first on temporary local storage, then on a new EFS access point on the test filesystem. Python 3.14.10, SQLite 3.46.1. One row, WAL, FULL synchronous commits, a read-only connection watching `data_version`, a claim file and no vault data. A barrier launched two workers with offsets of 0–5 ms in either direction. One read settings and the version, the other looked up a change, then wrote. This first probe used separate connections for lookup and write. The application reuses the transaction's connection.
+
+| Trial | Over one second | Maximum |
+|---|---:|---:|
+| Local storage, paired | 0/80 | 5.89 ms |
+| EFS, one worker before and after paired run | 0/55 | 113.65 ms |
+| EFS, paired | 6/39 | 30,210 ms |
+| EFS, paired, connection setup serialized | 0/350 | 128.42 ms |
+| EFS, two readers, connection setup serialized | 0/150 | 70.41 ms |
+
+The original paired run stopped at its time budget. The six pauses ranged from 4.7 to 30.2 seconds. Both workers were executing `PRAGMA journal_mode=WAL`. Linux exposed `nfs_iocounter_wait` for one thread and `futex_wait_queue` for the other. Either worker could be first. The operation and overlap explain the symptom without a fixed 15-second timeout. The samples do not establish the kernel's reason for waking when it did. Only setup was serialized in the comparison. Sessions still overlapped, and the final count matched the committed writes in both runs.
+
+### Verification with the application session code
+
+In a third scratch task the released `SafeSession` and the modified class each initialized a fresh notes database with the application schema, a synthetic counter, the hosted claim check and FULL synchronous commits. Two threads opened sessions together. One read the counter and version, the other looked up a missing row and updated the counter in the same session. A separate read-only connection watched `data_version`. Each batch ended by reopening the database, checking the counter against the number of writes and running `PRAGMA integrity_check`. All four checks passed.
+
+| Session code and storage | Over one second | Median | Maximum |
+|---|---:|---:|---:|
+| 0.38.0, temporary local storage | 0/75 | 2.80 ms | 7.79 ms |
+| 0.38.0, EFS | 2/32 | 103.59 ms | 31,092 ms |
+| Patched, temporary local storage | 0/300 | 2.51 ms | 6.74 ms |
+| Patched, EFS | 0/300 | 79.61 ms | 122 ms |
+
+The 0.38.0 EFS batch hit its time budget. Both slow pairs spent at least 29.9 seconds opening their connections. This exercised the connection fix without relying on the change that takes workspace polls off SQLite. It did not exercise a deployed browser session.
+
+[SQLite's WAL guidance](https://www.sqlite.org/wal.html) cautions against network filesystems. This test covers contention inside one process. It does not settle [host loss and safe handover](../ready-to-build/commit-and-shutdown-protocol.md) between processes.
+
+## Changes and remaining check
+
+- `SafeSession` takes the schema lock after recovery and before connecting. `FileSession` uses its own catalog lock. Each releases its lock after setup, before handing out the connection. This also protects requests that genuinely need to open the same database.
+- The tree is a repeatable POST read. It keeps the bulk lock for one consistent set of counts, tags and totals. It neither claims the mutation slot nor checks a change ID, even if an older page sends one. A slow count could still hold the bulk lock.
+- A verified workspace poll carrying `X-Metalist-Editing` (including the empty value sent by 0.38.0 while browsing) keeps its edit heartbeat, server run, access mode and revisions without opening the status database. Ordinary status calls and lost sessions still get the full answer needed at startup or reconnect. Save order and database recovery are unchanged.
+- [Slow request logging](../ready-to-build/error-reports.md#6a-how-busy-the-computer-was-on-each-slow-request) now splits the wait, lock hold, database, index and count times. See `tests/unit/test_search_switch_reads.py` for the controlled hold, both overlapping writes with retry and readback, and exclusive WAL setup for both databases, and `tests/unit/test_safe_log.py` for the actual HTTP logs.
+- **Still open.** Repeat the [hosted check](../testing/before-release.md#switching-searches-after-a-hosted-restore) with the new server and page. Correlate any slow request with its step times. Keep the blocker open until the deployed test build passes the page-level check.

@@ -77,7 +77,7 @@ Undo/redo workflows can legitimately need DB reads (e.g., replay validation or h
 
 ## Runtime access and concurrency
 
-Ordinary authenticated middleware uses in-memory key/session state. Auth status/version/settings, attachment retrieval, startup/unlock/restore, first session-timeout hydration, undo replay validation, and topology checks inside mutations intentionally access SQLite. Schema bootstrap runs once per live database identity and is invalidated on restore/recovery. Read permission uses `ContextVar`, so an allowed read in one task/thread cannot enable another task's reads.
+Ordinary authenticated middleware uses in-memory key/session state. Signed-in revision polls and the virtual folder list read from memory ([hosted search stall](hosted-search-stall.md)). Full auth status/version/settings, attachment retrieval, startup/unlock/restore, first session-timeout hydration, undo replay validation, and topology checks inside mutations intentionally access SQLite. Schema bootstrap runs once per live database identity and is invalidated on restore/recovery. Read permission uses `ContextVar`, so an allowed read in one task/thread cannot enable another task's reads.
 
 Immutable `NoteRecord` pointers are the ordering authority. `note_ordering.py` maintains derived boundaries; hydration and bulk metadata validate before publication. Sorted views keep per-root subtree aggregates and, after an edit, re-aggregate only the roots whose notes changed (found by comparing immutable records by identity). The view cache holds one warm view per client/tab for the tab's lifetime. See [refactor ownership](../REFACTORS.md) and [runtime budgets](../security/README.md#runtime-memory-and-shell-budgets-2026-09-12).
 
