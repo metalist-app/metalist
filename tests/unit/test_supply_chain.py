@@ -94,3 +94,94 @@ def test_distribution_rejects_repository_only_tests(name):
     distribution.check_repository_only_tests({'app/services/agent/history.py'})
     with pytest.raises(RuntimeError, match='repository-only tests'):
         distribution.check_repository_only_tests({'app/services/agent/history.py', name})
+
+
+@pytest.fixture
+def pillow_report(tmp_path, monkeypatch):
+    (tmp_path / 'requirements').mkdir()
+    (tmp_path / 'requirements/ci.txt').write_text('pillow==13.0.0\nexample==1.0\n')
+    (tmp_path / 'app').mkdir()
+    (tmp_path / 'app/images.py').write_text('from PIL import Image, ImageOps\n')
+    (tmp_path / 'main.py').touch()
+    (tmp_path / 'serve_namespace.py').touch()
+    report = {'dependencies': [
+        {'name': 'pillow', 'version': '13.0.0', 'vulns': [
+            {'id': 'CVE-2026-137940', 'aliases': ['GHSA-rr9w-vmjp-9cg9'], 'fix_versions': []},
+        ]},
+        {'name': 'example', 'version': '1.0', 'vulns': []},
+    ], 'fixes': []}
+
+    def run(command, **kwargs):
+        assert '--ignore-vuln' not in command
+        Path(command[command.index('--output') + 1]).write_text(json.dumps(report))
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(chain, 'check_vendor_files', lambda _: [])
+    monkeypatch.setattr(chain, 'audit_vendor_versions', lambda _: [])
+    monkeypatch.setattr(chain.subprocess, 'run', run)
+    return report
+
+
+def test_reviewed_imagemath_finding_remains_in_the_report_and_build_log(tmp_path, pillow_report, capsys):
+    chain.audit(tmp_path, tmp_path / 'output')
+    assert json.loads((tmp_path / 'output/python.json').read_text()) == pillow_report
+    message = capsys.readouterr().out
+    assert 'CVE-2026-137940' in message and 'ImageMath' in message
+    assert 'no known advisories' not in message
+
+
+@pytest.mark.parametrize('source', [
+    'from PIL import ImageMath as math', 'import PIL.ImageMath', 'from PIL import _imagingmath',
+    'import importlib\nimportlib.import_module("PIL.ImageMath")',
+])
+def test_imagemath_use_requires_review_again(tmp_path, pillow_report, source):
+    (tmp_path / 'app/images.py').write_text(source)
+    with pytest.raises(RuntimeError, match='ImageMath'):
+        chain.audit(tmp_path, tmp_path / 'output')
+
+
+@pytest.mark.parametrize('change', ['second', 'other', 'fixed', 'incomplete', 'skipped', 'different_id', 'version'])
+def test_review_does_not_cover_another_finding_or_incomplete_scan(tmp_path, pillow_report, change):
+    pillow, other = pillow_report['dependencies']
+    if change == 'second':
+        pillow['vulns'].append({'id': 'CVE-another', 'aliases': [], 'fix_versions': []})
+    if change == 'other':
+        other['vulns'] = pillow['vulns']
+    if change == 'fixed':
+        pillow['vulns'][0]['fix_versions'] = ['13.1.0']
+    if change == 'incomplete':
+        pillow_report['dependencies'].remove(other)
+    if change == 'skipped':
+        other['skip_reason'] = 'No metadata'
+    if change == 'different_id':
+        pillow['vulns'][0]['id'] = 'CVE-another'
+    if change == 'version':
+        pillow['version'] = '12.0.0'
+        (tmp_path / 'requirements/ci.txt').write_text('pillow==12.0.0\nexample==1.0\n')
+    with pytest.raises(RuntimeError, match='Python dependency audit failed'):
+        chain.audit(tmp_path, tmp_path / 'output')
+
+
+def test_pillow_review_cannot_clear_a_vendor_finding(tmp_path, pillow_report, monkeypatch):
+    monkeypatch.setattr(chain, 'audit_vendor_versions', lambda _: [{'vulnerabilities': [{'id': 'GHSA-example'}]}])
+    with pytest.raises(RuntimeError, match='Vendored dependencies'):
+        chain.audit(tmp_path, tmp_path / 'output')
+
+
+def test_failed_auditor_cannot_reuse_a_previous_pillow_report(tmp_path, pillow_report, monkeypatch):
+    output = tmp_path / 'output'
+    output.mkdir()
+    (output / 'python.json').write_text(json.dumps(pillow_report))
+    monkeypatch.setattr(chain.subprocess, 'run', lambda *args, **kwargs: SimpleNamespace(returncode=1))
+    with pytest.raises(RuntimeError, match='Python dependency audit failed'):
+        chain.audit(tmp_path, output)
+
+
+def test_auditor_error_still_fails_with_a_fresh_pillow_report(tmp_path, pillow_report, monkeypatch):
+    def failed_run(command, **kwargs):
+        Path(command[command.index('--output') + 1]).write_text(json.dumps(pillow_report))
+        return SimpleNamespace(returncode=2)
+
+    monkeypatch.setattr(chain.subprocess, 'run', failed_run)
+    with pytest.raises(RuntimeError, match='Python dependency audit failed'):
+        chain.audit(tmp_path, tmp_path / 'output')

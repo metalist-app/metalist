@@ -18,6 +18,11 @@ VENDOR_REPORT_JSON_INDENT = 2
 OSV_QUERY_TIMEOUT_SECONDS = 45
 # A vendored data file rather than a code bundle (vendor-manifest.json "kind").
 DATA_KIND = 'data'
+# Reviewed in docs/security/supply-chain.md on 2026-12-22. Keep the raw finding.
+PILLOW_REVIEW_PIN = 'pillow==13.0.0'
+IMAGEMATH_CVE = 'CVE-2026-137940'
+IMAGEMATH_GHSA = 'GHSA-rr9w-vmjp-9cg9'
+PIP_AUDIT_FINDINGS = 1
 
 
 def check_exports(root: Path) -> None:
@@ -139,6 +144,41 @@ def audit_vendor_versions(libraries: list[dict]) -> list[dict]:
     return results
 
 
+def _only_reviewed_imagemath_finding(report: Path, packages: list[str]) -> bool:
+    """Require a complete scan and the exact reviewed finding with no fix available."""
+    if not report.is_file():
+        return False
+    dependencies = json.loads(report.read_text(encoding='utf-8'))['dependencies']
+    scanned = []
+    findings = []
+    for dependency in dependencies:
+        if 'skip_reason' in dependency or not isinstance(dependency['vulns'], list):
+            return False
+        pin = f"{dependency['name']}=={dependency['version']}"
+        scanned.append(pin)
+        for finding in dependency['vulns']:
+            findings.append((pin, finding))
+    if sorted(scanned) != packages or len(findings) != 1:
+        return False
+    pin, finding = findings[0]
+    return (
+        pin == PILLOW_REVIEW_PIN
+        and {finding['id'], *finding['aliases']} == {IMAGEMATH_CVE, IMAGEMATH_GHSA}
+        and finding['fix_versions'] == []
+    )
+
+
+def _check_imagemath_unused(root: Path) -> None:
+    # Include aliases and literal dynamic imports as well as normal imports.
+    sources = list((root / 'app').rglob('*.py'))
+    if not sources:
+        raise RuntimeError('Missing application sources for the Pillow ImageMath review')
+    for source in [*sources, root / 'main.py', root / 'serve_namespace.py']:
+        text = source.read_text(encoding='utf-8')
+        if 'ImageMath' in text or '_imagingmath' in text:
+            raise RuntimeError(f'Review {IMAGEMATH_CVE} again: Pillow ImageMath referenced in {source}')
+
+
 def audit(root: Path, output: Path) -> None:
     libraries = check_vendor_files(root)
     packages = all_platform_requirements((root / 'requirements/ci.txt').read_text())
@@ -146,20 +186,29 @@ def audit(root: Path, output: Path) -> None:
     with tempfile.TemporaryDirectory(prefix='metalist-audit-') as directory:
         requirements = Path(directory) / 'all-platforms.txt'
         requirements.write_text('\n'.join(packages) + '\n')
+        # An unsuccessful invocation must never be interpreted using an old report.
+        report = Path(directory) / 'python.json'
         completed = subprocess.run([
             sys.executable, '-m', 'pip_audit', '--no-deps', '--disable-pip',
-            '-r', str(requirements), '--format', 'json', '--output', str(output / 'python.json'),
+            '-r', str(requirements), '--format', 'json', '--output', str(report),
         ], cwd=root, check=False)
+        if report.is_file():
+            (output / 'python.json').write_bytes(report.read_bytes())
+        reviewed = completed.returncode == PIP_AUDIT_FINDINGS and _only_reviewed_imagemath_finding(report, packages)
     vendor_results = audit_vendor_versions(audited_versions(root, libraries))
     (output / 'vendor.json').write_text(json.dumps({
         'checked_at': datetime.now(timezone.utc).isoformat(),
         'source': 'https://api.osv.dev/v1/query', 'libraries': vendor_results,
     }, indent=VENDOR_REPORT_JSON_INDENT) + '\n')
-    if completed.returncode != 0:
+    if completed.returncode != 0 and not reviewed:
         raise RuntimeError(f'Python dependency audit failed (exit {completed.returncode}); inspect python.json')
+    summary = 'no known advisories'
+    if reviewed:
+        _check_imagemath_unused(root)
+        summary = f'{PILLOW_REVIEW_PIN} {IMAGEMATH_CVE} reviewed: ImageMath unused (docs/security/supply-chain.md)'
     if any(library['vulnerabilities'] for library in vendor_results):
         raise RuntimeError('Vendored dependencies have known advisories; inspect vendor.json')
-    print(f'Audited {len(packages)} Python versions across all platform markers and {len(vendor_results)} vendor versions: no known advisories')
+    print(f'Audited {len(packages)} Python versions across all platform markers and {len(vendor_results)} vendor versions: {summary}')
 
 
 def main() -> None:

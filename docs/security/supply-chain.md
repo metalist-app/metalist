@@ -1,5 +1,15 @@
 # Supply-chain controls and audit
 
+## Pillow ImageMath review, 2026-12-22
+
+The maintainer accepted [CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) for **Pillow 13.0.0** while no fix is listed. The [0.38.1 branch audit](https://github.com/metalist-app/metalist/actions/runs/50998708563) reported this single Python finding. The affected integer division and remainder operations in `PIL.ImageMath` can crash a process. Opening an image alone does not perform those operations.
+
+MetaList uses Pillow to resize and encode photos (`image_compression.py`), check remote images (`remote_image_proxy.py`), draw site icons (`link_icons.py`) and encode PDF previews (`pdf_first_page_worker.py`). None calls ImageMath. In the reviewed development environment the only Python source in installed packages referencing ImageMath or its native module was Pillow's own `ImageMath.py`. The 79 applicable image tests passed on macOS. These checks cannot rule out a dynamically constructed import or a future indirect dependency.
+
+The audit still runs unfiltered. It saves the original `python.json` and names the review in the build output. Only a fresh report covering every locked package exactly once, with this single finding on this pin, both identifiers and an empty list of fixes qualifies. A reference to `ImageMath` or `_imagingmath` in application Python sources or launchers blocks the exception. A skipped package, another finding, or a vendor advisory also blocks the build. See `tests/unit/test_supply_chain.py`.
+
+When a fix is reported, upgrade Pillow, regenerate both hash exports, repeat the image tests and remove this exception. Review any new Pillow use or changed image-processing dependency for indirect calls in the meantime.
+
 ## Update dated 2026-11-29 (America/Los_Angeles)
 
 One new runtime dependency, approved by the maintainer so dates follow each person's time zone (`docs/ready-to-build/deployment-profiles.md` §3 item 5): **tzdata 2026.6** (released 2026-10-28, Apache-2.0, data only, no dependencies), the IANA time-zone database for Python's `zoneinfo` where the system has none (Windows); macOS and Linux keep using the system's. Only tzdata was added to `uv.lock`, both exports regenerated. `check_supply_chain.py check` and `audit`: no known advisories.
@@ -101,7 +111,7 @@ The inventory covers shipped top-level bundles. It is not a separately resolved 
 
 ## Release validation
 
-`requirements/runtime.txt` and `requirements/ci.txt` are deterministic, hash-bearing exports of `uv.lock`. The CI file includes the `dev` extra and `release` dependency group. Build/test tools are pinned in `pyproject.toml`; runtime dependency versions were retained. CI installs with pip's `--require-hashes`, checks both exports against the lock, validates vendor inventory/checksums/licenses and full Action commit pins, then audits every locked version and vendor version. Network/audit errors fail the build; reports are retained for diagnosis. No advisory ignore list or `continue-on-error` bypass is added.
+`requirements/runtime.txt` and `requirements/ci.txt` are deterministic, hash-bearing exports of `uv.lock`. The CI file includes the `dev` extra and `release` dependency group. Build/test tools are pinned in `pyproject.toml`; runtime dependency versions were retained. CI installs with pip's `--require-hashes`, checks both exports against the lock, validates vendor inventory/checksums/licenses and full Action commit pins, then audits every locked version and vendor version. Network/audit errors fail the build; reports are retained for diagnosis. The [Pillow ImageMath decision](#pillow-imagemath-review-2026-12-22) applies only after a complete scan. All other findings block release.
 
 The build uses `python -m build --no-isolation`, so the pinned setuptools/wheel/build tools are actually used. Distribution verification checks runtime resources and rejects obsolete vendor JavaScript as well as missing/stale files. One verified wheel/source-distribution pair is reused by every downstream job. Each clean platform environment installs hash-verified runtime dependencies and then that wheel with `--no-deps`, outside the checkout. Dependency consistency and actual installed CLI/HTTP/HTTPS startup run on Windows, macOS, and Linux on Python 3.14. GitHub caches downloaded packages and locked browser tooling, while pip hash verification and the npm lockfile remain mandatory on every clean installation.
 
