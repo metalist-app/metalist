@@ -127,7 +127,9 @@ def _content(store: BlobStore, row: sqlite3.Row, service: EncryptionService | No
     seal = row["blob_seal"]
     if service is not None:
         seal = service.decrypt_bytes_from_storage(seal, row["blob_seal_encryption_nonce"], row["blob_seal_encryption_tag"])
-    return store.read_all(row["blob_id"], BlobSeal.from_bytes(seal))
+    opened = BlobSeal.from_bytes(seal)
+    assert (opened.file_key is not None) == (service is not None)
+    return store.read_all(row["blob_id"], opened)
 
 
 @pytest.fixture(params=[False, True], ids=["no-password", "password"])
@@ -201,7 +203,27 @@ def test_a_vault_with_a_password_has_nothing_readable_on_disk(tmp_path: Path) ->
     assert len(blobs) == 5
     for blob in blobs:
         assert blob.startswith(b"ML\x01\x01")
-        assert b"Rent" not in blob and b"%PDF" not in blob and b"<svg" not in blob
+        assert not _contains_readable_fixture(blob)
+
+
+def _contains_readable_fixture(blob: bytes) -> bool:
+    # Four random bytes can spell "%PDF". Look for the actual document
+    # header and its repeating body, both previews, the drawing and the text.
+    return any(marker in blob for marker in (
+        b"%PDF the report", bytes(range(256)), _LIGHT_SVG, _DARK_SVG, _SCENE_BYTES, _TEXT_BYTES,
+    ))
+
+
+def test_isolated_four_byte_matches_do_not_identify_the_fixture() -> None:
+    assert not _contains_readable_fixture(b"\x00%PDF\x00Rent\x00<svg\x00")
+
+
+@pytest.mark.parametrize(
+    "payload", [_TEXT_BYTES, _PDF_BYTES, _LIGHT_SVG, _DARK_SVG, _SCENE_BYTES],
+    ids=["text", "pdf", "light", "dark", "drawing"],
+)
+def test_the_disk_check_rejects_each_readable_fixture(payload: bytes) -> None:
+    assert _contains_readable_fixture(b"\x00" + payload + b"\x00")
 
 
 def test_a_vault_with_no_password_keeps_its_files_as_they_are(tmp_path: Path) -> None:
