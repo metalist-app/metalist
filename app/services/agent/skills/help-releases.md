@@ -11,6 +11,7 @@ they already have a release. Version info offers updates (see the data topic).
 - Pasted searches run immediately. Closing a quote no longer repeats a search whose results are already on screen.
 - Switching browser tabs keeps the editor open. Closing the editing tab releases the pencil in other views after the last save. A late refresh can no longer replace a newer edit.
 - The “Not saved, reconnecting…” warning clears when the login screen appears. Signing back in lets a waiting draft resume saving.
+- Updated the PDF reader used for web searches to prevent excessive memory use when reading certain PDFs.
 
 ## 0.38.1
 

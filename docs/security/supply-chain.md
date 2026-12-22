@@ -1,5 +1,9 @@
 # Supply-chain controls and audit
 
+## Web PDF reader, 2026-12-22
+
+The 0.38.2 release audit flagged [CVE-2026-150312 / GHSA-vxwm-8m4v-3m2w](https://github.com/py-pdf/pypdf/security/advisories/GHSA-vxwm-8m4v-3m2w). MetaList extracts text from PDFs fetched on the web in `app/services/agent/web_fetch.py`. A PDF character map could consume excessive memory during extraction. Updated pypdf from 6.21.4 to [7.2.0](https://github.com/py-pdf/pypdf/releases/tag/7.2.0), the first fixed version. Only pypdf changed in this lockfile update. The PDFium readers for attached files and previews are separate.
+
 ## Pillow ImageMath review, 2026-12-22
 
 The maintainer accepted [CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) for **Pillow 13.0.0** while no fix is listed. The [0.38.1 branch audit](https://github.com/metalist-app/metalist/actions/runs/50998708563) reported this single Python finding. The affected integer division and remainder operations in `PIL.ImageMath` can crash a process. Opening an image alone does not perform those operations.
