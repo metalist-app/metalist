@@ -391,8 +391,8 @@ def _browser_candidates(*, browser_name: str) -> list[Path]:
 
 
 def _require_disposable_browser_runner() -> None:
-    # The workflow binds this label to the runner selector. Only its macOS
-    # browser job may use a provider VM. Windows trust changes stay on GitHub.
+    # The workflow checks the guest hardware before checkout. Require the
+    # one-job runner assigned to this attempt. Windows stays on GitHub.
     env = os.environ
     if env['RUNNER_ENVIRONMENT'] == 'github-hosted':
         return
@@ -402,11 +402,14 @@ def _require_disposable_browser_runner() -> None:
         and env['RUNNER_OS'] == 'macOS'
         and env['GITHUB_REPOSITORY'] == 'metalist-app/metalist'
         and env['GITHUB_JOB'] == 'macos-browser'
-        and env['GITHUB_EVENT_NAME'] in ('push', 'workflow_dispatch')
-        and env['METALIST_MAC_RUNNER'] == 'getmac-tahoe'
+        and (
+            env['GITHUB_EVENT_NAME'] == 'workflow_dispatch'
+            or (env['GITHUB_EVENT_NAME'] == 'push' and env['GITHUB_REF'] == 'refs/heads/main')
+        )
+        and env['RUNNER_NAME'] == f"metalist-vm-{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}-macos-browser"
     ):
         return
-    raise RuntimeError('Release browser validation requires a disposable GitHub or GetMac runner')
+    raise RuntimeError('Release browser validation requires a disposable GitHub runner or matching macOS VM')
 
 
 def _verify_browser_startup(*, certificate: Path, host: str,

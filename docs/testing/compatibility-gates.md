@@ -33,7 +33,7 @@ Do not introduce arbitrary limits without documenting the supported workload and
 
 Python 3.14 is the only supported minor version. Two macOS jobs share the same steps as Linux and Windows through YAML anchors. One runs Python tests, installation and a real update. The other runs JavaScript, startup sanity, mypy and both Chrome/Firefox passes. Each of the three wheel installs uses a new virtual environment. Smoke and soak diagnostics are uploaded separately. Every check is required for a successful run. A failure stops the rest of that job.
 
-The two Mac jobs use [GetMac's stable Tahoe image](https://getmac.io/docs/runner-images/workflow-labels) on separate disposable Apple Silicon VMs. The free plan runs one job at a time. Connect the GitHub App only to `metalist-app/metalist`. A full branch dispatch exercises the integration. Only a push to main can qualify a release. The browser job installs missing Chrome and Firefox applications before testing. Its runner label also identifies the one independent Mac job allowed by the installed-package browser check. The publishing job stays on GitHub-hosted Linux.
+The two macOS jobs run on separate one-job Apple Silicon guests. See [Mac runners](#mac-runners). Publishing stays on GitHub-hosted Linux.
 
 Linux and Windows keep the separate jobs. A full run has one build, nine platform jobs across Linux x64, Linux arm64 and Windows, six browser jobs on Linux x64 and Windows, and the two Mac jobs. A tag skips all eight validation job definitions and only publishes the previously tested files.
 
@@ -91,3 +91,12 @@ reproduced the reset with `ThreadingHTTPServer`'s five-entry accept queue; the s
 32 (the real Uvicorn backend uses 2048). Client concurrency, socket reuse,
 timeouts, and response assertions remain unchanged; production transport code
 was not changed for this fixture correction.
+
+## Mac runners
+
+Use a clean disposable macOS VM on Apple Silicon for each Mac job. Never connect a personal workstation directly as a runner. The repository is public. Run only reviewed commits on the approved full branch dispatch and the subsequent push to main. No pull request triggers either job.
+
+1. Prepare a clean macOS guest with the command line tools, Homebrew, and the official GitHub Actions arm64 runner verified against its release checksum. Give the guest account write access to `/Users/runner/hostedtoolcache` for setup-python. Keep the base free of credentials. For each job clone it, disable clipboard and audio sharing, and share no host folders. Chrome and Firefox can be preinstalled. The browser job installs either missing browser and reports both versions.
+2. Before registering a runner, check the queued job on `metalist-app/metalist` against the approved SHA, workflow, event, ref, run ID and attempt. Use the exact job label as both runner name and custom label, for example `metalist-vm-12345-1-macos-python` and `metalist-vm-12345-1-macos-browser` for run 12345, attempt 1. The first step checks the guest model and name before checkout. These checks catch scheduling mistakes. The fresh VM and one-job registration provide isolation.
+3. Use GitHub's [repository just-in-time runner API](https://docs.github.com/en/rest/actions/self-hosted-runners#create-configuration-for-a-just-in-time-runner-for-a-repository) on the controller. Pass only the single-use configuration privately to the guest. Never send host GitHub credentials or save the configuration in a log. Start the runner with `run.sh --jitconfig` and that configuration. Jobs can run sequentially.
+4. Verify the job's conclusion and assigned runner in Actions, destroy its guest and confirm the registration disappeared. Clean up a remaining registration by its exact ID. Never reuse a guest after a job. Only the successful full push to main counts for tagging. If the VM host is unavailable, the release waits.

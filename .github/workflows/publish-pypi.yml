@@ -459,15 +459,21 @@ jobs:
           path: ${{ runner.temp }}/metalist-browser-results/
           if-no-files-found: warn
 
-  # GetMac provisions a disposable Apple Silicon VM per job. Keep a fresh
+  # Use one disposable Apple Silicon VM for each run, attempt and job. Keep a fresh
   # virtual environment for each wheel install and separate browser diagnostics.
   macos-python:
     name: macOS Python, package and update
     if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
     needs: build
-    runs-on: &mac-runner getmac-tahoe
+    runs-on: metalist-vm-${{ github.run_id }}-${{ github.run_attempt }}-macos-python
     timeout-minutes: 55
     steps:
+      - &check-mac-vm
+        name: Verify disposable macOS runner before checkout
+        shell: bash
+        run: |
+          [[ "$(sysctl -n hw.model)" == VirtualMac* ]]
+          [[ "$RUNNER_NAME" == "metalist-vm-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB" ]]
       - *checkout
       - *setup-python
       - *install-ci
@@ -489,17 +495,17 @@ jobs:
     name: macOS JavaScript, sanity, browser smoke and soak
     if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
     needs: build
-    runs-on: *mac-runner
+    runs-on: metalist-vm-${{ github.run_id }}-${{ github.run_attempt }}-macos-browser
     timeout-minutes: 70
     env:
-      METALIST_MAC_RUNNER: *mac-runner
       BROWSER_ARGUMENTS: --browser chrome --browser firefox
       BROWSER_ARTIFACT: macos-chrome-firefox
     steps:
+      - *check-mac-vm
       - *checkout
       - *setup-python
       - *setup-node
-      - name: Prepare GetMac browsers
+      - name: Prepare macOS browsers
         shell: bash
         run: |
           if [[ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then

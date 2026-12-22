@@ -92,12 +92,17 @@ def _validation_jobs() -> dict:
 def test_both_mac_jobs_have_stable_names_and_require_the_build() -> None:
     jobs = _validation_jobs()
     assert all(not str(job["runs-on"]).startswith("macos-") for job in jobs.values())
-    mac_jobs = {key for key, job in jobs.items() if job["runs-on"] == "getmac-tahoe"}
+    mac_jobs = {key for key, job in jobs.items() if str(job["runs-on"]).startswith("metalist-vm-")}
     assert mac_jobs == {"macos-python", "macos-browser"}
     expected = release.expected_jobs(publish_conclusion="skipped")
     for key in mac_jobs:
         # GitHub appends unreferenced matrix values to literal job names, even
         # with one row (run 49695249044). Both gates need an exact name match.
+        label = "metalist-vm-${{ github.run_id }}-${{ github.run_attempt }}-" + key
+        assert jobs[key]["runs-on"] == label
+        guard = jobs[key]["steps"][0]["run"]
+        assert "hw.model" in guard and "VirtualMac" in guard
+        assert "RUNNER_NAME" in guard and "GITHUB_JOB" in guard
         assert "strategy" not in jobs[key]
         assert expected[jobs[key]["name"]] == "success"
         assert jobs[key]["needs"] == "build"
@@ -127,9 +132,8 @@ def test_mac_browser_passes_keep_both_browsers_and_separate_diagnostics() -> Non
     assert browser["env"] == {
         "BROWSER_ARGUMENTS": "--browser chrome --browser firefox",
         "BROWSER_ARTIFACT": "macos-chrome-firefox",
-        "METALIST_MAC_RUNNER": "getmac-tahoe",
     }
-    install = next(step["run"] for step in browser["steps"] if step["name"] == "Prepare GetMac browsers")
+    install = next(step["run"] for step in browser["steps"] if step["name"] == "Prepare macOS browsers")
     assert "brew install --cask google-chrome" in install
     assert "brew install --cask firefox" in install
     assert jobs["publish"]["runs-on"] == "ubuntu-latest"

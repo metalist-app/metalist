@@ -171,19 +171,24 @@ def test_browser_artifact_records_missing_server_log_directory(tmp_path, monkeyp
 
 @pytest.mark.parametrize(('override', 'accepted'), [
     ({}, True),
-    ({'METALIST_MAC_RUNNER': 'other'}, False),
+    ({'RUNNER_NAME': 'getmac-tahoe'}, False),
+    ({'GITHUB_RUN_ID': '11'}, False),
+    ({'GITHUB_RUN_ATTEMPT': '2'}, False),
+    ({'GITHUB_REF': 'refs/heads/other'}, False),
     ({'GITHUB_JOB': 'macos-python'}, False),
     ({'GITHUB_REPOSITORY': 'someone/fork'}, False),
     ({'GITHUB_EVENT_NAME': 'pull_request'}, False),
-    ({'GITHUB_EVENT_NAME': 'workflow_dispatch'}, True),
+    ({'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/trial'}, True),
     ({'RUNNER_ENVIRONMENT': 'unknown'}, False),
     ({'RUNNER_OS': 'Windows'}, False),
 ])
-def test_only_the_getmac_browser_job_can_use_an_independent_mac(monkeypatch, override, accepted):
+def test_only_the_matching_vm_job_can_use_an_independent_mac(monkeypatch, override, accepted):
     environment = {
         'RUNNER_ENVIRONMENT': 'self-hosted', 'RUNNER_OS': 'macOS',
         'GITHUB_JOB': 'macos-browser', 'GITHUB_REPOSITORY': 'metalist-app/metalist',
-        'GITHUB_EVENT_NAME': 'push', 'METALIST_MAC_RUNNER': 'getmac-tahoe',
+        'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main',
+        'GITHUB_RUN_ID': '10', 'GITHUB_RUN_ATTEMPT': '1',
+        'RUNNER_NAME': 'metalist-vm-10-1-macos-browser',
         **override,
     }
     monkeypatch.setattr(smoke, 'os', SimpleNamespace(environ=environment))
