@@ -167,3 +167,32 @@ def test_browser_artifact_records_missing_server_log_directory(tmp_path, monkeyp
     assert (preserved / 'startup.log').read_text(encoding='utf-8') == 'startup failed early'
     unavailable = (preserved / 'server-logs-unavailable.txt').read_text(encoding='utf-8')
     assert 'Backend log directory was not created' in unavailable
+
+
+@pytest.mark.parametrize(('override', 'accepted'), [
+    ({}, True),
+    ({'METALIST_MAC_RUNNER': 'other'}, False),
+    ({'GITHUB_JOB': 'macos-python'}, False),
+    ({'GITHUB_REPOSITORY': 'someone/fork'}, False),
+    ({'GITHUB_EVENT_NAME': 'pull_request'}, False),
+    ({'GITHUB_EVENT_NAME': 'workflow_dispatch'}, True),
+    ({'RUNNER_ENVIRONMENT': 'unknown'}, False),
+    ({'RUNNER_OS': 'Windows'}, False),
+])
+def test_only_the_getmac_browser_job_can_use_an_independent_mac(monkeypatch, override, accepted):
+    environment = {
+        'RUNNER_ENVIRONMENT': 'self-hosted', 'RUNNER_OS': 'macOS',
+        'GITHUB_JOB': 'macos-browser', 'GITHUB_REPOSITORY': 'metalist-app/metalist',
+        'GITHUB_EVENT_NAME': 'push', 'METALIST_MAC_RUNNER': 'getmac-tahoe',
+        **override,
+    }
+    monkeypatch.setattr(smoke, 'os', SimpleNamespace(environ=environment))
+    monkeypatch.setattr(smoke, 'sys', SimpleNamespace(platform='darwin'))
+    if accepted:
+        smoke._require_disposable_browser_runner()
+    else:
+        with pytest.raises(RuntimeError, match='disposable'):
+            smoke._require_disposable_browser_runner()
+    monkeypatch.setattr(smoke, 'sys', SimpleNamespace(platform='win32'))
+    with pytest.raises(RuntimeError, match='disposable'):
+        smoke._require_disposable_browser_runner()

@@ -390,12 +390,30 @@ def _browser_candidates(*, browser_name: str) -> list[Path]:
             if (executable := shutil.which(name)) is not None]
 
 
+def _require_disposable_browser_runner() -> None:
+    # The workflow binds this label to the runner selector. Only its macOS
+    # browser job may use a provider VM. Windows trust changes stay on GitHub.
+    env = os.environ
+    if env['RUNNER_ENVIRONMENT'] == 'github-hosted':
+        return
+    if (
+        sys.platform == 'darwin'
+        and env['RUNNER_ENVIRONMENT'] == 'self-hosted'
+        and env['RUNNER_OS'] == 'macOS'
+        and env['GITHUB_REPOSITORY'] == 'metalist-app/metalist'
+        and env['GITHUB_JOB'] == 'macos-browser'
+        and env['GITHUB_EVENT_NAME'] in ('push', 'workflow_dispatch')
+        and env['METALIST_MAC_RUNNER'] == 'getmac-tahoe'
+    ):
+        return
+    raise RuntimeError('Release browser validation requires a disposable GitHub or GetMac runner')
+
+
 def _verify_browser_startup(*, certificate: Path, host: str,
                             profiles: list[tuple[str, int, int]], browser_name: str,
                             use_https: bool, cold_runs: int, reloads: int,
                             validate_encrypted_login: bool) -> None:
-    if os.environ['RUNNER_ENVIRONMENT'] != 'github-hosted':
-        raise RuntimeError('Release browser validation requires a disposable GitHub-hosted runner')
+    _require_disposable_browser_runner()
     assert not use_https or os.name == 'nt', 'Browser HTTPS trust setup is currently implemented for Windows'
     assert cold_runs >= 1
     assert reloads >= 1

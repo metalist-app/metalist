@@ -33,6 +33,8 @@ Do not introduce arbitrary limits without documenting the supported workload and
 
 Python 3.14 is the only supported minor version. Two macOS jobs share the same steps as Linux and Windows through YAML anchors. One runs Python tests, installation and a real update. The other runs JavaScript, startup sanity, mypy and both Chrome/Firefox passes. Each of the three wheel installs uses a new virtual environment. Smoke and soak diagnostics are uploaded separately. Every check is required for a successful run. A failure stops the rest of that job.
 
+The two Mac jobs use [GetMac's stable Tahoe image](https://getmac.io/docs/runner-images/workflow-labels) on separate disposable Apple Silicon VMs. The free plan runs one job at a time. Connect the GitHub App only to `metalist-app/metalist`. A full branch dispatch exercises the integration. Only a push to main can qualify a release. The browser job installs missing Chrome and Firefox applications before testing. Its runner label also identifies the one independent Mac job allowed by the installed-package browser check. The publishing job stays on GitHub-hosted Linux.
+
 Linux and Windows keep the separate jobs. A full run has one build, nine platform jobs across Linux x64, Linux arm64 and Windows, six browser jobs on Linux x64 and Windows, and the two Mac jobs. A tag skips all eight validation job definitions and only publishes the previously tested files.
 
 

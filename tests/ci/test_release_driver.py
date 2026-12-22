@@ -91,7 +91,8 @@ def _validation_jobs() -> dict:
 
 def test_both_mac_jobs_have_stable_names_and_require_the_build() -> None:
     jobs = _validation_jobs()
-    mac_jobs = {key for key, job in jobs.items() if job["runs-on"] == "macos-latest"}
+    assert all(not str(job["runs-on"]).startswith("macos-") for job in jobs.values())
+    mac_jobs = {key for key, job in jobs.items() if job["runs-on"] == "getmac-tahoe"}
     assert mac_jobs == {"macos-python", "macos-browser"}
     expected = release.expected_jobs(publish_conclusion="skipped")
     for key in mac_jobs:
@@ -126,7 +127,12 @@ def test_mac_browser_passes_keep_both_browsers_and_separate_diagnostics() -> Non
     assert browser["env"] == {
         "BROWSER_ARGUMENTS": "--browser chrome --browser firefox",
         "BROWSER_ARTIFACT": "macos-chrome-firefox",
+        "METALIST_MAC_RUNNER": "getmac-tahoe",
     }
+    install = next(step["run"] for step in browser["steps"] if step["name"] == "Prepare GetMac browsers")
+    assert "brew install --cask google-chrome" in install
+    assert "brew install --cask firefox" in install
+    assert jobs["publish"]["runs-on"] == "ubuntu-latest"
     for key in ("browser-smoke", "browser-soak"):
         assert jobs[key]["env"] == {
             "BROWSER_ARGUMENTS": "${{ matrix.arguments }}",

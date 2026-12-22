@@ -459,13 +459,13 @@ jobs:
           path: ${{ runner.temp }}/metalist-browser-results/
           if-no-files-found: warn
 
-  # Request two Macs per full run. Reuse the exact checks above, with a fresh
+  # GetMac provisions a disposable Apple Silicon VM per job. Keep a fresh
   # virtual environment for each wheel install and separate browser diagnostics.
   macos-python:
     name: macOS Python, package and update
     if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
     needs: build
-    runs-on: macos-latest
+    runs-on: &mac-runner getmac-tahoe
     timeout-minutes: 55
     steps:
       - *checkout
@@ -489,16 +489,27 @@ jobs:
     name: macOS JavaScript, sanity, browser smoke and soak
     if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
     needs: build
-    runs-on: macos-latest
+    runs-on: *mac-runner
     timeout-minutes: 70
-    # A one-row matrix appends its values to the name checked by the release gates.
     env:
+      METALIST_MAC_RUNNER: *mac-runner
       BROWSER_ARGUMENTS: --browser chrome --browser firefox
       BROWSER_ARTIFACT: macos-chrome-firefox
     steps:
       - *checkout
       - *setup-python
       - *setup-node
+      - name: Prepare GetMac browsers
+        shell: bash
+        run: |
+          if [[ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then
+            brew install --cask google-chrome
+          fi
+          if [[ ! -x "/Applications/Firefox.app/Contents/MacOS/firefox" ]]; then
+            brew install --cask firefox
+          fi
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version
+          "/Applications/Firefox.app/Contents/MacOS/firefox" --version
       - *install-ci
       - *js-unit
       - *startup-sanity
