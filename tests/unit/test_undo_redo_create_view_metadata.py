@@ -154,7 +154,7 @@ def test_create_undo_redo_preserves_timestamp_metadata_for_next_view(
         visible_top_root_id=None,
         visible_bottom_root_id=None,
         is_untagged_view=False,
-        start_at_list_end=False,
+        start_at_list_end=False, first_search=False,
     )
     metadata = state.payloads[note_id]["metadata"]
     assert metadata["createdAt"] == original.created_at.isoformat()

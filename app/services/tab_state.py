@@ -1174,10 +1174,17 @@ class TabStateStore:
             return value
 
     def set_search(self, *, view_id: str, tab_id: str, search_query: str) -> Dict[str, object]:
+        return self._change_search(view_id=view_id, tab_id=tab_id, search_query=search_query, at_top=False)
+
+    def search_at_top(self, *, view_id: str, tab_id: str, search_query: str) -> Dict[str, object]:
+        """A new search starts this view at the top, in the same durable write."""
+        return self._change_search(view_id=view_id, tab_id=tab_id, search_query=search_query, at_top=True)
+
+    def _change_search(self, *, view_id: str, tab_id: str, search_query: str, at_top: bool) -> Dict[str, object]:
         """The search of tab_id is now search_query, as this view asks: the one way a view changes
         a search (docs/future-plans/one-writer-refactoring.md, idea 1). Refused while another view
         types that search, else this view's to type for a few seconds (multi-view step 4, case 10).
-        The view's scroll in the tab is asked for by name too (set_scroll)."""
+        A measured scroll (set_scroll) is separate from an explicit jump to the top."""
         if not isinstance(tab_id, str) or not tab_id:
             raise InputRejected("tabId must be a non-empty string")
         if not isinstance(search_query, str):
@@ -1198,6 +1205,17 @@ class TabStateStore:
                 self._tabs[tab_id]["searchQuery"] = search_query
                 # Another search in a reference page ends its reference view.
                 self._renormalize_reference_views_locked()
+            if at_top:
+                place = self._place_locked(view_id)
+                scrolls = _place_scroll(place)
+                if tab_id in scrolls and scrolls[tab_id] != _blank_scroll():
+                    scrolls[tab_id] = _blank_scroll()
+                    changed = True
+                shown = self._active_tab_of_locked(view_id, place)
+                if shown not in self._page_owners and shown != self._last_used_tab_id:
+                    self._last_used_tab_id = shown
+                    changed = True
+            if changed:
                 self._version += 1
                 self._persist_locked(connection=None, encryption_service=None, force_plaintext=False)
             snapshot = self._snapshot_locked(view_id)

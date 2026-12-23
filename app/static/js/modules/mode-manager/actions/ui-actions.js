@@ -4,6 +4,7 @@ import { ApplicationState } from '../../application-state.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { NotesAPI } from '../../api-client.js';
+import { fetchSearchView } from '../services/tab-state-service.js';
 import { editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh } from './content-actions.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { CONFIG } from '../../config.js';
@@ -295,8 +296,11 @@ export async function actionRefreshAndMaybeSelect(options) {
         const requestStartedAt = performance.now();
         const visibleRootRange = resolveVisibleRootRange(options, requestTabId);
         const timing = Number.isFinite(options.searchStartedAt) ? { start: options.searchStartedAt } : null;
-        const viewResponse = await NotesAPI.fetchView(noteId, requestSearchQuery, requestTabId,
-            visibleRootRange, startAtListEnd, timing);
+        const load = searchInput => NotesAPI.fetchView(noteId, requestSearchQuery, requestTabId,
+            visibleRootRange, startAtListEnd, timing, searchInput);
+        const viewResponse = options.searchKind === 'input' && ModeContext.getTabNoteHashCount(requestTabId) === 0
+            ? await fetchSearchView(requestTabId, options.searchInput, load)
+            : await load(null);
         if (!viewResponse || typeof viewResponse.snapshot !== 'object') {
             throw new Error('notes.view response missing snapshot payload');
         }

@@ -1,13 +1,12 @@
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
-import { CONFIG } from '../../config.js';
 import { actionRefreshAndMaybeSelect } from '../actions/ui-actions.js';
 import { updateSearchContextsList } from './keyboard-events.js';
 import { initializeTabStateService, setTabUntaggedViewOnServer } from '../services/tab-state-service.js';
 import { analyzeSearchQueryInput } from '../services/search-syntax-service.js';
 import { enforceSearchInputElement, setSearchValidationState, syncSearchInputValue } from '../services/search-input-service.js';
 import { CommandGate } from '../services/command-gate-service.js';
-import { isDebouncedSearchPending, scheduleDebouncedSearchExecution } from '../services/search-debounce-service.js';
+import { isDebouncedSearchPending, scheduleDebouncedSearchExecution, scheduleInputSearch } from '../services/search-debounce-service.js';
 import { primeActiveSearchInteractionState } from '../services/search-interaction-service.js';
 import { initializeSearchSuggestions, updateSearchSuggestions } from '../services/search-suggestions-service.js';
 import { holdListForReplacement, clearCachedNotesDomForTab } from '../services/tab-dom-cache-service.js';
@@ -152,7 +151,7 @@ export function handleSearchInput(event) {
             // Refresh the view with the search query (let errors crash)
             await actionRefreshAndMaybeSelect({
                 context: 'search', searchKind: 'input', startAtListTop: true, scrollToTopAfterRender: true,
-                searchStartedAt: searchRequestedAt,
+                searchStartedAt: searchRequestedAt, searchInput: currentAnalysis.normalizedText,
                 stillRequested: () => {
                     const latest = analyzeSearchQueryInput(ModeContext.searchQuery);
                     if (!latest.isComplete) return true;
@@ -167,7 +166,7 @@ export function handleSearchInput(event) {
 
     // A cleaned paste arrives as a single native insertion, already complete.
     const pasted = isFinalPasteInsertion();
-    scheduleDebouncedSearchExecution(pasted ? 0 : CONFIG.SEARCH.DEBOUNCE_MS, executeSearchWhenIdle);
+    scheduleInputSearch({ tabId: inputTabId, at: searchRequestedAt, pasted }, executeSearchWhenIdle);
 }
 
 /**

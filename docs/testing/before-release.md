@@ -7,6 +7,8 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 ## Switching searches after a hosted restore
 
+On a slow connection, scroll down and type or paste a quoted search that finds many long notes. Check that a single view request saves the search, returns to the top and brings back the first notes. Scroll to the last match and check the total. Compare fast and slow typing, then paste another search while the typing timer is pending. Record the time from the last input to the first results.
+
 On a restored **test** vault, sign in with two views. Use several saved searches, nested folders and enough notes to scroll. Fold a note, scroll, and choose another search as the tree refreshes. Reload, expand a note and change the search again. Repeat while the second view polls. Both the expanded note and the next search should appear without a multi-second pause. Compare time to visible results on the first and later switches. Repeat with an edit in progress and switch back. Check the scroll position, the saved text in both views and the counts after the switch. For any request taking a second or more, match `request.busy` to `request.step` by request ID. See the [open incident](../design/hosted-search-stall.md).
 
 Switch between populated searches, then paste a match and a no-match. Only existing results going to zero fade for 300 ms. Check Reduce Motion, interrupt a fade, and close the quote on a search already shown. Compare the cold and restored Performance measures described in the [incident](../design/hosted-search-stall.md). Hide the editing browser tab while the note opens, then type and switch away. Check that the editor and pencil stay. Close it and check the other view for the final text and prompt removal of the pencil.

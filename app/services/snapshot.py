@@ -62,6 +62,14 @@ from app.utils.time_units import MS_PER_SECOND
 # between half and twice this far from the visible roots, so ordinary
 # scrolling changes nothing and unloading happens far from the viewport.
 ROOT_BAND_MARGIN = 75
+# An input search starts at the top. Keep a smaller buffer until the viewport is known.
+_FIRST_SEARCH_ROOTS = 16
+# Keep a short list together instead of fetching a small tail on the first scroll.
+_SHORT_SEARCH_ROOTS = 32
+# A long expanded note can cover several screens. Estimate the initial window
+# from source characters, keeping two more trees beyond the first for scrolling.
+_FIRST_SEARCH_MIN_ROOTS = 3
+_FIRST_SEARCH_CHARACTERS = 12_000
 # "Between half and twice": the near edge is the margin divided by this, the
 # far edge the margin times this.
 _BAND_EDGE_HOLD_FACTOR = 2
@@ -1364,6 +1372,20 @@ def _new_embed_render_context(
     )
 
 
+def _first_search_size(roots: List[str], cache: _SnapshotTraversalCache) -> int:
+    limit = len(roots)
+    if limit > _SHORT_SEARCH_ROOTS:
+        limit = _FIRST_SEARCH_ROOTS
+    characters = 0
+    for count, root_id in enumerate(roots[:limit], start=1):
+        record = cache.get_note(root_id)
+        if not record.is_collapsed:
+            characters += len(record.content)
+        if count >= _FIRST_SEARCH_MIN_ROOTS and characters >= _FIRST_SEARCH_CHARACTERS:
+            return count
+    return limit
+
+
 def build_view_state(
     *,
     editing_note_id: Optional[str],
@@ -1378,6 +1400,7 @@ def build_view_state(
     visible_bottom_root_id: Optional[str],
     is_untagged_view: bool,
     start_at_list_end: bool,
+    first_search: bool,
 ) -> ViewState:
     if not isinstance(is_untagged_view, bool):
         raise TypeError("is_untagged_view must be a bool")
@@ -1404,6 +1427,14 @@ def build_view_state(
         is_shown_in_gallery=_shown_in_galleries(search=search, filter_active=filter_active, allowed_note_ids=allowed_note_ids),
     )
     visible_root_ids_ordered = selection.visible_roots
+    band_margin = ROOT_BAND_MARGIN
+    # Slice before traversal so sibling links, hashes, locks and the warm view all
+    # describe the same complete trees. Keep the full search totals for scrolling.
+    if first_search and editing_note_id is None and find_reveal_note_id is None:
+        size = _first_search_size(visible_root_ids_ordered, traversal_cache)
+        if size < len(visible_root_ids_ordered):
+            visible_root_ids_ordered = visible_root_ids_ordered[:size]
+            band_margin = size
     # The search's quoted phrases: a file whose text holds one shows a snippet under its card.
     snippet_phrases = tuple(view_search_highlight_phrases(search))
     force_uncollapsed_ids = selection.forced_open_ids
@@ -1505,7 +1536,7 @@ def build_view_state(
         # the date bucket just above the window, so the browser knows what lies
         # beyond each edge and only starts a date header where the day changes.
         "rootWindowStart": selection.window_start,
-        "rootBandMargin": ROOT_BAND_MARGIN,
+        "rootBandMargin": band_margin,
         "rootSortKeyBeforeWindow": _sort_key_before_window(selection),
     }
 

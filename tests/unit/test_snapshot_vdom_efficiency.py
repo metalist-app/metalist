@@ -77,7 +77,7 @@ def test_snapshot_reads_each_hierarchy_branch_once(monkeypatch):
         visible_top_root_id=None,
         visible_bottom_root_id=None,
         is_untagged_view=False,
-        start_at_list_end=False,
+        start_at_list_end=False, first_search=False,
     )
 
     assert len(state.structure) == note_count
@@ -179,3 +179,52 @@ def test_go_to_bottom_loads_the_band_ending_at_the_last_root():
     # A short list is loaded whole.
     assert _band_at_list_end(count=10, known=(), top=None) == (0, 9)
     assert _band_at_list_end(count=0, known=(), top=None) == (0, -1)
+
+
+def test_input_search_delivers_first_roots_then_extends_without_a_gap(monkeypatch):
+    count = 100
+    store = _CountingChainStore(count)
+    roots = list(store._records)
+    store._children[None] = roots
+    for key in roots:
+        store._children[key] = []
+        store._records[key].parent_id = None
+    monkeypatch.setattr(snapshot_module, 'note_store', store)
+    monkeypatch.setattr(snapshot_module, 'get_all_locks', lambda: {})
+    monkeypatch.setattr(snapshot_module, 'is_content_collapsible', lambda **kwargs: False)
+    monkeypatch.setattr(snapshot_module, 'render_note_content_with_embeds', lambda **kw: kw['content_html'])
+    args = dict(editing_note_id=None, find_reveal_note_id=None, search=None, sort_mode='normal',
+                date_filter=None, file_filter=None, previous_root_ids=[], is_untagged_view=False, start_at_list_end=False)
+    first = snapshot_module.build_view_state(**args, client_known_note_ids=set(),
+        visible_top_root_id=None, visible_bottom_root_id=None, first_search=True)
+    assert first.children_by_parent[None] == roots[:16]
+    assert first.metadata['rootCountTotal'] == count
+    assert first.metadata['rootBandMargin'] == 16
+    assert first.structure[-1]['nextId'] is None
+    assert store.get_note_calls == 16
+    more = snapshot_module.build_view_state(**args, client_known_note_ids=set(first.hash_by_id),
+        visible_top_root_id=roots[12], visible_bottom_root_id=roots[15], first_search=False)
+    assert more.children_by_parent[None] == roots[:91]
+    assert more.metadata['rootBandMargin'] == 75
+
+
+def test_long_expanded_search_results_send_a_smaller_first_window(monkeypatch):
+    store = _CountingChainStore(76)
+    roots = list(store._records)
+    store._children[None] = roots
+    for key in roots:
+        store._children[key] = []
+        store._records[key].parent_id = None
+        store._records[key].content = '<p>' + 'long text ' * 740 + '</p>'
+    monkeypatch.setattr(snapshot_module, 'note_store', store)
+    monkeypatch.setattr(snapshot_module, 'get_all_locks', lambda: {})
+    monkeypatch.setattr(snapshot_module, 'is_content_collapsible', lambda **kwargs: True)
+    monkeypatch.setattr(snapshot_module, 'render_note_content_with_embeds', lambda **kw: kw['content_html'])
+    state = snapshot_module.build_view_state(
+        editing_note_id=None, find_reveal_note_id=None, search=None, sort_mode='normal',
+        date_filter=None, file_filter=None, previous_root_ids=[], is_untagged_view=False, start_at_list_end=False,
+        client_known_note_ids=set(), visible_top_root_id=None, visible_bottom_root_id=None, first_search=True)
+    assert state.children_by_parent[None] == roots[:3]
+    assert state.metadata['rootCountTotal'] == len(roots)
+    assert state.metadata['rootBandMargin'] == 3
+    assert state.structure[-1]['nextId'] is None

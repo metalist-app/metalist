@@ -183,7 +183,7 @@ def _view(store, index, monkeypatch, *, search, is_untagged_view):
     return snapshot_module.build_view_state(
         editing_note_id=None, find_reveal_note_id=None, search=search, sort_mode="normal", date_filter=None,
         file_filter=None, client_known_note_ids=set(), previous_root_ids=[], visible_top_root_id=None,
-        visible_bottom_root_id=None, is_untagged_view=is_untagged_view, start_at_list_end=False,
+        visible_bottom_root_id=None, is_untagged_view=is_untagged_view, start_at_list_end=False, first_search=False,
     )
 
 

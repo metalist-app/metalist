@@ -50,7 +50,7 @@ async function harness() {
     const dependencies = {
         ApplicationState, ModeContext: context, window, document: { hidden: false },
         CONFIG: { API: { NOTES: { TAB_STATE: '/tabs', TAB_STATE_SEARCH: '/tabs/search', TAB_STATE_SHOWN: '/tabs/shown', TAB_STATE_MOVE: '/tabs/move', TAB_STATE_SCROLL: '/tabs/scroll', TAB_STATE_REFERENCE_PAGE: '/tabs/reference-page', TAB_STATE_UNTAGGED_VIEW: '/tabs/untagged' }, VIRTUAL_FOLDERS: { FOLDER_CONTEXT: '/folder-context', TREE_SHOWN: '/tree-shown' } } },
-        CommandGate: freeGate(), buildSessionHeaders: () => ({}),
+        isDebouncedSearchPending: () => false, CommandGate: freeGate(), buildSessionHeaders: () => ({}),
         computeScrollAnchor: () => null, areScrollAnchorsEqual: (a, b) => a === b,
         restoreReferenceNavigation: (state) => restoredReferenceTabs.push(state.tabs),
         getReferenceViewsPayload: () => structuredClone(referencePages),
@@ -82,7 +82,7 @@ async function harness() {
         },
     };
     const service = new Function(...Object.keys(dependencies), `${source}
-        return { initializeTabStateService, persistTabStateSnapshot, moveTabOnServer, reloadTabStateFromServer, reloadTabStateOnceViewRequestsLand, setTabUntaggedViewOnServer };`)(...Object.values(dependencies));
+        return { initializeTabStateService, fetchSearchView, persistTabStateSnapshot, moveTabOnServer, reloadTabStateFromServer, reloadTabStateOnceViewRequestsLand, setTabUntaggedViewOnServer };`)(...Object.values(dependencies));
     await service.initializeTabStateService();
     assert.equal(polls.length, 1);
     // Reference views are restored from the freshly loaded server tab state.
@@ -649,4 +649,74 @@ test('saving sends no copy of the tabs, whatever the page holds', async () => {
     await h.answerAll();
     await saved;
     assert.deepEqual(h.requests.filter(request => request.endpoint === '/tabs'), []);
+});
+
+test('a combined search acknowledges the jump to the top without a second scroll write', async () => {
+    const h = await harness();
+    h.window.scrollY = 800;
+    const scrolling = h.poll();
+    await h.answerAll();
+    await scrolling;
+    h.payload.tabs.first.scrollY = 0;
+    h.window.scrollY = 0;
+    h.typeSearch('new');
+    await h.service.fetchSearchView('first', 'new', async query => {
+        assert.equal(query, 'new');
+        return { tabState: { ...structuredClone(h.payload), version: 3 } };
+    });
+    h.payload.tabs.first.anchorRootId = 'first-visible';
+    const poll = h.poll();
+    await h.answerAll();
+    await poll;
+    assert.deepEqual(h.requests.map(r => r.sent.scrollY), [800]);
+    h.window.scrollY = 800;
+    const returning = h.poll();
+    await h.answerAll();
+    await returning;
+    assert.deepEqual(h.requests.map(r => r.sent.scrollY), [800, 800]);
+});
+
+test('a newer search queued during a combined request survives its answer', async () => {
+    const h = await harness();
+    h.typeSearch('older');
+    const answer = { tabState: { ...structuredClone(h.payload), version: 2 } };
+    const deferred = Promise.withResolvers();
+    const loading = h.service.fetchSearchView('first', 'older', () => deferred.promise);
+    h.typeSearch('newer');
+    const saving = h.service.persistTabStateSnapshot();
+    assert.equal(h.requests.length, 0);
+    deferred.resolve(answer);
+    await loading;
+    await h.answerAll();
+    await saving;
+    assert.deepEqual(h.requests.map(r => r.sent.searchQuery), ['newer']);
+});
+
+test('a lost search answer reads a fresh view without repeating the change', async () => {
+    const h = await harness();
+    h.typeSearch('typed');
+    const inputs = [];
+    const response = await h.service.fetchSearchView('first', 'typed', async query => {
+        inputs.push(query);
+        if (query !== null) return { alreadyApplied: true };
+        return { snapshot: { rootIds: ['found'] } };
+    });
+    assert.deepEqual(inputs, ['typed', null]);
+    assert.deepEqual(response.snapshot.rootIds, ['found']);
+    assert.equal(response.tabState.tabs.first.searchQuery, 'typed');
+    assert.equal(h.requests.length, 0);
+});
+
+test('an unsuccessful search releases the writer and does not consume newer input', async () => {
+    const h = await harness();
+    h.typeSearch('failed');
+    const deferred = Promise.withResolvers();
+    const loading = h.service.fetchSearchView('first', 'failed', () => deferred.promise);
+    h.typeSearch('newer');
+    deferred.reject(new Error('view failure'));
+    await assert.rejects(loading, /view failure/);
+    const saving = h.service.persistTabStateSnapshot();
+    await h.answerAll();
+    await saving;
+    assert.deepEqual(h.requests.map(r => r.sent.searchQuery), ['newer']);
 });

@@ -436,6 +436,13 @@ def view_diff(payload: ViewDiffRequest):
         # answered as rejected input (main.py), shown as a polite warning.
         parse_search_query(normalized_search)
 
+    view_id = edit_locks.request_view_id()
+    first_search = "searchInput" in payload
+    if "searchInput" in payload:
+        if not tab_view_empty or start_at_list_end or visible_top_root_id is not None or visible_bottom_root_id is not None:
+            raise InputRejected("A new search must start at the top with a fresh view.")
+        tab_state = tab_state_store.search_at_top(view_id=view_id, tab_id=tab_id, search_query=payload["searchInput"])
+
     maybe_reset_on_context(client_id, undo_context)
 
     normalized_editing_note_id = editing_note_id
@@ -452,7 +459,6 @@ def view_diff(payload: ViewDiffRequest):
 
     # The view holds the root of the note it edits (multi-view step 4); another view holding it
     # refuses the edit, which the browser leaves at once, opening that root's marker.
-    view_id = edit_locks.request_view_id()
     held_note_id = ""
     if normalized_editing_note_id is not None:
         held_note_id = normalized_editing_note_id
@@ -508,6 +514,7 @@ def view_diff(payload: ViewDiffRequest):
         visible_bottom_root_id=visible_bottom_root_id,
         is_untagged_view=is_untagged_view,
         start_at_list_end=start_at_list_end,
+        first_search=first_search,
     )
     update_uuid = get_current_sync_uuid()
     # An empty view has no root entry.
@@ -558,6 +565,8 @@ def view_diff(payload: ViewDiffRequest):
     if warm_view is None:
         response_snapshot["structure"] = state.structure
         response_snapshot["notes"] = dict(state.payloads)
+        if first_search:
+            return {"snapshot": response_snapshot, "updateUUID": update_uuid, "tabState": tab_state}
         return {"snapshot": response_snapshot, "updateUUID": update_uuid}
 
     response_snapshot["diffOps"] = generate_diff_ops(warm_view, state)

@@ -4,7 +4,7 @@ from app.utils.byte_sizes import KIB, MIB
 from typing import Annotated, Literal
 from app.services.resource_limits import SHELL_SECONDS
 from app.services.search_history_storage import MAX_TAG_ACTIVITY_RETENTION_DAYS
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 from pydantic import AfterValidator, ConfigDict, Field, with_config
 
 MAX_IDENTIFIER_LENGTH = 256
@@ -67,6 +67,8 @@ SortMode = Literal[
 
 @with_config(ConfigDict(strict=True))
 class ViewDiffRequest(TypedDict):
+    # Only a new input search changes the tab. An open quote runs closed but is saved as typed.
+    searchInput: NotRequired[Text]
     clientId: Identifier
     editingNoteId: Text | None
     # The note find opened to show a match folded away, for this view only (docs/ui/find.md).

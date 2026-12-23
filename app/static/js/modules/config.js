@@ -327,7 +327,7 @@ export const CONFIG = {
     },
 
     SEARCH: {
-        DEBOUNCE_MS: SEARCH_DEBOUNCE_MS  // Delay before executing search after typing stops
+        DEBOUNCE_MS: SEARCH_DEBOUNCE_MS  // First and maximum typing pause
     },
 
     TRANSITIONS: {

@@ -107,3 +107,27 @@ Hosted reported ten switches on 0.38.1 without a request taking a second. The sa
 The updated page keeps the latest local browser Performance measure per path. `metalist.search.cold` is the first uncached switch, `metalist.search.restored` the cached rows appearing, `metalist.search.cached` their server refresh and `metalist.search.input` a field search. The request measures separate time before fetch, response headers, body and JSON decoding, preparation, DOM application and the following frame. Two animation frames estimate a paint opportunity. These numbers contain no query or note text. The input path starts at the input event after any paste cleanup.
 
 **Open with Hosted.** Repeat the [hosted check](../testing/before-release.md#switching-searches-after-a-hosted-restore) after the follow-up is released. Compare cold and repeated searches, check folder totals and correlate slow samples with request steps. MetaList Hosted owns infrastructure and deployment. Hosted reported an end-to-end AWS test on 2026-12-22. Synthetic watchdog and slow HTTP 200 completion entries at 17:00 and 17:01 UTC produced one signal each. Exclude both from real incidents. The alarm entered ALARM at 17:01:32 and recovered at 17:12:32 UTC. No notification actions or parent alarms were configured.
+
+## Warm field searches, 2026-12-23
+
+Hosted saw the page save the search and scroll separately before asking for
+the view. Two 425,373-byte views finished at the proxy in 109 and 53 ms,
+then 4.03 and 3.43 seconds passed before the next folder request. A folder
+request is not a paint measurement. Browser delivery can account for a gap
+of this size, but these logs cannot establish the cause on the Hosted device.
+
+The [view protocol](differential-view-protocol.md#notes) now takes the
+pending search and the jump to the top together with a fresh view. The first
+window contains whole trees, limited by root count and an estimate of how much
+expanded text the browser needs. The next window comes from normal scrolling.
+The 300 ms fade still applies only when a user search replaces visible results
+with a confirmed empty list.
+
+A local Chrome check used an isolated Linux vault, two disjoint quoted searches
+with 76 long synthetic notes each, 100 ms simulated latency and a 1 Mbps download
+limit. With the same 300 ms typing pause, the two searches went from 4.33–4.38 s
+to 0.595–0.602 s to the next paint opportunity. The compressed view dropped
+from about 443 KB to 18 KB. These are controlled comparisons, not a Hosted
+service latency estimate. For a real switch, record the browser measure above,
+the encoded size of the first view and the number of matching roots. Keep the
+query and note content out of the report.

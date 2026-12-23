@@ -1,5 +1,6 @@
 import { ApplicationState } from '../../application-state.js';
 import { HttpRequestError } from '../../expected-errors.js';
+import { isDebouncedSearchPending } from './search-debounce-service.js';
 import { CONFIG } from '../../config.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { ErrorHandler } from '../../error-handler.js';
@@ -285,6 +286,12 @@ function scheduleTabStatePersist() {
     }
     moduleState.pendingPersistTimeout = window.setTimeout(() => {
         moduleState.pendingPersistTimeout = null;
+        // The two timers can expire in the same turn. Give a complete input its
+        // view request first. Incomplete input still gets its own durable save.
+        if (isDebouncedSearchPending()) {
+            scheduleTabStatePersist();
+            return;
+        }
         // In a turn of its own, after a command still running: its answer is taken between
         // commands, never in the middle of one that is applying its own.
         void CommandGate.queueBackground('tabs.save', persistTabStateSnapshot);
@@ -395,6 +402,9 @@ function changeAnswered() {
         return;
     }
     const announce = moduleState.announceChangesAnswered;
+    // A settled combined request contains the rendered notes. The queue only
+    // needs its tail until the last writer finishes.
+    moduleState.lastChange = Promise.resolve();
     moduleState.whenChangesAnswered = null;
     moduleState.announceChangesAnswered = null;
     announce();
@@ -417,6 +427,57 @@ async function callTabStateApiAt(endpoint, method, body) {
     if (method === 'GET') {
         return await requestTabState(endpoint, method, body);
     }
+    return await queueTabChange(() => requestTabState(endpoint, method, body));
+}
+
+// The same ordered writer owns the tab change even when notes.view carries it.
+// Consume only this exact input. Typing while it loads leaves a newer entry pending.
+export async function fetchSearchView(tabId, searchInput, load) {
+    while (moduleState.pendingSearchRequest !== null) {
+        await moduleState.pendingSearchRequest;
+    }
+    if (typeof searchInput !== 'string' || moduleState.pendingSearchByTab[tabId] !== searchInput) {
+        return await load(null);
+    }
+    delete moduleState.pendingSearchByTab[tabId];
+    if (moduleState.pendingPersistTimeout !== null && Object.keys(moduleState.pendingSearchByTab).length === 0) {
+        window.clearTimeout(moduleState.pendingPersistTimeout);
+        moduleState.pendingPersistTimeout = null;
+    }
+    const request = queueTabChange(async () => {
+        const response = await loadSearchOnce(searchInput, load);
+        const state = response.tabState;
+        takeServerAnswer(state);
+        if (Object.hasOwn(state.tabs, tabId)) {
+            const saved = serializeScroll(state.tabs[tabId]);
+            if (moduleState.scrollSentByTab[tabId] !== saved) moduleState.scrollSentByTab[tabId] = saved;
+            // The first viewport measurement sets a bottom root even at Y=0.
+            // Only an actual scroll since the acknowledged jump needs a poll write.
+            const y = state.tabs[tabId].scrollY;
+            if (moduleState.lastPersistedScrollByTab[tabId] !== y) moduleState.lastPersistedScrollByTab[tabId] = y;
+        }
+        return response;
+    });
+    moduleState.pendingSearchRequest = request.finally(() => {
+        moduleState.pendingSearchRequest = null;
+    });
+    return await moduleState.pendingSearchRequest;
+}
+
+async function loadSearchOnce(searchInput, load) {
+    const response = await load(searchInput);
+    if (response.alreadyApplied === true) {
+        // The write succeeded but its answer was lost. Read both again without
+        // replaying the search over a newer change from another view.
+        const tabState = await fetchTabState();
+        const view = await load(null);
+        return { ...view, tabState };
+    }
+    noticeOwnContextsChange(response.tabState.searchContextsRevision);
+    return response;
+}
+
+function queueTabChange(send) {
     // Answered or failed, the change is no longer on its way (fetchTabStateNotOvertaken).
     // The page's own changes go one at a time: each is sent once the one before is answered,
     // failed or not, so the server's answers come back in the order it made them and none is
@@ -425,7 +486,6 @@ async function callTabStateApiAt(endpoint, method, body) {
     // way it is sent at once.
     const isOnlyChange = moduleState.changesUnanswered === 0;
     changeSent();
-    const send = () => requestTabState(endpoint, method, body);
     let sent = null;
     if (isOnlyChange) {
         sent = send();
@@ -434,7 +494,7 @@ async function callTabStateApiAt(endpoint, method, body) {
     }
     const answer = sent.finally(changeAnswered);
     moduleState.lastChange = answer;
-    return await answer;
+    return answer;
 }
 
 async function requestTabState(endpoint, method, body) {
@@ -653,7 +713,7 @@ function startScrollPolling() {
 }
 
 async function pollPersistScroll() {
-    if (moduleState.isScrollPersisting) {
+    if (moduleState.isScrollPersisting || isDebouncedSearchPending()) {
         return;
     }
     if (document.hidden) {

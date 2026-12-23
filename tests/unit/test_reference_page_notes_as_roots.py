@@ -79,7 +79,7 @@ def _shown(search: str, editing_note_id: str | None, *, is_page: bool) -> list[t
         sort_mode="normal", date_filter=None, file_filter=None,
         client_known_note_ids=set(), previous_root_ids=[],
         visible_top_root_id=None, visible_bottom_root_id=None,
-        is_untagged_view=False, start_at_list_end=False,
+        is_untagged_view=False, start_at_list_end=False, first_search=False,
     )
     if is_page:
         for entry in state.structure:

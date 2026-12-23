@@ -364,3 +364,28 @@ def test_the_server_takes_no_copy_of_a_views_tabs() -> None:
     }
     assert methods == {"GET"}
     assert not hasattr(TabStateStore, "update")
+
+
+def test_search_at_top_persists_once_and_only_moves_the_requesting_view(monkeypatch):
+    store = TabStateStore()
+    other = "10000000-0000-4000-8000-0000000000ef"
+    tab_id = store.snapshot(view_id=VIEW)["activeTabId"]
+    for view in (VIEW, other):
+        store.set_scroll(view_id=view, tab_id=tab_id, read_at_version=store.snapshot(view_id=view)["version"],
+                         scroll={"scrollY": 250, "anchorRootId": "old-root", "scrollAnchor": None})
+    before = store.snapshot(view_id=VIEW)
+    writes = []
+    persist = store._persist_locked
+
+    def record(**kwargs):
+        writes.append(tab_id)
+        return persist(**kwargs)
+
+    monkeypatch.setattr(store, "_persist_locked", record)
+    result = store.search_at_top(view_id=VIEW, tab_id=tab_id, search_query='"neural')
+    assert result["version"] == before["version"] + 1
+    assert result["tabs"][tab_id] == {**before["tabs"][tab_id], "searchQuery": '"neural', "scrollY": 0, "anchorRootId": None}
+    assert store.snapshot(view_id=other)["tabs"][tab_id]["scrollY"] == 250
+    assert _bootstrapped_copy().snapshot(view_id=VIEW)["tabs"] == result["tabs"]
+    store.search_at_top(view_id=VIEW, tab_id=tab_id, search_query='"neural')
+    assert writes == [tab_id]

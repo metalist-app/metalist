@@ -186,3 +186,20 @@ def test_another_views_reference_page_takes_no_search_from_this_view() -> None:
 
     with pytest.raises(InputRejected):
         store.set_search(view_id=MAC, tab_id=page, search_query="groceries")
+
+
+def test_a_refused_search_at_top_keeps_the_previous_search_and_scroll() -> None:
+    store = TabStateStore()
+    first, _second = _two_contexts(store)
+    mac = store.snapshot(view_id=MAC)
+    mac["tabs"][first]["scrollY"] = SCROLLED
+    _save_copy(store, MAC, mac)
+    edit_locks.heard_from(view_id=PHONE, token="phone-sign-in", user_agent="iPhone")
+    store.set_search(view_id=PHONE, tab_id=first, search_query="groceries")
+    before = store.snapshot(view_id=MAC)
+    with pytest.raises(SearchLockedElsewhere):
+        store.search_at_top(view_id=MAC, tab_id=first, search_query="other")
+    after = store.snapshot(view_id=MAC)
+    assert after["version"] == before["version"]
+    assert after["tabs"][first]["scrollY"] == SCROLLED
+    assert after["tabs"][first]["searchQuery"] == "groceries"

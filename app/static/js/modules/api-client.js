@@ -335,6 +335,8 @@ export const NotesAPI = {
             if (options.viewTiming) options.viewTiming.decoded = performance.now();
             // Sent again after its answer was lost: the server had applied it (fetchChange).
             if (isChange && data !== null && data.alreadyApplied === true) {
+                // The search writer can recover the missing results with a read.
+                if (url === CONFIG.API.NOTES.VIEW && typeof requestPayload.searchInput === 'string') return data;
                 throw new ChangeAlreadyApplied(url);
             }
 
@@ -1209,7 +1211,7 @@ export const NotesAPI = {
         return noteElement;
     },
 
-    async fetchView(noteId, searchQuery, tabId, visibleRootRange, startAtListEnd, viewTiming) {
+    async fetchView(noteId, searchQuery, tabId, visibleRootRange, startAtListEnd, viewTiming, searchInput) {
         if (typeof noteId === 'undefined') {
             throw new Error('NotesAPI.fetchView requires noteId (use null when not editing)');
         }
@@ -1246,12 +1248,14 @@ export const NotesAPI = {
             editingInWindow: noteId !== null && isEditingInWindow(),
         };
 
+        const savesSearch = typeof searchInput === 'string';
+        if (savesSearch) payload.searchInput = searchInput;
         const response = await this._apiCall(CONFIG.API.NOTES.VIEW, {
             method: 'POST',
             viewTiming,
             headers: EDITOR_PAGE_HEADERS,
-            // A view only reads, so sending it again is harmless.
-            repeatsSafely: true,
+            // A combined search carries a change ID so a lost answer cannot replay its write.
+            repeatsSafely: !savesSearch,
             body: JSON.stringify(payload)
         });
 
