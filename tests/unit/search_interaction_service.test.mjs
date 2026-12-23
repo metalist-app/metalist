@@ -21,6 +21,7 @@ const { ModeContextInstance: ModeContext } = await import(
 );
 const {
     primeActiveSearchInteractionState,
+    withNoteInteractionCredit,
     recordNoteInteractionIfNew,
     recordStructuralNoteInteractionIfMoved,
     resetNoteInteractionStateForTests,
@@ -221,4 +222,63 @@ test('returning to a prior tab context starts a new engagement flow', async (t) 
     await recordNoteInteractionIfNew('shell-note', 'command');
 
     assert.equal(callCount, 2);
+});
+
+test('a combined view still runs while credit is pending, then stays with its search episode', async t => {
+    resetNoteInteractionStateForTests();
+    const originalQuery = ModeContext.getExecutedSearchQuery();
+    const search = query => ApplicationState.receiveOwnerSnapshot(ModeContext, {
+        _tabExecutedSearchQuery: {...ModeContext._tabExecutedSearchQuery, '0': query},
+    });
+    t.after(() => {
+        search(originalQuery);
+        resetNoteInteractionStateForTests();
+    });
+    search('first');
+    const sent = [];
+    const reply = async eligible => {
+        sent.push(eligible);
+        return { credited: eligible, snapshot: 'view' };
+    };
+    const pending = Promise.withResolvers();
+    const first = withNoteInteractionCredit('fold', eligible => {
+        sent.push(eligible);
+        return pending.promise;
+    });
+    assert.equal((await withNoteInteractionCredit('fold', reply)).snapshot, 'view');
+    search('second');
+    primeActiveSearchInteractionState();
+    pending.resolve({ credited: true });
+    await first;
+    await withNoteInteractionCredit('fold', reply);
+    await withNoteInteractionCredit('fold', reply);
+    assert.deepEqual(sent, [true, false, true, false]);
+});
+
+test('a failed toggle or an uncredited note releases its reservation', async t => {
+    resetNoteInteractionStateForTests();
+    t.after(resetNoteInteractionStateForTests);
+    await assert.rejects(withNoteInteractionCredit('fold', async () => { throw new Error('offline'); }), /offline/);
+    const attempts = [];
+    for (const credited of [false, true, false]) {
+        await withNoteInteractionCredit('fold', async eligible => {
+            attempts.push(eligible);
+            return { credited };
+        });
+    }
+    assert.deepEqual(attempts, [true, true, false]);
+});
+
+test('confirmation without the original reply reserves credit before the recovery view', async t => {
+    resetNoteInteractionStateForTests();
+    t.after(resetNoteInteractionStateForTests);
+    const response = await withNoteInteractionCredit('lost', async eligible => {
+        assert.equal(eligible, true);
+        return { alreadyApplied: true };
+    });
+    assert.equal(response.alreadyApplied, true);
+    await withNoteInteractionCredit('lost', async eligible => {
+        assert.equal(eligible, false);
+        return { credited: false };
+    });
 });

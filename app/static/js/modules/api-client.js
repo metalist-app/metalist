@@ -1211,7 +1211,7 @@ export const NotesAPI = {
         return noteElement;
     },
 
-    async fetchView(noteId, searchQuery, tabId, visibleRootRange, startAtListEnd, viewTiming, searchInput) {
+    async fetchView(noteId, searchQuery, tabId, visibleRootRange, startAtListEnd, viewTiming, searchInput, toggle) {
         if (typeof noteId === 'undefined') {
             throw new Error('NotesAPI.fetchView requires noteId (use null when not editing)');
         }
@@ -1248,6 +1248,8 @@ export const NotesAPI = {
             editingInWindow: noteId !== null && isEditingInWindow(),
         };
 
+        if (toggle) return this.fetchToggleView(payload, toggle);
+
         const savesSearch = typeof searchInput === 'string';
         if (savesSearch) payload.searchInput = searchInput;
         const response = await this._apiCall(CONFIG.API.NOTES.VIEW, {
@@ -1260,6 +1262,15 @@ export const NotesAPI = {
         });
 
         return response;
+    },
+
+    async fetchToggleView(payload, { noteId, collapsed, recordInteraction }) {
+        return this._apiCall(CONFIG.API.NOTES.TOGGLE_VIEW(noteId), {
+            method: 'POST',
+            isUserChange: true,
+            headers: EDITOR_PAGE_HEADERS,
+            body: JSON.stringify({ ...payload, collapsed, recordInteraction }),
+        });
     },
 
     // One step of find in the list (docs/ui/find.md): the notes text occurs in, from a

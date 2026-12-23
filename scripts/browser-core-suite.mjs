@@ -17,7 +17,7 @@ import {checkEditableEmbeds} from './browser-editable-embed-regressions.mjs';
 import {checkExportAndPrint} from './browser-export-print-regressions.mjs';
 import {checkFileDropPreviews} from './browser-file-drop-preview-regressions.mjs';
 import {checkFloatingNotes} from './browser-floating-note-regressions.mjs';
-import {checkFoldArrows} from './browser-fold-arrow-regressions.mjs';
+import {checkFoldArrows, checkToggleRoundTrip} from './browser-fold-arrow-regressions.mjs';
 import {checkPastedHeadingFormatting} from './browser-formatting-regressions.mjs';
 import {checkListEdges} from './browser-list-edge-regressions.mjs';
 import {checkMoveToBottom} from './browser-move-to-bottom-regressions.mjs';
@@ -91,14 +91,7 @@ export async function runCoreSuite({page, browser, directory, origin, getLogs, e
 
   const initiallyCollapsed = await page.$eval(`[data-note-id="${noteId}"]`, note => note.classList.contains('collapsed'));
   for (const isCollapsed of [!initiallyCollapsed, initiallyCollapsed, !initiallyCollapsed, initiallyCollapsed]) {
-    await page.click(`[data-note-id="${noteId}"] > .note-collapse-toggle`);
-    await page.waitForFunction(async (noteId, isCollapsed) => {
-      const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
-      const note = document.querySelector(`[data-note-id="${noteId}"]`);
-      return !ModeContextInstance.isLoading
-        && !note.classList.contains('is-collapse-transitioning')
-        && note.classList.contains('collapsed') === isCollapsed;
-    }, {}, noteId, isCollapsed);
+    await checkToggleRoundTrip(page, noteId, isCollapsed);
     assert.deepEqual(errors, []);
   }
   console.log('PASS repeated collapse/expand button clicks without an active drag');

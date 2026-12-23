@@ -66,9 +66,11 @@ function watchScrolling() {
 export function recordNotesShown(revision) {
     requireRevision(revision, 'notes.view notesRevision');
     // Most answers come with no change since the last (a state set again is refused).
-    if (moduleState.notesShownAt !== revision) {
+    const previous = moduleState.notesShownAt;
+    if (previous !== revision) {
         moduleState.notesShownAt = revision;
     }
+    return previous;
 }
 
 // Every tab-state answer: the shared contexts' revision before and after that request. When this

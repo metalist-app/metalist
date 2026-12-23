@@ -29,6 +29,7 @@ import {
 import { MS_PER_SECOND } from '../../time-units.js';
 import { setSearchHighlightPhrases } from '../services/search-highlight-service.js';
 import { recordNotesShown } from '../services/live-changes-service.js';
+import { ChangeAlreadyApplied } from '../../expected-errors.js';
 import { askOtherTabsToCheckNow } from '../../views-in-this-browser.js';
 import { CommandGate } from '../services/command-gate-service.js';
 import { recordEditedRootMovedElsewhere, recordLockedRoots, recordRefusal, takeOverRefusedEdit } from '../services/edit-lock-service.js';
@@ -183,6 +184,24 @@ export function isViewRequestInFlight() {
     return moduleState.viewRequestInFlight;
 }
 
+async function requestToggleView(tabId, toggle, sendView) {
+    const answer = await toggle(async change => {
+        const [outcome] = await Promise.allSettled([sendView(change)]);
+        if (outcome.status === 'fulfilled') return outcome.value;
+
+        // A lost answer may have advanced the server's diff base. Only the
+        // requesting tab needs a bootstrap. Keep its scroll anchor.
+        ModeContext.resetTabDiffCache(tabId, { preserveRootAnchor: true });
+        if (!(outcome.reason instanceof ChangeAlreadyApplied)) throw outcome.reason;
+        askOtherTabsToCheckNow();
+        return { alreadyApplied: true };
+    });
+    // Finish the original interaction before the recovery read, which can
+    // itself fail. Never repeat the change to recover the missing view.
+    if (answer.alreadyApplied === true) return sendView(null);
+    return answer;
+}
+
 export async function actionRefreshAndMaybeSelect(options) {
     if (options === null || typeof options !== 'object') {
         throw new Error('actionRefreshAndMaybeSelect requires options object');
@@ -296,11 +315,16 @@ export async function actionRefreshAndMaybeSelect(options) {
         const requestStartedAt = performance.now();
         const visibleRootRange = resolveVisibleRootRange(options, requestTabId);
         const timing = Number.isFinite(options.searchStartedAt) ? { start: options.searchStartedAt } : null;
-        const load = searchInput => NotesAPI.fetchView(noteId, requestSearchQuery, requestTabId,
-            visibleRootRange, startAtListEnd, timing, searchInput);
-        const viewResponse = options.searchKind === 'input' && ModeContext.getTabNoteHashCount(requestTabId) === 0
-            ? await fetchSearchView(requestTabId, options.searchInput, load)
-            : await load(null);
+        const load = (searchInput, toggle) => NotesAPI.fetchView(noteId, requestSearchQuery, requestTabId,
+            visibleRootRange, startAtListEnd, timing, searchInput, toggle);
+        let viewResponse;
+        if (options.toggle) {
+            viewResponse = await requestToggleView(requestTabId, options.toggle, change => load(null, change));
+        } else if (options.searchKind === 'input' && ModeContext.getTabNoteHashCount(requestTabId) === 0) {
+            viewResponse = await fetchSearchView(requestTabId, options.searchInput, input => load(input, null));
+        } else {
+            viewResponse = await load(null, null);
+        }
         if (!viewResponse || typeof viewResponse.snapshot !== 'object') {
             throw new Error('notes.view response missing snapshot payload');
         }
@@ -324,7 +348,7 @@ export async function actionRefreshAndMaybeSelect(options) {
             ModeContext.resetTabDiffCache(requestTabId, { preserveRootAnchor: false });
             return null;
         }
-        recordNotesShown(snapshot.notesRevision);
+        const previouslyShown = recordNotesShown(snapshot.notesRevision);
         recordEditedRootMovedElsewhere(snapshot.editedRootMovedElsewhere);
         noticeClosedReferencePages(snapshot);
         ModeContext.setRootWindow(requestTabId, snapshot.rootWindowStart, snapshot.rootBandMargin);
@@ -344,8 +368,11 @@ export async function actionRefreshAndMaybeSelect(options) {
         updateRootSortIndicator(snapshot);
         updateDateRangeIndicator();
         updateFileFilterIndicator();
-        // Virtual folders (an experiment): read after the view, never holding it up.
-        void updateVirtualFolders();
+        // A fold alone changes no folder totals. A concurrent change or a
+        // recovery snapshot still needs the tree refreshed.
+        if (!options.toggle || viewResponse.beforeToggleRevision !== previouslyShown) {
+            void updateVirtualFolders();
+        }
         updateUntaggedViewIndicator(snapshot);
         const previousRootCountTotals = ModeContext.getRootCountTotals(requestTabId);
         // Incremental notes.view refreshes can return the same totals when only note content changed.

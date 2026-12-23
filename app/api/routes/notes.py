@@ -25,6 +25,7 @@ from app.api.note_requests import (
     DeleteNotesInViewRequest,
     ViewScope,
     ViewDiffRequest,
+    ToggleViewRequest,
     FindFileSnippetRequest,
     FindInListRequest,
     UpdateTabDateFilterRequest,
@@ -391,6 +392,10 @@ def _revision_of_edited(note_id: str | None) -> int | None:
 @transactional_route
 @works_in_read_only_vault
 def view_diff(payload: ViewDiffRequest):
+    return _view_snapshot(payload)
+
+
+def _view_snapshot(payload: ViewDiffRequest) -> dict[str, object]:
     # Strict: require keys, let FastAPI raise if invalid
     client_id = payload["clientId"]
     touch_client(client_id)
@@ -2300,6 +2305,37 @@ def outdent_note_endpoint(request: Request, note_id: str, body: OutdentNoteEndpo
         viewport=viewport,
     )
     return cmd.execute()
+
+
+@router.post("/notes/{note_id}/toggle-view")
+@transactional_route
+@works_in_read_only_vault
+def toggle_view(request: Request, note_id: str, body: ToggleViewRequest) -> dict[str, object]:
+    """Apply a specific fold state and build the originating tab's next view in the same turn."""
+    if "searchInput" in body:
+        raise InputRejected("Folding a note cannot change the search.")
+    _require_note_present(note_id, context="notes.toggle-view")
+    before = note_store.revision
+    command: type[CmdCollapse] | type[CmdExpand]
+    if body["collapsed"]:
+        command = CmdCollapse
+    else:
+        command = CmdExpand
+    command(
+        note_id=note_id,
+        client_id=body["clientId"],
+        undo_context=body["undoContext"],
+        viewport=_require_viewport(body),
+    ).execute()
+    credited = False
+    if not body["collapsed"] and body["recordInteraction"]:
+        credited = record_note_interaction(
+            note_id=note_id,
+            interaction_type="expand",
+            token=_require_bearer_token(request),
+            interacted_on=current_local_date(),
+        )
+    return {**_view_snapshot(body), "credited": credited, "beforeToggleRevision": before}
 
 
 @router.post("/notes/{note_id}/collapse")

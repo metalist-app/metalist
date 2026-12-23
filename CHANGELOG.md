@@ -2,6 +2,10 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.38.4
+
+- Expanding or collapsing a note with its arrow now takes one request to update the note and return the result. This saves time on slower connections, especially the first time you expand a note in a search.
+
 ## Changes in 0.38.3
 
 - Typed and pasted searches save the search and scroll position and fetch the first results in one request. Large searches show the first notes sooner and load more as you scroll.

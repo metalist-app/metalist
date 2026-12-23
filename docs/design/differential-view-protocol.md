@@ -10,6 +10,39 @@ Agreed, not built (2026-10-26): several views on one vault at once, each signed 
 - The loaded roots form a **band** around the visible roots, so the DOM, the warm view, and per-request render work stay bounded however far the user scrolls.
 - Legacy `/api/*` routes remain blocked.
 
+## Ordinary note arrows
+
+`POST /api2/notes/{note_id}/toggle-view` takes the view request plus the undo
+`viewport`, the intended `collapsed` boolean and a `recordInteraction` boolean.
+It uses the current search and keeps the loaded root window. Only a new
+search through `/notes/view` may send `searchInput`. A toggle carrying that
+field is rejected before the fold or its undo record is written.
+The action specifies the target state even on retry. In one transaction the server
+runs the existing fold command, records eligible expansion activity, then builds
+the same snapshot as a view read. Alongside `snapshot` and `updateUUID` it returns
+`credited` and the notes revision immediately before the change
+(`beforeToggleRevision`). A fold alone cannot change folder totals. Only skip
+the folder read when that revision matches the last view shown. A concurrent
+notes change or a recovery view still refreshes the tree.
+
+- ModeManager finishes any required save first. It runs the change inside the
+  normal view queue, with the same tab, query and editor checks as any refresh.
+  ModeContext only marks an expansion persisted for the same editing pass.
+  The other browser tabs receive the normal change notification.
+- The search interaction service reserves an attempt in the originating search.
+  A previous credit suppresses only the bookkeeping. The view still runs.
+  A normal uncredited reply leaves the note eligible, for example after adding tags.
+- A transport retry uses the same change ID. A duplicate confirms commit without
+  returning the original result. Keep that attempt reserved in its original
+  search to prevent double counting, clear that tab's diff base, keep the root
+  anchor and read a full view. Even if that read fails, the change stays applied.
+  In this exceptional case an untagged note tagged later in the same search
+  may miss credit until the next search.
+- Embedded arrows and bulk commands retain their existing endpoints. The old
+  single-note change endpoints remain available to callers that need no view.
+
+See the [latency measurements](hosted-search-stall.md#ordinary-arrow-clicks-and-other-actions).
+
 ## Request Shape
 ```json
 {

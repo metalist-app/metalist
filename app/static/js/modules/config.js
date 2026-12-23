@@ -68,6 +68,7 @@ export const CONFIG = {
             RESET_UPDATED_AT_TO_CREATED_AT: `${API_NOTES_BASE}/reset-updated-at-to-created-at`,
             INDENT: (noteId) => `${API_NOTES_BASE}/${noteId}/indent`,
             OUTDENT: (noteId) => `${API_NOTES_BASE}/${noteId}/outdent`,
+            TOGGLE_VIEW: (noteId) => `${API_NOTES_BASE}/${noteId}/toggle-view`,
             COLLAPSE: (noteId) => `${API_NOTES_BASE}/${noteId}/collapse`,
             EXPAND: (noteId) => `${API_NOTES_BASE}/${noteId}/expand`,
             SET_COLLAPSED_BULK: `${API_NOTES_BASE}/set-collapsed-bulk`,

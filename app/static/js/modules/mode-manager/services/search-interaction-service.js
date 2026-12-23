@@ -72,37 +72,40 @@ export async function recordNoteInteractionIfNew(noteId, interactionType) {
     if (typeof interactionType !== 'string' || interactionType.length === 0) {
         throw new Error('recordNoteInteractionIfNew requires interactionType');
     }
+    const result = await withNoteInteractionCredit(noteId, async eligible => {
+        if (!eligible) return { credited: false };
+        return NotesAPI.recordNoteInteraction(noteId, interactionType);
+    });
+    return result.credited;
+}
+
+// The view still needs its answer when the note was already counted. Hold the
+// original search episode across the wait, even if another tab is now active.
+export async function withNoteInteractionCredit(noteId, send) {
     primeActiveSearchInteractionState();
-    const tabId = getActiveTabId();
-    const state = moduleState.stateByTabId[tabId];
-    const shouldLimitCredits = getLimitNoteCreditsPerSearchContext();
-    if (
-        shouldLimitCredits
-        && (state.creditedNoteIds.has(noteId) || state.pendingNoteIds.has(noteId))
-    ) {
-        return false;
+    const state = moduleState.stateByTabId[getActiveTabId()];
+    if (getLimitNoteCreditsPerSearchContext()
+        && (state.creditedNoteIds.has(noteId) || state.pendingNoteIds.has(noteId))) {
+        return send(false);
     }
     state.pendingNoteIds.add(noteId);
-    const response = await NotesAPI.recordNoteInteraction(noteId, interactionType).then( // shockharness: ignore[EXC001] reason="the handler only resets state, then rethrows the error unchanged"
-        (payload) => payload,
-        (error) => {
-            state.pendingNoteIds.delete(noteId);
-            throw error;
-        },
-    );
-    if (!response || typeof response !== 'object') {
-        state.pendingNoteIds.delete(noteId);
-        throw new Error('Note interaction response missing');
-    }
-    if (typeof response.credited !== 'boolean') {
-        state.pendingNoteIds.delete(noteId);
-        throw new Error('Note interaction response requires credited boolean');
-    }
-    state.pendingNoteIds.delete(noteId);
-    if (response.credited && !state.creditedNoteIds.has(noteId)) {
-        state.creditedNoteIds.add(noteId);
-    }
-    return response.credited;
+    return (async () => {
+        const response = await send(true);
+        if (!response || typeof response !== 'object') {
+            throw new Error('Note interaction response missing');
+        }
+        // A retry can confirm commit without returning the original credit
+        // decision. Reserve the attempt only in the originating episode.
+        if (response.alreadyApplied === true) {
+            state.creditedNoteIds.add(noteId);
+            return response;
+        }
+        if (typeof response.credited !== 'boolean') {
+            throw new Error('Note interaction response requires credited boolean');
+        }
+        if (response.credited && !state.creditedNoteIds.has(noteId)) state.creditedNoteIds.add(noteId);
+        return response;
+    })().finally(() => state.pendingNoteIds.delete(noteId));
 }
 
 export async function recordStructuralNoteInteractionIfMoved(noteId, interactionType, mutationResponse) {

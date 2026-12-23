@@ -579,3 +579,36 @@ export async function checkFoldArrows(browser, page) {
     }, ids);
   });
 }
+
+// Polls run independently. Count every step of a fold, including a redundant
+// folder read, until the resulting DOM and its animation have settled.
+export async function checkToggleRoundTrip(page, noteId, collapsed) {
+  const arrow = `[data-note-id="${noteId}"] > .note-collapse-toggle`;
+  const position = () => page.$eval(arrow, element => {
+    const {x, y} = element.getBoundingClientRect();
+    return {x, y, scrollY: window.scrollY};
+  });
+  await idle(page);
+  const before = await position();
+  const requests = [];
+  function observe(request) {
+    const path = new URL(request.url()).pathname;
+    if (/\/(expand|collapse|toggle-view|view|tag-interactions|virtual-folders)$/.test(path)) requests.push(path);
+  }
+  page.on('request', observe);
+  try {
+    await page.click(arrow);
+    await page.waitForFunction(async (id, expected) => {
+      const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
+      const note = document.querySelector(`[data-note-id="${id}"]`);
+      return !ModeContextInstance.isLoading && note !== null
+        && !note.classList.contains('is-collapse-transitioning')
+        && note.classList.contains('collapsed') === expected;
+    }, {}, noteId, collapsed);
+    await idle(page);
+    assert.deepEqual(await position(), before);
+    assert.deepEqual(requests, [`/api2/notes/${noteId}/toggle-view`]);
+  } finally {
+    page.off('request', observe);
+  }
+}

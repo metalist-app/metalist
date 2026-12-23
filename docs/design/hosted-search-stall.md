@@ -131,3 +131,58 @@ from about 443 KB to 18 KB. These are controlled comparisons, not a Hosted
 service latency estimate. For a real switch, record the browser measure above,
 the encoded size of the first view and the number of matching roots. Keep the
 query and note content out of the report.
+
+## Ordinary arrow clicks and other actions
+
+On 2026-12-22 Hosted measured 16 expansions and 16 collapses on 0.38.2. From the
+start of the change request through the following view response the medians were
+366 ms and 196 ms. Fourteen expansions included a separate tag request. The first
+five views took 484–503 ms each, including on collapse. These server intervals
+exclude the final render. The early view cost still needs profiling on Hosted.
+
+### One request per ordinary arrow click
+
+Compared 0.38.2 (`c25d6559`) with the [combined request](differential-view-protocol.md#ordinary-note-arrows)
+in a local, disposable vault. Chrome emulated 100 ms latency. Click the same
+collapsed, tagged three-line note five times each way in one search. Measure
+from pointer down until the first animation frame with the requested fold
+state, before any remaining animation. This estimates when painting can begin.
+The repeat column uses the median of clicks 2–5 in each direction.
+
+| Action | First, before → after | Repeated, before → after | Requests before the result |
+| --- | ---: | ---: | --- |
+| Expand | 336 → 118 ms | 223 → 117.5 ms | 3 → 1 first, 2 → 1 repeated |
+| Collapse | 213 → 112 ms | 229 → 115.5 ms | 2 → 1 |
+
+The old first expansion sent `expand`, `tag-interactions`, then `view`.
+A separate background tree read followed all ten original clicks and none
+of the ten combined clicks. Independent status polls and scroll checkpoints
+are excluded. The browser regression checks the actual requests and exact
+arrow coordinates and scroll position. Repeat in Hosted test on the same
+vault before inferring an AWS improvement. Include a concurrent edit in a
+second tab, a cold view, a warm view and a dirty editor that must save.
+
+### Other actions, ranked for follow-up
+
+The same Chrome latency setting, about 190 synthetic notes, two folder tags
+and two search contexts. Times start immediately before the scripted gesture
+and end at a frame showing the requested DOM change. They include automation
+overhead. Counts describe this exercise. There is no production frequency
+sample. Priority weighs how often the action recurs in an editing or browsing
+session, how much time was spent waiting and how safely it can be removed.
+
+| Priority | Action and observations | Sequence and next experiment |
+| --- | --- | --- |
+| 1 | Open or reopen, 248–256 ms when requesting credit (3/4), 132 ms on an already credited note (1/4). Save and close, 235–236 ms (2/2). | Both opens of an untagged note and the first open of a tagged one waited for `tag-interactions → view`. Reopening the tagged note took just `view`, as did two unchanged closes (117 ms each). Include eligible activity with the view that confirms the edit lock. Preserve the original search and grant edit access only after the lock succeeds. Both closes used `save → view`. A successful save could return the refreshed view. Keep conflict rejection, lock release, the draft revision and acknowledgement tied to the same edit pass. |
+| 2 | Type a search, 540 ms (1). Paste, 232–267 ms (2). | Typing included a deliberate 300 ms debounce. Search persistence began at 315 ms, the view at 422 ms. Check whether these can overlap, or commit the query and return its view together. Preserve ordering and ignore late replies. Both pastes ran `dictation-paste` before `view`. Keep cleanup first where it can change the query. Suggestions can run separately. Keep the empty-result fade unchanged. |
+| 3 | Scroll within loaded notes, 30 ms (1). Jump to the lower edge, 754 and 1,648 ms (2). | Local scrolling needed no view. At the edge a single view started after 619 and 1,469 ms respectively. The 800 ms poll skips busy turns. Trigger an earlier check near the edge, retaining one pending load, the tab and query guards, and scroll anchoring. Keep the poll as a fallback. A second view request would add work. |
+| 4 | Move down, 343 ms (1). Create, 231 ms (1). | `move → tag-interactions → view`, or `new → view`. Return the view from the command, credit only actual moves and preserve the generated ID, undo viewport, selection and sort order. Finish any required save before changing notes. |
+| 5 | Choose a folder, 248 and 353 ms (2). Open the tree, 136 ms to show the panel (1). | Both choices ran `folder-context → view`, one after a scroll checkpoint. Return the authoritative search and view together. Order the previous tab's pending writes before changing its context. Opening ran `tree-shown → virtual-folders`, with counts arriving at 232 ms. Keep potentially expensive counts off the list's critical path. |
+| 6 | Switch searches, 164 ms uncached (1), 43–148 ms cached (6). | All six cached swaps showed rows before the refreshed view completed. Tab-selection activity, shown-tab persistence and view reads overlapped. Three cached switches first waited for the old scroll checkpoint and took 147–148 ms. The three without that request took 43–97 ms. Preserve the immediate cache swap and the independent server check for changed notes and locks. Verify cold behavior with Hosted's much larger view. |
+
+The general view path still schedules `virtual-folders` after a view even when
+only the loaded band moved. This can cost server time after the list is usable.
+Consider coalescing reads with identical folder inputs and revision, while
+invalidating on notes, filters and folder changes. Keep background status,
+editor heartbeats, preview rendering and scroll persistence independent.
+No other action was changed by this audit.
