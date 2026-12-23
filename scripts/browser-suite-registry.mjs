@@ -245,7 +245,17 @@ export const SUITE_REGISTRY = Object.freeze({
       await checkMenuLook(page);
     },
   },
-  'theme-fade': simpleSuite('./browser-theme-fade-regressions.mjs', 'checkThemeFade', 'theme fade regressions', false),
+  'theme-fade': {
+    modules: ['./browser-theme-fade-regressions.mjs', './browser-saved-layout-at-reload-regressions.mjs'],
+    isolated: false,
+    label: 'theme fade regressions',
+    async run({page}) {
+      const {checkThemeFade} = await import('./browser-theme-fade-regressions.mjs');
+      const {checkSavedLayoutAtReload} = await import('./browser-saved-layout-at-reload-regressions.mjs');
+      await checkThemeFade(page);
+      await checkSavedLayoutAtReload(page);
+    },
+  },
   'skin': simpleSuite('./browser-skin-regressions.mjs', 'checkSkin', 'skin regressions', false),
   'mermaid-fold': simpleSuite('./browser-mermaid-fold-regressions.mjs', 'checkMermaidFold', 'mermaid fold regressions', false),
   'login-fade': simpleSuite('./browser-login-fade-regressions.mjs', 'checkLoginFade', 'login fade regressions', false),

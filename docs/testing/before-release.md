@@ -618,3 +618,21 @@ Restart MetaList first: the page calls routes an older server does not have.
 5. ⌘Z after each takes the note back.
 6. With the folder tree shown, indent and outdent a note that has a folder
    tag: the tree's counts are right afterwards.
+
+## A reload shows the saved look at once (2026-12-23)
+
+Restart MetaList first (the server changed). On the hosted service, after it runs this version.
+
+1. In Note Layout & Appearance… set Top-level note size to `Same as children`
+   (or keep it, if it already is). Reload the page.
+   Expected: the notes appear at that size from the start. They do not show
+   larger for a moment and then shrink.
+2. Change the theme in one browser. Reload the vault in a second browser that
+   was already signed in.
+   Expected: the second browser shows the new theme and layout from the start,
+   and its command palette shows the new settings.
+
+Not fixed by this: with the AI chat shown, a reload still draws the notes in the
+middle of the window and moves them beside the chat when it arrives (network
+audit, row 4).
+

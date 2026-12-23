@@ -13,6 +13,7 @@ import { CONFIG } from './config.js';
 import { buildSessionHeaders, initializeInstalledAppIdentity, initializeSessionIdentity, getRequiredTabId } from './session-auth.js';
 import { readPasswordOperationResponse } from './password-operation-response.js';
 import { clearLegacyAuthStorage, resolveStoredThemePreference } from './client-state-migration.js';
+import { applyNoteLayoutSettings, noteLayoutSettingsFromPreferences } from './command-palette/note-layout-preferences.js';
 import { consumeBooleanQueryFlag } from './location-flags.js';
 import { isRestoringOpenVault } from './restore-session-end.js';
 import {
@@ -142,7 +143,7 @@ export const Auth = {
         }
         if (this._isUpgradePending !== status.database_upgrade_pending) this._isUpgradePending = status.database_upgrade_pending;
         if (this._currentNamespace !== status.namespace) this._setCurrentNamespace(status.namespace);
-        this._applyThemePreference(status.client_preferences);
+        this._applySavedLook(status.client_preferences);
         console.log('[Auth] Status response received');
 
         if (this.hasPassword) {
@@ -307,6 +308,16 @@ export const Auth = {
         this._currentNamespace = namespace;
         const title = this._requireElement('login-title');
         title.textContent = buildLoginTitle(namespace);
+    },
+
+    // The saved theme and note layout, taken from the status answer so they are on the page
+    // before the first notes are drawn: a page reloaded while signed in shows its notes before
+    // the command palette has loaded the preferences, and over the network they showed in the
+    // default layout for a moment and then changed size (2026-12-23). A locked vault sends no
+    // preferences here; its notes appear only after the palette has applied them.
+    _applySavedLook(clientPreferences) {
+        this._applyThemePreference(clientPreferences);
+        applyNoteLayoutSettings(document.body, noteLayoutSettingsFromPreferences(clientPreferences));
     },
 
     _applyThemePreference(clientPreferences) {

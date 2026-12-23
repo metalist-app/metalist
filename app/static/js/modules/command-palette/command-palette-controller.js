@@ -211,10 +211,9 @@ import {
 } from './tag-config-loader.js';
 import { UsageStore } from './usage-store.js';
 import {
-    DEFAULT_NOTE_LAYOUT_SETTINGS,
-    NOTE_LAYOUT_OPTIONS,
     NOTE_LAYOUT_PREFERENCE_KEYS,
     applyNoteLayoutSettings,
+    noteLayoutSettingsFromPreferences,
     validateNoteLayoutSettings,
 } from './note-layout-preferences.js';
 import { MS_PER_SECOND } from '../time-units.js';
@@ -892,29 +891,12 @@ class CommandPaletteController {
     }
 
     _readNoteLayoutSettings() {
-        const allowedValues = (key) => NOTE_LAYOUT_OPTIONS[key].map((option) => option.value);
-        return validateNoteLayoutSettings({
-            topLevelNoteSize: this._getSelect(
-                NOTE_LAYOUT_PREFERENCE_KEYS.topLevelNoteSize,
-                allowedValues('topLevelNoteSize'),
-                DEFAULT_NOTE_LAYOUT_SETTINGS.topLevelNoteSize,
-            ),
-            childIndentation: this._getSelect(
-                NOTE_LAYOUT_PREFERENCE_KEYS.childIndentation,
-                allowedValues('childIndentation'),
-                DEFAULT_NOTE_LAYOUT_SETTINGS.childIndentation,
-            ),
-            verticalSpacing: this._getSelect(
-                NOTE_LAYOUT_PREFERENCE_KEYS.verticalSpacing,
-                allowedValues('verticalSpacing'),
-                DEFAULT_NOTE_LAYOUT_SETTINGS.verticalSpacing,
-            ),
-            noteCorners: this._getSelect(
-                NOTE_LAYOUT_PREFERENCE_KEYS.noteCorners,
-                allowedValues('noteCorners'),
-                DEFAULT_NOTE_LAYOUT_SETTINGS.noteCorners,
-            ),
-        });
+        const saved = {};
+        for (const preferenceKey of Object.values(NOTE_LAYOUT_PREFERENCE_KEYS)) {
+            const raw = this._preferences.getRaw(preferenceKey);
+            if (raw !== null) saved[preferenceKey] = raw;
+        }
+        return noteLayoutSettingsFromPreferences(saved);
     }
 
     // A dialog's Save writes the settings it shows. Only the ones that changed are written,

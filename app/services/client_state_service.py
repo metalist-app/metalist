@@ -529,11 +529,14 @@ def _validate_usage_state(usage_state: dict[str, object]) -> dict[str, dict[str,
     return normalized
 
 
-# The server keeps the decrypted preferences of the current session in memory, so
+# The server keeps the decrypted preferences of each session in memory, so
 # code that needs a preference on every request (tag suggestions) does not decrypt
-# them each time. Keyed by the session token: a new login reads them again; every
-# save goes through save_client_preferences, which replaces the copy. Cleared with
-# the other sensitive caches (lock, logout, restore) and never kept while locked.
+# them each time. Keyed by the session token: a new login reads them again. Every
+# save goes through _write_client_preferences, which drops every copy and keeps the
+# saved one for the saving session: another session's copy, and the one the sign-in
+# status of a vault with no password reads with no session (auth.py), would otherwise
+# stay as they were before the save (found 2026-12-23). Cleared with the other
+# sensitive caches (lock, logout, restore) and never kept while locked.
 _preferences_in_memory = SensitiveMemo(name="client_preferences", maxsize=_PREFERENCES_MEMO_MAX_SESSIONS, max_bytes=_PREFERENCES_MEMO_MAX_KIB * KIB)
 
 
@@ -543,12 +546,19 @@ def _preferences_memory_key(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+# Held while a copy is read into memory and while a save replaces the copies: a copy read
+# just before a save is then dropped by it, never kept after it.
+_preferences_copy_lock = threading.Lock()
+
+
 def load_client_preferences(*, token: str) -> dict[str, str]:
-    found, remembered = _preferences_in_memory.lookup(_preferences_memory_key(token))
+    memory_key = _preferences_memory_key(token)
+    found, remembered = _preferences_in_memory.lookup(memory_key)
     if found:
         return dict(remembered)
-    decrypted = _read_client_preferences(token=token)
-    _preferences_in_memory.store(_preferences_memory_key(token), dict(decrypted))
+    with _preferences_copy_lock:
+        decrypted = _read_client_preferences(token=token)
+        _preferences_in_memory.store(memory_key, dict(decrypted))
     return decrypted
 
 
@@ -649,7 +659,9 @@ def _write_client_preferences(*, normalized: dict[str, str], token: str) -> None
             client_preferences_encryption_nonce=nonce,
             client_preferences_encryption_tag=tag,
         )
-    _preferences_in_memory.store(_preferences_memory_key(token), dict(normalized))
+    with _preferences_copy_lock:
+        _preferences_in_memory.clear()
+        _preferences_in_memory.store(_preferences_memory_key(token), dict(normalized))
 
 
 def load_command_palette_usage(*, token: str) -> dict[str, dict[str, object]]:
