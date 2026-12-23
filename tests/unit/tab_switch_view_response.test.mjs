@@ -1,6 +1,7 @@
 import { gateWithTheTurn } from './gate_stand_ins.mjs';
 import { ApplicationState } from '../../app/static/js/modules/application-state.js';
 import { MS_PER_SECOND } from '../../app/static/js/modules/time-units.js';
+import { ChangeAlreadyApplied } from '../../app/static/js/modules/expected-errors.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -35,6 +36,9 @@ function buildHarness(persist, fade) {
     const events = [];
     const heldFetch = deferred();
     let fetchCount = 0;
+    const shownBefore = { revision: 0 };
+    // Each read of the folder tree a view asked for, by the tab shown.
+    const folderReads = [];
     const snapshot = () => ({ diffOps: [], notes: {}, rootIds: [], rootCountTotal: 1, searchRootCountTotal: 1, rootWindowStart: 0, rootBandMargin: 75, pagesClosedAtVersion: 0, editingNoteId: null, editingNoteRevision: null });
     const ModeContext = {
         activeTabId: 'A', tabOrder: ['A', 'B'], isEditing: false, isUntaggedView: false,
@@ -61,7 +65,10 @@ function buildHarness(persist, fade) {
         }, setSearchHighlightPhrases() {},
         // No reference pages closed with their notes in these views.
         noticeClosedReferencePages() {},
-        recordNotesShown() {},
+        // The notes revision shown before this view (live-changes-service.js).
+        recordNotesShown: () => shownBefore.revision,
+        ChangeAlreadyApplied,
+        askOtherTabsToCheckNow() { events.push('tell-other-tabs'); },
         recordEditedRootMovedElsewhere() {},
         recordLockedRoots() {},
         // No note is edited in a floating window here (editing-surface.js).
@@ -94,12 +101,12 @@ function buildHarness(persist, fade) {
         attachEditorSurface() {}, clearEditingStateForHiddenFilteredNote() {},
         initializeEditSessionCollapseStateFromNoteElement() {},
         DOMUtils: { getNoteContentHTML: () => '', getNoteContent: () => ({}), setNoteEditable() {}, revealCaret() {}, focusNoteEdge() {} },
-        updateSearchResultsCount() {}, updateRootSortIndicator() {}, updateDateRangeIndicator() {}, updateFileFilterIndicator() {}, async updateVirtualFolders() {}, updateUntaggedViewIndicator() {}, updateReferenceSourceIndicator() {},
+        updateSearchResultsCount() {}, updateRootSortIndicator() {}, updateDateRangeIndicator() {}, updateFileFilterIndicator() {}, async updateVirtualFolders() { folderReads.push(ModeContext.activeTabId); }, updateUntaggedViewIndicator() {}, updateReferenceSourceIndicator() {},
         rebuildRootDateSeparators() {}, rebuildFileSizePills() {}, async refreshBacklinksPanel() {},
         captureViewportRoot: () => null, holdViewportRoot() {},
         measureVisibleRootRange: () => null,
     };
-    const uiFunctionNames = ['actionRefreshAndMaybeSelect', 'resolveVisibleRootRange', 'waitForViewRequestIdle'];
+    const uiFunctionNames = ['actionRefreshAndMaybeSelect', 'resolveVisibleRootRange', 'waitForViewRequestIdle', 'requestChangeView'];
     const uiActions = new Function(
         ...Object.keys(uiDependencies),
         `${uiNamedConstants}\n${uiFunctionNames.map((name) => extractFunction(uiSource, name)).join('\n')}\nreturn { ${uiFunctionNames.join(', ')} };`,
@@ -124,7 +131,7 @@ function buildHarness(persist, fade) {
     const switchToTabContext = new Function(
         ...Object.keys(switchDependencies), `${switchSource}\nreturn switchToTabContext;`,
     )(...Object.values(switchDependencies));
-    return { events, heldFetch, uiActions: { ...uiActions, ModeContext }, switchToTabContext };
+    return { events, heldFetch, shownBefore, folderReads, snapshot, uiDependencies, uiActions: { ...uiActions, ModeContext }, switchToTabContext };
 }
 
 test('folds keep the loaded roots, while scrolling and a cold view still use the viewport', () => {
@@ -228,4 +235,87 @@ test('a new view can arrive while the old empty-result fade is still playing', a
     assert.deepEqual(events, ['fetch:A', 'fade', 'apply:A', 'fetch:A', 'apply:A']);
     fade.resolve();
     await first;
+});
+
+// A change sent with its view (docs/design/differential-view-protocol.md, "A change and its view in
+// one request"). The view requests each harness answers, in order: a snapshot's extra fields, or an
+// error the request fails with.
+function harnessAnswering(...answers) {
+    const harness = buildHarness();
+    const sent = [];
+    harness.uiDependencies.NotesAPI.fetchView = async (_noteId, _search, tabId, _range, _atEnd, _timing, _input, change) => {
+        sent.push(change);
+        // A plain view read, or the change's route.
+        if (change === null) harness.events.push(`fetch:${tabId}`);
+        else harness.events.push(`change:${change.url}`);
+        const answer = answers.shift();
+        if (answer instanceof Error) throw answer;
+        return { snapshot: harness.snapshot(), ...answer };
+    };
+    return { ...harness, sent };
+}
+const MOVE = Object.freeze({ url: '/move-view', fields: Object.freeze({ sibling_id: 'above' }) });
+
+test('a change travels in the one request that answers its list', async () => {
+    const { events, folderReads, sent, uiActions } = harnessAnswering({ status: 'moved', credited: true, beforeChangeRevision: 0 });
+    const answers = [];
+    await uiActions.actionRefreshAndMaybeSelect({
+        context: 'moveNoteUp',
+        async change(sendView) {
+            const answer = await sendView(MOVE);
+            answers.push(answer.status);
+            return answer;
+        },
+    });
+    assert.deepEqual(sent, [MOVE]);
+    assert.deepEqual(answers, ['moved']);
+    assert.deepEqual(events, ['change:/move-view', 'apply:A']);
+    assert.deepEqual(folderReads, ['A']);
+});
+
+test('the folder tree is read again unless the change keeps its totals and nothing else changed', async () => {
+    const sendMove = async sendView => sendView(MOVE);
+    const foldersReadAfter = async ({ keepsFolderTotals, shown, before }) => {
+        const { folderReads, shownBefore, uiActions } = harnessAnswering({ status: 'moved', credited: false, beforeChangeRevision: before });
+        shownBefore.revision = shown;
+        await uiActions.actionRefreshAndMaybeSelect({ context: 'moveNoteUp', keepsFolderTotals, change: sendMove });
+        return folderReads.length > 0;
+    };
+    assert.equal(await foldersReadAfter({ keepsFolderTotals: true, shown: 7, before: 7 }), false, 'a move among siblings alone');
+    assert.equal(await foldersReadAfter({ keepsFolderTotals: true, shown: 7, before: 8 }), true, 'another change came first');
+    assert.equal(await foldersReadAfter({ keepsFolderTotals: false, shown: 7, before: 7 }), true, 'an indent may change totals');
+    // An ordinary read never skips the tree, whatever it was asked to keep.
+    const { events, folderReads, uiActions } = harnessAnswering({});
+    await uiActions.actionRefreshAndMaybeSelect({ context: 'poll', keepsFolderTotals: true });
+    assert.deepEqual(events, ['fetch:A', 'apply:A']);
+    assert.deepEqual(folderReads, ['A']);
+});
+
+test('a change confirmed without its reply is never sent again: the list is read in full instead', async () => {
+    const { events, folderReads, sent, uiActions } = harnessAnswering(new ChangeAlreadyApplied('/move-view'), {});
+    const answers = [];
+    await uiActions.actionRefreshAndMaybeSelect({
+        context: 'moveNoteUp', keepsFolderTotals: true,
+        async change(sendView) {
+            const answer = await sendView(MOVE);
+            answers.push(answer);
+            return answer;
+        },
+    });
+    assert.deepEqual(answers, [{ alreadyApplied: true }]);
+    assert.deepEqual(sent, [MOVE, null]);
+    // The recovery read carries no revision from before the change, so the tree is read too.
+    assert.deepEqual(events, ['change:/move-view', 'reset:A', 'tell-other-tabs', 'fetch:A', 'apply:A']);
+    assert.deepEqual(folderReads, ['A']);
+});
+
+test('a change that fails reaches its caller, and the next read still runs', async () => {
+    const { events, uiActions } = harnessAnswering(new Error('the server refused'), {});
+    await assert.rejects(
+        uiActions.actionRefreshAndMaybeSelect({ context: 'indentNote', change: async sendView => sendView(MOVE) }),
+        /the server refused/,
+    );
+    assert.deepEqual(events, ['change:/move-view', 'reset:A']);
+    await uiActions.actionRefreshAndMaybeSelect({ context: 'poll' });
+    assert.deepEqual(events.slice(-2), ['fetch:A', 'apply:A']);
 });

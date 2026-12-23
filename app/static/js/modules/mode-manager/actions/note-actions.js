@@ -23,7 +23,7 @@ import { resolveNotePasteResponse } from '../services/clipboard-shortcut-policy-
 import {
     recordNoteInteractionIfNew,
     withNoteInteractionCredit,
-    recordStructuralNoteInteractionIfMoved,
+    withStructuralChangeCredit,
 } from '../services/search-interaction-service.js';
 import {
     formattingRemovalSelectionOffsets,
@@ -45,6 +45,47 @@ function hideCaretAfterProgrammaticEdit() {
     if (!ModeContext.isCaretHidden) {
         ModeContext.markCaretHidden();
     }
+}
+
+// A move, indent or outdent travels with its search credit and the list after it in one request
+// (docs/design/differential-view-protocol.md, "A change and its view in one request").
+// `buildChange(recordInteraction)` answers what NotesAPI sends; `refresh` is the list read's
+// options. hidesCaret: the edited note's caret hides once the change has answered, in the editing
+// pass that asked. Answers what the list read answers.
+async function refreshWithStructuralChange(noteId, buildChange, { hidesCaret, refresh }) {
+    if (typeof hidesCaret !== 'boolean') {
+        throw new Error('refreshWithStructuralChange requires hidesCaret boolean');
+    }
+    const pass = ModeContext.editPassId;
+    return actionRefreshAndMaybeSelect({
+        ...refresh,
+        async change(sendView) {
+            const answer = await withStructuralChangeCredit(
+                noteId, recordInteraction => sendView(buildChange(recordInteraction)),
+            );
+            if (hidesCaret && pass === ModeContext.editPassId && ModeContext.isEditing) {
+                hideCaretAfterProgrammaticEdit();
+            }
+            return answer;
+        },
+    });
+}
+
+// One step up or down among its siblings. With no sibling on that side nothing changes, and the
+// list is only read. Siblings keep their parent, so no folder total changes.
+async function refreshAfterSiblingStep(noteId, direction, refresh) {
+    const step = NotesAPI.siblingStep(noteId, direction);
+    if (step === null) {
+        if (ModeContext.isEditing) {
+            hideCaretAfterProgrammaticEdit();
+        }
+        return actionRefreshAndMaybeSelect(refresh);
+    }
+    return refreshWithStructuralChange(
+        noteId,
+        recordInteraction => NotesAPI.moveChange({ noteId, ...step, recordInteraction }),
+        { hidesCaret: true, refresh: { ...refresh, keepsFolderTotals: true } },
+    );
 }
 
 function getFirstTextNode(fragment) {
@@ -702,14 +743,7 @@ export async function moveNoteUp(noteId) {
         await actionSaveNote(noteId);
     }
 
-    const moveResponse = await NotesAPI.moveNoteUp(noteId);
-    await recordStructuralNoteInteractionIfMoved(noteId, 'move', moveResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({startedAt: startedAt, context: 'moveNoteUp'});
+    const newContent = await refreshAfterSiblingStep(noteId, 'up', { startedAt, context: 'moveNoteUp' });
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -742,14 +776,7 @@ export async function moveNoteDown(noteId) {
         await actionSaveNote(noteId);
     }
 
-    const moveResponse = await NotesAPI.moveNoteDown(noteId);
-    await recordStructuralNoteInteractionIfMoved(noteId, 'move', moveResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({startedAt: startedAt, context: 'moveNoteDown'});
+    const newContent = await refreshAfterSiblingStep(noteId, 'down', { startedAt, context: 'moveNoteDown' });
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -780,17 +807,12 @@ export async function moveNoteToTop(noteId) {
         await actionSaveNote(noteId);
     }
 
-    const moveResponse = await NotesAPI.moveNoteToTop(noteId, searchQueryForNewNotes());
-    await recordStructuralNoteInteractionIfMoved(noteId, 'move', moveResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({
-        startedAt,
-        context: 'moveNoteToTop',
-    });
+    const searchQuery = searchQueryForNewNotes();
+    const newContent = await refreshWithStructuralChange(
+        noteId,
+        recordInteraction => NotesAPI.moveToEdgeChange({ noteId, edge: 'top', searchQuery, recordInteraction }),
+        { hidesCaret: true, refresh: { startedAt, context: 'moveNoteToTop', keepsFolderTotals: true } },
+    );
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -855,14 +877,16 @@ export async function moveNoteToBottom(noteId) {
     }
 
     const hold = moveToBottomHold(noteId);
-    const moveResponse = await NotesAPI.moveNoteToBottom(noteId, searchQueryForNewNotes());
-    await recordStructuralNoteInteractionIfMoved(noteId, 'move', moveResponse);
-
-    const refreshOptions = { startedAt, context: 'moveNoteToBottom' };
+    const searchQuery = searchQueryForNewNotes();
+    const refreshOptions = { startedAt, context: 'moveNoteToBottom', keepsFolderTotals: true };
     if (hold !== null) {
         refreshOptions.viewportHold = hold;
     }
-    const newContent = await actionRefreshAndMaybeSelect(refreshOptions);
+    const newContent = await refreshWithStructuralChange(
+        noteId,
+        recordInteraction => NotesAPI.moveToEdgeChange({ noteId, edge: 'bottom', searchQuery, recordInteraction }),
+        { hidesCaret: false, refresh: refreshOptions },
+    );
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -940,18 +964,15 @@ export async function moveNoteToSiblingPosition(noteId, siblingId, position, new
     // the move, held through the re-render so the page does not follow the note.
     const landingHold = dropLandingHold(noteId, siblingId, normalizedPosition, dragDirection);
 
-    const moveResponse = await NotesAPI.moveNote(noteId, siblingId, normalizedPosition, newParentId);
-    await recordStructuralNoteInteractionIfMoved(noteId, 'move', moveResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({
-        startedAt,
-        context: 'moveNoteToSiblingPosition',
-        viewportHold: landingHold,
-    });
+    // No parent given: among the roots.
+    const parentId = typeof newParentId === 'string' ? newParentId : null;
+    const newContent = await refreshWithStructuralChange(
+        noteId,
+        recordInteraction => NotesAPI.moveChange({
+            noteId, siblingId, position: normalizedPosition, newParentId: parentId, recordInteraction,
+        }),
+        { hidesCaret: true, refresh: { startedAt, context: 'moveNoteToSiblingPosition', viewportHold: landingHold } },
+    );
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -1000,14 +1021,11 @@ export async function indentNote(noteId) {
         await actionSaveNote(noteId);
     }
 
-    const indentResponse = await NotesAPI.indentNote(noteId, visiblePrevId);
-    await recordStructuralNoteInteractionIfMoved(noteId, 'indent', indentResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({startedAt: startedAt, context: 'indentNote'});
+    const newContent = await refreshWithStructuralChange(
+        noteId,
+        recordInteraction => NotesAPI.indentChange({ noteId, visiblePrevId, recordInteraction }),
+        { hidesCaret: true, refresh: { startedAt, context: 'indentNote' } },
+    );
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -1035,14 +1053,12 @@ export async function outdentNote(noteId) {
         await actionSaveNote(noteId);
     }
 
-    const outdentResponse = await NotesAPI.outdentNote(noteId, searchQueryForNewNotes());
-    await recordStructuralNoteInteractionIfMoved(noteId, 'outdent', outdentResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({startedAt: startedAt, context: 'outdentNote'});
+    const searchQuery = searchQueryForNewNotes();
+    const newContent = await refreshWithStructuralChange(
+        noteId,
+        recordInteraction => NotesAPI.outdentChange({ noteId, searchQuery, recordInteraction }),
+        { hidesCaret: true, refresh: { startedAt, context: 'outdentNote' } },
+    );
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -1099,9 +1115,9 @@ async function setNoteCollapse(noteId, collapsed) {
 
     const pass = ModeContext.editPassId;
     await actionRefreshAndMaybeSelect({
-        startedAt, context: 'setNoteCollapse', keepRootWindow: true,
-        async toggle(sendView) {
-            const send = recordInteraction => sendView({ noteId, collapsed, recordInteraction });
+        startedAt, context: 'setNoteCollapse', keepRootWindow: true, keepsFolderTotals: true,
+        async change(sendView) {
+            const send = recordInteraction => sendView(NotesAPI.foldChange({ noteId, collapsed, recordInteraction }));
             if (collapsed) return send(false);
             const answer = await withNoteInteractionCredit(noteId, send);
             if (pass === ModeContext.editPassId && shouldMarkExpandedEditSession({

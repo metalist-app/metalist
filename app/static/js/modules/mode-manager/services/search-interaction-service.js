@@ -108,23 +108,25 @@ export async function withNoteInteractionCredit(noteId, send) {
     })().finally(() => state.pendingNoteIds.delete(noteId));
 }
 
-export async function recordStructuralNoteInteractionIfMoved(noteId, interactionType, mutationResponse) {
+const STRUCTURAL_CHANGE_STATUSES = Object.freeze(['moved', 'noop']);
+
+// A move, indent or outdent sent with its view (docs/design/differential-view-protocol.md, "A
+// change and its view in one request"). `send(recordInteraction)` answers the server's reply. The
+// server credits only a note that moved, so one that stayed where it was can still earn its credit.
+export async function withStructuralChangeCredit(noteId, send) {
     if (typeof noteId !== 'string' || noteId.length === 0) {
-        throw new Error('recordStructuralNoteInteractionIfMoved requires noteId');
+        throw new Error('withStructuralChangeCredit requires noteId');
     }
-    if (interactionType !== 'move' && interactionType !== 'indent' && interactionType !== 'outdent') {
-        throw new Error('Structural interaction type must be move, indent, or outdent');
+    const answer = await withNoteInteractionCredit(noteId, send);
+    // Confirmed without its original reply: no status came back.
+    if (answer.alreadyApplied === true) return answer;
+    if (!STRUCTURAL_CHANGE_STATUSES.includes(answer.status)) {
+        throw new Error(`Unknown structural change status: ${answer.status}`);
     }
-    if (mutationResponse === null || typeof mutationResponse !== 'object') {
-        throw new Error('Structural interaction mutation response missing');
+    if (answer.status === 'noop' && answer.credited) {
+        throw new Error('A note that did not move was credited');
     }
-    if (mutationResponse.status === 'noop') {
-        return false;
-    }
-    if (mutationResponse.status !== 'moved') {
-        throw new Error(`Unknown structural interaction status: ${mutationResponse.status}`);
-    }
-    return recordNoteInteractionIfNew(noteId, interactionType);
+    return answer;
 }
 
 export function resetNoteInteractionStateForTests() {

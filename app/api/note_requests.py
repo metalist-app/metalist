@@ -86,11 +86,41 @@ class ViewDiffRequest(TypedDict):
     editingInWindow: bool
 
 
+# A change and the view after it in one request (docs/design/differential-view-protocol.md,
+# "A change and its view in one request"): the view request, the viewport the change's undo step
+# goes back to, and whether the change earns the note search credit.
 @with_config(ConfigDict(strict=True))
-class ToggleViewRequest(ViewDiffRequest):
+class ChangeViewRequest(ViewDiffRequest):
     viewport: Viewport
-    collapsed: bool
     recordInteraction: bool
+
+
+@with_config(ConfigDict(strict=True))
+class ToggleViewRequest(ChangeViewRequest):
+    collapsed: bool
+
+
+@with_config(ConfigDict(strict=True))
+class MoveViewRequest(ChangeViewRequest):
+    new_parent_id: Text | None
+    sibling_id: Identifier
+    position: Literal['BEFORE', 'AFTER']
+
+
+# To the top or the bottom of its siblings, or of the view's roots for a root.
+@with_config(ConfigDict(strict=True))
+class MoveToEdgeViewRequest(ChangeViewRequest):
+    search_query: Text | None
+
+
+@with_config(ConfigDict(strict=True))
+class IndentViewRequest(ChangeViewRequest):
+    visible_prev_id: Identifier
+
+
+@with_config(ConfigDict(strict=True))
+class OutdentViewRequest(ChangeViewRequest):
+    search_query: Text | None
 
 
 # Find in the list (docs/ui/find.md): one step from a root position of the view.

@@ -3,7 +3,7 @@ from __future__ import annotations
 from http import HTTPStatus
 import json
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from typing import Annotated, Dict, TypedDict
 
@@ -25,7 +25,12 @@ from app.api.note_requests import (
     DeleteNotesInViewRequest,
     ViewScope,
     ViewDiffRequest,
+    ChangeViewRequest,
     ToggleViewRequest,
+    MoveViewRequest,
+    MoveToEdgeViewRequest,
+    IndentViewRequest,
+    OutdentViewRequest,
     FindFileSnippetRequest,
     FindInListRequest,
     UpdateTabDateFilterRequest,
@@ -2208,6 +2213,11 @@ def run_shell_status_endpoint(request: Request, note_id: str, run_id: str) -> Di
 @router.post("/notes/{note_id}/move")
 @transactional_route
 def move_note_endpoint(note_id: str, body: MoveNoteEndpointRequest):
+    return _move_note(note_id, body)
+
+
+def _move_note(note_id: str, body: MoveNoteEndpointRequest) -> dict[str, object]:
+    """Move a note before or after a sibling, under the same parent or a new one."""
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.move")
     tab_id = body["tab_id"]
@@ -2275,6 +2285,11 @@ def _move_note_to_edge(note_id: str, body: MoveNoteToTopEndpointRequest, *, comm
 @router.post("/notes/{note_id}/indent")
 @transactional_route
 def indent_note_endpoint(note_id: str, body: IndentNoteEndpointRequest):
+    return _indent_note(note_id, body)
+
+
+def _indent_note(note_id: str, body: IndentNoteEndpointRequest) -> dict[str, object]:
+    """Make a note the last child of the note shown above it."""
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.indent")
     visible_prev_id = body["visible_prev_id"]
@@ -2293,6 +2308,11 @@ def indent_note_endpoint(note_id: str, body: IndentNoteEndpointRequest):
 @router.post("/notes/{note_id}/outdent")
 @transactional_route
 def outdent_note_endpoint(request: Request, note_id: str, body: OutdentNoteEndpointRequest):
+    return _outdent_note(request, note_id, body)
+
+
+def _outdent_note(request: Request, note_id: str, body: OutdentNoteEndpointRequest) -> dict[str, object]:
+    """Move a note out of its parent, to directly after it."""
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
     _require_note_present(note_id, context="notes.outdent")
@@ -2335,7 +2355,114 @@ def toggle_view(request: Request, note_id: str, body: ToggleViewRequest) -> dict
             token=_require_bearer_token(request),
             interacted_on=current_local_date(),
         )
-    return {**_view_snapshot(body), "credited": credited, "beforeToggleRevision": before}
+    return {**_view_snapshot(body), "credited": credited, "beforeChangeRevision": before}
+
+
+# What a move, indent or outdent answers (app/usecases/move.py and its neighbours).
+_STATUS_MOVED = "moved"
+_STRUCTURAL_CHANGE_STATUSES = frozenset({_STATUS_MOVED, "noop"})
+
+
+# A move, indent or outdent with its view (docs/design/differential-view-protocol.md, "A change and
+# its view in one request"). Each runs the same code as its own route above, which stays for callers
+# that need no view.
+
+@router.post("/notes/{note_id}/move-view")
+@transactional_route
+def move_view(request: Request, note_id: str, body: MoveViewRequest) -> dict[str, object]:
+    move = MoveNoteEndpointRequest(
+        tab_id=body["tabId"],
+        new_parent_id=body["new_parent_id"],
+        sibling_id=body["sibling_id"],
+        position=body["position"],
+        clientId=body["clientId"],
+        undoContext=body["undoContext"],
+        viewport=body["viewport"],
+    )
+    return _structural_change_view(request, note_id, body, interaction_type="move", change=lambda: _move_note(note_id, move))
+
+
+@router.post("/notes/{note_id}/move-to-top-view")
+@transactional_route
+def move_to_top_view(request: Request, note_id: str, body: MoveToEdgeViewRequest) -> dict[str, object]:
+    return _move_to_edge_view(request, note_id, body, command_class=CmdMoveToTop, context="notes.move-to-top-view")
+
+
+@router.post("/notes/{note_id}/move-to-bottom-view")
+@transactional_route
+def move_to_bottom_view(request: Request, note_id: str, body: MoveToEdgeViewRequest) -> dict[str, object]:
+    return _move_to_edge_view(request, note_id, body, command_class=CmdMoveToBottom, context="notes.move-to-bottom-view")
+
+
+def _move_to_edge_view(
+    request: Request, note_id: str, body: MoveToEdgeViewRequest, *, command_class: type, context: str,
+) -> dict[str, object]:
+    move = MoveNoteToTopEndpointRequest(
+        search_query=body["search_query"],
+        tab_id=body["tabId"],
+        clientId=body["clientId"],
+        undoContext=body["undoContext"],
+        viewport=body["viewport"],
+    )
+    return _structural_change_view(
+        request, note_id, body, interaction_type="move",
+        change=lambda: _move_note_to_edge(note_id, move, command_class=command_class, context=context),
+    )
+
+
+@router.post("/notes/{note_id}/indent-view")
+@transactional_route
+def indent_view(request: Request, note_id: str, body: IndentViewRequest) -> dict[str, object]:
+    indent = IndentNoteEndpointRequest(
+        visible_prev_id=body["visible_prev_id"],
+        clientId=body["clientId"],
+        undoContext=body["undoContext"],
+        viewport=body["viewport"],
+    )
+    return _structural_change_view(request, note_id, body, interaction_type="indent", change=lambda: _indent_note(note_id, indent))
+
+
+@router.post("/notes/{note_id}/outdent-view")
+@transactional_route
+def outdent_view(request: Request, note_id: str, body: OutdentViewRequest) -> dict[str, object]:
+    outdent = OutdentNoteEndpointRequest(
+        search_query=body["search_query"],
+        clientId=body["clientId"],
+        undoContext=body["undoContext"],
+        viewport=body["viewport"],
+    )
+    return _structural_change_view(
+        request, note_id, body, interaction_type="outdent", change=lambda: _outdent_note(request, note_id, outdent),
+    )
+
+
+def _structural_change_view(
+    request: Request,
+    note_id: str,
+    body: ChangeViewRequest,
+    *,
+    interaction_type: str,
+    change: Callable[[], Mapping[str, object]],
+) -> dict[str, object]:
+    """Run a move, indent or outdent, credit it when it moved the note, then build the originating
+    tab's next view, all in the request's one transaction. The answer is the view's, with the
+    change's status ('moved' or 'noop'), whether it was credited, and the notes revision directly
+    before the change."""
+    if "searchInput" in body:
+        raise InputRejected("Moving a note cannot change the search.")
+    before = note_store.revision
+    status = change()["status"]
+    if status not in _STRUCTURAL_CHANGE_STATUSES:
+        raise ValueError(f"Unknown structural change status: {status}")
+    credited = False
+    if status == _STATUS_MOVED and body["recordInteraction"]:
+        credited = record_note_interaction(
+            note_id=note_id,
+            interaction_type=interaction_type,
+            token=_require_bearer_token(request),
+            interacted_on=current_local_date(),
+        )
+    return {**_view_snapshot(body), "status": status, "credited": credited, "beforeChangeRevision": before}
 
 
 @router.post("/notes/{note_id}/collapse")

@@ -601,3 +601,20 @@ Since 2026-10-22 the dialog sent a scope the server refused, so Apply showed an 
 1. **Menu (⌘/) → "Accept or Reject AI-Proposed Tags…", set Scope to "Entire vault", press Apply.**
 
    Expected: a card "N proposals updated across M notes." and no error dialog, also when there are no proposals.
+
+## Move, indent and outdent in one request (2026-12-23)
+
+Each of these now sends one request where it sent two or three
+([protocol](../design/differential-view-protocol.md#a-change-and-its-view-in-one-request)).
+Restart MetaList first: the page calls routes an older server does not have.
+
+1. Click into a root note with a note above and below it. Press ⌘↓, then ⌘↑.
+   The note moves one place each time and stays in edit mode.
+2. Press ⌘→. The note becomes the last child of the note above it. Press ⌘←.
+   It is a root again, directly after that note.
+3. Drag a note by its handle to another place, and into another note. It lands
+   where it was dropped, and the page does not scroll.
+4. From the note's menu choose Move to Top, then Move to Bottom.
+5. ⌘Z after each takes the note back.
+6. With the folder tree shown, indent and outdent a note that has a folder
+   tag: the tree's counts are right afterwards.
