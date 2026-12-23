@@ -18,6 +18,8 @@ from app.db.files_sql import fetch_file, fetch_file_preview
 from app.models.database import SafeSession
 from app.security.encryption import clear_encryption_key, get_encryption_service, set_encryption_required, set_session_dek
 from app.services import file_storage
+from app.services.email_search_text import email_search_words
+from app.services.search_text import build_searchable_base_text_casefold
 from app.services.file_registry import FileRegistry, file_registry, referenced_file_ids
 from app.services.file_storage import (
     FileNotEditable,
@@ -74,6 +76,45 @@ def plaintext_files(tmp_path: Path, monkeypatch):
     clear_encryption_key()
     set_encryption_required(False)
     SafeSession.use_file_db()
+
+
+@pytest.mark.parametrize(("name", "mime", "email"), [
+    ("ordinary.txt", "text/plain", False),
+    ("data.bin", "application/octet-stream", False),
+    ("message.EML", "text/plain", True),
+    ("message.bin", "message/rfc822", True),
+])
+def test_unlock_reads_only_email_content(encrypted_files, monkeypatch, name, mime, email):
+    # Start with the batch loaded, so this also exercises a new upload after unlock.
+    first = create_file(original_filename="a.bin", mime_type="application/octet-stream", content_bytes=b"a", token="token")
+    assert file_registry.title_of(first.id) == "a.bin"
+    record = create_file(
+        original_filename=name, mime_type=mime, token="token",
+        content_bytes=b"Subject: Northern lights\r\nFrom: pat@example.org\r\n\r\nAn aurora",
+    )
+    reads = []
+
+    def read(file_id):
+        reads.append(file_id)
+        return file_storage.read_stored_file(file_id)
+
+    monkeypatch.setattr(file_registry, "read_stored_file", read)
+    ref = f"[[{record.id}]]"
+    for phase in ("uploaded", "reopened", "renamed"):
+        if phase == "reopened":
+            file_registry.replace_all({first.id, record.id})
+        if phase == "renamed":
+            name = "changed" + Path(name).suffix
+            file_storage.rename_file(file_id=record.id, name=name, token="token")
+        email_search_words.cache_clear()
+        reads.clear()
+        text = build_searchable_base_text_casefold(ref, "")
+        assert name.casefold() in text
+        assert ("northern lights" in text) is email
+        assert ("an aurora" in text) is email
+        assert build_searchable_base_text_casefold(ref, "") == text
+        assert reads == ([record.id] if email else [])
+    email_search_words.cache_clear()
 
 
 def _create_diagram() -> str:

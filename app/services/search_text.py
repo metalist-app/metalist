@@ -133,7 +133,7 @@ def build_searchable_base_text_casefold(content_text: str, tags: str) -> str:
         combined = " ".join([combined, *file_names])
     email_words = [
         email_search_words(file_id) for file_id, _name in referenced_files
-        if file_registry.thumbnail_kind_of(file_id) in EMAIL_THUMBNAIL_KINDS
+        if file_registry.is_email(file_id) and file_registry.thumbnail_kind_of(file_id) in EMAIL_THUMBNAIL_KINDS
     ]
     email_words = [words for words in email_words if words != ""]
     if email_words:

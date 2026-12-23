@@ -398,6 +398,7 @@ class AiChatPanelController {
         // One conversation live in every view (multi-view editing step 5, ai-chat-live.js): the
         // chat's mark as last loaded, the questions other views sent that wait their turn, an
         // answer another view's Send is writing, this view's own question waiting its turn.
+        // Empty until the live poll has applied its first conversation.
         this._liveMark = '';
         this._liveWaiting = [];
         this._isAnsweringElsewhere = false;
@@ -573,7 +574,7 @@ class AiChatPanelController {
             characterData: true,
             subtree: true,
         });
-        await AgentDebugView.init();
+        AgentDebugView.init();
         this._initialized = true;
         this._syncDiagnosticActivityToggle();
         this._syncSpendToggle();
@@ -586,9 +587,11 @@ class AiChatPanelController {
         this._syncToggleButton(document.body.classList.contains('pref-show-ai-chat'));
         if (document.body.classList.contains('pref-show-ai-chat')) {
             await this._loadModels();
+            await this._loadSession({ shouldScrollToBottom: true, isForChangeElsewhere: false });
+            await this._refreshOpenAiCostSnapshot();
         }
-        await this._loadSession({ shouldScrollToBottom: true, isForChangeElsewhere: false });
-        await this._refreshOpenAiCostSnapshot();
+        // The first live reply already asks for the transcript. A hidden panel can
+        // take it there, under the same ordering and retry rules as later changes.
         followAiChatLive((state, askedAtMs) => this._applyLiveState(state, askedAtMs));
     }
 
@@ -1412,6 +1415,7 @@ class AiChatPanelController {
         }
         try {
             const payload = await loadAiChatSession();
+            if (!this._elements.panel.isConnected) return;
             // This view's own question waiting its turn stays at the end, the stream writing into it.
             const isOwnTurnWaiting = this._isBusy && this._waitingAssistantId !== '';
             if (isForChangeElsewhere && ((this._isBusy && !isOwnTurnWaiting) || this._isClearingSession)) {
@@ -1470,7 +1474,15 @@ class AiChatPanelController {
         return !this._isBusy && this._isAnsweringElsewhere && this._elements.input.value.trim() === '';
     }
 
+    // This view's own answer shows as it streams. A clear here loads it when done.
+    _shouldLoadLiveSession(mark) {
+        if (mark === this._liveMark || this._isClearingSession) return false;
+        if (!this._isBusy) return true;
+        return this._waitingAssistantId !== '';
+    }
+
     async _applyLiveState(state, askedAtMs) {
+        if (!this._elements.panel.isConnected) return;
         if (!Number.isFinite(askedAtMs)) {
             throw new Error('A live state says when it was asked');
         }
@@ -1482,14 +1494,10 @@ class AiChatPanelController {
         this._syncQuestionBoxLock(state.composer);
         this._syncAiQuestion(state.question, askedAtMs);
         this._syncComposerControlsDisabled();
-        const isMarkChanged = state.mark !== this._liveMark;
-        if (isMarkChanged) this._liveMark = state.mark;
-        // This view's own answer shows as it streams; a clear here loads it when done.
-        const isOwnTurnWaiting = this._isBusy && this._waitingAssistantId !== '';
-        const isFreeToShow = [!this._isBusy, isOwnTurnWaiting].includes(true);
-        const canLoad = isFreeToShow && !this._isClearingSession;
-        if (isMarkChanged && canLoad) {
-            await this._loadSession({ shouldScrollToBottom: false, isForChangeElsewhere: true });
+        if (this._shouldLoadLiveSession(state.mark)) {
+            await this._loadSession({ shouldScrollToBottom: this._liveMark === '', isForChangeElsewhere: true });
+            // A failed read leaves the previous mark in place for the next poll.
+            if (this._elements.panel.isConnected) this._liveMark = state.mark;
             return;
         }
         if (isWaitingChanged) this._render({ shouldScrollToBottom: false });
@@ -1634,7 +1642,7 @@ class AiChatPanelController {
         this._textSentRequest += 1;
         const request = this._textSentRequest;
         const counts = validateTextCounts(await loadAiTextCounts());
-        if (request !== this._textSentRequest) return;
+        if (request !== this._textSentRequest || !this._elements.panel.isConnected) return;
         renderTextSent(this._elements.textSent, counts, this._getSettings().provider);
     }
 

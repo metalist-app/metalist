@@ -222,12 +222,14 @@ export const SUITE_REGISTRY = Object.freeze({
     },
   },
   'login-logo': {
-    modules: ['./browser-login-logo-regressions.mjs', './browser-login-loading-line-regressions.mjs'],
+    modules: ['./browser-login-logo-regressions.mjs', './browser-login-loading-line-regressions.mjs', './browser-unlock-chat-regressions.mjs'],
     isolated: true,
     label: 'login logo regressions',
     async run({browser, page, origin}) {
       const {checkLoginLogo} = await import('./browser-login-logo-regressions.mjs');
       const {checkLoginLoadingLine} = await import('./browser-login-loading-line-regressions.mjs');
+      const {checkUnlockBeforeChat} = await import('./browser-unlock-chat-regressions.mjs');
+      await checkUnlockBeforeChat(page);
       await checkLoginLogo(browser, page, origin);
       await checkLoginLoadingLine(browser, origin);
     },

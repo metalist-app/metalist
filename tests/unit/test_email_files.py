@@ -102,6 +102,9 @@ class _Registry:
     def referenced_file_names(self, text: str) -> list[tuple[str, str]]:
         return [(file_id, f"{file_id} name") for file_id in ("email", "other", "picture") if file_id in text]
 
+    def is_email(self, file_id: str) -> bool:
+        return file_id == "email"
+
     def thumbnail_kind_of(self, file_id: str) -> str:
         return {"email": "other", "other": "other", "picture": "image"}[file_id]
 
@@ -123,10 +126,10 @@ def test_a_note_is_found_by_the_words_of_an_email_it_references(monkeypatch: pyt
     for words in ("réunion: the plan ✓", "ada lovelace", "grace hopper", "linus", "open the plan", "plan.pdf", "attachment-2.pdf"):
         assert words in text, words
     assert "alert(1)" not in text
-    # A picture is never read; a file of another kind is read once and adds nothing.
-    assert registry.read == ["email", "other"]
+    # Known non-email files need no content read, even on the first pass.
+    assert registry.read == ["email"]
     search_text_module.build_searchable_base_text_casefold("again ![[email]] ![[other]]", "")
-    assert registry.read == ["email", "other"]
+    assert registry.read == ["email"]
     email_search_module.email_search_words.cache_clear()
 
 

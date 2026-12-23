@@ -30,14 +30,14 @@ USED_TWICE_PDF_BYTES = 200
 TIED_PDF_BYTES = 5
 
 _DETAILS = {
-    ZIP_ID: FileDetails(title="huge.zip", thumbnail_kind="archive", size_bytes=ZIP_BYTES),
-    TINY_PICTURE_ID: FileDetails(title="tiny.png", thumbnail_kind="image", size_bytes=TINY_PICTURE_BYTES),
-    BIG_PICTURE_ID: FileDetails(title="big.png", thumbnail_kind="image", size_bytes=BIG_PICTURE_BYTES),
-    TRIP_PDF_ID: FileDetails(title="trip.pdf", thumbnail_kind="pdf", size_bytes=TRIP_PDF_BYTES),
-    TRIP_CHILD_PDF_ID: FileDetails(title="trip-child.pdf", thumbnail_kind="pdf", size_bytes=TRIP_CHILD_PDF_BYTES),
-    USED_TWICE_PDF_ID: FileDetails(title="twice.pdf", thumbnail_kind="pdf", size_bytes=USED_TWICE_PDF_BYTES),
-    TIED_PDF_ID: FileDetails(title="tied.pdf", thumbnail_kind="pdf", size_bytes=TIED_PDF_BYTES),
-    OTHER_TIED_PDF_ID: FileDetails(title="other-tied.pdf", thumbnail_kind="pdf", size_bytes=TIED_PDF_BYTES),
+    ZIP_ID: FileDetails(is_email=False, title="huge.zip", thumbnail_kind="archive", size_bytes=ZIP_BYTES),
+    TINY_PICTURE_ID: FileDetails(is_email=False, title="tiny.png", thumbnail_kind="image", size_bytes=TINY_PICTURE_BYTES),
+    BIG_PICTURE_ID: FileDetails(is_email=False, title="big.png", thumbnail_kind="image", size_bytes=BIG_PICTURE_BYTES),
+    TRIP_PDF_ID: FileDetails(is_email=False, title="trip.pdf", thumbnail_kind="pdf", size_bytes=TRIP_PDF_BYTES),
+    TRIP_CHILD_PDF_ID: FileDetails(is_email=False, title="trip-child.pdf", thumbnail_kind="pdf", size_bytes=TRIP_CHILD_PDF_BYTES),
+    USED_TWICE_PDF_ID: FileDetails(is_email=False, title="twice.pdf", thumbnail_kind="pdf", size_bytes=USED_TWICE_PDF_BYTES),
+    TIED_PDF_ID: FileDetails(is_email=False, title="tied.pdf", thumbnail_kind="pdf", size_bytes=TIED_PDF_BYTES),
+    OTHER_TIED_PDF_ID: FileDetails(is_email=False, title="other-tied.pdf", thumbnail_kind="pdf", size_bytes=TIED_PDF_BYTES),
 }
 
 ROOTS = ["plain", "tied-first", "tied-second", "used-twice", "trip", "zip-and-tiny", "big-picture"]
@@ -150,7 +150,7 @@ def test_the_registry_reads_sizes_once_and_keeps_them_current() -> None:
     assert registry.sizes_of_kind("pdf")[TRIP_PDF_ID] == TRIP_PDF_BYTES + 1
 
     added_id = "99999999-bbbb-4bbb-8bbb-999999999999"
-    registry.add_with_thumbnail_kind(added_id, thumbnail_kind="pdf", title="later.pdf", size_bytes=TIED_PDF_BYTES)
+    registry.add_with_details(added_id, FileDetails(is_email=False, thumbnail_kind="pdf", title="later.pdf", size_bytes=TIED_PDF_BYTES))
     assert registry.sizes_of_kind("pdf")[added_id] == TIED_PDF_BYTES
 
     registry.remove_many({added_id})

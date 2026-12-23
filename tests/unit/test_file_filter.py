@@ -51,10 +51,10 @@ def _registry() -> FileRegistry:
     registry = FileRegistry()
     registry.replace_all_with_thumbnail_kinds({IMAGE_ID: "image", PDF_ID: "pdf", MARKDOWN_ID: "text", ZIP_ID: "archive"})
     details = {
-        IMAGE_ID: FileDetails(title="photo.png", thumbnail_kind="image", size_bytes=1),
-        PDF_ID: FileDetails(title="report.pdf", thumbnail_kind="pdf", size_bytes=1),
-        MARKDOWN_ID: FileDetails(title="plan.md", thumbnail_kind="text", size_bytes=1),
-        ZIP_ID: FileDetails(title="backup.zip", thumbnail_kind="archive", size_bytes=1),
+        IMAGE_ID: FileDetails(is_email=False, title="photo.png", thumbnail_kind="image", size_bytes=1),
+        PDF_ID: FileDetails(is_email=False, title="report.pdf", thumbnail_kind="pdf", size_bytes=1),
+        MARKDOWN_ID: FileDetails(is_email=False, title="plan.md", thumbnail_kind="text", size_bytes=1),
+        ZIP_ID: FileDetails(is_email=False, title="backup.zip", thumbnail_kind="archive", size_bytes=1),
     }
     registry.install_details_loader(lambda: details)
     return registry
@@ -78,10 +78,10 @@ def test_a_vault_read_while_locked_learns_its_files_kinds_once_unlocked() -> Non
     registry = FileRegistry()
     registry.replace_all({IMAGE_ID, PDF_ID, MARKDOWN_ID, ZIP_ID})
     details = {
-        IMAGE_ID: FileDetails(title="photo.png", thumbnail_kind="image", size_bytes=1),
-        PDF_ID: FileDetails(title="report.pdf", thumbnail_kind="pdf", size_bytes=1),
-        MARKDOWN_ID: FileDetails(title="plan.md", thumbnail_kind="text", size_bytes=1),
-        ZIP_ID: FileDetails(title="backup.zip", thumbnail_kind="archive", size_bytes=1),
+        IMAGE_ID: FileDetails(is_email=False, title="photo.png", thumbnail_kind="image", size_bytes=1),
+        PDF_ID: FileDetails(is_email=False, title="report.pdf", thumbnail_kind="pdf", size_bytes=1),
+        MARKDOWN_ID: FileDetails(is_email=False, title="plan.md", thumbnail_kind="text", size_bytes=1),
+        ZIP_ID: FileDetails(is_email=False, title="backup.zip", thumbnail_kind="archive", size_bytes=1),
     }
     registry.install_details_loader(lambda: details)
     assert registry.file_ids_of_kind("pdf") == {PDF_ID}
@@ -265,7 +265,7 @@ def _kinds_listed(monkeypatch: pytest.MonkeyPatch, *, names_by_id: Dict[str, str
     registry = FileRegistry()
     registry.replace_all_with_thumbnail_kinds({file_id: _thumbnail_kind_of(name) for file_id, name in names_by_id.items()})
     registry.install_details_loader(lambda: {
-        file_id: FileDetails(title=name, thumbnail_kind=_thumbnail_kind_of(name), size_bytes=1)
+        file_id: FileDetails(is_email=False, title=name, thumbnail_kind=_thumbnail_kind_of(name), size_bytes=1)
         for file_id, name in names_by_id.items()
     })
     store = _FakeNoteStore(

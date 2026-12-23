@@ -34,6 +34,17 @@ class FileDetails:
     title: str
     thumbnail_kind: str
     size_bytes: int
+    is_email: bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.thumbnail_kind, str) or self.thumbnail_kind == "":
+            raise TypeError("thumbnail_kind must be a non-empty string")
+        if not isinstance(self.title, str) or self.title == "":
+            raise TypeError("title must be a non-empty string")
+        if not isinstance(self.size_bytes, int) or self.size_bytes < 0:
+            raise TypeError("size_bytes must be a non-negative integer")
+        if not isinstance(self.is_email, bool):
+            raise TypeError("is_email must be a boolean")
 
 
 class FileRegistry:
@@ -49,6 +60,8 @@ class FileRegistry:
         self._titles_by_id: dict[str, str] | None = None
         # Real sizes by id, read with the names and known exactly when they are.
         self._sizes_by_id: dict[str, int] | None = None
+        # The original extension and MIME type survive a rename. Forget these IDs at lock.
+        self._email_ids: set[str] = set()
         self._details_loader: Callable[[], dict[str, FileDetails]] | None = None
         # How to read one file's stored bytes with the session's key (file_storage.read_stored_file).
         self._content_reader: Callable[[str], object] | None = None
@@ -88,6 +101,7 @@ class FileRegistry:
         details_by_id = self._details_loader()
         self._titles_by_id = {file_id: details.title for file_id, details in details_by_id.items()}
         self._sizes_by_id = {file_id: details.size_bytes for file_id, details in details_by_id.items()}
+        self._email_ids = {key for key, details in details_by_id.items() if details.is_email}
         for file_id, details in details_by_id.items():
             self._thumbnail_kinds_by_id[file_id] = details.thumbnail_kind
 
@@ -104,6 +118,7 @@ class FileRegistry:
     def _forget_details_locked(self) -> None:
         self._titles_by_id = None
         self._sizes_by_id = None
+        self._email_ids.clear()
 
     def reset(self) -> None:
         with self._lock:
@@ -143,22 +158,21 @@ class FileRegistry:
         with self._lock:
             self._ids.add(file_id)
 
-    def add_with_thumbnail_kind(self, file_id: str, *, thumbnail_kind: str, title: str, size_bytes: int) -> None:
+    def add_with_details(self, file_id: str, details: FileDetails) -> None:
         if not isinstance(file_id, str) or file_id == "":
             raise TypeError("file_id must be a non-empty string")
-        if not isinstance(thumbnail_kind, str) or thumbnail_kind == "":
-            raise TypeError("thumbnail_kind must be a non-empty string")
-        if not isinstance(title, str) or title == "":
-            raise TypeError("title must be a non-empty string")
-        if not isinstance(size_bytes, int) or size_bytes < 0:
-            raise TypeError("size_bytes must be a non-negative integer")
         with self._lock:
             self._ids.add(file_id)
-            self._thumbnail_kinds_by_id[file_id] = thumbnail_kind
-            if self._titles_by_id is not None:
-                assert self._sizes_by_id is not None
-                self._titles_by_id[file_id] = title
-                self._sizes_by_id[file_id] = size_bytes
+            self._thumbnail_kinds_by_id[file_id] = details.thumbnail_kind
+            if self._titles_by_id is None:
+                return
+            assert self._sizes_by_id is not None
+            self._titles_by_id[file_id] = details.title
+            self._sizes_by_id[file_id] = details.size_bytes
+            if details.is_email:
+                self._email_ids.add(file_id)
+            else:
+                self._email_ids.discard(file_id)
 
     def rename(self, file_id: str, *, title: str) -> None:
         if not isinstance(file_id, str) or file_id == "":
@@ -193,6 +207,7 @@ class FileRegistry:
         with self._lock:
             self._ids.difference_update(file_ids)
             for file_id in file_ids:
+                self._email_ids.discard(file_id)
                 # Removing files may name some the registry never had.
                 if file_id in self._thumbnail_kinds_by_id:
                     del self._thumbnail_kinds_by_id[file_id]
@@ -230,6 +245,14 @@ class FileRegistry:
             if title is not None:
                 names.append((file_id, title))
         return names
+
+    def is_email(self, file_id: str) -> bool:
+        """Use the metadata loaded with the names, without opening individual files."""
+        with self._lock:
+            if file_id not in self._ids:
+                return False
+            self._ensure_details_locked()
+            return file_id in self._email_ids
 
     def thumbnail_kind_of(self, file_id: str) -> str | None:
         """A file's thumbnail kind (file_storage._derive_thumbnail_kind), or None when the id is no file's."""

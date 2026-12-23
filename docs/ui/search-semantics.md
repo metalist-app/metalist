@@ -135,13 +135,16 @@ Text matching is:
   MetaList shows by the file's name): `"congratulation"` finds a note holding
   `0025018697_CongratulationLetter.pdf`. Names are read from the files database the
   first time a note is indexed (in an encrypted vault, once it is unlocked) and kept in
-  memory (`FileRegistry.referenced_file_names`); a file's name never changes after upload.
+  memory (`FileRegistry.referenced_file_names`). Renaming a file changes the searchable name
+  and preserves the extension.
 - Also against the words of the emails the note references (`.eml` files, docs/ui/references.md,
   "Email files"): their subject, From, To, Cc, body (an HTML body as its text) and attachment
   names (2026-10-29). `app/services/email_search_text.py` reads each email once, through the
   file registry's reader (`FileRegistry.read_stored_file`, which `file_storage` installs), and
-  keeps its words in a sensitive cache, emptied when the vault locks; only files whose kind can
-  be an email (`other`, `text`) are read. An email's content never changes in place.
+  keeps its words in a sensitive cache, emptied when the vault locks. The registry identifies emails
+  from the MIME type or original filename in the batch of metadata already read for names. Only
+  matching files of kind `other` or `text` need a content read for email search. Uploads use the
+  same test and locking forgets the set of email IDs. An email's content never changes in place.
 - Also against the text of the PDFs the note shows (built 2026-11-01; Word and RTF to follow):
   each PDF's text is extracted once in the background when it arrives (or after login, for
   files already in MetaList), up to 5 MB, and kept encrypted with the file beside a bloom filter

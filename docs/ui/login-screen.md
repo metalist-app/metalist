@@ -45,6 +45,13 @@ another vault (`BROWSER_TEST_SUITE=login-logo`), in a wide and a narrow window.
 | Loading done | The notes show underneath at once; once the progress bar has visibly filled, the screen fades out over them (300 ms), from black to the page's colour. The fade begins on a frame, so a busy page can't use up its 300 ms before any of it shows (2026-11-08). Until it has gone it covers everything, floating buttons and cards too, so they all appear together. The logo and the notes stand still, and a click during the fade reaches the notes (`auth.js` `_fadeOutLoginPage`, agreed 2026-10-27) |
 | Loading fails | The error replaces the step line in red, with the elapsed time frozen; the app does not open |
 
+Search is ready when the notes appear. The chat panel sets up its controls and saved width
+before the reveal. If chat is hidden, its first live update loads the conversation in the
+background. The user can open chat or edit a note while it loads. An already visible chat
+loads its conversation before the reveal. The debug dialog requests its trace when opened.
+`scripts/browser-unlock-chat-regressions.mjs` holds chat responses across the reveal, typing,
+opening the panel and retiring the old workspace.
+
 With the system's reduce-motion setting the fades and the slide become instant; with `Animated transitions` off, the fade after loading does too.
 
 The login-style screens (login, Session locked, the tab opening a namespace)

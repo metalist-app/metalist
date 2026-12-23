@@ -55,6 +55,7 @@ from app.security.encryption import (
 )
 from app.services import safe_log
 from app.services.auth_cache_state import after_page_ready
+from app.services.email_files import is_email_file
 from app.services.file_kinds import FILE_FILTER_ANY
 from app.services.file_registry import FileDetails, file_registry
 from app.services.file_text_search import (
@@ -271,7 +272,13 @@ def _load_file_details() -> dict[str, FileDetails]:
         assert isinstance(thumbnail_kind, str)
         size_bytes = metadata["size_bytes"]
         assert isinstance(size_bytes, int), "a stored file's metadata holds its size"
-        details[file_id] = FileDetails(title=title, thumbnail_kind=thumbnail_kind, size_bytes=size_bytes)
+        mime_type = metadata["mime_type"]
+        original_filename = metadata["original_filename"]
+        assert isinstance(mime_type, str) and isinstance(original_filename, str)
+        details[file_id] = FileDetails(
+            title=title, thumbnail_kind=thumbnail_kind, size_bytes=size_bytes,
+            is_email=is_email_file(mime_type=mime_type, original_filename=original_filename),
+        )
     return details
 
 
@@ -441,11 +448,15 @@ def _list_new_file(
 ) -> FileReferenceRecord:
     """The catalog row and the registry entry of a blob already written and synced."""
     file_id = _generate_unique_file_id()
+    details = FileDetails(
+        title=title, thumbnail_kind=_derive_thumbnail_kind(mime_type=mime_type, original_filename=title),
+        size_bytes=size_bytes, is_email=is_email_file(mime_type=mime_type, original_filename=title),
+    )
     metadata = {
         "original_filename": title,
         "mime_type": mime_type,
         "size_bytes": size_bytes,
-        "thumbnail_kind": _derive_thumbnail_kind(mime_type=mime_type, original_filename=title),
+        "thumbnail_kind": details.thumbnail_kind,
     }
     metadata_json = json.dumps(metadata, separators=(",", ":"), ensure_ascii=False)
     encrypted_title, title_nonce, title_tag = _encrypt_text_for_storage(encryption_service=encryption_service, plaintext=title)
@@ -472,24 +483,20 @@ def _list_new_file(
             updated_at=now,
         )
 
-    stored_size = metadata["size_bytes"]
-    assert isinstance(stored_size, int), "a stored file's metadata holds its size"
-    file_registry.add_with_thumbnail_kind(
-        file_id, thumbnail_kind=metadata["thumbnail_kind"], title=title, size_bytes=stored_size,
-    )
+    file_registry.add_with_details(file_id, details)
     if is_searchable_file_name(title):
         # Its text, for search, beside the request (folder-import-and-file-previews.md).
         file_texts.refresh_in_background()
-    if metadata["thumbnail_kind"] == _PDF_THUMBNAIL_KIND:
+    if details.thumbnail_kind == _PDF_THUMBNAIL_KIND:
         # Its first page, for galleries, beside the request (pdf_first_pages.py).
         pdf_first_pages.refresh_in_background()
     return FileReferenceRecord(
         id=file_id,
         title=title,
-        original_filename=metadata["original_filename"],
-        mime_type=metadata["mime_type"],
-        size_bytes=metadata["size_bytes"],
-        thumbnail_kind=metadata["thumbnail_kind"],
+        original_filename=title,
+        mime_type=mime_type,
+        size_bytes=size_bytes,
+        thumbnail_kind=details.thumbnail_kind,
         created_at=now,
         updated_at=now,
         content_revision=1,

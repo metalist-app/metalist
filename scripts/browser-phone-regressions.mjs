@@ -526,6 +526,12 @@ async function barOnKeyboardCase(page) {
   const high = await noteSelector(page, (await page.$$eval('#notes-container .note > .note-content', notes => notes.map(note => note.textContent.trim())))[0]);
   await page.tap(`${high} > .note-content`);
   await waitQuiet(page);
+  // A tap can still be handing focus from the keyboard holder to the note.
+  // Simulate the resize only once the user can actually type in this note.
+  await page.waitForFunction(selector => {
+    const editor = document.querySelector(selector);
+    return editor.isContentEditable && document.activeElement === editor;
+  }, {}, `${high} > .note-content`);
   const highTop = (await box(page, high)).top;
   const scrolledBefore = await page.evaluate(() => window.scrollY);
   await showKeyboard(page, KEYBOARD_PX);

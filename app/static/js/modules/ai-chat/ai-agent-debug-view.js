@@ -95,7 +95,7 @@ class AgentDebugViewController {
         ApplicationState.own(this, 'AgentDebugViewController', new.target === AgentDebugViewController);
     }
 
-    async init() {
+    init() {
         if (this._initialized) {
             return;
         }
@@ -111,8 +111,8 @@ class AgentDebugViewController {
             events: requireElement('ai-agent-debug-events', HTMLElement),
         };
         this._bindEvents();
+        // Opening the dialog fetches the current trace. No trace is needed to unlock.
         this._initialized = true;
-        await this._loadSnapshot();
     }
 
     async refreshIfOpen() {
