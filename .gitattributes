@@ -16,3 +16,6 @@ tests/unit/fixtures/unicode-lowercase.json -text
 tests/fixtures/obsidian-vault/** -text
 # Word 97 documents written by macOS textutil for the .doc reader's tests: bytes as made.
 tests/fixtures/word97/** -text
+# Bash executes the controller on the host and reads the guest setup from stdin.
+scripts/mac-runners/*.sh text eol=lf
+tests/ci/fixtures/mac-command.sh text eol=lf

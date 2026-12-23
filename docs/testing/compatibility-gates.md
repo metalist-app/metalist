@@ -100,3 +100,24 @@ Use a clean disposable macOS VM on Apple Silicon for each Mac job. Never connect
 2. Before registering a runner, check the queued job on `metalist-app/metalist` against the approved SHA, workflow, event, ref, run ID and attempt. Use the exact job label as both runner name and custom label, for example `metalist-vm-12345-1-macos-python` and `metalist-vm-12345-1-macos-browser` for run 12345, attempt 1. The first step checks the guest model and name before checkout. These checks catch scheduling mistakes. The fresh VM and one-job registration provide isolation.
 3. Use GitHub's [repository just-in-time runner API](https://docs.github.com/en/rest/actions/self-hosted-runners#create-configuration-for-a-just-in-time-runner-for-a-repository) on the controller. Pass only the single-use configuration privately to the guest. Never send host GitHub credentials or save the configuration in a log. Start the runner with `run.sh --jitconfig` and that configuration. Jobs can run sequentially.
 4. Verify the job's conclusion and assigned runner in Actions, destroy its guest and confirm the registration disappeared. Clean up a remaining registration by its exact ID. Never reuse a guest after a job. Only the successful full push to main counts for tagging. If the VM host is unavailable, the release waits.
+
+### Running the two jobs from a Mac
+
+The controller needs Tart, Bash, jq and the GitHub CLI on the host. Authenticate the CLI on the host with permission to manage this repository's runners. Keep the Mac on power. Prepare the two stopped templates once, before dispatching any jobs. The Tahoe base image includes the Tart guest agent. The initial download is about 27 GB.
+
+```sh
+TART_NO_AUTO_PRUNE=1 tart clone ghcr.io/cirruslabs/macos-tahoe-base:latest metalist-ci-tahoe-base --concurrency 3
+caffeinate -i bash scripts/mac-runners/prepare.sh
+```
+
+`prepare.sh` clones the base into `metalist-ci-tahoe-ready`, gives it four CPUs and 10 GiB of memory, and runs `guest-prep.sh` inside that guest. It verifies the runner archive checksum, installs the browsers and checks that the runner is unregistered. Keep both templates free of account data. Guests have network access through Tart's default network. Use a trusted network and reviewed commits only.
+
+For the runner branch trial, push the reviewed commit and start `.venv/bin/python scripts/check_branch.py --full`. In a second terminal, inspect the **Publish to PyPI** run after the build finishes. Check that both Mac jobs are queued. Supply the reviewed 40-character SHA, the run ID and the attempt number from that run.
+
+```sh
+gh run list --workflow "Publish to PyPI" --branch codex/disposable-mac-runners
+gh run view "$run_id"
+caffeinate -i bash scripts/mac-runners/run.sh codex/disposable-mac-runners "$approved_sha" "$run_id" "$attempt"
+```
+
+For an approved main push, use `main` and the push run's own SHA, ID and attempt. The normal fast branch checks need no VM. The controller checks the job again after boot, passes a one-job configuration over standard input and verifies the result and cleanup before starting the second VM. It refuses a partial job list, an ambiguous label or an existing repository runner. If the host loses power, inspect `tart list` and the repository runner list before continuing. Match any leftover guest and registration to the exact job label and ID before removing them. Never start a leftover guest for a second job.
