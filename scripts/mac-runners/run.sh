@@ -95,8 +95,10 @@ start_guest() {
     done
     tart exec "$owned" /bin/bash -ec '
         [[ "$(sysctl -n hw.model)" == VirtualMac* && "$(uname -m)" == arm64 ]]
+        export PATH="$HOME/metalist-powershell:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"
+        pwsh -NoProfile -NonInteractive -Command "exit 0"
         test -w /Users/runner/hostedtoolcache
-        cd "$HOME/actions-runner"
+        cd "$HOME/metalist-actions-runner"
         test -x ./run.sh && test ! -e .runner && test ! -e .credentials && test ! -e _work || exit 1
     '
 }
@@ -113,11 +115,11 @@ dispatch() {
         tart exec -i "$owned" /bin/bash -ec '
             IFS= read -r config
             test -n "$config"
-            export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
+            export PATH="$HOME/metalist-powershell:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"
             export RUNNER_TOOL_CACHE=/Users/runner/hostedtoolcache
             export AGENT_TOOLSDIRECTORY=/Users/runner/hostedtoolcache
             export HOMEBREW_NO_AUTO_UPDATE=1
-            cd "$HOME/actions-runner"
+            cd "$HOME/metalist-actions-runner"
             exec ./run.sh --jitconfig "$config"
         '
 }

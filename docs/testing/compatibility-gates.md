@@ -110,7 +110,7 @@ TART_NO_AUTO_PRUNE=1 tart clone ghcr.io/cirruslabs/macos-tahoe-base:latest metal
 caffeinate -i bash scripts/mac-runners/prepare.sh
 ```
 
-`prepare.sh` clones the base into `metalist-ci-tahoe-ready`, gives it four CPUs and 10 GiB of memory, and runs `guest-prep.sh` inside that guest. It verifies the runner archive checksum, installs the browsers and checks that the runner is unregistered. Keep both templates free of account data. Guests have network access through Tart's default network. Use a trusted network and reviewed commits only.
+`prepare.sh` clones the base into `metalist-ci-tahoe-ready`, gives it four CPUs and 10 GiB of memory, and runs `guest-prep.sh` inside that guest. It verifies pinned PowerShell and runner archives before extraction, installs PowerShell inside the guest for the process cleanup tests and installs the browsers. Keep the laptop open while jobs run. Closing the lid can put the guest to sleep and disconnect the runner. The verified runner lives in its own empty `~/metalist-actions-runner` directory. The base image's bundled runner is left alone. A job must find a working `pwsh` and a clean, unregistered runner before the host asks GitHub for a one-job configuration. Keep both templates free of account data. Guests have network access through Tart's default network. Use a trusted network and reviewed commits only.
 
 For the runner branch trial, push the reviewed commit and start `.venv/bin/python scripts/check_branch.py --full`. In a second terminal, inspect the **Publish to PyPI** run after the build finishes. Check that both Mac jobs are queued. Supply the reviewed 40-character SHA, the run ID and the attempt number from that run.
 

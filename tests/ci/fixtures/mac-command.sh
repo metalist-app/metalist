@@ -12,6 +12,7 @@ case "$cmd" in
              echo "$$" > "$STATE/pid"; while [[ -f "$STATE/pid" ]]; do /bin/sleep .1; done;;
           exec)
              test -e "$STATE/pid" || exit 1
+             if [[ "$CASE" == missing_pwsh && "$*" == *"pwsh -NoProfile"* ]]; then exit 1; fi
              if [[ "$CASE" == dirty_guest && "$*" == *"test ! -e .credentials"* ]]; then exit 1; fi
              if [[ "$2" == -i ]]; then
                  IFS= read -r received

@@ -24,11 +24,13 @@ until tart exec "$template" /usr/bin/true >/dev/null 2>&1; do
 done
 tart exec -i "$template" /bin/bash -es < "$(dirname "$0")/guest-prep.sh"
 tart exec "$template" /bin/bash -ec '
+    export PATH="$HOME/metalist-powershell:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"
+    pwsh -NoProfile -NonInteractive -Command "exit 0"
     test -w /Users/runner/hostedtoolcache
-    test -x "$HOME/actions-runner/run.sh"
-    test ! -e "$HOME/actions-runner/.runner"
-    test ! -e "$HOME/actions-runner/.credentials"
-    test ! -e "$HOME/actions-runner/_work"
+    test -x "$HOME/metalist-actions-runner/run.sh"
+    test ! -e "$HOME/metalist-actions-runner/.runner"
+    test ! -e "$HOME/metalist-actions-runner/.credentials"
+    test ! -e "$HOME/metalist-actions-runner/_work"
     test -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     test -x "/Applications/Firefox.app/Contents/MacOS/firefox"
     /usr/bin/sw_vers

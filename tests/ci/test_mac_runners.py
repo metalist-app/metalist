@@ -38,7 +38,7 @@ def test_two_fresh_guests_one_at_a_time(tmp_path, scenario, branch):
 
 @pytest.mark.parametrize("scenario", [
     "fork", "stale", "wrong_event", "attempt", "path", "finished", "ambiguous", "assigned",
-    "wrong_label", "wrong_name", "steps", "race", "other_runner", "shared_label", "incomplete", "dirty_guest",
+    "wrong_label", "wrong_name", "steps", "race", "other_runner", "shared_label", "incomplete", "dirty_guest", "missing_pwsh",
 ])
 def test_refuse_before_registration(tmp_path, scenario):
     result = _run(tmp_path, scenario, _TRIAL)
@@ -51,3 +51,18 @@ def test_a_failed_or_misdirected_job_stops_after_cleanup(tmp_path, scenario):
     result = _run(tmp_path, scenario, _TRIAL)
     assert result.returncode != 0
     assert (tmp_path / "launched").read_text(encoding="utf-8").splitlines() == [_PYTHON]
+
+def test_guest_install_and_launch_agree_on_a_private_runner_directory():
+    folder = _LAUNCHER.parent
+    install = (folder / "guest-prep.sh").read_text(encoding="utf-8")
+    prepare = (folder / "prepare.sh").read_text(encoding="utf-8")
+    launch = _LAUNCHER.read_text(encoding="utf-8")
+    directory = "$HOME/metalist-actions-runner"
+    assert f'mkdir "{directory}"' in install
+    assert "https://github.com/PowerShell/PowerShell/releases/download/" in install
+    assert install.index("powershell.tar.gz' | shasum -a 256 -c -") < install.index("tar xzf powershell.tar.gz")
+    for script in (install, prepare, launch):
+        assert '$HOME/metalist-powershell:' in script
+        assert directory in script
+        assert "$HOME/actions-runner" not in script
+        assert "pwsh -NoProfile" in script
