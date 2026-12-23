@@ -329,20 +329,18 @@ async function checkStopDuringSearch(page) {
 // The arrow is near the edge of the loaded list. A scroll poll can move the
 // window before or after the command. The fold's own response must not.
 function observeFoldView(page, treeId) {
-  let toggled = false;
-  let view = null;
+  const views = [];
   const observe = response => {
-    const path = new URL(response.url()).pathname;
-    if (path.endsWith(`/${treeId}/collapse`) || path.endsWith(`/${treeId}/expand`)) {
-      toggled = true;
-    } else if (toggled && path.endsWith('/notes/view') && view === null) {
-      view = response;
-    }
+    // A background /notes/view can move the window. Only the arrow's own
+    // combined response tells us which roots moved during the fold.
+    if (new URL(response.url()).pathname === `/api2/notes/${treeId}/toggle-view`) views.push(response);
   };
   page.on('response', observe);
   return async () => {
     page.off('response', observe);
-    assert.ok(view, 'the fold returned its view');
+    assert.equal(views.length, 1, 'the fold returned its view in one response');
+    const [view] = views;
+    assert.ok(view.ok(), 'the fold request succeeded');
     const {snapshot} = await view.json();
     const rootChanges = snapshot.diffOps.filter(op => !op.parentId);
     assert.equal(rootChanges.length, 0, 'folding must not move unrelated roots in or out of the loaded window');
