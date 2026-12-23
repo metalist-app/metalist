@@ -6,6 +6,7 @@ import gzip
 from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
+import socket
 import ssl
 from threading import Thread
 
@@ -67,14 +68,29 @@ class _ModuleServer(ThreadingHTTPServer):
     request_queue_size = 32
 
 
+def _recording_no_delay(handler_class, seen):
+    class RecordingHandler(handler_class):
+        def setup(self):
+            super().setup()
+            seen.append(self.connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY))
+
+    return RecordingHandler
+
+
 @pytest.fixture
-def tls_proxy(tmp_path):
+def no_delay_seen():
+    """What each accepted connection's TCP_NODELAY option reads, in the order they were accepted."""
+    return []
+
+
+@pytest.fixture
+def tls_proxy(tmp_path, no_delay_seen):
     server_context, client_context = _create_test_tls_contexts(tmp_path)
     backend = _ModuleServer(('127.0.0.1', 0), _ModuleBackend)
-    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(
+    proxy = BoundedProxyServer(('127.0.0.1', 0), _recording_no_delay(make_proxy_handler(
         backend_host='127.0.0.1', backend_port=backend.server_port,
         forward_headers=lambda incoming_headers, client_ip: dict(incoming_headers),
-    ))
+    ), no_delay_seen))
     proxy.socket = server_context.wrap_socket(
         proxy.socket, server_side=True, do_handshake_on_connect=False,
     )
@@ -126,3 +142,22 @@ def test_explicit_client_close_remains_supported(tls_proxy):
         assert gzip.decompress(response.read()) == MODULE_BODY
     finally:
         client.close()
+
+
+def test_each_piece_of_a_reply_leaves_at_once(tls_proxy, no_delay_seen):
+    """A reply is written in pieces: the head, each chunk, then the end. With Nagle's algorithm on,
+    a later piece waits for the client to acknowledge the first, and Linux delays that
+    acknowledgement about 40 ms: requests sent close together each stalled that long on the hosted
+    service (2026-12-23). The option is read from the accepted TLS connection itself."""
+    port, context = tls_proxy
+    client = HTTPSConnection('127.0.0.1', port, context=context, timeout=3)
+    try:
+        for index in range(3):
+            client.request('GET', f'/static/module-{index}.js')
+            response = client.getresponse()
+            assert response.status == 200
+            assert gzip.decompress(response.read()) == MODULE_BODY
+    finally:
+        client.close()
+    assert len(no_delay_seen) == 1, 'three requests on one kept-open connection'
+    assert no_delay_seen[0] != 0, 'the accepted connection must send each piece without waiting'

@@ -593,3 +593,11 @@ On a Windows computer (the maintainer's dad's, or Joe's):
 2. **When it shows again another day, click Back Up Now, then Cancel.**
 
    Expected: the card is gone while the dialog is open and back once you cancel.
+
+## AI-proposed tags for the entire vault (2026-12-23)
+
+Since 2026-10-22 the dialog sent a scope the server refused, so Apply showed an error.
+
+1. **Menu (⌘/) → "Accept or Reject AI-Proposed Tags…", set Scope to "Entire vault", press Apply.**
+
+   Expected: a card "N proposals updated across M notes." and no error dialog, also when there are no proposals.

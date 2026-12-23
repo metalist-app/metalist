@@ -186,3 +186,28 @@ Consider coalescing reads with identical folder inputs and revision, while
 invalidating on notes, filters and folder changes. Keep background status,
 editor heartbeats, preview rendering and scroll persistence independent.
 No other action was changed by this audit.
+
+## Network audit, 2026-12-23
+
+Measured in Chrome on a made-up vault of 5,000 notes (1,867 roots) with 100 ms
+added to every request, HTTP/1.1 and six connections. The hosted test service's
+own figures are marked "hosted". "Code only" was read, not timed. The order is
+the order of work the maintainer approved on 2026-12-23.
+
+| # | Delay | Evidence | State |
+| --- | --- | --- | --- |
+| 1 | Replies from the HTTPS listener stall about 40 ms when requests come close together: a reply leaves in pieces (head, chunk, end) and Nagle's algorithm held each later piece for the client's delayed acknowledgement. | Hosted: 60 of 60 stalled at 5 ms apart (median 43.6 ms), about 5% of real requests. macOS loopback: 0 of 40. | Fixed 2026-12-23: `disable_nagle_algorithm` on the handler (`app/https_proxy.py`; `test_https_keepalive.py` reads the option from the accepted connection). Not yet measured on the hosted service. |
+| 2 | Switching search context or choosing a folder loads 76 roots; a typed search loads 16 (the 0.38.3 first window covers only typed and pasted searches). | 440–509 KB and the page busy 1.1–2.0 s after the reply (layout measurement and diagram drawing, not the network); typed: 67 KB, 0.14 s. | Open: its cases need agreeing first. |
+| 3 | After the page's own save that no view follows (the idle autosave, a file attached while editing), the status check reports a notes revision the page has not drawn, and the list and folder tree load again as if another view had changed the note. | Autosave followed by `view`, `virtual-folders`, `edit-preview`. | Open: its cases need agreeing first. |
+| 4 | At start the notes stay hidden until the command palette and the AI chat have loaded (`startWorkspace`, `app-start.js`). | Reload: 2.9 s, 1.4 s of it in 13 serial requests after the first view; `auth/client-state` and `ai/session` fetched twice. Hosted: 1.4 and 2.6 s. | Open. `codex/faster-vault-unlock` covers the hidden chat only and is not merged. |
+| 5 | A change, its tag credit and the view are separate requests. | New note 3, indent 3, delete 3, move 2, outdent 2, undo and redo 2, save and close 2. Code only: another note clicked while editing up to 4; task boxes, callouts and an embedded note's arrow 3. Hosted: 257–290 ms for three against 118 ms for one. | Open. `toggle-view` is the model. |
+| 6 | Switching searches waits for the old context's scroll to be saved; a new context makes 4 writes before its view. | About 470 ms of writes. Code only: a reference or search link makes 5–6 requests and loads one view that is replaced at once. | Open. |
+| 7 | Menus wait for the network. | A menu command waits for the usage-counter write (116 ms). Code only: the right-click menu waits for `notes/file-filter-kinds`, a tag's menu for its details, a setting for its write. | Open. |
+| 8 | About 400 files on the first load after each release. | 406 files, 2.5 MB on the wire, 11.8 s to ready (5.9 s at 30 ms). Hosted: 6.5–7.9 s. | Open. |
+| 9 | The database is opened again for every request. | Hosted only (network storage). | Open. |
+| 10 | Three status requests a second when idle; `virtual-folders` after every view with the tree hidden, and again when the tree opens. | Counted in the page. | Open. |
+| 11 | More notes load only when an 800 ms check finds the edge of the band. | 619 and 1,469 ms before the request began (above). | Open. |
+| 12 | Every picture in a loaded note downloads at full size, off-screen and collapsed notes included. | Code only. | Open. |
+
+A command asked for while another runs is dropped (`CommandGate.run`), so each
+request removed from a chain also shortens the time in which a click or key is lost.

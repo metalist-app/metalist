@@ -52,6 +52,10 @@ class BoundedProxyServer(ThreadingHTTPServer):
 def make_proxy_handler(*, backend_host: str, backend_port: int, forward_headers):
     class ProxyHandler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
+        # A reply leaves in pieces: the head, each chunk, then the end. With Nagle's algorithm a
+        # later piece waits for the client to acknowledge the first, which Linux delays about
+        # 40 ms; requests sent close together each stalled that long (measured 2026-12-23).
+        disable_nagle_algorithm = True
 
         # Sends the request line, headers and body upstream; the upstream's response.
         def _exchange(self, connection, *, headers, content_length: int, deadline: float):
