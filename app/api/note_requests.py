@@ -83,6 +83,14 @@ class ViewDiffRequest(TypedDict):
     # it as a note edited elsewhere (docs/ui/state-handling.md, "Floating note windows").
     editingInWindow: bool
 
+
+@with_config(ConfigDict(strict=True))
+class ToggleViewRequest(ViewDiffRequest):
+    viewport: Viewport
+    collapsed: bool
+    recordInteraction: bool
+
+
 # Find in the list (docs/ui/find.md): one step from a root position of the view.
 @with_config(ConfigDict(strict=True))
 class FindInListRequest(TypedDict):

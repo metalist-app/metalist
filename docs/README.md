@@ -50,7 +50,7 @@
 
 ## Project Tracking
 - Known bugs: `docs/BUGS.md`
-- Open release blocker (hosted 0.38.0): [stalls expanding notes and switching searches on EFS](design/hosted-search-stall.md)
+- [Hosted stalls, EFS tests and browser round-trip measurements](design/hosted-search-stall.md)
 - Refactor notes: `docs/REFACTORS.md`
 - TODO list: `docs/TODO.md`
 - Future plan (jumping inside audio and video, left for later): `docs/future-plans/media-jump-playback.md`

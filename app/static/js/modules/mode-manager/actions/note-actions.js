@@ -22,6 +22,7 @@ import { shouldMarkExpandedEditSession } from '../services/edit-session-collapse
 import { resolveNotePasteResponse } from '../services/clipboard-shortcut-policy-service.js';
 import {
     recordNoteInteractionIfNew,
+    withNoteInteractionCredit,
     recordStructuralNoteInteractionIfMoved,
 } from '../services/search-interaction-service.js';
 import {
@@ -1096,21 +1097,24 @@ async function setNoteCollapse(noteId, collapsed) {
         await actionSaveAndExitEditingWithoutRefreshing();
     }
 
-    if (collapsed) {
-        await NotesAPI.collapseNote(noteId);
-    } else {
-        await NotesAPI.expandNote(noteId);
-        await recordNoteInteractionIfNew(noteId, 'expand');
-        if (shouldMarkExpandedEditSession({
-            isEditing: ModeContext.isEditing,
-            currentNoteId: ModeContext.currentNoteId,
-            targetNoteId: noteId,
-            expandedPersisted: ModeContext.editSessionExpandedPersisted,
-        })) {
-            ModeContext.markEditSessionExpandedPersisted();
-        }
-    }
-    await actionRefreshAndMaybeSelect({ startedAt: startedAt, context: 'setNoteCollapse' });
+    const pass = ModeContext.editPassId;
+    await actionRefreshAndMaybeSelect({
+        startedAt, context: 'setNoteCollapse',
+        async toggle(sendView) {
+            const send = recordInteraction => sendView({ noteId, collapsed, recordInteraction });
+            if (collapsed) return send(false);
+            const answer = await withNoteInteractionCredit(noteId, send);
+            if (pass === ModeContext.editPassId && shouldMarkExpandedEditSession({
+                isEditing: ModeContext.isEditing,
+                currentNoteId: ModeContext.currentNoteId,
+                targetNoteId: noteId,
+                expandedPersisted: ModeContext.editSessionExpandedPersisted,
+            })) {
+                ModeContext.markEditSessionExpandedPersisted();
+            }
+            return answer;
+        },
+    });
 }
 
 // An arrow inside an embed (![[UUID]]): collapse is shared, so it collapses or

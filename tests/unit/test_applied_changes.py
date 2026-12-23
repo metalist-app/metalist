@@ -8,12 +8,13 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from starlette.responses import JSONResponse
 
+from app.api.routes import notes as notes_route
 from app.api.transactions import transactional_route
 from app.db.applied_changes_sql import insert_applied_change
 from app.db.session import begin_request_transaction, begin_writer
 from app.models.database import SafeSession
 from app.security.encryption import clear_encryption_key, set_encryption_required
-from app.services import applied_changes, auth_service
+from app.services import applied_changes, auth_service, undo_state
 from app.services.content_cache import clear_cache
 from app.services.file_registry import file_registry
 from app.services.link_titles import link_title_store
@@ -125,3 +126,35 @@ def test_a_change_id_must_be_a_random_uuid() -> None:
         assert not applied_changes.is_change_id(malformed)
     with pytest.raises(ValueError):
         applied_changes.enter_request('note-1')
+
+
+def test_fold_and_credit_apply_once_before_the_view_even_if_the_reply_is_lost(live_database, monkeypatch) -> None:
+    with begin_request_transaction():
+        apply_insert_note('fold', None, None, None, '', content='First<br>Second', tags='', proposed_tags='')
+
+    calls = []
+    monkeypatch.setattr(notes_route, '_require_bearer_token', lambda request: 'test')
+    monkeypatch.setattr(notes_route, 'record_note_interaction', lambda **kw: calls.append(kw['interaction_type']) is None)
+    monkeypatch.setattr(undo_state, 'record_collapse', lambda *args, **kw: calls.append(('undo', kw['after'])))
+
+    def view(body):
+        calls.append(('view', store.get_note('fold').is_collapsed))
+        return {'snapshot': {'tabId': body['tabId']}, 'updateUUID': notes_route.get_current_sync_uuid()}
+
+    monkeypatch.setattr(notes_route, '_view_snapshot', view)
+    body = dict(clientId='client', undoContext='tab:0|search:|epoch:0', tabId='0',
+                viewport={'scrollY': 0, 'scrollAnchor': None}, collapsed=True, recordInteraction=True)
+
+    def toggle():
+        return notes_route.toggle_view(None, 'fold', body)
+
+    assert _sent_with(CHANGE, toggle)['credited'] is False
+    assert calls == [('undo', True), ('view', True)]
+    body['collapsed'] = False
+    before = store.revision
+    answer = _sent_with(OTHER_CHANGE, toggle)
+    assert answer['beforeToggleRevision'] == before
+    assert answer['credited'] is True
+    assert answer['snapshot'] == {'tabId': '0'}
+    assert _sent_with(OTHER_CHANGE, toggle).body == b'{"alreadyApplied":true}'
+    assert calls == [('undo', True), ('view', True), ('undo', False), 'expand', ('view', False)]
