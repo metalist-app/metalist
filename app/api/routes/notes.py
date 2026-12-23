@@ -2216,7 +2216,7 @@ def move_note_endpoint(note_id: str, body: MoveNoteEndpointRequest):
     return _move_note(note_id, body)
 
 
-def _move_note(note_id: str, body: MoveNoteEndpointRequest) -> dict[str, object]:
+def _move_note(note_id: str, body: MoveNoteEndpointRequest) -> dict[str, str]:
     """Move a note before or after a sibling, under the same parent or a new one."""
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.move")
@@ -2288,7 +2288,7 @@ def indent_note_endpoint(note_id: str, body: IndentNoteEndpointRequest):
     return _indent_note(note_id, body)
 
 
-def _indent_note(note_id: str, body: IndentNoteEndpointRequest) -> dict[str, object]:
+def _indent_note(note_id: str, body: IndentNoteEndpointRequest) -> dict[str, str]:
     """Make a note the last child of the note shown above it."""
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.indent")
@@ -2311,7 +2311,7 @@ def outdent_note_endpoint(request: Request, note_id: str, body: OutdentNoteEndpo
     return _outdent_note(request, note_id, body)
 
 
-def _outdent_note(request: Request, note_id: str, body: OutdentNoteEndpointRequest) -> dict[str, object]:
+def _outdent_note(request: Request, note_id: str, body: OutdentNoteEndpointRequest) -> dict[str, str]:
     """Move a note out of its parent, to directly after it."""
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
