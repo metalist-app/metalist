@@ -1110,7 +1110,7 @@ async function setNoteCollapse(noteId, collapsed) {
             ModeContext.markEditSessionExpandedPersisted();
         }
     }
-    await actionRefreshAndMaybeSelect({ startedAt: startedAt, context: 'setNoteCollapse' });
+    await actionRefreshAndMaybeSelect({ startedAt, context: 'setNoteCollapse', keepRootWindow: true });
 }
 
 // An arrow inside an embed (![[UUID]]): collapse is shared, so it collapses or
@@ -1133,7 +1133,7 @@ export async function setEmbeddedNoteCollapse(noteId, collapsed) {
     } else {
         await NotesAPI.expandNote(noteId);
     }
-    await actionRefreshAndMaybeSelect({ startedAt, context: 'setEmbeddedNoteCollapse' });
+    await actionRefreshAndMaybeSelect({ startedAt, context: 'setEmbeddedNoteCollapse', keepRootWindow: true });
 }
 
 export async function collapseNote(noteId) {

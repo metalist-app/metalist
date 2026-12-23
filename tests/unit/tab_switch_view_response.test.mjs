@@ -127,6 +127,17 @@ function buildHarness(persist, fade) {
     return { events, heldFetch, uiActions: { ...uiActions, ModeContext }, switchToTabContext };
 }
 
+test('folds keep the loaded roots, while scrolling and a cold view still use the viewport', () => {
+    const {uiActions} = buildHarness();
+    const visible = {topRootId: 'edge', bottomRootId: 'next'};
+    uiActions.ModeContext.getVisibleRootRange = () => visible;
+    const fold = {keepRootWindow: true};
+    assert.deepEqual(uiActions.resolveVisibleRootRange({}, 'A'), visible);
+    assert.deepEqual(uiActions.resolveVisibleRootRange(fold, 'A'), {topRootId: null, bottomRootId: null});
+    uiActions.ModeContext.getTabNoteHashCount = () => 0;
+    assert.deepEqual(uiActions.resolveVisibleRootRange(fold, 'A'), visible);
+});
+
 test('tab switch applies an in-flight view response to its own tab before caching that tab', async () => {
     const { events, heldFetch, uiActions, switchToTabContext } = buildHarness();
 

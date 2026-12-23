@@ -578,7 +578,11 @@ function measureSearchPaint(timing, rendering, kind) {
 // the band at the tab's saved anchor root; resets (search, sort, jump to
 // top) send no roots and start at the first root.
 function resolveVisibleRootRange(options, tabId) {
-    if (options.startAtListTop === true || options.startAtListEnd === true) {
+    // A fold updates the existing trees. Near a window edge, reporting the
+    // viewport here would also animate dozens of unrelated roots leaving.
+    // The scroll poll moves the edges without animations after this command.
+    const keepWindow = options.keepRootWindow === true && ModeContext.getTabNoteHashCount(tabId) > 0;
+    if (keepWindow || options.startAtListTop === true || options.startAtListEnd === true) {
         return { topRootId: null, bottomRootId: null };
     }
     if (typeof options.visibleRootAnchorId === 'string' && options.visibleRootAnchorId.length > 0) {

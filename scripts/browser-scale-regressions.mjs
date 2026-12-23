@@ -326,6 +326,29 @@ async function checkStopDuringSearch(page) {
 
 // --- The list itself ------------------------------------------------------------------------------
 
+// The arrow is near the edge of the loaded list. A scroll poll can move the
+// window before or after the command. The fold's own response must not.
+function observeFoldView(page, treeId) {
+  let toggled = false;
+  let view = null;
+  const observe = response => {
+    const path = new URL(response.url()).pathname;
+    if (path.endsWith(`/${treeId}/collapse`) || path.endsWith(`/${treeId}/expand`)) {
+      toggled = true;
+    } else if (toggled && path.endsWith('/notes/view') && view === null) {
+      view = response;
+    }
+  };
+  page.on('response', observe);
+  return async () => {
+    page.off('response', observe);
+    assert.ok(view, 'the fold returned its view');
+    const {snapshot} = await view.json();
+    const rootChanges = snapshot.diffOps.filter(op => !op.parentId);
+    assert.equal(rootChanges.length, 0, 'folding must not move unrelated roots in or out of the loaded window');
+  };
+}
+
 async function checkList(page) {
   await searchShown(page, '', TAG_SEARCH_BUDGET_MS);
   await waitForAppFinished(page);
@@ -360,6 +383,7 @@ async function checkList(page) {
   const wasFolded = await isFolded();
   for (const [label, expected] of [['collapsing a tree', !wasFolded], ['expanding it again', wasFolded]]) {
     await waitForAppFinished(page);
+    const checkFoldView = observeFoldView(page, treeId);
     await page.click(arrow);
     const clickedAt = performance.now();
     await timed(label, COLLAPSE_BUDGET_MS, async () => {
@@ -368,6 +392,7 @@ async function checkList(page) {
       console.log(`scale: ${label}: ${expected ? 'folded' : 'open'} after ${seconds(performance.now() - clickedAt)}`);
       await waitForAppIdle(page);
     });
+    await checkFoldView();
   }
   // A tag search and back to everything.
   await searchShown(page, TAG_SEARCH, TAG_SEARCH_BUDGET_MS);

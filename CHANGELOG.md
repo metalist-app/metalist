@@ -6,6 +6,7 @@ What changed in each MetaList release, newest first.
 
 - Typed and pasted searches save the search and scroll position and fetch the first results in one request. Large searches show the first notes sooner and load more as you scroll.
 - Search adapts to your typing speed. Fast typing gets a shorter pause after the last key. Pasting still runs immediately.
+- Folding or expanding a note after scrolling through a large vault no longer makes the browser animate unrelated notes off the page.
 
 ## Changes in 0.38.2
 
