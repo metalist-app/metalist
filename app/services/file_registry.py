@@ -27,6 +27,10 @@ def referenced_file_ids(text: str) -> list[str]:
     return list(dict.fromkeys(match.group(1) for match in _FILE_REFERENCE_TOKEN_RE.finditer(text)))
 
 
+# A picture's width and height in pixels, as a browser shows it.
+PictureSize = tuple[int, int]
+
+
 @dataclass(frozen=True)
 class FileDetails:
     """What the registry reads of a file once it can be decrypted."""
@@ -52,6 +56,11 @@ class FileRegistry:
         self._details_loader: Callable[[], dict[str, FileDetails]] | None = None
         # How to read one file's stored bytes with the session's key (file_storage.read_stored_file).
         self._content_reader: Callable[[str], object] | None = None
+        # Pictures' sizes by id, each read from its file's start the first time a note draws it
+        # (a picture's contents never change); None for one whose start does not say. Kept only
+        # in memory, and forgotten with the names.
+        self._picture_sizes_by_id: dict[str, PictureSize | None] = {}
+        self._picture_size_reader: Callable[[str], PictureSize | None] | None = None
         # Counts renames, so views rendered with an old file name are rendered again
         # (snapshot.py keys its render cache on it).
         self._names_generation = 0
@@ -80,6 +89,33 @@ class FileRegistry:
         # Outside the lock: reading a file decrypts it, and searches wait on the lock.
         return reader(file_id)
 
+    def install_picture_size_reader(self, reader: Callable[[str], PictureSize | None]) -> None:
+        """How to read a picture's size from its file (file_storage.py, which this module cannot import)."""
+        if not callable(reader):
+            raise TypeError("install_picture_size_reader requires a callable")
+        with self._lock:
+            self._picture_size_reader = reader
+
+    def picture_size_of(self, file_id: str) -> PictureSize | None:
+        """A picture file's size as a browser shows it, so the page can keep its space free.
+        None when its file does not say, or the id is no file's."""
+        if not isinstance(file_id, str) or file_id == "":
+            raise TypeError("file_id must be a non-empty string")
+        with self._lock:
+            if file_id not in self._ids:
+                return None
+            if file_id in self._picture_sizes_by_id:
+                return self._picture_sizes_by_id[file_id]
+            reader = self._picture_size_reader
+        if reader is None:
+            raise RuntimeError("A picture's size is read before file storage installed its reader")
+        # Outside the lock, as read_stored_file: searches wait on the lock.
+        size = reader(file_id)
+        with self._lock:
+            if file_id in self._ids:
+                self._picture_sizes_by_id[file_id] = size
+        return size
+
     def _ensure_details_locked(self) -> None:
         if self._titles_by_id is not None:
             return
@@ -104,6 +140,7 @@ class FileRegistry:
     def _forget_details_locked(self) -> None:
         self._titles_by_id = None
         self._sizes_by_id = None
+        self._picture_sizes_by_id = {}
 
     def reset(self) -> None:
         with self._lock:
@@ -196,6 +233,8 @@ class FileRegistry:
                 # Removing files may name some the registry never had.
                 if file_id in self._thumbnail_kinds_by_id:
                     del self._thumbnail_kinds_by_id[file_id]
+                if file_id in self._picture_sizes_by_id:
+                    del self._picture_sizes_by_id[file_id]
                 if self._titles_by_id is not None and file_id in self._titles_by_id:
                     assert self._sizes_by_id is not None
                     del self._titles_by_id[file_id]

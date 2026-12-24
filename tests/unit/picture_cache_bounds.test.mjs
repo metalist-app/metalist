@@ -129,6 +129,7 @@ function installFakePage(t) {
             super();
             this.tagName = tagName.toUpperCase();
             this.classes = new Set(classNames);
+            this.classList = { contains: (name) => this.classes.has(name) };
             this.dataset = { ...data };
             this.parentNode = null;
             this.ownerDocument = page;

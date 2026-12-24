@@ -89,10 +89,12 @@ function box(page, selector) {
   });
 }
 
+// The list may still be drawing, or the note's photo still say it is loading.
 async function noteSelector(page, text) {
-  const ids = await page.evaluate(wanted => [...document.querySelectorAll('.note')]
+  const readIds = () => page.evaluate(wanted => [...document.querySelectorAll('.note')]
     .filter(element => element.querySelector(':scope > .note-content')?.textContent.trim() === wanted)
     .map(element => element.dataset.noteId), text);
+  const ids = await pollUntil(readIds, found => found.length === 1, page.getDefaultTimeout());
   assert.equal(ids.length, 1, `note "${text}" must be in the list once`);
   return `.note[data-note-id="${ids[0]}"]`;
 }

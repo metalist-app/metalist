@@ -1,6 +1,7 @@
 import { ApplicationState } from '../../application-state.js';
 import { rethrowUnexpectedError } from '../../expected-errors.js';
 import { FilesAPI } from '../../api-client.js';
+import { MAX_CONCURRENT_TRANSFERS } from '../../file-transfer-slots.js';
 import {
     RECENT_PICTURES_CAPACITY,
     evictOldest,
@@ -20,6 +21,12 @@ const moduleState = ApplicationState.createFields('file-image-preview-service', 
     // is sized up front, so text below it does not move while it loads. The most
     // recent ones only, oldest first.
     previewSizes: new Map(),
+    // Watches the list's waiting pictures come near (hydratePicturesAsTheyComeNear).
+    nearObserver: null,
+    // The waiting pictures near now, and how many are being fetched, on screen when asked for or not.
+    near: new Set(),
+    fetchingOnScreen: 0,
+    fetchingOffScreen: 0,
 
     cleanupRegistered: false,
 });
@@ -43,6 +50,17 @@ function ensureCleanupHandlerRegistered() {
 
 // An <img>'s loading attribute for a picture whose bytes are already fetched.
 const EAGER = 'eager';
+// A list picture's state until it is near: its space kept, its bytes not asked for.
+const WAITING = 'waiting';
+// Near: within two windows above or below what shows, so ordinary scrolling finds it loaded.
+const NEAR_MARGIN = '200% 0px';
+// A picture's size as the server writes it with the picture (embedded_references._picture_size_attribute)
+// and as this page remembers it: width/height.
+const PICTURE_SIZE_RE = /^([1-9]\d*)\/([1-9]\d*)$/;
+const SPACE_HELD_CLASS = 'is-space-held';
+// Places with a size of their own, whatever the picture's: a folded note's row, a file link's
+// thumbnail, a gallery's tile.
+const PLACE_WITH_ITS_OWN_SIZE = '.note.collapsed, .note-reference-link-thumbnail, .meta-gallery-picture';
 
 function getImagePreviewTargets(rootNode) {
     if (!rootNode || typeof rootNode.querySelectorAll !== 'function') {
@@ -61,6 +79,15 @@ function setPreviewState(target, state) {
     target.dataset.previewState = state;
 }
 
+// Where the picture's words go while it does not show.
+function placeholderOf(target) {
+    const placeholderElement = target.querySelector('.note-file-image-preview-placeholder');
+    if (!(placeholderElement instanceof HTMLElement)) {
+        throw new Error('Image file preview placeholder missing');
+    }
+    return placeholderElement;
+}
+
 function applyPreviewObjectUrl(target, objectUrl) {
     if (!(target instanceof HTMLElement)) {
         throw new Error('applyPreviewObjectUrl expects HTMLElement target');
@@ -70,15 +97,24 @@ function applyPreviewObjectUrl(target, objectUrl) {
     }
 
     const imageElement = target.querySelector('.note-file-image-preview');
-    const placeholderElement = target.querySelector('.note-file-image-preview-placeholder');
     if (!(imageElement instanceof HTMLImageElement)) {
         throw new Error('Image file preview element missing');
     }
-    if (!(placeholderElement instanceof HTMLElement)) {
-        throw new Error('Image file preview placeholder missing');
-    }
 
     const fileId = target.dataset.fileRefId;
+    placeholderOf(target).textContent = '';
+    const show = () => {
+        releasePreviewSpace(target);
+        imageElement.hidden = false;
+        setPreviewState(target, 'loaded');
+    };
+    // The picture takes the place of the space kept for it once it can fill it: until then it
+    // has no size. With no space kept there is nothing to wait for.
+    const isSpaceHeld = target.classList.contains(SPACE_HELD_CLASS);
+    if (isSpaceHeld) {
+        imageElement.addEventListener('load', show, { once: true });
+        imageElement.addEventListener('error', show, { once: true });
+    }
     imageElement.addEventListener('load', () => {
         const size = `${imageElement.naturalWidth}/${imageElement.naturalHeight}`;
         if (imageElement.naturalWidth > 0 && imageElement.naturalHeight > 0) {
@@ -93,9 +129,9 @@ function applyPreviewObjectUrl(target, objectUrl) {
     imageElement.loading = EAGER;
     imageElement.src = objectUrl;
     noteObjectUrlShown(imageElement, objectUrl);
-    imageElement.hidden = false;
-    placeholderElement.textContent = '';
-    setPreviewState(target, 'loaded');
+    if (!isSpaceHeld) {
+        show();
+    }
 }
 
 function applyPreviewFailure(target) {
@@ -103,12 +139,8 @@ function applyPreviewFailure(target) {
         throw new Error('applyPreviewFailure expects HTMLElement target');
     }
 
-    const placeholderElement = target.querySelector('.note-file-image-preview-placeholder');
-    if (!(placeholderElement instanceof HTMLElement)) {
-        throw new Error('Image file preview placeholder missing');
-    }
-
-    placeholderElement.textContent = 'Preview unavailable';
+    releasePreviewSpace(target);
+    placeholderOf(target).textContent = 'Preview unavailable';
     setPreviewState(target, 'failed');
 }
 
@@ -175,41 +207,158 @@ async function fetchPreviewObjectUrl(fileId, key, isFirstPagePicture) {
     return await request;
 }
 
-// Collapsed-note and link thumbnails have fixed sizes of their own.
-function reservePreviewSpace(target, fileId) {
-    if (!moduleState.previewSizes.has(fileId) || target.closest('.note.collapsed, .note-reference-link-thumbnail') !== null) {
-        return;
+// The picture's own size: as it was when it last showed, else as the server read it from the
+// file. '' when neither knows.
+function knownPictureSize(target) {
+    const fileId = target.dataset.fileRefId;
+    if (moduleState.previewSizes.has(fileId)) return moduleState.previewSizes.get(fileId);
+    const written = target.dataset.pictureSize;
+    if (written === undefined) return '';
+    if (!PICTURE_SIZE_RE.test(written)) {
+        throw new Error(`A picture's size is width/height, received: ${written}`);
     }
-    const frame = target.querySelector('.note-file-image-preview-frame');
-    if (!(frame instanceof HTMLElement)) {
-        throw new Error('Image file preview frame missing');
-    }
-    frame.style.aspectRatio = moduleState.previewSizes.get(fileId).replace('/', ' / ');
-    frame.style.minHeight = '0px';
+    return written;
 }
 
-export function hydrateImageFilePreviews(rootNode) {
-    const targets = getImagePreviewTargets(rootNode);
-    if (targets.length === 0) {
+// "Loading image preview..." waits with the picture: nothing loads yet, and a selection copied
+// across its note holds only the note's own words.
+function putLoadingWordsAway(target) {
+    const placeholderElement = placeholderOf(target);
+    target.dataset.loadingWords = placeholderElement.textContent;
+    placeholderElement.textContent = '';
+}
+
+function hasPlaceWithItsOwnSize(target) {
+    return target.closest(PLACE_WITH_ITS_OWN_SIZE) !== null;
+}
+
+// Keeps exactly the space the picture will take (main.css, .is-space-held), so nothing moves
+// when it comes.
+function holdPreviewSpace(target) {
+    const size = knownPictureSize(target);
+    if (size === '' || hasPlaceWithItsOwnSize(target)) {
         return;
     }
+    const [, width, height] = PICTURE_SIZE_RE.exec(size);
+    target.style.setProperty('--picture-width', `${width}px`);
+    target.style.setProperty('--picture-shape', `${width} / ${height}`);
+    target.classList.add(SPACE_HELD_CLASS);
+}
 
-    // The targets under `rootNode` by picture: the document cannot find those in a shadow
-    // root (a reference's preview card), so they are filled as well as the document's.
-    const targetsByKey = new Map();
-    for (const target of targets) {
+function releasePreviewSpace(target) {
+    if (!target.classList.contains(SPACE_HELD_CLASS)) {
+        return;
+    }
+    target.classList.remove(SPACE_HELD_CLASS);
+    target.style.removeProperty('--picture-width');
+    target.style.removeProperty('--picture-shape');
+}
+
+// The pictures under `rootNode` that do not show yet.
+function pendingPreviewTargets(rootNode) {
+    return getImagePreviewTargets(rootNode).filter((target) => {
         if (!(target instanceof HTMLElement)) {
             throw new Error('hydrateImageFilePreviews target must be HTMLElement');
         }
-        const fileId = target.dataset.fileRefId;
-        if (typeof fileId !== 'string' || fileId.length === 0) {
+        if (typeof target.dataset.fileRefId !== 'string' || target.dataset.fileRefId.length === 0) {
             throw new Error('Image file preview target missing fileRefId');
         }
-        if (target.dataset.previewState === 'loaded') {
-            continue;
-        }
+        return target.dataset.previewState !== 'loaded';
+    });
+}
+
+// A picture of the list can wait until it is near only if nothing moves when it comes: its
+// size is known, or its place has one of its own. Bytes already here, or on their way, don't wait.
+function canWaitUntilNear(target) {
+    if (target.dataset.previewState === 'loading' || moduleState.previewCache.has(pictureKey(target))) {
+        return false;
+    }
+    if (hasPlaceWithItsOwnSize(target)) return true;
+    return knownPictureSize(target) !== '';
+}
+
+const ON_SCREEN = 0;
+
+function distanceFromWindow(target) {
+    const { top, bottom } = target.getBoundingClientRect();
+    return Math.max(ON_SCREEN, top - window.innerHeight, -bottom);
+}
+
+// A picture passed and left behind before its turn is near no longer, and waits again.
+function noteWhatIsNear(entries) {
+    for (const { target, isIntersecting } of entries) {
+        const wasNear = moduleState.near.has(target);
+        if (isIntersecting && !wasNear) moduleState.near.add(target);
+        if (!isIntersecting && wasNear) moduleState.near.delete(target);
+    }
+    fetchNearestPictures();
+}
+
+function stopWatching(target) {
+    moduleState.near.delete(target);
+    moduleState.nearObserver.unobserve(target);
+}
+
+// The nearest first, chosen anew each time one is done, as the page may have scrolled on. Those
+// off screen leave the whole connection to those on screen.
+function fetchNearestPictures() {
+    for (const target of [...moduleState.near]) {
+        // Shown meanwhile, by a copy of it elsewhere on the page.
+        if (target.dataset.previewState !== WAITING) stopWatching(target);
+    }
+    // A note just taken off the page (redrawn, or another tab shown) is nowhere.
+    const nearest = [...moduleState.near]
+        .filter((target) => target.isConnected)
+        .map((target) => ({ target, distance: distanceFromWindow(target) }))
+        .sort((a, b) => a.distance - b.distance);
+    for (const { target, distance } of nearest) {
+        const isOnScreen = distance === ON_SCREEN;
+        if (moduleState.fetchingOnScreen + moduleState.fetchingOffScreen >= MAX_CONCURRENT_TRANSFERS) return;
+        if (!isOnScreen && moduleState.fetchingOnScreen > 0) return;
+        stopWatching(target);
+        void fetchNearPicture(target, isOnScreen ? 'fetchingOnScreen' : 'fetchingOffScreen');
+    }
+}
+
+function fetchNearPicture(target, count) {
+    moduleState[count] += 1;
+    return loadPreviews([target]).finally(() => {
+        moduleState[count] -= 1;
+        fetchNearestPictures();
+    });
+}
+
+// The list's pictures: each is fetched once it is near, its exact space kept until then
+// (docs/design/hosted-search-stall.md, "Pictures load as they come near": a reload showing 2
+// photos fetched all 32 of the loaded notes, 39 MB). One whose size is unknown is fetched now.
+export function hydratePicturesAsTheyComeNear(notesContainer) {
+    const pending = pendingPreviewTargets(notesContainer);
+    const waiting = pending.filter(canWaitUntilNear);
+    if (waiting.length > 0 && moduleState.nearObserver === null) {
+        moduleState.nearObserver = new IntersectionObserver(noteWhatIsNear, { rootMargin: NEAR_MARGIN });
+    }
+    for (const target of waiting) {
+        if (target.dataset.previewState !== WAITING) putLoadingWordsAway(target);
+        setPreviewState(target, WAITING);
+        holdPreviewSpace(target);
+        moduleState.nearObserver.observe(target);
+    }
+    return loadPreviews(pending.filter((target) => !waiting.includes(target)));
+}
+
+// Every picture under `rootNode`, fetched now: a floating window, a full-screen note, a card.
+export function hydrateImageFilePreviews(rootNode) {
+    return loadPreviews(pendingPreviewTargets(rootNode));
+}
+
+function loadPreviews(targets) {
+    // The targets by picture: the document cannot find those in a shadow
+    // root (a reference's preview card), so they are filled as well as the document's.
+    const targetsByKey = new Map();
+    for (const target of targets) {
+        if (target.dataset.previewState === WAITING) placeholderOf(target).textContent = target.dataset.loadingWords;
         setPreviewState(target, 'loading');
-        reservePreviewSpace(target, fileId);
+        holdPreviewSpace(target);
         const key = pictureKey(target);
         if (!targetsByKey.has(key)) targetsByKey.set(key, []);
         targetsByKey.get(key).push(target);

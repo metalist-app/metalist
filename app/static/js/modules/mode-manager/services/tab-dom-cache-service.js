@@ -1,5 +1,6 @@
 import { buildColumnGhost } from './reference-view-transition-service.js';
 import { ApplicationState } from '../../application-state.js';
+import { hydratePicturesAsTheyComeNear } from './file-image-preview-service.js';
 
 const moduleState = ApplicationState.createFields('tab-dom-cache-service', {
     tabDomCache: new Map(),
@@ -174,6 +175,8 @@ export function cloneNotesDomForTab(sourceTabId, targetTabId, options) {
         targetContainer.appendChild(node.cloneNode(true));
         nodeCount += 1;
     }
+    // A copy is watched by nobody: its pictures that still wait are fetched when they come near too.
+    void hydratePicturesAsTheyComeNear(targetContainer);
 
     const collectNoteHashes = options.collectNoteHashes !== false;
     if (!collectNoteHashes) {

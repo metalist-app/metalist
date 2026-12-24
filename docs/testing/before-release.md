@@ -768,3 +768,15 @@ Restart MetaList first.
 4. With MetaList open in two browsers, ask the AI something in one. The other shows the
    question and its answer as it is written.
 5. Import or drop a PDF. The "Reading document text" card shows, and leaves when done.
+
+## Pictures load as they come near (2026-12-24)
+
+Restart MetaList first.
+
+1. Open a search with many photos and scroll down at your usual speed. The photos are there
+   when you reach them, and no note moves as one arrives.
+2. Jump far down with **Go to Bottom**. The photos there fill in within a moment, and the
+   notes stay where they are.
+3. Unfold a note with a photo taken with the phone held upright. It shows upright at its
+   right size from the first moment.
+4. Duplicate a tab that has photos and scroll down in the copy. Its photos show too.

@@ -591,8 +591,8 @@ reason = "In-app updates translate only external transport, installation eligibi
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/file_storage.py"
 language = "python"
-exception = "json.JSONDecodeError"
-reason = "an uploaded Excalidraw scene is user input: invalid JSON is rejected as invalid file content"
+exceptions = ["OSError", "app.db.blob_store.BlobSealError", "app.security.streaming_blob.BlobFormatError", "cryptography.exceptions.InvalidTag", "json.JSONDecodeError"]
+reason = "an uploaded Excalidraw scene is user input: invalid JSON is rejected as invalid file content; a picture's file damaged or gone from the disk has no size to hold, and its download says so"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/file_text_worker.py"

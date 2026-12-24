@@ -206,8 +206,8 @@ the order of work the maintainer approved on 2026-12-23.
 | 8 | About 400 files on the first load after each release. | 406 files, 2.5 MB on the wire, 11.8 s to ready (5.9 s at 30 ms). Hosted: 6.5–7.9 s. | Built 2026-12-24 ([below](#the-pages-scripts-in-two-files)): 8.7 s became 1.6 s at 100 ms on the same Mac and browser, 3.3 s became 0.7 s at 30 ms, and 1.0 s became 0.4 s with none added. Not timed on the hosted service. |
 | 9 | The database is opened again for every request. | Hosted only (network storage). On simulated network storage (NFS, 1 ms there and back, no lent locks) a read took 50 ms and a write 97 ms, 19 and 63 with connections kept open. | Decided 2026-12-24: left as is ([why](#the-database-connection-left-as-is)). |
 | 10 | Three status requests a second when idle; `virtual-folders` after every view with the tree hidden, and again when the tree opens. | Counted in the page. With the tree shown, a reload also moved the notes sideways when the tree arrived (0.62 s, then 0.78 s with 100 ms added). | Built 2026-12-24: one request a second when idle ([below](#one-status-check-a-second)), and the tree is read only while it shows and has its place before the first notes ([below](#the-folder-tree)). Counted in the page again; not timed on the hosted service. |
-| 11 | More notes load only when an 800 ms check finds the edge of the band. | 619 and 1,469 ms before the request began (above). | Built 2026-12-24: also looked at 0.1 s after a scroll. Scrolling at 1,500, 4,000 and 9,000 px a second never stood at the end of the loaded notes, slowed four times included. |
-| 12 | Every picture in a loaded note downloads at full size, off-screen and collapsed notes included. | Code only. | Open. |
+| 11 | More notes load only when an 800 ms check finds the edge of the band. | 619 and 1,469 ms before the request began (above). | Built 2026-12-24: also looked at 0.1 s after a scroll. Scrolling at 1,500, 4,000 and 9,000 px a second never stood at the end of the loaded notes, slowed four times included. Notes can now arrive while the page still glides to a found match: the place kept is where the glide ends (`finishActiveScroll`), not half way, which left a match 2.45 px short on GitHub. |
+| 12 | Every picture in a loaded note downloads at full size, off-screen and collapsed notes included. | A reload showing 2 photos fetched all 32 of the loaded notes: 39 MB over 13 s at 25 Mbps with 100 ms added. | Built 2026-12-24 ([below](#pictures-load-as-they-come-near)): 5 photos, 6 MB, and the 2 on screen ready in 1.4 s instead of 2.2 s. Still at full size. Not timed on the hosted service. |
 
 ### The page's scripts in two files
 
@@ -316,6 +316,37 @@ Since 2026-12-24 (`virtual-folders-service.js`):
 
 Tests: `hidden_folder_tree.test.mjs`, the `folder-context` browser suite, and the reload
 with the tree shown in `theme-fade`.
+
+### Pictures load as they come near
+
+The list fetches a picture once it is within two windows of what shows (2026-12-24,
+`file-image-preview-service.js`, `hydratePicturesAsTheyComeNear`). Those on screen come
+first and have the connection to themselves; then the nearest, a few at a time, chosen anew
+as each one arrives. One passed quickly and left behind is not fetched.
+
+- **Nothing moves when a picture comes** ([keep the user's point of attention
+  still](../ui/interaction-principles.md)). Its frame is exactly as large as the picture
+  will make it, for every shape, `@size` and window width, until the browser can draw it.
+- **The server says the size.** The first time a note draws a picture, the server reads its
+  width and height from the first 256 KB of its file (PNG, GIF, JPEG, WebP), a photo turned
+  on its side as the browser shows it. 0.2 ms for each picture, once per run. It is kept in
+  memory with the file's other details, dropped at lock, and written nowhere: not in the
+  database, not in the browser.
+- **A picture whose size is unknown** (SVG, AVIF, HEIC, a damaged file) is fetched at once,
+  as all were before. Moving the notes later would be worse.
+- **Places with a size of their own** (a folded note's row, a file link's thumbnail, a
+  gallery tile) wait too, and need no size read. A folded note that shows only its text
+  fetches nothing.
+- **All at once, as before:** floating windows, full screen, preview cards, prints and
+  exports.
+- **What it costs.** After a jump far down the list the pictures there arrive as they load,
+  into their kept space. Before, they had often been fetched already. Scrolling 6,000 px in
+  1.5 s, the last ones came 1.2 s later on the connection above.
+
+Tests: `tests/unit/pictures_as_they_come_near.test.mjs`,
+`tests/unit/test_picture_file_sizes.py` and `BROWSER_TEST_SUITE=image-sizes`
+(`scripts/browser-picture-loading-regressions.mjs`), which holds every download back and
+compares each frame before and after.
 
 ### Starting the page
 

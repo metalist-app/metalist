@@ -12,8 +12,10 @@ from threading import Thread
 import uuid
 from typing import Callable, Iterable, Iterator, Optional
 
+from cryptography.exceptions import InvalidTag
+
 from app.upload_limits import MAX_IN_MEMORY_FILE_BYTES
-from app.db.blob_store import BlobSeal, BlobWriter, StoredBlob
+from app.db.blob_store import BlobSeal, BlobSealError, BlobWriter, StoredBlob
 from app.db.file_schema import FILE_PREVIEW_VARIANTS
 from app.db.file_session import begin_file_writer, connect_file_reader, live_blob_store
 from app.db.session import after_recoverable_commit
@@ -53,10 +55,12 @@ from app.security.encryption import (
     get_encryption_service_with_token,
     is_encryption_required,
 )
+from app.security.streaming_blob import BlobFormatError
 from app.services import safe_log
 from app.services.auth_cache_state import after_page_ready
+from app.services.exception_capture import CapturedExceptionContext
 from app.services.file_kinds import FILE_FILTER_ANY
-from app.services.file_registry import FileDetails, file_registry
+from app.services.file_registry import FileDetails, PictureSize, file_registry
 from app.services.file_text_search import (
     is_searchable_file_name,
     FileTextStorage,
@@ -65,6 +69,7 @@ from app.services.file_text_search import (
     StoredFilter,
     file_texts,
 )
+from app.services.inline_image_dimensions import image_size_from_header
 from app.services.input_errors import InputRejected
 from app.services.pdf_first_pages import DrawnPage, FirstPageStorage, NO_PICTURE_MIME_TYPE, pdf_first_pages
 from app.services.note_store import store as note_store
@@ -593,6 +598,41 @@ def read_stored_file(file_id: str) -> DownloadedFile | None:
 
 
 file_registry.install_content_reader(read_stored_file)
+
+
+# As much of a picture's start as its size is looked for in: a photo's camera notes, its small
+# copy of itself and its color profile come before the size.
+PICTURE_START_BYTES = 262_144
+
+
+def read_picture_size(file_id: str) -> Optional[PictureSize]:
+    """A picture's size, from the start of its file (file_registry.picture_size_of keeps it). None
+    when the start does not say, or the file is damaged or gone: its note still draws, and the
+    picture itself says it can't be shown."""
+    start = b""
+    with CapturedExceptionContext(
+        BlobFormatError, BlobSealError, InvalidTag, OSError,
+        boundary='app/services/file_storage.py:read_picture_size:damaged_file',
+    ):
+        start = _start_of_file(file_id, byte_count=PICTURE_START_BYTES)
+    return image_size_from_header(start)
+
+
+def _start_of_file(file_id: str, *, byte_count: int) -> bytes:
+    """A stored file's first byte_count bytes, or all of a shorter one; none of one just deleted."""
+    encryption_service = _resolve_encryption_service(None)
+    store = live_blob_store()
+    with store.lifecycle_lock:
+        with connect_file_reader() as connection:
+            row = fetch_file(connection, file_id)
+        if row is None:
+            return b""
+        seal = _open_seal(encryption_service=encryption_service, row=row, file_id=file_id)
+        pieces = store.read_range(str(row["blob_id"]), seal, start=0, length=min(byte_count, seal.real_size))
+    return b"".join(pieces)
+
+
+file_registry.install_picture_size_reader(read_picture_size)
 
 
 def _read_stored_file(file_id: str, token: Optional[str]) -> DownloadedFile:

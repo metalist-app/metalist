@@ -92,6 +92,7 @@ def test_login_does_not_decrypt_file_metadata_before_hydration(monkeypatch) -> N
     monkeypatch.setattr(auth_route.tab_state_store, "ensure_decrypted", lambda *, token: None)
     monkeypatch.setattr(auth_route.link_title_store, "ensure_decrypted", lambda *, token: None)
     monkeypatch.setattr(auth_route.reminder_store, "ensure_decrypted", lambda *, token: None)
+    monkeypatch.setattr(auth_route.vault_time_zone_store, "ensure_decrypted", lambda *, token: None)
     monkeypatch.setattr(auth_route.search_history_store, "bootstrap", lambda *, connection: None)
     monkeypatch.setattr(auth_route.search_history_store, "ensure_decrypted", lambda *, token: None)
     monkeypatch.setattr(

@@ -53,6 +53,9 @@ RENDERER_ATTRIBUTES: dict[str, frozenset[str]] = {
         "data-export-file", "role", "tabindex",
         # A PDF's first page shown as its picture (embedded_references._render_first_page_picture).
         "data-picture-source",
+        # A stored picture's width and height, so the page keeps its space free until it loads it
+        # (embedded_references._picture_size_attribute).
+        "data-picture-size",
         # An embedded search and each of its results (embedded_references._render_search_embed).
         "data-search-query", "data-result-note-id",
     }),
@@ -149,6 +152,8 @@ def _sanitize_renderer_style(tag_name: str, value: str) -> str | None:
 # The block a carried file's card names: file-1, file-2, ... (html_export._CARRIED_BLOCK_PREFIX).
 _EXPORT_FILE_BLOCK_RE = re.compile(r"file-[0-9]+")
 _EXPORT_PICTURE_RE = re.compile(r"image-[0-9]+")
+# A picture's width and height in pixels: 4032/3024.
+_PICTURE_SIZE_RE = re.compile(r"[1-9][0-9]{0,5}/[1-9][0-9]{0,5}")
 
 
 def _sanitize_rendered_attribute(tag_name: str, attribute_name: str, value: str) -> str | None:
@@ -168,6 +173,8 @@ def _sanitize_rendered_attribute(tag_name: str, attribute_name: str, value: str)
     if attribute_name == "data-export-file" and _EXPORT_FILE_BLOCK_RE.fullmatch(value) is None:
         return None
     if attribute_name == "data-export-image" and _EXPORT_PICTURE_RE.fullmatch(value) is None:
+        return None
+    if attribute_name == "data-picture-size" and _PICTURE_SIZE_RE.fullmatch(value) is None:
         return None
     # Identifiers, labels and titles: plain text, escaped when the cleaner writes it out.
     return value

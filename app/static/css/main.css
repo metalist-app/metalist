@@ -5706,6 +5706,26 @@ html[data-theme="dark"] .meta-gallery-caption {
     display: none;
 }
 
+/* Until a picture of known size comes, its frame is exactly as large as the picture will make
+   it, so nothing moves when it does (file-image-preview-service.js, holdPreviewSpace). */
+.note-file-image-embed.is-space-held .note-file-image-preview-frame {
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: 100%;
+    min-height: 0;
+}
+
+.note-file-image-embed.is-space-held .note-file-image-preview-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--picture-width);
+    max-width: 100%;
+    aspect-ratio: var(--picture-shape);
+    padding: 0;
+    overflow: hidden;
+}
+
 /* Excalidraw diagrams in view mode: stored light and dark SVG previews shown as images. */
 .note-reference-block.note-reference-file-excalidraw,
 html[data-theme="dark"] .note-reference-block.note-reference-file-excalidraw {

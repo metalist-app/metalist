@@ -64,6 +64,7 @@ function installPreviewTestDom(t) {
     class FakeElement {
         constructor(classNames = []) {
             this._classNames = new Set(classNames);
+            this.classList = { contains: (name) => this._classNames.has(name) };
             this.children = [];
             this.dataset = {};
             this.textContent = '';
