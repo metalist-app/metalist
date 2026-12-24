@@ -293,8 +293,10 @@ hosted service. The snapshot schedule was left as it is.
   | As it is | 58 ms | 80 ms | 2 of 577, both 15 s (one overlap) |
   | No connection kept | 151 and 155 ms | 227 and 225 ms | 7 of 192, up to 30 s, where the test gave up |
 
-- **Open with the hosted service (asked 2026-12-24):** whether it starts a server again
-  that ended by itself with 135 or 143, and how soon. A person's wait depends on that.
+- **The hosted service starts such a server again** (its statement of 2026-12-24, from its
+  code and a test with a stand-in for AWS): any exit it didn't ask for, whatever the code,
+  except 4 and 5. Not yet covered there, and its own to fix: a replacement that ends before
+  it is ready isn't started again. How long a person waits isn't measured.
 - **A break of 25 seconds in which the storage kept the locks** did no harm either way.
 
 ### The 5-second check takes its turn
@@ -318,12 +320,48 @@ sooner, 45 to 50 seconds a run:
 At its real pace a request met the check rarely: an estimate from these runs is one long
 wait in a few thousand requests. Never measured on EFS.
 
-**Left as it is: a save that commits while another connection opens.** With the check off,
-one such wait of 15 seconds came in four runs. With the check taking its turn, one commit of
-7.8 seconds came in seven runs, while the vault was starting. The runs on EFS above
-overlapped saves and opens 650 times without one. Making commits take the same turn is not
-a free fix: an open that sets up the schema waits for the writer, and the writer would wait
-for that open.
+### Why an open and a save can wait on each other, and what would end it
+
+Found 2026-12-24, simulated. **Not built: it waits for the maintainer's yes.**
+
+- **The cause.** SQLite keeps a small index of the write-ahead log in a file beside the
+  database (`-shm`), which every connection maps into memory, changes and locks. On NFS,
+  Linux holds back the release of a lock on a file until earlier changes to that file have
+  reached storage. When one connection changes the index just as another releases a lock on
+  it, the release waits until Linux next writes the change out, up to 30 seconds. The stuck
+  thread stood in `nfs_iocounter_wait`, under `do_unlk`. The first of those was also recorded
+  on EFS (above).
+- **So the locks built so far each close one way in:** two setups (0.38.1) and the 5-second
+  check. A save's commit and an open are another. SQLite's documentation doesn't support
+  this file on network storage at all.
+- **What would end it: no such file.** SQLite's `unix-excl` VFS keeps the index in the
+  process's own memory and holds one lock on the database for as long as a connection is
+  open. Connections of one process still share it, so nothing else about sessions changes.
+  Only for the hosted profile: other processes can't open the database meanwhile.
+
+| Simulated, 0.5 ms each way | As it is | Commits take their turn | Index in memory |
+|---|---:|---:|---:|
+| One saving and three reading without pause, 40 s, two runs: collisions | 5 | 0 | 0 |
+| The same: an open, median | 68 and 74 ms | 70 and 71 ms | 11 ms |
+| The same: opens done | 758 | 3,034 | 12,372 |
+| Real server, ordinary use: a read, median | 58 ms | not run | 15 ms |
+| Real server, ordinary use: a save, median | 80 ms | not run | 24 ms |
+
+What a scratch copy of the server did with the index in memory:
+
+- **Killed in the middle of saving, 10 times:** every acknowledged save was there after the
+  start, and the database passed its integrity check.
+- **The storage restarted without giving the lock back, 4 times:** the server went on
+  serving and saving. In the two runs taken further, the next snapshot got a disk error, the
+  5-second check then stopped the server, it left a `graceful_stop` snapshot, and after a
+  start the last acknowledged save was there. Until that snapshot (an hour at most) the
+  server doesn't know its lock is gone; the claim file still guards against a second one.
+- **A second machine opening the same vault** was refused ("database is locked") while the
+  first was alive. It got in once the first had lost its network and its lease had lapsed
+  (10 seconds here), and found all 20 of the first one's saves.
+
+**Not tried:** any of this on EFS; how long EFS keeps a vanished machine's lock (a start has to
+wait that long); the first machine coming back after the second took over.
 
 ### One status check a second
 
