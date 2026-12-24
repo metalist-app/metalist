@@ -42,6 +42,10 @@ test('feature app JS modules map to their covering browser suites', () => {
   assert.ok(moveSuites.includes('typing-after-move'));
   assert.ok(moveSuites.includes('move-to-bottom'));
   assert.ok(moveSuites.includes('delete-warning'));
+  assert.ok(moveSuites.includes('new-note'));
+  const switchSuites = suitesTouchedBy(['app/static/js/modules/mode-manager/actions/selection-actions.js']);
+  assert.ok(switchSuites.includes('new-note'));
+  assert.ok(switchSuites.includes('click-while-editing'));
   assert.deepEqual(suitesTouchedBy(['app/static/js/modules/backup-reminder-service.js']), ['backup-reminder']);
 });
 

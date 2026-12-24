@@ -300,7 +300,7 @@ export async function actionRefreshAndMaybeSelect(options) {
             throw new Error('Invariant violation: ModeContext.isEditing is true but currentNoteId is missing');
         }
     }
-    const requestPassId = ModeContext.editPassId;
+    let requestPassId = ModeContext.editPassId;
     const requestTabId = ModeContext.activeTabId;
     const requestSearchQuery = ModeContext.getExecutedSearchQuery(requestTabId);
     if (typeof requestSearchQuery !== 'string') {
@@ -349,6 +349,17 @@ export async function actionRefreshAndMaybeSelect(options) {
         if (options.stillRequested && !options.stillRequested()) {
             ModeContext.resetTabDiffCache(requestTabId, { preserveRootAnchor: false });
             return null;
+        }
+        // A new note's answer opens it: from here on it is the edited note, in its own editing pass
+        // (selection-actions.js, actionCreateAndEditNote). Refused when the note being left holds
+        // text the server does not have: this view was built without it.
+        if (options.openAnsweredNote && viewResponse.id !== undefined) {
+            if (!options.openAnsweredNote(viewResponse.id)) {
+                ModeContext.resetTabDiffCache(requestTabId, { preserveRootAnchor: true });
+                return null;
+            }
+            noteId = ModeContext.currentNoteId;
+            requestPassId = ModeContext.editPassId;
         }
         const previouslyShown = recordNotesShown(snapshot.notesRevision);
         recordEditedRootMovedElsewhere(snapshot.editedRootMovedElsewhere);

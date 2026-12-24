@@ -55,7 +55,11 @@ one request instead of `move → tag-interactions → view` or `delete → view`
 | `move-to-top-view`, `move-to-bottom-view` | To an edge of its siblings, or of the view's roots for a root: `search_query`. |
 | `indent-view` | Under the note shown above it: `visible_prev_id`. |
 | `outdent-view` | Out of its parent: `search_query`. |
+| `new-sibling-view`, `new-child-view` | Makes a note directly below this one, or under it: `search_query`. |
 | `delete-view` | Deletes the note and every note under it. No fields of its own, and no `recordInteraction`: a deleted note earns no credit. |
+
+`POST /api2/notes/new-view` makes a note at the top the same way:
+`first_visible_note_id`, `search_query`.
 
 Each takes the view request plus the undo `viewport` and, for all but a
 deletion, `recordInteraction`; the tab is the view's `tabId`. In one transaction
@@ -63,7 +67,9 @@ the server runs the same code as the change's own route, credits the note only
 when it moved, then builds the snapshot. Alongside `snapshot` and `updateUUID`
 it answers `beforeChangeRevision` and, for all but a deletion, `status` (`moved`
 or `noop`) and `credited`. A request carrying `searchInput` is rejected before
-anything is written. A root move in a sorted tab and the deletion of a note
+anything is written. A new note answers its `id` in place of `status`, and
+its view has it open for editing, whatever `editingNoteId` the request named;
+it is credited (`edit`) when it was made from a note being edited. A root move in a sorted tab and the deletion of a note
 that is gone are refused as before, with no view built.
 
 - The page sends every such change through `actionRefreshAndMaybeSelect`'s
@@ -91,11 +97,26 @@ that is gone are refused as before, with no view built.
 - A lost reply is handled as for an arrow click: the same change ID confirms the
   commit, the change is never sent again, the tab's diff base is cleared and a
   full view is read.
-- The plain routes (`move`, `move-to-top`, `move-to-bottom`, `indent`, `outdent`
-  and `DELETE /api2/notes/{note_id}`) stay for callers that need no view.
+- **A new note's answer opens it** (`actionCreateAndEditNote`,
+  `selection-actions.js`). The note being left is saved first, in a request of its
+  own when it holds unsaved work, and stays the edited note until the answer
+  lands. Then, before anything is drawn, `openAnsweredNote` moves editing to the
+  new note in a new editing pass, and the answer is applied for that pass. Only
+  the pass that asked can hand over.
+- Text can reach the note being left while the request is out (dictation sends it
+  with no key press). The answer was built without it, so it is not drawn: the
+  text is saved to the note it was put in, and the new note opens as a click on it
+  would, with a view of its own.
+- A new note whose answer was lost shows in the list and opens nothing: which one
+  it is came only with that answer.
+- In a floating window the window opens its own new notes, so there the plain
+  routes are used, followed by the usual switch.
+- The plain routes (`move`, `move-to-top`, `move-to-bottom`, `indent`, `outdent`,
+  `new`, `new-sibling`, `new-child` and `DELETE /api2/notes/{note_id}`) stay for
+  callers that need no view.
 
-Not yet sent this way: a new note, undo and redo, save and close, task boxes and
-an embedded note's arrow
+Not yet sent this way: undo and redo, save and close, task boxes and an embedded
+note's arrow
 ([audit, row 5](hosted-search-stall.md#network-audit-2026-12-23)).
 
 ## Request Shape

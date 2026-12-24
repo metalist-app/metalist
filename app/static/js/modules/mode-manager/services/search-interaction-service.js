@@ -108,6 +108,21 @@ export async function withNoteInteractionCredit(noteId, send) {
     })().finally(() => state.pendingNoteIds.delete(noteId));
 }
 
+// A new note sent with the view that opens it. Opening it is its edit credit in this search, and
+// its id comes only with the answer, so it is counted as credited then.
+export async function withNewNoteCredit(send) {
+    primeActiveSearchInteractionState();
+    const state = moduleState.stateByTabId[getActiveTabId()];
+    const answer = await send(true);
+    // Confirmed without its original reply: no id came back.
+    if (answer.alreadyApplied === true) return answer;
+    if (typeof answer.id !== 'string' || answer.id === '' || typeof answer.credited !== 'boolean') {
+        throw new Error('A new note\'s answer requires its id and whether it was credited');
+    }
+    if (answer.credited && !state.creditedNoteIds.has(answer.id)) state.creditedNoteIds.add(answer.id);
+    return answer;
+}
+
 const STRUCTURAL_CHANGE_STATUSES = Object.freeze(['moved', 'noop']);
 
 // A move, indent or outdent sent with its view (docs/design/differential-view-protocol.md, "A

@@ -319,3 +319,60 @@ test('a change that fails reaches its caller, and the next read still runs', asy
     await uiActions.actionRefreshAndMaybeSelect({ context: 'poll' });
     assert.deepEqual(events.slice(-2), ['fetch:A', 'apply:A']);
 });
+
+// A new note's answer opens it (selection-actions.js, actionCreateAndEditNote).
+const NEW_NOTE = Object.freeze({ url: '/new-sibling-view', fields: Object.freeze({}) });
+
+function harnessEditing(...answers) {
+    const harness = harnessAnswering(...answers);
+    const { events, uiActions: { ModeContext } } = harness;
+    Object.assign(ModeContext, { isEditing: true, currentNoteId: 'left', editPassId: 'pass-of-left', savedEditorTags: null });
+    const opening = opens => ({
+        context: 'createNote',
+        change: async sendView => sendView(NEW_NOTE),
+        openAnsweredNote(noteId) {
+            events.push(`open:${noteId}`);
+            if (opens) Object.assign(ModeContext, { currentNoteId: noteId, editPassId: 'pass-of-new' });
+            return opens;
+        },
+    });
+    return { ...harness, ModeContext, opening };
+}
+
+test('the answer that made a note opens it, then its list is drawn', async () => {
+    const { events, uiActions, ModeContext, opening } = harnessEditing({ id: 'made', credited: true, beforeChangeRevision: 0 });
+    await uiActions.actionRefreshAndMaybeSelect(opening(true));
+    assert.deepEqual(events, ['change:/new-sibling-view', 'open:made', 'apply:A']);
+    assert.equal(ModeContext.currentNoteId, 'made');
+});
+
+test('a list built without text the left note still holds is not drawn, and the next is read in full', async () => {
+    const { events, uiActions, ModeContext, opening } = harnessEditing({ id: 'made', credited: true, beforeChangeRevision: 0 }, {});
+    assert.equal(await uiActions.actionRefreshAndMaybeSelect(opening(false)), null);
+    assert.deepEqual(events, ['change:/new-sibling-view', 'open:made', 'reset:A']);
+    assert.equal(ModeContext.currentNoteId, 'left');
+    await uiActions.actionRefreshAndMaybeSelect({ context: 'actionSwitchNotes' });
+    assert.deepEqual(events.slice(3), ['fetch:A', 'apply:A']);
+});
+
+test('a new note is not opened over an editing pass that began while its request was out', async () => {
+    const { events, uiActions, ModeContext, opening } = harnessEditing({ id: 'made', credited: true, beforeChangeRevision: 0 });
+    const options = opening(true);
+    options.change = async sendView => {
+        const answer = await sendView(NEW_NOTE);
+        // The same note, left and opened again meanwhile.
+        ModeContext.editPassId = 'pass-of-left-reopened';
+        return answer;
+    };
+    assert.equal(await uiActions.actionRefreshAndMaybeSelect(options), null);
+    assert.deepEqual(events, ['change:/new-sibling-view', 'reset:A']);
+    assert.equal(ModeContext.editPassId, 'pass-of-left-reopened');
+});
+
+test('a new note whose answer was lost shows in the list and opens nothing', async () => {
+    const { events, sent, uiActions, ModeContext, opening } = harnessEditing(new ChangeAlreadyApplied('/new-sibling-view'), {});
+    await uiActions.actionRefreshAndMaybeSelect(opening(true));
+    assert.deepEqual(sent, [NEW_NOTE, null]);
+    assert.deepEqual(events, ['change:/new-sibling-view', 'reset:A', 'tell-other-tabs', 'fetch:A', 'apply:A']);
+    assert.equal(ModeContext.currentNoteId, 'left');
+});

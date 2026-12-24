@@ -1327,6 +1327,29 @@ export const NotesAPI = {
         return { url: CONFIG.API.NOTES.OUTDENT_VIEW(noteId), fields: { search_query: searchQuery, recordInteraction } };
     },
 
+    // A new note, open for editing in the view it comes with. firstVisibleNoteId '': at the true top.
+    newTopNoteChange({ firstVisibleNoteId, searchQuery, recordInteraction }) {
+        if (typeof firstVisibleNoteId !== 'string') {
+            throw new Error('NotesAPI.newTopNoteChange requires firstVisibleNoteId string');
+        }
+        return {
+            url: CONFIG.API.NOTES.NEW_TOP_VIEW,
+            fields: { first_visible_note_id: firstVisibleNoteId, search_query: searchQuery, recordInteraction },
+        };
+    },
+
+    // Beside `noteId`, directly below it ('sibling'), or under it ('child').
+    newNoteChange({ noteId, placement, searchQuery, recordInteraction }) {
+        if (typeof noteId !== 'string' || noteId.length === 0) {
+            throw new Error('NotesAPI.newNoteChange requires noteId string');
+        }
+        if (placement !== 'sibling' && placement !== 'child') {
+            throw new Error('NotesAPI.newNoteChange placement must be sibling or child');
+        }
+        const url = placement === 'sibling' ? CONFIG.API.NOTES.NEW_SIBLING_VIEW(noteId) : CONFIG.API.NOTES.NEW_CHILD_VIEW(noteId);
+        return { url, fields: { search_query: searchQuery, recordInteraction } };
+    },
+
     deleteChange({ noteId }) {
         if (typeof noteId !== 'string' || noteId.length === 0) {
             throw new Error('NotesAPI.deleteChange requires noteId string');

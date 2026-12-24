@@ -32,7 +32,13 @@ import {
     restoreFormattingRemovalSelection,
 } from '../services/selected-formatting-removal-service.js';
 import { actionSaveNote, applyEditorTagChange } from './content-actions.js';
-import { actionDeselectNote, actionSaveAndExitEditingWithoutRefreshing, actionSwitchNotes, actionSelectNote } from './selection-actions.js';
+import {
+    actionCreateAndEditNote,
+    actionDeselectNote,
+    actionSaveAndExitEditingWithoutRefreshing,
+    actionSwitchNotes,
+    actionSelectNote,
+} from './selection-actions.js';
 import { actionRefreshAndMaybeSelect } from './ui-actions.js';
 import { MS_PER_SECOND } from '../../time-units.js';
 import { refuseOutsideLinkedNote, searchQueryForNewNotes } from '../services/reference-page-edit-guard.js';
@@ -566,6 +572,19 @@ export async function createNoteAtTop() {
     return await createNoteWithPlacement(true);
 }
 
+// A new note directly below another ('sibling') or under it ('child'), open for editing.
+function createNoteBeside(noteId, placement, context) {
+    const searchQuery = searchQueryForNewNotes();
+    return actionCreateAndEditNote({
+        context,
+        buildChange: recordInteraction => NotesAPI.newNoteChange({ noteId, placement, searchQuery, recordInteraction }),
+        create() {
+            if (placement === 'child') return NotesAPI.createChild(noteId, searchQuery);
+            return NotesAPI.createSibling(noteId, searchQuery);
+        },
+    });
+}
+
 async function createNoteWithPlacement(placeAtTop) {
     if (typeof placeAtTop !== 'boolean') {
         throw new Error('createNoteWithPlacement requires boolean placeAtTop');
@@ -605,13 +624,13 @@ async function createNoteWithPlacement(placeAtTop) {
         await actionSaveNote(currentNoteId);
     }
 
-    let data;
+    let newNoteId;
     if (!placeAtTop && currentNoteId) {
         Logger.logDebug('Creating new sibling note after note', {
             currentNoteId,
             searchQuery: ModeContext.searchQuery,
         }, Logger.LogCategory.DEBUG);
-        data = await NotesAPI.createSibling(currentNoteId, searchQueryForNewNotes());
+        newNoteId = await createNoteBeside(currentNoteId, 'sibling', 'createNote');
     } else {
         // The first loaded note is the list's first root only when the band of
         // loaded roots starts there; otherwise ask the server for the true top.
@@ -625,17 +644,11 @@ async function createNoteWithPlacement(placeAtTop) {
             firstVisibleNoteId,
             searchQuery: ModeContext.searchQuery,
         }, Logger.LogCategory.DEBUG);
-        data = await NotesAPI.createNote(firstVisibleNoteId, searchQueryForNewNotes());
-    }
-
-    const newNoteId = data.id;
-    const caretOptions = { initialCaretVisibility: 'visible' };
-    if (ModeContext.isEditing) {
-        await actionSwitchNotes(newNoteId, caretOptions);
-    } else {
-        await actionSelectNote(newNoteId, {
-            ...caretOptions,
-            recordEditInteraction: false,
+        const searchQuery = searchQueryForNewNotes();
+        newNoteId = await actionCreateAndEditNote({
+            context: 'createNoteAtTop',
+            buildChange: recordInteraction => NotesAPI.newTopNoteChange({ firstVisibleNoteId, searchQuery, recordInteraction }),
+            create: () => NotesAPI.createNote(firstVisibleNoteId, searchQuery),
         });
     }
 
@@ -685,10 +698,7 @@ export async function createNoteAfterParent() {
         parentNoteId,
         searchQuery: ModeContext.searchQuery,
     }, Logger.LogCategory.DEBUG);
-    const data = await NotesAPI.createSibling(parentNoteId, searchQueryForNewNotes());
-    const newNoteId = data.id;
-    await actionSwitchNotes(newNoteId, { initialCaretVisibility: 'visible' });
-    return newNoteId;
+    return await createNoteBeside(parentNoteId, 'sibling', 'createNoteAfterParent');
 }
 
 export async function createChildNote() {
@@ -720,18 +730,7 @@ export async function createChildNote() {
     
     // Under a gallery note the new note would be hidden behind its grid (gallery-view-service.js).
     await showGalleryAndThoseAboveAsOutline(currentNoteId);
-    const data = await NotesAPI.createChild(currentNoteId, searchQueryForNewNotes());
-    const newNoteId = data.id;
-
-	    const caretOptions = { initialCaretVisibility: 'visible' };
-    if (ModeContext.isEditing) {
-        return await actionSwitchNotes(newNoteId, caretOptions);
-    } else {
-        return await actionSelectNote(newNoteId, {
-            ...caretOptions,
-            recordEditInteraction: false,
-        });
-    }
+    await createNoteBeside(currentNoteId, 'child', 'createChildNote');
 }
 
 export async function moveNoteUp(noteId) {

@@ -24,6 +24,7 @@ const {
     withNoteInteractionCredit,
     recordNoteInteractionIfNew,
     withStructuralChangeCredit,
+    withNewNoteCredit,
     resetNoteInteractionStateForTests,
 } = await import('../../app/static/js/modules/mode-manager/services/search-interaction-service.js');
 const {
@@ -274,4 +275,31 @@ test('confirmation without the original reply reserves credit before the recover
         assert.equal(eligible, false);
         return { credited: false };
     });
+});
+
+test('opening a new note is its edit credit in this search, counted once its id is known', async (t) => {
+    const originalRecordNoteInteraction = NotesAPI.recordNoteInteraction;
+    NotesAPI.recordNoteInteraction = async () => ({ credited: true });
+    resetNoteInteractionStateForTests();
+    receiveSearchSuggestionPreferences({windows: '[1,7,30]', showLabels: true, limitCredits: true});
+    t.after(() => {
+        NotesAPI.recordNoteInteraction = originalRecordNoteInteraction;
+        resetNoteInteractionStateForTests();
+    });
+
+    const asked = [];
+    const made = await withNewNoteCredit(async recordInteraction => {
+        asked.push(recordInteraction);
+        return { id: 'made', credited: true };
+    });
+    assert.deepEqual(asked, [true]);
+    assert.equal(made.id, 'made');
+    assert.equal(await recordNoteInteractionIfNew('made', 'edit'), false, 'already counted');
+
+    await withNewNoteCredit(async () => ({ id: 'uncounted', credited: false }));
+    assert.equal(await recordNoteInteractionIfNew('uncounted', 'edit'), true, 'not counted before');
+
+    assert.deepEqual(await withNewNoteCredit(async () => ({ alreadyApplied: true })), { alreadyApplied: true });
+    await assert.rejects(withNewNoteCredit(async () => ({ credited: true })), /requires its id/);
+    await assert.rejects(withNewNoteCredit(async () => ({ id: 'made' })), /requires its id/);
 });

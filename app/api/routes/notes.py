@@ -32,6 +32,8 @@ from app.api.note_requests import (
     IndentViewRequest,
     OutdentViewRequest,
     DeleteViewRequest,
+    NewNoteViewRequest,
+    NewTopNoteViewRequest,
     FindFileSnippetRequest,
     FindInListRequest,
     UpdateTabDateFilterRequest,
@@ -1707,6 +1709,10 @@ def _compute_lock_diff(previous: Dict[str, str], current: Dict[str, str]) -> Dic
 @router.post("/notes/new")
 @transactional_route
 def create_note_top(request: Request, body: CreateNoteTopRequest):
+    return _create_note_top(request, body)
+
+
+def _create_note_top(request: Request, body: CreateNoteTopRequest) -> dict[str, str]:
     token = _require_bearer_token(request)
     viewport = _require_viewport(body)
     cmd = CmdCreateNote(
@@ -1723,6 +1729,10 @@ def create_note_top(request: Request, body: CreateNoteTopRequest):
 @router.post("/notes/new-sibling/{note_id}")
 @transactional_route
 def create_sibling(request: Request, note_id: str, body: CreateSiblingRequest):
+    return _create_sibling(request, note_id, body)
+
+
+def _create_sibling(request: Request, note_id: str, body: CreateSiblingRequest) -> dict[str, str]:
     token = _require_bearer_token(request)
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.new-sibling")
@@ -1740,6 +1750,10 @@ def create_sibling(request: Request, note_id: str, body: CreateSiblingRequest):
 @router.post("/notes/new-child/{note_id}")
 @transactional_route
 def create_child(request: Request, note_id: str, body: CreateChildRequest):
+    return _create_child(request, note_id, body)
+
+
+def _create_child(request: Request, note_id: str, body: CreateChildRequest) -> dict[str, str]:
     token = _require_bearer_token(request)
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.new-child")
@@ -1752,6 +1766,73 @@ def create_child(request: Request, note_id: str, body: CreateChildRequest):
         viewport=viewport,
     )
     return cmd.execute()
+
+
+# A new note with the view that opens it for editing (docs/design/differential-view-protocol.md, "A
+# change and its view in one request"). Each runs the same code as its own route above, which stays
+# for callers that need no view.
+
+@router.post("/notes/new-view")
+@transactional_route
+def new_top_view(request: Request, body: NewTopNoteViewRequest) -> dict[str, object]:
+    note = CreateNoteTopRequest(
+        first_visible_note_id=body["first_visible_note_id"],
+        search_query=body["search_query"],
+        tabId=body["tabId"],
+        clientId=body["clientId"],
+        undoContext=body["undoContext"],
+        viewport=body["viewport"],
+    )
+    return _new_note_view(request, body, create=lambda: _create_note_top(request, note))
+
+
+@router.post("/notes/{note_id}/new-sibling-view")
+@transactional_route
+def new_sibling_view(request: Request, note_id: str, body: NewNoteViewRequest) -> dict[str, object]:
+    note = CreateSiblingRequest(
+        search_query=body["search_query"],
+        tabId=body["tabId"],
+        clientId=body["clientId"],
+        undoContext=body["undoContext"],
+        viewport=body["viewport"],
+    )
+    return _new_note_view(request, body, create=lambda: _create_sibling(request, note_id, note))
+
+
+@router.post("/notes/{note_id}/new-child-view")
+@transactional_route
+def new_child_view(request: Request, note_id: str, body: NewNoteViewRequest) -> dict[str, object]:
+    note = CreateChildRequest(
+        search_query=body["search_query"],
+        tabId=body["tabId"],
+        clientId=body["clientId"],
+        undoContext=body["undoContext"],
+        viewport=body["viewport"],
+    )
+    return _new_note_view(request, body, create=lambda: _create_child(request, note_id, note))
+
+
+def _new_note_view(
+    request: Request, body: NewNoteViewRequest, *, create: Callable[[], Mapping[str, str]],
+) -> dict[str, object]:
+    """Make a note, credit it when it was made from a note being edited, then build the originating
+    tab's next view with the new note open for editing, all in the request's one transaction. The
+    answer is the view's, with the new note's id."""
+    if "searchInput" in body:
+        raise InputRejected("Adding a note cannot change the search.")
+    before = note_store.revision
+    note_id = create()["id"]
+    credited = False
+    if body["recordInteraction"]:
+        credited = record_note_interaction(
+            note_id=note_id,
+            interaction_type="edit",
+            token=_require_bearer_token(request),
+            interacted_on=current_local_date(),
+        )
+    opened = body.copy()
+    opened["editingNoteId"] = note_id
+    return {**_view_snapshot(opened), "id": note_id, "credited": credited, "beforeChangeRevision": before}
 
 
 @router.put("/notes/{note_id}/save")

@@ -123,6 +123,17 @@ class OutdentViewRequest(ChangeViewRequest):
     search_query: Text | None
 
 
+# A new note beside or under another, and the view with it open for editing.
+@with_config(ConfigDict(strict=True))
+class NewNoteViewRequest(ChangeViewRequest):
+    search_query: Text | None
+
+
+@with_config(ConfigDict(strict=True))
+class NewTopNoteViewRequest(NewNoteViewRequest):
+    first_visible_note_id: Text | None
+
+
 # A deletion earns no credit: the note is gone.
 @with_config(ConfigDict(strict=True))
 class DeleteViewRequest(ViewDiffRequest):

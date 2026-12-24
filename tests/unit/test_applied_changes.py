@@ -321,3 +321,73 @@ def test_deleting_a_note_that_is_gone_is_refused_and_builds_no_view(live_databas
     assert refusal.value.status_code == 404
     assert calls == []
     assert _root_order() == ['first', 'second', 'third']
+
+
+def _watch_opened_note(monkeypatch) -> list:
+    """What making a note records, in order: each credit, and the note each view opens with the
+    top-level notes it reads."""
+    calls = _watch_credit_and_view(monkeypatch)
+
+    def view(body):
+        calls.append(('view', body['editingNoteId'], _root_order()))
+        return {'snapshot': {'tabId': body['tabId']}, 'updateUUID': notes_route.get_current_sync_uuid()}
+
+    monkeypatch.setattr(notes_route, '_view_snapshot', view)
+    return calls
+
+
+def test_a_new_note_its_credit_and_the_view_that_opens_it_apply_once_in_one_request(live_database, monkeypatch) -> None:
+    _three_roots()
+    calls = _watch_opened_note(monkeypatch)
+    # Made from 'second', the note being edited when the request was sent.
+    body = dict(_view_request(), editingNoteId='second', search_query=None)
+
+    def create():
+        return notes_route.new_sibling_view(None, 'second', body)
+
+    with pytest.raises(InputRejected, match='search'):
+        _sent_with(NEW_CHANGE, lambda: notes_route.new_sibling_view(None, 'second', {**body, 'searchInput': 'other'}))
+    assert calls == []
+    assert _root_order() == ['first', 'second', 'third']
+
+    before = store.revision
+    answer = _sent_with(CHANGE, create)
+    made = answer['id']
+    assert answer['beforeChangeRevision'] == before
+    assert answer['credited'] is True
+    assert answer['snapshot'] == {'tabId': '0'}
+    # The view opens the new note, not the one it was made from.
+    assert calls == ['edit', ('view', made, ['first', 'second', made, 'third'])]
+    assert body['editingNoteId'] == 'second'
+    assert _sent_with(CHANGE, create).body == b'{"alreadyApplied":true}'
+    assert len(calls) == 2
+    assert _note_count(live_database) == 4
+
+
+def test_a_new_child_and_a_new_top_note_each_answer_the_view_that_opens_them(live_database, monkeypatch) -> None:
+    _three_roots()
+    calls = _watch_opened_note(monkeypatch)
+    body = dict(_view_request(), editingNoteId='second', search_query=None)
+
+    child = _sent_with(CHANGE, lambda: notes_route.new_child_view(None, 'second', body))
+    assert store.get_children('second') == [child['id']]
+    assert calls == ['edit', ('view', child['id'], ['first', 'second', 'third'])]
+
+    # With no note being edited, opening the new one earns no credit.
+    body = dict(_view_request(), editingNoteId=None, search_query=None, first_visible_note_id='first', recordInteraction=False)
+    top = _sent_with(OTHER_CHANGE, lambda: notes_route.new_top_view(None, body))
+    assert top['credited'] is False
+    assert calls[2:] == [('view', top['id'], [top['id'], 'first', 'second', 'third'])]
+
+
+def test_a_note_made_beside_one_that_is_gone_is_refused_and_builds_no_view(live_database, monkeypatch) -> None:
+    _three_roots()
+    calls = _watch_opened_note(monkeypatch)
+    body = dict(_view_request(), editingNoteId=None, search_query=None)
+
+    for create in (notes_route.new_sibling_view, notes_route.new_child_view):
+        with pytest.raises(HTTPException) as refusal:
+            _sent_with(CHANGE, lambda create=create: create(None, 'gone', body))
+        assert refusal.value.status_code == 404
+    assert calls == []
+    assert _note_count(live_database) == 3

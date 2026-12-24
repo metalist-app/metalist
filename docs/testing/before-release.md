@@ -625,6 +625,22 @@ Restart MetaList first: the page calls routes an older server does not have.
 9. Click into a note and press ⌘X with nothing selected, then paste it beside
    another note. It moves there.
 
+## A new note in one request (2026-12-23)
+
+Restart MetaList first: the page calls routes an older server does not have.
+
+1. Click into a note, type a few words and press ⌘Enter. The new note opens
+   directly below, the typing goes into it, and the words before it are in the
+   first note.
+2. Press ⇧⌘Enter in a note: the new note opens under it. Press ⌥⌘Enter in a note
+   under another: the new note opens below that other note.
+3. Press Escape, then ⌘Enter: the new note opens at the top of the list.
+4. With a search for a tag, press ⌘Enter: the new note has the tag and stays in
+   the results.
+5. ⌘Z after each takes the new note away.
+6. In a floating window, click into a note and press ⇧⌘Enter: the new note opens
+   under it, in the window.
+
 ## A reload shows the saved look at once (2026-12-23)
 
 Restart MetaList first (the server changed). On the hosted service, after it runs this version.

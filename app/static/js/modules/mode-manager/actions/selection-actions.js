@@ -3,7 +3,7 @@ import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { detachEditorSurface } from '../../editor-toolbar.js';
-import { actionSaveNote } from './content-actions.js';
+import { actionSaveNote, editedNoteHoldsUnsavedWork } from './content-actions.js';
 import { NotesAPI } from '../../api-client.js';
 import { actionRefreshAndMaybeSelect } from './ui-actions.js';
 import { clearTagBar } from '../services/tag-bar-service.js';
@@ -15,8 +15,9 @@ import { isEditedRootMovedElsewhere, takeOverInsteadOfEditing } from '../service
 import { isRootReorderLocked } from '../services/root-sort-service.js';
 import {
     recordNoteInteractionIfNew,
+    withNewNoteCredit,
 } from '../services/search-interaction-service.js';
-import { KeptWhileDisconnected } from '../../expected-errors.js';
+import { ChangeAlreadyApplied, KeptWhileDisconnected } from '../../expected-errors.js';
 import { isVaultReadOnly } from '../../deployment-profile.js';
 import { ReadOnlyVault } from '../../read-only-vault.js';
 
@@ -72,6 +73,29 @@ export function actionEditTakenOverNote(noteId, options) {
     return actionSelectNote(noteId, options);
 }
 
+// Editing starts on a note, with no other being edited.
+function enterEditing(noteId, initialCaretVisibility) {
+    ModeContext.setCurrentNoteId(noteId);
+    ModeContext.setEditing(true);
+    applyInitialCaretVisibility(initialCaretVisibility);
+}
+
+// Editing goes from one note, saved by now, to another in a new editing pass.
+function moveEditingTo(newNoteId, initialCaretVisibility) {
+    const leftNoteId = ModeContext.currentNoteId;
+    const leftNoteElement = DOMUtils.getNoteById(leftNoteId);
+    restoreCollapsedStateLocallyIfNeeded(leftNoteElement);
+    DOMUtils.setNoteEditable(leftNoteElement, false);
+    clearTagBar();
+    if (ModeContext.currentContent === null) {
+        throw new Error(`Programming error: Switching from note ${leftNoteId} but currentContent is null`);
+    }
+    ModeContext.setCurrentContent(null);
+    ModeContext.setCurrentNoteId(newNoteId);
+    ModeContext.resetEditSessionState({ startedCollapsed: false });
+    applyInitialCaretVisibility(initialCaretVisibility);
+}
+
 export async function actionSelectNote(noteId, options) {
     if (options === null || typeof options !== 'object') {
         throw new Error('actionSelectNote requires options object');
@@ -123,11 +147,7 @@ export async function actionSelectNote(noteId, options) {
         holdViewportRoot(clickAnchor);
     }
 
-    ModeContext.setCurrentNoteId(noteId);
-
-    ModeContext.setEditing(true);
-
-    applyInitialCaretVisibility(initialCaretVisibility);
+    enterEditing(noteId, initialCaretVisibility);
 
     if (shouldRecordEditInteraction) {
         await recordNoteInteractionIfNew(noteId, 'edit');
@@ -339,25 +359,8 @@ export async function actionSwitchNotes(newNoteId, options) {
         await actionSaveNote(currentNoteId);
         await recordNoteInteractionIfNew(newNoteId, 'edit');
 
-    const currentNoteElement = currentNoteId ? DOMUtils.getNoteById(currentNoteId) : null;
-
-    if (currentNoteElement) {
-        await persistExpandedEditSessionIfNeeded(currentNoteElement);
-        restoreCollapsedStateLocallyIfNeeded(currentNoteElement);
-        DOMUtils.setNoteEditable(currentNoteElement, false);
-        clearTagBar();
-    }
-
-    if (ModeContext.currentContent === null) {
-        throw new Error(`Programming error: Switching from note ${currentNoteId} but currentContent is null`);
-    }
-
-    ModeContext.setCurrentContent(null);
-
-    ModeContext.setCurrentNoteId(newNoteId);
-    ModeContext.resetEditSessionState({ startedCollapsed: false });
-
-    applyInitialCaretVisibility(initialCaretVisibility);
+    await persistExpandedEditSessionIfNeeded(DOMUtils.getNoteById(currentNoteId));
+    moveEditingTo(newNoteId, initialCaretVisibility);
 
     const refreshOptions = {startedAt: startedAt};
     if (viewportHold !== null) {
@@ -371,4 +374,73 @@ export async function actionSwitchNotes(newNoteId, options) {
     ModeContext.setCurrentContent(newContent);
   
     ModeContext.validate();
+}
+
+const NEW_NOTE_CARET = Object.freeze({ initialCaretVisibility: 'visible' });
+
+// Opens a note that is made already, as a click on it would.
+async function openCreatedNote(noteId) {
+    if (ModeContext.isEditing) {
+        await actionSwitchNotes(noteId, NEW_NOTE_CARET);
+        return;
+    }
+    await actionSelectNote(noteId, { ...NEW_NOTE_CARET, recordEditInteraction: false });
+}
+
+// A new note, and the list with it open for editing, in one request (docs/design/
+// differential-view-protocol.md, "A change and its view in one request"). `buildChange(
+// recordInteraction)` answers what NotesAPI sends; `create()` only makes the note, for a floating
+// window, which opens its new notes itself. Answers the new note's id.
+export async function actionCreateAndEditNote({ context, buildChange, create }) {
+    if (isEditingInWindow()) {
+        const made = await create();
+        await openCreatedNote(made.id);
+        return made.id;
+    }
+    const startedAt = performance.now();
+    const leftNoteId = ModeContext.isEditing ? ModeContext.currentNoteId : null;
+    if (leftNoteId !== null) {
+        // The view shows the note being left as the server has it, so everything of it goes first.
+        await actionSaveNote(leftNoteId);
+        await persistExpandedEditSessionIfNeeded(DOMUtils.getNoteById(leftNoteId));
+    }
+
+    let createdNoteId = null;
+    let isOpened = false;
+    const newContent = await actionRefreshAndMaybeSelect({
+        startedAt,
+        context,
+        // An answer that never came back opens nothing: the note being edited keeps its caret.
+        keepEditingFocus: true,
+        async change(sendView) {
+            let answer;
+            if (leftNoteId === null) answer = await sendView(buildChange(false));
+            else answer = await withNewNoteCredit(recordInteraction => sendView(buildChange(recordInteraction)));
+            if (answer.alreadyApplied !== true) createdNoteId = answer.id;
+            return answer;
+        },
+        // Text can reach the note being left while the request is out (dictation sends it with no
+        // key press). It is saved there first, and then the new note opens.
+        openAnsweredNote(noteId) {
+            if (leftNoteId === null) {
+                enterEditing(noteId, NEW_NOTE_CARET.initialCaretVisibility);
+            } else if (editedNoteHoldsUnsavedWork(leftNoteId)) {
+                return false;
+            } else {
+                moveEditingTo(noteId, NEW_NOTE_CARET.initialCaretVisibility);
+            }
+            isOpened = true;
+            return true;
+        },
+    });
+
+    // Made, but its answer was lost: the list shows it, and which one it is is not known here.
+    if (createdNoteId === null) throw new ChangeAlreadyApplied(context);
+    if (!isOpened) {
+        await openCreatedNote(createdNoteId);
+        return createdNoteId;
+    }
+    if (ModeContext.currentContent !== newContent) ModeContext.setCurrentContent(newContent);
+    ModeContext.validate();
+    return createdNoteId;
 }

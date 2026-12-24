@@ -27,7 +27,7 @@ async function createNotes(page) {
   });
 }
 
-async function clickInto(page, noteId) {
+export async function clickInto(page, noteId) {
   const point = await page.evaluate(noteId => {
     const content = document.querySelector(`.note[data-note-id="${noteId}"] > .note-content`);
     content.scrollIntoView({block: 'center'});
@@ -40,7 +40,7 @@ async function clickInto(page, noteId) {
   await waitForAppFinished(page);
 }
 
-async function pressShortcut(page, key, modifiers) {
+export async function pressShortcut(page, key, modifiers) {
   for (const modifier of modifiers) await page.keyboard.down(modifier);
   await page.keyboard.press(key);
   for (const modifier of [...modifiers].reverse()) await page.keyboard.up(modifier);
