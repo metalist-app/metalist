@@ -85,7 +85,10 @@ def test_art_and_css_match(skin: str) -> None:
 
 # Fonts that exist on one system only: on the others a skin would silently look different.
 SYSTEM_ONLY_FONTS = ("Apple Chancery", "Luminari", "Zapfino", "Papyrus", "Segoe Script")
-FONT_FILE = re.compile(r'url\("/static/(fonts/[^"]+)"\)')
+# A link to a font file, however it is written.
+FONT_LINK = re.compile(r'url\("([^"]*fonts/[^"]+)"\)')
+# From app/static/css/skins/, where a skin's stylesheet is.
+RELATIVE_FONTS = "../../fonts/"
 
 
 # Fathom writes in each system's own monospace, as the editor it follows does (the maintainer,
@@ -100,7 +103,7 @@ CURSOR_SKINS = ["illuminated"]
 @pytest.mark.parametrize("skin", SYSTEM_MONOSPACE_SKINS)
 def test_a_system_monospace_skin_falls_back_on_every_system(skin: str) -> None:
     css = _css_of(skin)
-    assert FONT_FILE.findall(css) == []
+    assert FONT_LINK.findall(css) == []
     assert re.search(r"ui-monospace, Menlo, Consolas, \"DejaVu Sans Mono\", monospace;", css)
 
 
@@ -108,11 +111,15 @@ def test_a_system_monospace_skin_falls_back_on_every_system(skin: str) -> None:
 def test_skin_ships_its_fonts(skin: str) -> None:
     css = _css_of(skin)
     assert [font for font in SYSTEM_ONLY_FONTS if font in css] == []
-    files = FONT_FILE.findall(css)
-    assert files
-    for relative in files:
-        assert (STATIC_ROOT / relative).is_file(), relative
-        assert (STATIC_ROOT / relative).with_name("OFL.txt").is_file(), f"{relative} ships without its licence"
+    links = FONT_LINK.findall(css)
+    assert links
+    for link in links:
+        # Relative, so the font shares the stylesheet's versioned address and is not asked for
+        # again at every reload (docs/ui/skins.md; 2026-12-23).
+        assert link.startswith(RELATIVE_FONTS), link
+        font = STATIC_ROOT / "fonts" / link.removeprefix(RELATIVE_FONTS)
+        assert font.is_file(), link
+        assert font.with_name("OFL.txt").is_file(), f"{link} ships without its licence"
 
 
 def test_the_skins_with_cursors() -> None:
