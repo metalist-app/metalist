@@ -26,6 +26,22 @@ async function collectGarbage() {
     runGarbageCollection();
 }
 
+// The engine may keep an element the page has let go of past one forced collection: 2 of 120
+// runs with a small young generation, gone at the next one each time (2026-12-24; seen as
+// "picture 8" on GitHub and "picture 5" here). One still there after all of these is held.
+const MOST_COLLECTIONS = 10;
+
+function numbersFrom(first, last) {
+    return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+}
+
+// Until the engine has let go of these pictures' elements. imageRefsOf: number -> WeakRefs.
+async function waitUntilLetGo(imageRefsOf, numbers) {
+    const held = () => numbers.filter((number) => imageRefsOf.get(number).some((ref) => ref.deref() !== undefined));
+    for (let round = 0; round < MOST_COLLECTIONS && held().length > 0; round += 1) await collectGarbage();
+    assert.deepEqual(held(), [], 'something still holds the elements of pictures that left the page');
+}
+
 function camelCase(name) {
     return name.replace(/-([a-z])/g, (match, letter) => letter.toUpperCase());
 }
@@ -248,10 +264,7 @@ test('viewing 250 pictures keeps 200, revokes the dropped ones nothing shows, an
     const shownNotes = [];
     const inactiveTabNotes = [];
     const urlOf = new Map();
-    // Whether the engine has let go of a shown picture's element, for the message of the last
-    // check: "still held" means the forced collection left it, "collected" that the cache
-    // kept the URL of an element that is gone.
-    const shownImageOf = new Map();
+    const imageRefsOf = new Map();
     // Pictures 1-10 stay on screen; 11-20 move to an inactive tab's notes (held, out of the
     // document); every other note is drawn, then thrown away.
     async function view(number) {
@@ -263,9 +276,9 @@ test('viewing 250 pictures keeps 200, revokes the dropped ones nothing shows, an
         await hydrateImageFilePreviews(note);
         assert.equal(target.dataset.previewState, 'loaded');
         urlOf.set(number, image.src);
+        imageRefsOf.set(number, [new WeakRef(image)]);
         if (number <= 10) {
             shownNotes.push(note);
-            shownImageOf.set(number, new WeakRef(image));
             return;
         }
         note.remove();
@@ -279,7 +292,7 @@ test('viewing 250 pictures keeps 200, revokes the dropped ones nothing shows, an
     const viewer = fake.page.appendChild(new fake.FakeFrameElement());
     viewer.contentDocument.appendChild(new fake.FakeImageElement([], {})).src = urlOf.get(26);
 
-    await collectGarbage();
+    await waitUntilLetGo(imageRefsOf, numbersFrom(21, 51));
     await view(251);
 
     assert.equal(downloads.length, 251);
@@ -305,15 +318,9 @@ test('viewing 250 pictures keeps 200, revokes the dropped ones nothing shows, an
     // Once the shown pictures leave the page, the next drop revokes them too.
     // In a function of its own: a suspended async frame may still hold its last loop value.
     removeAll(shownNotes);
-    await collectGarbage();
+    await waitUntilLetGo(imageRefsOf, numbersFrom(1, 10));
     await view(252);
-    // Failed once on GitHub (Linux, Node 22.24.0, 2026-12-21, "picture 8") and never again in
-    // hundreds of runs: the message says which it was, should it come back.
-    const elementState = (number) => (shownImageOf.get(number).deref() === undefined ? 'collected' : 'still held');
-    const notRevoked = [];
-    for (let number = 1; number <= 10; number += 1) {
-        if (!fake.revoked.has(urlOf.get(number))) notRevoked.push(`picture ${number} (its element is ${elementState(number)})`);
-    }
+    const notRevoked = numbersFrom(1, 10).filter((number) => !fake.revoked.has(urlOf.get(number)));
     assert.deepEqual(notRevoked, [], 'every picture that left the page is revoked');
     for (let number = 11; number <= 20; number += 1) {
         assert.equal(fake.revoked.has(urlOf.get(number)), false, `picture ${number} in an inactive tab`);
@@ -337,6 +344,7 @@ test('viewing 250 remote pictures keeps 200, revokes the dropped ones nothing sh
 
     const shownNotes = [];
     const urlOf = new Map();
+    const imageRefsOf = new Map();
     // Pictures 1-10 stay on screen; every other note is drawn, then thrown away.
     async function view(number) {
         const note = fake.page.appendChild(new fake.FakeElement('div', ['note'], {}));
@@ -344,6 +352,7 @@ test('viewing 250 remote pictures keeps 200, revokes the dropped ones nothing sh
         await hydrateRemoteImageProxies(note);
         assert.equal(image.dataset.remoteImageProxyState, 'loaded');
         urlOf.set(number, image.src);
+        imageRefsOf.set(number, [new WeakRef(image)]);
         if (number <= 10) {
             shownNotes.push(note);
             return;
@@ -351,7 +360,7 @@ test('viewing 250 remote pictures keeps 200, revokes the dropped ones nothing sh
         note.remove();
     }
     for (let number = 1; number <= 250; number += 1) await view(number);
-    await collectGarbage();
+    await waitUntilLetGo(imageRefsOf, numbersFrom(11, 51));
     await view(251);
 
     assert.equal(fetched.length, 251);
@@ -407,6 +416,7 @@ test('viewing 250 diagrams keeps 200 previews, revokes the dropped ones nothing 
     const { fake, downloads, hydrate } = await installDiagrams(t);
     const shownNotes = [];
     const urlsOf = new Map();
+    const imageRefsOf = new Map();
     // Diagrams 1-5 stay on screen; every other note is drawn, then thrown away.
     async function view(number) {
         const note = fake.page.appendChild(new fake.FakeElement('div', ['note'], {}));
@@ -414,6 +424,7 @@ test('viewing 250 diagrams keeps 200 previews, revokes the dropped ones nothing 
         await hydrate(note);
         assert.equal(embed.dataset.previewState, 'loaded');
         urlsOf.set(number, previewUrls(embed));
+        imageRefsOf.set(number, embed.querySelectorAll('.note-file-excalidraw-preview').map((image) => new WeakRef(image)));
         if (number <= 5) {
             shownNotes.push(note);
             return;
@@ -421,7 +432,7 @@ test('viewing 250 diagrams keeps 200 previews, revokes the dropped ones nothing 
         note.remove();
     }
     for (let number = 1; number <= 250; number += 1) await view(number);
-    await collectGarbage();
+    await waitUntilLetGo(imageRefsOf, numbersFrom(6, 151));
     await view(251);
 
     assert.equal(downloads.length, 251 * VARIANTS.length);
