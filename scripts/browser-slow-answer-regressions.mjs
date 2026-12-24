@@ -17,10 +17,10 @@ const AI_ROW = 'Suggest Tags with AI';
 const TAG = 'slowanswers';
 const ROOMY_WINDOW_PX = 900;
 
-// Holds every answer from an address ending in `ending`. With `answer` given, that is what the page
-// gets instead of the server's own.
+// Holds every answer from an address ending in `ending`: the server's own, or `answer` in its place.
+const SERVERS_OWN = 'the server\'s own';
 async function holdAnswers(page, ending, answer) {
-  await page.evaluate((ending, answer) => {
+  await page.evaluate((ending, answer, serversOwn) => {
     const realFetch = window.fetch;
     const held = {asked: 0, letThrough: null};
     const opened = new Promise(resolve => { held.letThrough = resolve; });
@@ -29,13 +29,13 @@ async function holdAnswers(page, ending, answer) {
       const {pathname} = new URL(typeof input === 'string' ? input : input.url, location.href);
       if (!pathname.endsWith(ending)) return realFetch(input, init);
       held.asked += 1;
-      const real = answer === null
+      const real = answer === serversOwn
         ? realFetch(input, init)
         : Promise.resolve(new Response(JSON.stringify(answer), {status: 200, headers: {'content-type': 'application/json'}}));
       await opened;
       return real;
     };
-  }, ending, answer);
+  }, ending, answer, SERVERS_OWN);
 }
 
 const asked = (page, times) => page.waitForFunction(count => window.__held.held.asked === count, {}, times);
@@ -55,13 +55,11 @@ function menu(page) {
     if (root === null) return null;
     const submenu = document.querySelector('.context-menu-submenu.is-visible');
     return {
-      rows: [...root.children].map(row => {
-        const label = row.querySelector('.context-menu-item-label');
-        return {
-          label: label === null ? '' : label.textContent, text: row.textContent, isOff: row.disabled === true,
-          top: row.getBoundingClientRect().top,
-        };
-      }),
+      // A row of text only (a tag's facts, the note's dates) has no label.
+      rows: [...root.children].map(row => ({
+        label: labelsOf(row).join(''), text: row.textContent, isOff: row.disabled === true,
+        top: row.getBoundingClientRect().top,
+      })),
       top: root.getBoundingClientRect().top,
       bottom: root.getBoundingClientRect().bottom,
       submenu: submenu === null ? null : labelsOf(submenu),
@@ -96,7 +94,7 @@ async function rowPoint(page, label) {
 const FILE_ROWS = ['All Notes', 'Any File', 'Images', 'PDFs', 'Markdown Files'];
 
 async function fileKindsCase(page, point) {
-  await holdAnswers(page, KINDS, null);
+  await holdAnswers(page, KINDS, SERVERS_OWN);
   const opened = await openMenuAt(page, point);
   await asked(page, 1);
   assert.equal(labels(opened).includes('Notes with Files'), true, `the whole menu shows at once: ${labels(opened)}`);
@@ -135,7 +133,7 @@ function tagTextIn(page, selector) {
 }
 
 async function enteredTagCase(page, selector, address, firstLine) {
-  await holdAnswers(page, address, null);
+  await holdAnswers(page, address, SERVERS_OWN);
   const opened = await openMenuAt(page, await tagTextIn(page, selector));
   await asked(page, 1);
   assert.deepEqual(labels(opened), ['Edit Tag Relationships…'], 'the action shows at once');
@@ -274,7 +272,7 @@ const COUNT_SETTING = 'pref.show_search_results_count';
 async function settingCase(page) {
   const isCountShown = () => page.evaluate(() => document.body.classList.contains('pref-show-search-results-count'));
   const before = await isCountShown();
-  await holdAnswers(page, PREFERENCES, null);
+  await holdAnswers(page, PREFERENCES, SERVERS_OWN);
   await page.evaluate(async (key, value) => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
     window.__settingSaved = CommandPalette.applyPreference(key, value);
@@ -287,7 +285,7 @@ async function settingCase(page) {
 }
 
 async function commandCase(page) {
-  await holdAnswers(page, USAGE, null);
+  await holdAnswers(page, USAGE, SERVERS_OWN);
   await chooseInPalette(page, 'reminders', 'form.reminders');
   await page.waitForFunction(() => document.getElementById('command-palette-modal').style.display === 'none');
   await asked(page, 1);
