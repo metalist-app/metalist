@@ -68,6 +68,7 @@ function chatHarness(events) {
         // Clear Chat stops the answer any view's Send is writing first (multi-view step 5).
         stopAiChatAnswer: async () => ({ stopped: true }),
         loadAiChatLive: async () => ({ isAnswering: false }),
+        loadAiChatSession: async () => { throw new Error('the harness loads no saved chat'); },
         releaseAiQuestionBox: async () => ({ released: true }),
         closeBulkProgress: bulk.close, handleBulkEvent: bulk.event,
         MS_PER_SECOND,

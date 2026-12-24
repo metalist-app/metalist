@@ -109,7 +109,7 @@ The popup surface is intentionally compact:
 - The cards float above everything on the page but wait behind an open dialog, dimmed with the page under its backdrop: a dialog is what the user is working in, so a card never covers its buttons (a due card covered Reminders' `Add Reminder` at 800 × 600). A card that comes due while a dialog is open appears there too; when the dialog closes the stack is on top again in its corner, and `Dismiss` works on the first press (agreed 2026-10-26; `checkReminderCardsBehindDialogs` in `scripts/browser-reminder-surface-regressions.mjs`).
 - When at least one popup is waiting for `Dismiss`, a bell plus up/down arrow appears below the stack.
 - The arrow collapses or expands the stack; no arrow appears when nothing is waiting for `Dismiss`.
-- The expanded/collapsed state is stored as the namespace-scoped `pref.reminder_surface_expanded` client preference in the main database, not in browser storage.
+- The expanded/collapsed state is stored as the namespace-scoped `pref.reminder_surface_expanded` client preference in the main database, not in browser storage. It is saved through the page's one preferences store, so changing a setting afterwards keeps it.
 - Existing waiting popups use that stored state after browser refresh; a newly surfaced reminder automatically expands the stack and persists the expanded state.
 - Popup items animate when they appear, disappear, and when the user manually expands/collapses the stack.
 

@@ -2286,7 +2286,7 @@ function handleSearchLinkClick(event) {
             await openSearchInNewSearchContext(search, 'search-link');
         }
         if (goes === SEARCH_LINK_GOES.OTHER_CONTEXT) {
-            await switchToTabContext(answer.tabId, {});
+            await switchToTabContext(answer.tabId, { closes: [] });
         }
     });
     return true;

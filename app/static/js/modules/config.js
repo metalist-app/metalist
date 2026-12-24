@@ -48,6 +48,8 @@ export const CONFIG = {
             MOVE: (noteId) => `${API_NOTES_BASE}/${noteId}/move`,
             MOVE_TO_TOP: (noteId) => `${API_NOTES_BASE}/${noteId}/move-to-top`,
             INDENT: (noteId) => `${API_NOTES_BASE}/${noteId}/indent`,
+            // What a view makes of its search contexts, and the list after it (context_changes.py).
+            CONTEXTS_VIEW: `${API_NOTES_BASE}/contexts-view`,
             CHANGES_VIEW: `${API_NOTES_BASE}/changes-view`,
             COLLAPSE: (noteId) => `${API_NOTES_BASE}/${noteId}/collapse`,
             EXPAND: (noteId) => `${API_NOTES_BASE}/${noteId}/expand`,
@@ -72,10 +74,6 @@ export const CONFIG = {
             TAB_STATE_NEW_TAB: `${API_NOTES_BASE}/tab-state/new-tab`,
             SEARCH_CONTEXT_FOR_SEARCH: `${API_NOTES_BASE}/tab-state/search-context-for-search`,
             TAB_STATE_DELETE_TAB: `${API_NOTES_BASE}/tab-state/delete-tab`,
-            TAB_STATE_SORT_MODE: `${API_NOTES_BASE}/tab-state/sort-mode`,
-            TAB_STATE_DATE_FILTER: `${API_NOTES_BASE}/tab-state/date-filter`,
-            TAB_STATE_FILE_FILTER: `${API_NOTES_BASE}/tab-state/file-filter`,
-            TAB_STATE_UNTAGGED_VIEW: `${API_NOTES_BASE}/tab-state/untagged-view`,
             TAB_STATE_SEARCH: `${API_NOTES_BASE}/tab-state/search`,
             TAB_STATE_SHOWN: `${API_NOTES_BASE}/tab-state/shown`,
             TAB_STATE_MOVE: `${API_NOTES_BASE}/tab-state/move`,
@@ -122,7 +120,6 @@ export const CONFIG = {
             HYDRATE: `${API_AUTH_BASE}/hydrate`,
             HYDRATION_STATUS: `${API_AUTH_BASE}/hydration-status`,
             WORKSPACE_READY: `${API_AUTH_BASE}/workspace-ready`,
-            CLIENT_STATE: `${API_AUTH_BASE}/client-state`,
             CLIENT_PREFERENCES: `${API_AUTH_BASE}/client-state/preferences`,
             COMMAND_PALETTE_USAGE: `${API_AUTH_BASE}/client-state/command-palette-usage`,
             BACKUP: {
@@ -202,7 +199,6 @@ export const CONFIG = {
         },
         VIRTUAL_FOLDERS: {
             LIST: `${API_BASE}/virtual-folders`,
-            FOLDER_CONTEXT: `${API_BASE}/virtual-folders/folder-context`,
             TREE_SHOWN: `${API_BASE}/virtual-folders/tree-shown`,
             RENAME: `${API_BASE}/virtual-folders/rename`,
             MOVE: `${API_BASE}/virtual-folders/move`,
@@ -229,8 +225,13 @@ export const CONFIG = {
         },
 
         // The vault's own time zone (app/api/routes/vault_time_zone.py).
+        // What the page reads as it starts (app/api/routes/workspace_start.py).
+        WORKSPACE_START: {
+            WORKSPACE: `${API_BASE}/workspace-start`,
+            REMINDERS: `${API_BASE}/workspace-start/reminders`,
+        },
+
         VAULT_TIME_ZONE: {
-            READ: `${API_BASE}/vault-time-zone`,
             SET: `${API_BASE}/vault-time-zone`,
             FIRST_BROWSER: `${API_BASE}/vault-time-zone/first-browser`,
         },

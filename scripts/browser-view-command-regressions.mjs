@@ -237,10 +237,10 @@ async function aLateAnswerChangesNothing(page, asked) {
 
 export async function checkViewCommands(page) {
   await page.setViewport(WINDOW);
-  // Each request that changes the order or the Untagged view of a search context.
+  // Each request that changes what a search context shows: here its order or its Untagged view.
   const asked = [];
   const note = request => {
-    if (request.method() === 'POST' && /\/tab-state\/(sort-mode|untagged)/.test(request.url())) asked.push(request.url());
+    if (request.url().endsWith('/notes/contexts-view')) asked.push(request.url());
   };
   page.on('request', note);
   await runThenCleanUp('view commands', async () => {

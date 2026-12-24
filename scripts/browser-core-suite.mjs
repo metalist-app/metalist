@@ -326,9 +326,9 @@ export async function runCoreSuite({page, browser, directory, origin, getLogs, e
       await persistTabStateSnapshot();
       const response = await createTabOnServer(originalTabId, false, false);
       state.hydrateTabState(response);
-      await switchToTabContext(response.newTabId, {animateNoteChanges: false});
+      await switchToTabContext(response.newTabId, {animateNoteChanges: false, closes: []});
       if (state.activeTabId !== response.newTabId) throw new Error('New tab was not selected');
-      await switchToTabContext(originalTabId, {animateNoteChanges: false});
+      await switchToTabContext(originalTabId, {animateNoteChanges: false, closes: []});
       if (state.activeTabId !== originalTabId) throw new Error('Original tab was not restored');
     });
   });

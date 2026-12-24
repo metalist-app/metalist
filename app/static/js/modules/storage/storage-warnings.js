@@ -20,7 +20,8 @@ class StorageWarningsService {
         ApplicationState.own(this, 'StorageWarningsService', new.target === StorageWarningsService);
     }
 
-    async start({ preferences, fetchStorage, openStorage }) {
+    // firstStorage: what fetchStorage would answer, read as the page started.
+    async start({ preferences, firstStorage, fetchStorage, openStorage }) {
         if (this._started) {
             return;
         }
@@ -35,7 +36,7 @@ class StorageWarningsService {
         this._fetchStorage = fetchStorage;
         this._openStorage = openStorage;
         document.addEventListener('visibilitychange', this._handleVisibilityChange);
-        await this.check();
+        await this._sayWhatIsDue(readStorageUse(firstStorage));
     }
 
     _handleVisibilityChange() {
@@ -49,7 +50,10 @@ class StorageWarningsService {
         if (!this._started) {
             return;
         }
-        const use = readStorageUse(await this._fetchStorage());
+        await this._sayWhatIsDue(readStorageUse(await this._fetchStorage()));
+    }
+
+    async _sayWhatIsDue(use) {
         const stored = this._preferences.getRaw(STORAGE_MARKS_PREFERENCE);
         const shown = readMarksShown(stored);
         const due = warningsDue(shown, use);

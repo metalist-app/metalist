@@ -241,8 +241,8 @@ export async function checkFloatingNotes(page) {
       await persistTabStateSnapshot();
       const response = await createTabOnServer(original, false, false);
       state.hydrateTabState(response);
-      await switchToTabContext(response.newTabId, {animateNoteChanges: false});
-      await switchToTabContext(original, {animateNoteChanges: false});
+      await switchToTabContext(response.newTabId, {animateNoteChanges: false, closes: []});
+      await switchToTabContext(original, {animateNoteChanges: false, closes: []});
     });
   });
   assert.equal((await page.$$('.floating-note-window')).length, 2);

@@ -8,7 +8,7 @@ import test from 'node:test';
 // app-start.js (2026-11-12), so its steps are written once.
 test('the workspace starts phone mode after the command palette', () => {
     const source = readFileSync(new URL('../../app/static/js/modules/app-start.js', import.meta.url), 'utf8');
-    assert.match(source, /await CommandPalette\.init\(\);[\s\S]*?PhoneMode\.init\(\);[\s\S]*?AiChatPanel\.init\(/);
+    assert.match(source, /await CommandPalette\.init\([\s\S]*?PhoneMode\.init\(\);[\s\S]*?AiChatPanel\.init\(/);
 });
 
 for (const path of ['app/static/js/main.js', 'app/static/js/modules/auth.js']) {

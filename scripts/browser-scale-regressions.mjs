@@ -329,14 +329,12 @@ async function checkStopDuringSearch(page) {
 
 // The arrow is near the edge of the loaded list. A scroll poll can move the
 // window before or after the command. The fold's own response must not.
-function observeFoldView(page, treeId) {
+function observeFoldView(page) {
   const views = [];
   const observe = response => {
     // A background /notes/view can move the window. Only the arrow's own
     // combined response tells us which roots moved during the fold.
-    if (new URL(response.url()).pathname !== CHANGES) return;
-    const {changes} = JSON.parse(response.request().postData());
-    if (changes.some(change => change.noteId === treeId && ['collapse', 'expand'].includes(change.kind))) views.push(response);
+    if (new URL(response.url()).pathname === CHANGES) views.push(response);
   };
   page.on('response', observe);
   return async () => {
@@ -344,7 +342,8 @@ function observeFoldView(page, treeId) {
     assert.equal(views.length, 1, 'the fold returned its view in one response');
     const [view] = views;
     assert.ok(view.ok(), 'the fold request succeeded');
-    const {snapshot} = await view.json();
+    const {snapshot, outcomes} = await view.json();
+    assert.ok(outcomes.some(({kind}) => ['collapse', 'expand'].includes(kind)), 'the response is the fold\'s');
     const rootChanges = snapshot.diffOps.filter(op => !op.parentId);
     assert.equal(rootChanges.length, 0, 'folding must not move unrelated roots in or out of the loaded window');
   };
@@ -384,7 +383,7 @@ async function checkList(page) {
   const wasFolded = await isFolded();
   for (const [label, expected] of [['collapsing a tree', !wasFolded], ['expanding it again', wasFolded]]) {
     await waitForAppFinished(page);
-    const checkFoldView = observeFoldView(page, treeId);
+    const checkFoldView = observeFoldView(page);
     await page.click(arrow);
     const clickedAt = performance.now();
     await timed(label, COLLAPSE_BUDGET_MS, async () => {

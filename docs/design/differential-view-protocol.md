@@ -109,6 +109,68 @@ read. The changes are never sent again to recover a view.
 
 See the [latency measurements](hosted-search-stall.md#ordinary-arrow-clicks-and-other-actions).
 
+## Search contexts and their view in one request
+
+What an action makes of the search contexts, and the list after it, travel in one
+request too: `POST /api2/notes/contexts-view`
+(`app/api/routes/context_changes.py`, built 2026-12-23). Before, going to
+another context sent the scroll of the one left, the tab shown and the list; a
+new context took four requests; following a reference took five or six and loaded
+a list that was replaced at once.
+
+The body is the view request below plus `contextChanges`: `{ kind, fields }`, run
+in the order sent, in one transaction, each through its own route's code and with
+that route's fields (`clientId` and `undoContext` are the request's). All are
+checked before any runs, and one that is refused fails the request with nothing
+changed. Changing contexts changes no note, so a read-only vault takes them.
+
+| Kinds | Sent for |
+| --- | --- |
+| `search`, `shown`, `scroll`, `reference-page` | What the server was not told of yet: a search typed, the tab shown, the scroll in each tab, what a reference page shows. They go first. |
+| `credit-search` | A context chosen by hand: its search's tags are credited. |
+| `folder`, `sort-mode`, `date-filter`, `file-filter`, `untagged-view` | A folder chosen in the tree, and View's choices. |
+| `new-context` | A new context (`searchQuery` `""` lists every note), made and shown. |
+| `open-reference` | A reference page opened from `fromTabId`, made and shown. |
+| `delete-tab` | A context closed, or the pages gone back from. |
+
+**What it answers.** `tabState`, as any tab-state request, then `snapshot` and
+`updateUUID` as for a view.
+
+- The view is of the context as the changes left it: its Untagged view always, and
+  after `folder`, `new-context` and `open-reference` its search, which only the
+  server knows. After the last two it is of the tab just made
+  (`tabState.activeTabId`).
+- With no `snapshot`, the context asked about is gone: another view deleted it a
+  moment ago. The page changes nothing and hears of it with the contexts.
+- `searchInput` may travel along (typing over the Untagged view ends it and runs
+  the search).
+- `searchContextsRevision.before` is the revision as the whole request found it, so
+  the page takes none of its own changes for another view's.
+
+**On the page.** `actionRefreshAndMaybeSelect` takes the changes as
+`contextChange` and asks through `fetchContextsView`
+(`tab-state-service.js`), the one writer of the contexts:
+
+- It waits for a save on its way, collects what the server was not told of as the
+  request leaves, and marks it as sent once it is answered. A request that fails
+  leaves all of it to be sent again.
+- `receive(tabState)` takes the tabs before the list is drawn. Text typed in a
+  search box since the request left stays that tab's search.
+- A switch shows the other context's rows at once, as they were left, and asks
+  after (`switchToTabContext`). The tabs that close with it (`closes`) go in the
+  same request. A new context or reference page is shown when its answer arrives.
+- With the answer lost, the retry applies nothing twice (its change ID). The page
+  then reads the tabs and the list again.
+
+**Still more than one request:**
+
+- Duplicating a context: the copy is made, then switched to.
+- Text typed in a note is saved before the context changes: its undo step belongs to
+  the context left.
+- Closing a context that is not shown, moving one and showing or hiding the tree
+  need no list: each is one plain request.
+- A search link asks first whether a context with its search is open.
+
 ## Request Shape
 ```json
 {

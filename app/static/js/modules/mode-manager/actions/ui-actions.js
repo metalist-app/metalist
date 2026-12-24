@@ -4,7 +4,7 @@ import { ApplicationState } from '../../application-state.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { NotesAPI } from '../../api-client.js';
-import { fetchSearchView } from '../services/tab-state-service.js';
+import { fetchContextsView, fetchSearchView } from '../services/tab-state-service.js';
 import { editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh } from './content-actions.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { CONFIG } from '../../config.js';
@@ -341,8 +341,9 @@ export async function actionRefreshAndMaybeSelect(options) {
         }
     }
     let requestPassId = ModeContext.editPassId;
-    const requestTabId = ModeContext.activeTabId;
-    const requestSearchQuery = ModeContext.getExecutedSearchQuery(requestTabId);
+    // A change of the search contexts can name another tab, and another search in it (contextChange).
+    let requestTabId = ModeContext.activeTabId;
+    let requestSearchQuery = ModeContext.getExecutedSearchQuery(requestTabId);
     if (typeof requestSearchQuery !== 'string') {
         throw new Error('ModeContext.getExecutedSearchQuery() must return a string');
     }
@@ -369,6 +370,21 @@ export async function actionRefreshAndMaybeSelect(options) {
                 load: (request, view) => load(null, request, view),
             });
             // Nothing to undo, paste or unformat: the list stays as it is.
+            if (viewResponse.snapshot === undefined) return null;
+        } else if (options.contextChange) {
+            // The contexts first, as the server now has them; then their list, below.
+            const { changes, startsAfresh, receive } = options.contextChange;
+            viewResponse = await fetchContextsView(requestTabId, {
+                changes, searchInput: options.searchKind === 'input' ? options.searchInput : null,
+                load: (input, contextChanges) => load(input, contextChanges === null ? null : { contextChanges, startsAfresh }, asked),
+            });
+            if (viewResponse.tabState !== undefined) receive(viewResponse.tabState);
+            requestTabId = ModeContext.activeTabId;
+            requestSearchQuery = ModeContext.getExecutedSearchQuery(requestTabId);
+            if (viewResponse.isAnswerLost === true) {
+                viewResponse = await load(null, null, { ...asked, range: resolveVisibleRootRange(options, requestTabId) });
+            }
+            // Another view deleted the context a moment ago: this view hears of it with the contexts.
             if (viewResponse.snapshot === undefined) return null;
         } else if (options.searchKind === 'input' && ModeContext.getTabNoteHashCount(requestTabId) === 0) {
             viewResponse = await fetchSearchView(requestTabId, options.searchInput, input => load(input, null, asked));

@@ -33,26 +33,27 @@ class VaultTimeZoneService {
         ApplicationState.own(this, 'VaultTimeZoneService', new.target === VaultTimeZoneService);
     }
 
-    // readZone, takeFirstBrowsersZone and setZone(zone) each resolve to { is_set, zone };
+    // firstZone, read as the page started, is { is_set, zone }; takeFirstBrowsersZone and
+    // setZone(zone) each resolve to one;
     // switchZone(zone) is the card's Switch, run as a command that ends in change(zone);
     // afterChange redraws the list once the tags of the date rules are decided again (a search
     // with @created or @updated is answered again too).
-    async start({ preferences, readZone, takeFirstBrowsersZone, setZone, switchZone, afterChange }) {
+    async start({ preferences, firstZone, takeFirstBrowsersZone, setZone, switchZone, afterChange }) {
         if (this._started) {
             return;
         }
         if (!preferences || typeof preferences.getRaw !== 'function' || typeof preferences.setRaw !== 'function') {
             throw new Error('VaultTimeZone.start requires a preferences store');
         }
-        if ([readZone, takeFirstBrowsersZone, setZone, switchZone, afterChange].some((callback) => typeof callback !== 'function')) {
-            throw new Error('VaultTimeZone.start requires readZone, takeFirstBrowsersZone, setZone, switchZone and afterChange');
+        if ([takeFirstBrowsersZone, setZone, switchZone, afterChange].some((callback) => typeof callback !== 'function')) {
+            throw new Error('VaultTimeZone.start requires takeFirstBrowsersZone, setZone, switchZone and afterChange');
         }
         this._started = true;
         this._preferences = preferences;
         this._setZone = setZone;
         this._switchZone = switchZone;
         this._afterChange = afterChange;
-        let answer = checkedAnswer(await readZone());
+        let answer = checkedAnswer(firstZone);
         // A read-only vault changes nothing, its zone included: its rules keep the server's clock.
         if (!answer.is_set && !isVaultReadOnly()) {
             answer = checkedAnswer(await takeFirstBrowsersZone());

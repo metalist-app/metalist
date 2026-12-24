@@ -16,19 +16,18 @@ import { noticeOwnContextsChange } from './live-changes-service.js';
 import { recordSearchLocks } from './edit-lock-service.js';
 
 const HTTP_UNAUTHORIZED = 401;
+// The server starts the tab's scroll again with these (tab_state.py, _restart_tab_scroll_locked).
+const STARTS_AT_THE_TOP = new Set(['folder', 'sort-mode', 'date-filter', 'file-filter', 'untagged-view']);
+// The server makes these a tab of their own, and shows it (context_changes.py).
+const MAKES_ITS_TAB = new Set(['new-context', 'open-reference']);
 const TAB_STATE_ENDPOINT = CONFIG.API.NOTES.TAB_STATE;
 const TAB_STATE_NEW_TAB_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_NEW_TAB;
 const TAB_STATE_DELETE_TAB_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_DELETE_TAB;
-const TAB_STATE_SORT_MODE_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_SORT_MODE;
-const TAB_STATE_DATE_FILTER_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_DATE_FILTER;
-const TAB_STATE_FILE_FILTER_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_FILE_FILTER;
-const TAB_STATE_UNTAGGED_VIEW_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_UNTAGGED_VIEW;
 const TAB_STATE_SEARCH_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_SEARCH;
 const TAB_STATE_SHOWN_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_SHOWN;
 const TAB_STATE_MOVE_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_MOVE;
 const TAB_STATE_SCROLL_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_SCROLL;
 const TAB_STATE_REFERENCE_PAGE_ENDPOINT = CONFIG.API.NOTES.TAB_STATE_REFERENCE_PAGE;
-const FOLDER_CONTEXT_ENDPOINT = CONFIG.API.VIRTUAL_FOLDERS.FOLDER_CONTEXT;
 const TREE_SHOWN_ENDPOINT = CONFIG.API.VIRTUAL_FOLDERS.TREE_SHOWN;
 const SCROLL_POLL_INTERVAL_MS = 1000;
 const TAB_STATE_PERSIST_DEBOUNCE_MS = 300;
@@ -155,6 +154,38 @@ function serializeScroll(tab) {
     return JSON.stringify([tab.scrollY, tab.anchorRootId, tab.scrollAnchor]);
 }
 
+// This view's scroll in a tab the server does not have yet: what to send, and what to note once it
+// is taken. Null when there is none, the tab gone included.
+function unsentScroll(tabId) {
+    const tabs = ModeContext.getTabStatePayload().tabs;
+    if (!Object.hasOwn(tabs, tabId)) return null;
+    const scroll = serializeScroll(tabs[tabId]);
+    if (moduleState.scrollSentByTab[tabId] === scroll) return null;
+    const { scrollY, anchorRootId, scrollAnchor } = tabs[tabId];
+    return {
+        kind: 'scroll',
+        fields: { tabId, scrollY, anchorRootId, scrollAnchor, version: ModeContext.tabStateVersion },
+        taken: () => {
+            moduleState.scrollSentByTab[tabId] = scroll;
+        },
+    };
+}
+
+// The same for a reference page of this view.
+function unsentReferencePage(tabId) {
+    const pages = getReferenceViewsPayload();
+    if (!Object.hasOwn(pages, tabId)) return null;
+    const page = serializeReferencePage(pages[tabId]);
+    if (moduleState.referencePageSentByTab[tabId] === page) return null;
+    return {
+        kind: 'reference-page',
+        fields: { tabId, ...pages[tabId] },
+        taken: () => {
+            moduleState.referencePageSentByTab[tabId] = page;
+        },
+    };
+}
+
 // The server takes this view's scroll in a tab by name (docs/future-plans/one-writer-refactoring.md,
 // idea 1): one request for each tab whose scroll changed since the last one sent, and the page's
 // copy of the tabs carries no scroll the server takes. Each goes as the snapshot writer's own
@@ -167,20 +198,14 @@ async function sendChangedScrolls() {
             await moduleState.pendingPersistRequest;
         }
         // Read once nothing is on its way: the tab can be gone, or scrolled further, by now.
-        const tabs = ModeContext.getTabStatePayload().tabs;
-        if (!Object.prototype.hasOwnProperty.call(tabs, tabId)) {
+        const unsent = unsentScroll(tabId);
+        if (unsent === null) {
             continue;
         }
-        const scroll = serializeScroll(tabs[tabId]);
-        if (moduleState.scrollSentByTab[tabId] === scroll) {
-            continue;
-        }
-        const { scrollY, anchorRootId, scrollAnchor } = tabs[tabId];
-        const sent = { tabId, scrollY, anchorRootId, scrollAnchor, version: ModeContext.tabStateVersion };
-        moduleState.pendingPersistRequest = callTabStateApiAt(TAB_STATE_SCROLL_ENDPOINT, 'POST', sent)
+        moduleState.pendingPersistRequest = callTabStateApiAt(TAB_STATE_SCROLL_ENDPOINT, 'POST', unsent.fields)
             .then((state) => {
                 takeServerAnswer(state);
-                moduleState.scrollSentByTab[tabId] = scroll;
+                unsent.taken();
             })
             .finally(() => {
                 moduleState.pendingPersistRequest = null;
@@ -189,6 +214,15 @@ async function sendChangedScrolls() {
     }
     while (moduleState.pendingPersistRequest !== null) {
         await moduleState.pendingPersistRequest;
+    }
+}
+
+function forgetClosedReferencePages() {
+    const pagesNow = getReferenceViewsPayload();
+    for (const tabId of Object.keys(moduleState.referencePageSentByTab)) {
+        if (!Object.hasOwn(pagesNow, tabId)) {
+            delete moduleState.referencePageSentByTab[tabId];
+        }
     }
 }
 
@@ -207,29 +241,20 @@ function serializeReferencePage(page) {
 // and another search in it ends it on the server too. Each goes as the snapshot writer's own
 // request.
 async function sendChangedReferencePages() {
-    const pagesNow = getReferenceViewsPayload();
-    for (const tabId of Object.keys(moduleState.referencePageSentByTab)) {
-        if (!Object.prototype.hasOwnProperty.call(pagesNow, tabId)) {
-            delete moduleState.referencePageSentByTab[tabId];
-        }
-    }
-    for (const tabId of Object.keys(pagesNow)) {
+    forgetClosedReferencePages();
+    for (const tabId of Object.keys(getReferenceViewsPayload())) {
         while (moduleState.pendingPersistRequest !== null) {
             await moduleState.pendingPersistRequest;
         }
         // Read once nothing is on its way: the page can be closed, or show something else, by now.
-        const pages = getReferenceViewsPayload();
-        if (!Object.prototype.hasOwnProperty.call(pages, tabId)) {
+        const unsent = unsentReferencePage(tabId);
+        if (unsent === null) {
             continue;
         }
-        const page = serializeReferencePage(pages[tabId]);
-        if (moduleState.referencePageSentByTab[tabId] === page) {
-            continue;
-        }
-        moduleState.pendingPersistRequest = callTabStateApiAt(TAB_STATE_REFERENCE_PAGE_ENDPOINT, 'POST', { tabId, ...pages[tabId] })
+        moduleState.pendingPersistRequest = callTabStateApiAt(TAB_STATE_REFERENCE_PAGE_ENDPOINT, 'POST', unsent.fields)
             .then((state) => {
                 takeServerAnswer(state);
-                moduleState.referencePageSentByTab[tabId] = page;
+                unsent.taken();
             })
             .finally(() => {
                 moduleState.pendingPersistRequest = null;
@@ -448,20 +473,135 @@ export async function fetchSearchView(tabId, searchInput, load) {
         const response = await loadSearchOnce(searchInput, load);
         const state = response.tabState;
         takeServerAnswer(state);
-        if (Object.hasOwn(state.tabs, tabId)) {
-            const saved = serializeScroll(state.tabs[tabId]);
-            if (moduleState.scrollSentByTab[tabId] !== saved) moduleState.scrollSentByTab[tabId] = saved;
-            // The first viewport measurement sets a bottom root even at Y=0.
-            // Only an actual scroll since the acknowledged jump needs a poll write.
-            const y = state.tabs[tabId].scrollY;
-            if (moduleState.lastPersistedScrollByTab[tabId] !== y) moduleState.lastPersistedScrollByTab[tabId] = y;
-        }
+        noteScrollSaved(state, tabId);
         return response;
     });
     moduleState.pendingSearchRequest = request.finally(() => {
         moduleState.pendingSearchRequest = null;
     });
     return await moduleState.pendingSearchRequest;
+}
+
+// The scroll in a tab as an answer just gave it: nothing to send until the page scrolls there.
+function noteScrollSaved(state, tabId) {
+    if (!Object.hasOwn(state.tabs, tabId)) return;
+    const saved = serializeScroll(state.tabs[tabId]);
+    if (moduleState.scrollSentByTab[tabId] !== saved) moduleState.scrollSentByTab[tabId] = saved;
+    // The first viewport measurement sets a bottom root even at Y=0.
+    // Only an actual scroll since the acknowledged jump needs a poll write.
+    const y = state.tabs[tabId].scrollY;
+    if (moduleState.lastPersistedScrollByTab[tabId] !== y) moduleState.lastPersistedScrollByTab[tabId] = y;
+}
+
+/**
+ * The list after `changes` to the search contexts, in one request (context_changes.py;
+ * docs/design/differential-view-protocol.md, "Search contexts and their view in one request").
+ * Each change is { kind, fields }. What persistTabStateSnapshot would send first goes first in
+ * the same request: each search typed, the tab shown, the scroll in each tab and each reference
+ * page the server does not have yet.
+ *
+ * load(searchInput, contextChanges) asks for the view; contextChanges null only reads it.
+ * searchInput: a search typed in tabId that this view runs from the top, or null.
+ * Answers the view with `tabState`, already taken here except for the tabs themselves, which the
+ * caller takes (ModeContext.hydrateTabState). With no `snapshot`, the context is gone, or
+ * (`isAnswerLost`) all was applied and the view is still to be read.
+ */
+export async function fetchContextsView(tabId, { changes, searchInput, load }) {
+    if (!Array.isArray(changes) || typeof load !== 'function' || (searchInput !== null && typeof searchInput !== 'string')) {
+        throw new Error('fetchContextsView requires its changes, the search typed or null, and how to load the view');
+    }
+    while (moduleState.pendingSearchRequest !== null || moduleState.pendingPersistRequest !== null) {
+        await Promise.allSettled([moduleState.pendingSearchRequest, moduleState.pendingPersistRequest]);
+    }
+    const request = queueTabChange(async () => {
+        const typed = searchInput !== null && moduleState.pendingSearchByTab[tabId] === searchInput ? searchInput : null;
+        if (typed !== null) delete moduleState.pendingSearchByTab[tabId];
+        const unsent = takeUnsentChanges();
+        const sent = [...unsent, ...changes].map(({ kind, fields }) => ({ kind, fields }));
+        let isAnswered = false;
+        const response = await load(typed, sent.length > 0 ? sent : null).then((answer) => {
+            isAnswered = true;
+            return answer;
+        }).finally(() => {
+            if (!isAnswered) keepSearchesUnsent([...unsent, { kind: 'search', fields: { tabId, searchQuery: typed } }]);
+        });
+        // Nothing was left to tell the server: only the view was read.
+        if (sent.length === 0) return response;
+        if (response.alreadyApplied === true) {
+            const tabState = await fetchTabState();
+            takeServerAnswer(tabState);
+            return { tabState, isAnswerLost: true };
+        }
+        noticeOwnContextsChange(response.tabState.searchContextsRevision);
+        takeServerAnswer(response.tabState);
+        for (const { taken } of unsent) taken();
+        if (typed !== null) noteScrollSaved(response.tabState, tabId);
+        for (const { kind, fields } of changes) {
+            if (STARTS_AT_THE_TOP.has(kind)) noteScrollSaved(response.tabState, fields.tabId);
+            if (MAKES_ITS_TAB.has(kind)) noteTabMade(response.tabState);
+        }
+        return { ...response, tabState: withSearchesTypedMeanwhile(response.tabState) };
+    });
+    // The writer of the tabs' place waits for this one, as for its own (persistTabStateSnapshot).
+    moduleState.pendingPersistRequest = request.finally(() => {
+        moduleState.pendingPersistRequest = null;
+    });
+    return await moduleState.pendingPersistRequest;
+}
+
+// Typed in a tab and refused, or never answered: they go with the next request, unless newer text
+// waits by now.
+function keepSearchesUnsent(changes) {
+    for (const { kind, fields } of changes) {
+        if (kind !== 'search' || fields.searchQuery === null) continue;
+        if (Object.hasOwn(moduleState.pendingSearchByTab, fields.tabId)) continue;
+        moduleState.pendingSearchByTab[fields.tabId] = fields.searchQuery;
+    }
+}
+
+// The tab the server just made and shows: its scroll and, on a reference page, what it shows are
+// the server's own.
+function noteTabMade(state) {
+    const tabId = state.activeTabId;
+    noteScrollSaved(state, tabId);
+    if (Object.hasOwn(state.referenceViews, tabId)) {
+        moduleState.referencePageSentByTab[tabId] = serializeReferencePage(state.referenceViews[tabId]);
+    }
+}
+
+// The answer's tabs, with the search typed in one since the request left: every earlier one went
+// with it. Taken as they are, they would put the search back under what was typed.
+function withSearchesTypedMeanwhile(state) {
+    const tabs = { ...state.tabs };
+    for (const [tabId, searchQuery] of Object.entries(moduleState.pendingSearchByTab)) {
+        if (Object.hasOwn(tabs, tabId)) tabs[tabId] = { ...tabs[tabId], searchQuery };
+    }
+    return { ...state, tabs };
+}
+
+// What the server was not told of yet, in the order persistTabStateSnapshot sends it: nothing is
+// left for that to send.
+function takeUnsentChanges() {
+    if (moduleState.pendingPersistTimeout !== null) {
+        window.clearTimeout(moduleState.pendingPersistTimeout);
+        moduleState.pendingPersistTimeout = null;
+    }
+    const unsent = [];
+    for (const tabId of Object.keys(moduleState.pendingSearchByTab)) {
+        const searchQuery = moduleState.pendingSearchByTab[tabId];
+        delete moduleState.pendingSearchByTab[tabId];
+        unsent.push({ kind: 'search', fields: { tabId, searchQuery }, taken: () => {} });
+    }
+    if (ModeContext.activeTabId !== moduleState.tabShownOnServer) {
+        // The answer names the tab shown (recordServerAnswer).
+        unsent.push({ kind: 'shown', fields: { tabId: ModeContext.activeTabId }, taken: () => {} });
+    }
+    forgetClosedReferencePages();
+    const places = [
+        ...Object.keys(ModeContext.getTabStatePayload().tabs).map(unsentScroll),
+        ...Object.keys(getReferenceViewsPayload()).map(unsentReferencePage),
+    ].filter(change => change !== null);
+    return [...unsent, ...places];
 }
 
 async function loadSearchOnce(searchInput, load) {
@@ -549,122 +689,12 @@ export async function deleteTabOnServer(tabId) {
     return response;
 }
 
-/** A folder clicked in the tree ('' for `/`) in the search context tabId: its search, the one
- * before replaced; with adds (⌘-click), added or taken out, the rest of the search kept
- * (docs/design/folders-tab-and-multiple-folders.md §2). The tab state answered. */
-export async function chooseFolderOnServer(tabId, folder, adds) {
-    if (typeof tabId !== 'string' || tabId.length === 0 || typeof folder !== 'string' || typeof adds !== 'boolean') {
-        throw new Error('chooseFolderOnServer requires the search context, the folder and whether it adds');
-    }
-    const response = await callTabStateApiAt(FOLDER_CONTEXT_ENDPOINT, 'POST', {
-        tabId,
-        folder,
-        adds,
-        clientId: ModeContext.clientId,
-        undoContext: captureUndoContext(),
-    });
-    takeServerAnswer(response);
-    return response;
-}
-
 /** The folders tab: the tree shown or hidden, no search context changed. The tab state answered. */
 export async function setTreeShownOnServer(isShown) {
     if (typeof isShown !== 'boolean') {
         throw new Error('setTreeShownOnServer requires whether the tree shows');
     }
     const response = await callTabStateApiAt(TREE_SHOWN_ENDPOINT, 'POST', { isShown });
-    takeServerAnswer(response);
-    return response;
-}
-
-function captureUndoContext() {
-    const tabId = ModeContext.activeTabId;
-    if (typeof tabId !== 'string' || tabId.length === 0) {
-        throw new Error('ModeContext.activeTabId must be a non-empty string');
-    }
-    const epoch = ModeContext.undoContextEpoch;
-    if (!Number.isInteger(epoch) || epoch < 0) {
-        throw new Error('ModeContext.undoContextEpoch must be a non-negative integer');
-    }
-    const searchQuery = ModeContext.searchQuery;
-    if (searchQuery !== null && typeof searchQuery !== 'string') {
-        throw new Error('ModeContext.searchQuery must be a string or null');
-    }
-    if (searchQuery === null) {
-        return `tab:${tabId}|search:|epoch:${epoch}`;
-    }
-    return `tab:${tabId}|search:${searchQuery}|epoch:${epoch}`;
-}
-
-export async function setTabSortModeOnServer(tabId, sortMode) {
-    if (typeof tabId !== 'string' || tabId.length === 0) {
-        throw new Error('tabId must be a non-empty string');
-    }
-    if (typeof sortMode !== 'string' || sortMode.length === 0) {
-        throw new Error('sortMode must be a non-empty string');
-    }
-    const response = await callTabStateApiAt(TAB_STATE_SORT_MODE_ENDPOINT, 'POST', {
-        tabId,
-        sortMode,
-        clientId: ModeContext.clientId,
-        undoContext: captureUndoContext(),
-    });
-    takeServerAnswer(response);
-    return response;
-}
-
-/** Set a tab's date range filter ({ field, rangeKind, fromDate, toDate }; rangeKind 'none' clears it). */
-export async function setTabDateFilterOnServer(tabId, filter) {
-    if (typeof tabId !== 'string' || tabId.length === 0) {
-        throw new Error('tabId must be a non-empty string');
-    }
-    if (!filter || typeof filter !== 'object') {
-        throw new Error('setTabDateFilterOnServer requires a filter object');
-    }
-    const response = await callTabStateApiAt(TAB_STATE_DATE_FILTER_ENDPOINT, 'POST', {
-        tabId,
-        field: filter.field,
-        rangeKind: filter.rangeKind,
-        fromDate: filter.fromDate,
-        toDate: filter.toDate,
-        clientId: ModeContext.clientId,
-        undoContext: captureUndoContext(),
-    });
-    takeServerAnswer(response);
-    return response;
-}
-
-/** Set (kind 'none': clear) a tab's Files filter (file-filter-service.js). */
-export async function setTabFileFilterOnServer(tabId, kind) {
-    if (typeof tabId !== 'string' || tabId.length === 0) {
-        throw new Error('tabId must be a non-empty string');
-    }
-    if (typeof kind !== 'string' || kind.length === 0) {
-        throw new Error('setTabFileFilterOnServer requires a kind');
-    }
-    const response = await callTabStateApiAt(TAB_STATE_FILE_FILTER_ENDPOINT, 'POST', {
-        tabId,
-        kind,
-        clientId: ModeContext.clientId,
-        undoContext: captureUndoContext(),
-    });
-    takeServerAnswer(response);
-    return response;
-}
-
-export async function setTabUntaggedViewOnServer(tabId, isUntaggedView) {
-    if (typeof tabId !== 'string' || tabId.length === 0) {
-        throw new Error('tabId must be a non-empty string');
-    }
-    if (typeof isUntaggedView !== 'boolean') {
-        throw new Error('setTabUntaggedViewOnServer requires isUntaggedView boolean');
-    }
-    const response = await callTabStateApiAt(TAB_STATE_UNTAGGED_VIEW_ENDPOINT, 'POST', {
-        tabId,
-        isUntaggedView,
-        clientId: ModeContext.clientId,
-        undoContext: captureUndoContext(),
-    });
     takeServerAnswer(response);
     return response;
 }

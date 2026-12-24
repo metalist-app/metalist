@@ -43,7 +43,13 @@ class ReminderStoreService {
 
     async refresh() {
         await this._waitForMutationQueue();
-        return await this._refreshSnapshot();
+        return await this._refreshSnapshot(() => RemindersAPI.list());
+    }
+
+    // The reminders the page started with (GET /workspace-start/reminders), taken in as a
+    // refresh's answer is.
+    async startWith(payload) {
+        return await this._refreshSnapshot(async () => payload);
     }
 
     async create(payload) {
@@ -103,7 +109,7 @@ class ReminderStoreService {
         await this._mutationPromise;
     }
 
-    async _refreshSnapshot() {
+    async _refreshSnapshot(readReminders) {
         if (this._refreshPromise !== null) {
             // Coalesce any number of refresh requests into one follow-up fetch.
             if (!this._refreshAgain) this._refreshAgain = true;
@@ -111,7 +117,7 @@ class ReminderStoreService {
             return this.snapshot();
         }
         this._refreshAgain = true;
-        const refreshPromise = this._refreshLoop();
+        const refreshPromise = this._refreshLoop(readReminders);
         this._refreshPromise = refreshPromise;
         await refreshPromise.finally(() => {
             if (this._refreshPromise === refreshPromise) {
@@ -121,10 +127,13 @@ class ReminderStoreService {
         return this.snapshot();
     }
 
-    async _refreshLoop() {
+    async _refreshLoop(readReminders) {
+        let read = readReminders;
         while (this._refreshAgain) {
             this._refreshAgain = false;
-            const payload = await RemindersAPI.list();
+            const payload = await read();
+            // Asked for again meanwhile: the server's reminders now.
+            read = () => RemindersAPI.list();
             validateReminderSnapshot(payload);
             ApplicationState.receiveOwnerSnapshot(this, {
                 _snapshot: {reminders: payload.reminders, missed: payload.missed},

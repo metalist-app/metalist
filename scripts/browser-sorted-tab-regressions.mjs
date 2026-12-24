@@ -214,18 +214,29 @@ async function newNoteAtTopAllowedCase(page, sortCommand, label, created) {
   assert.equal(await fatalText(page), '', `${label}: no fatal error`);
 }
 
+// Gives the page `window.__asksForSort(url, options)`: whether a request sets a sort order. It goes
+// with the list in the new order (docs/design/differential-view-protocol.md, "Search contexts and
+// their view in one request").
+async function installSortRequestCheck(page) {
+  await page.evaluate(() => {
+    window.__asksForSort = (url, options) => url.endsWith('/notes/contexts-view')
+      && JSON.parse(options.body).contextChanges.some(change => change.kind === 'sort-mode');
+  });
+}
+
 // A view request already on its way when the user picks a sort order (the
 // infinite-scroll poll moving the band, a link-title refresh) is answered in the
 // old order. The new order's own refresh must still run after it: dropping it
 // left the list and the sort chip in the old order although the tab was sorted.
-// The page holds the sort-mode POST before it is sent and the stray view's
+// The page holds the request for the order before it is sent and the stray view's
 // answer after the server sent it, so the requests land in that order every time.
 async function sortWhileViewInFlightCase(page, ids) {
+  await installSortRequestCheck(page);
   await waitIdle(page);
   assert.equal((await rootOrder(page))[0], ids[ids.length - 1], 'normal order: the newest root is first');
   // Since 2026-11-22 a sort order is a command and background work takes turns (turns.js): while
   // the order is being saved, the infinite scroll and a link-title refresh skip their round, so
-  // no view can be asked for in the old order any more. The page holds the sort-mode POST and
+  // no view can be asked for in the old order any more. The page holds the request for the order and
   // the case checks exactly that, then that the list opens in the new order.
   await page.evaluate(async () => {
     const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
@@ -239,7 +250,7 @@ async function sortWhileViewInFlightCase(page, ids) {
     const held = {viewsAsked: 0, releaseSort, sorting: null, restore: () => { window.fetch = pageFetch; }};
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.url;
-      if (url.endsWith('/tab-state/sort-mode') && !isSortAsked) {
+      if (window.__asksForSort(url, init) && !isSortAsked) {
         isSortAsked = true;
         markSortAsked();
         await sortHeld;
@@ -279,6 +290,7 @@ async function sortWhileViewInFlightCase(page, ids) {
 // the old order's roots on screen, and the page caches that view; the sort's refresh,
 // waiting its turn, then asked from that cache and the sorted list opened partway down.
 async function sortWhileViewReachesServerLateCase(page, ids) {
+  await installSortRequestCheck(page);
   await setSortModeAndWait(page, 'normal');
   assert.equal((await rootOrder(page))[0], ids[ids.length - 1], 'normal order: the newest root is first');
   await page.evaluate(async () => {
@@ -293,7 +305,7 @@ async function sortWhileViewReachesServerLateCase(page, ids) {
     const held = {isSortSaved: false, releaseStray, sorting: null, strayView: null, restore: () => { window.fetch = pageFetch; }};
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.url;
-      if (url.endsWith('/tab-state/sort-mode')) {
+      if (window.__asksForSort(url, init)) {
         const answer = await pageFetch(input, init);
         held.isSortSaved = true;
         return answer;
@@ -343,6 +355,7 @@ async function sortWhileViewReachesServerLateCase(page, ids) {
 // (tab-state-service.js, callTabStateApiAt): the page holds the save, and the sort order is not
 // asked for until that save is answered, so it can no longer reach the server after it.
 async function staleSnapshotAfterSortCase(page, ids) {
+  await installSortRequestCheck(page);
   await setSortModeAndWait(page, 'normal');
   assert.equal((await rootOrder(page))[0], ids[ids.length - 1], 'normal order: the newest root is first');
   await page.evaluate(async () => {
@@ -363,7 +376,7 @@ async function staleSnapshotAfterSortCase(page, ids) {
         markSnapshotSeen();
         await snapshotHeld;
       }
-      if (url.endsWith('/tab-state/sort-mode')) held.isSortAsked = true;
+      if (window.__asksForSort(url, init)) held.isSortAsked = true;
       return pageFetch(input, init);
     };
     // The page's fetch comes back here if setting up fails; otherwise in the second half.

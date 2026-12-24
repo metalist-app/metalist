@@ -194,6 +194,17 @@ class _CheckedChange:
     fields: Mapping[str, object]
 
 
+def checked_fields(model: TypeAdapter, fields: Mapping[str, object]) -> Mapping[str, object]:
+    """One change's fields, refused as a malformed request to that change's own route is (422)."""
+    invalid = CapturedExceptionContext(ValidationError, boundary='app/api/routes/note_changes.py:checked_fields:invalid')
+    checked: Mapping[str, object] = {}
+    with invalid:
+        checked = model.validate_python(fields)
+    if isinstance(invalid.captured_exception, ValidationError):
+        raise RequestValidationError(invalid.captured_exception.errors())
+    return checked
+
+
 def _checked_change(body: ChangesViewRequest, change: NoteChange) -> _CheckedChange:
     kind = change["kind"]
     if kind == CREDIT:
@@ -205,17 +216,12 @@ def _checked_change(body: ChangesViewRequest, change: NoteChange) -> _CheckedCha
     else:
         # As for a route this server does not have: the page is newer than the server.
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Unknown kind of change")
-    invalid = CapturedExceptionContext(ValidationError, boundary='app/api/routes/note_changes.py:_checked_change:invalid')
-    fields: Mapping[str, object] = {}
-    with invalid:
-        fields = model.validate_python({
-            **change["fields"],
-            "clientId": body["clientId"],
-            "undoContext": body["undoContext"],
-            "viewport": body["viewport"],
-        })
-    if isinstance(invalid.captured_exception, ValidationError):
-        raise RequestValidationError(invalid.captured_exception.errors())
+    fields = checked_fields(model, {
+        **change["fields"],
+        "clientId": body["clientId"],
+        "undoContext": body["undoContext"],
+        "viewport": body["viewport"],
+    })
     return _CheckedChange(kind=kind, note_id=change["noteId"], fields=fields)
 
 

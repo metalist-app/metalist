@@ -111,6 +111,25 @@ class ChangesViewRequest(ViewDiffRequest):
     viewport: Viewport
 
 
+# What a view makes of its search contexts, in order, and the list after it, in one request (docs/
+# design/differential-view-protocol.md, "Search contexts and their view in one request"): each with
+# the fields its own route takes (app/api/routes/context_changes.py).
+@with_config(ConfigDict(strict=True))
+class ContextChange(TypedDict):
+    kind: Identifier
+    fields: dict[str, object]
+
+
+# One for the action itself, or for each tab it closes, and one for each tab whose scroll, search or
+# reference page the server was not told of yet. A view has at most 1,000 tabs (MAX_TABS, config.js).
+MAX_CONTEXT_CHANGES_PER_REQUEST = 5000
+
+
+@with_config(ConfigDict(strict=True))
+class ContextsViewRequest(ViewDiffRequest):
+    contextChanges: Annotated[list[ContextChange], Field(min_length=1, max_length=MAX_CONTEXT_CHANGES_PER_REQUEST)]
+
+
 # An undo or a redo, which its own route takes in its address.
 @with_config(ConfigDict(strict=True))
 class HistoryStepRequest(TypedDict):
@@ -223,6 +242,26 @@ class SetReferencePageRequest(TypedDict):
     referenceQuery: Text
     viewKind: Literal['source', 'backlinks', 'reference', 'references']
     originScope: ReferenceOriginScope
+
+
+# A new search context beside copyFromTabId, searching searchQuery ("" for every note) and shown,
+# as one change.
+@with_config(ConfigDict(strict=True))
+class NewContextRequest(TypedDict):
+    copyFromTabId: Identifier
+    searchQuery: Text
+    clientId: Identifier
+
+
+# A reference page opened from fromTabId and shown: a new tab of this view, its page set and the tab
+# shown, as one change.
+@with_config(ConfigDict(strict=True))
+class OpenReferenceRequest(TypedDict):
+    fromTabId: Identifier
+    referenceQuery: Text
+    viewKind: Literal['source', 'backlinks', 'reference', 'references']
+    originScope: ReferenceOriginScope
+    clientId: Identifier
 
 
 @with_config(ConfigDict(strict=True))

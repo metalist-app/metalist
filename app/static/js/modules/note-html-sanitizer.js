@@ -8,9 +8,10 @@ import {
 import { restoreRemoteImageElementsForStorage } from './mode-manager/services/remote-image-proxy-service.js';
 import { produces } from '../shockharness/contracts.js';
 import { restoreOldeWordsInHtml } from './skin-olde-words.js';
+import { staticFileAddress } from './static-file-address.js';
 
 
-const POLICY_URL = '/static/note-html-policy.json';
+const POLICY_FILE = 'note-html-policy.json';
 const INTEGER_ATTRIBUTE_PATTERN = /^-?\d+$/;
 const POSITIVE_INTEGER_ATTRIBUTE_PATTERN = /^\d+$/;
 const IMAGE_DIMENSION_ATTRIBUTE_PATTERN = /^\d+(?:\.\d+)?$/;
@@ -267,9 +268,8 @@ function buildSanitizer(policy, purifier) {
 }
 
 async function loadPolicy() {
-    const response = await fetch(POLICY_URL, {
+    const response = await fetch(staticFileAddress(POLICY_FILE), {
         credentials: 'same-origin',
-        cache: 'no-store',
     });
     if (!response.ok) {
         throw new HttpRequestError(`Failed to load note HTML sanitizer policy: HTTP ${response.status}`);

@@ -1,4 +1,5 @@
 import { HttpRequestError } from '../expected-errors.js';
+import { staticFileAddress } from '../static-file-address.js';
 
 // At most this many near-miss tags are suggested for one token.
 const MAX_NEAR_MISS_TAGS = 8;
@@ -38,10 +39,9 @@ export function validateCommandPaletteTagMappings(endpoints, tagMap) {
 }
 
 export async function loadCommandPaletteTagMap() {
-    const response = await fetch('/static/config/command_palette_tags.json', {
+    const response = await fetch(staticFileAddress('config/command_palette_tags.json'), {
         method: 'GET',
         headers: { 'Accept': 'application/json' },
-        cache: 'no-store',
     });
 
     if (!response.ok) {

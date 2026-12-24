@@ -531,7 +531,7 @@ ModeContext = {
   grabbing cursor starts only after the browser begins a drag.
 - The `+` duplicates a tab: the new tab copies its search, scroll and everything it shows (above), then the search field is focused and its copied query text is fully selected so it can be replaced immediately. A blank new tab starts with nothing.
 - If the source tab survives a server restart but its detached DOM cache does not, tab duplication still succeeds: the new tab keeps the duplicated tab-state metadata and the next `/notes/view` response bootstraps its DOM from the server.
-- Creating/deleting tabs uses dedicated endpoints so the server remains the source of truth.
+- The server remains the source of truth: an action names what it does to the contexts and the server answers with the result. When the list changes with it (another context, a new one, a folder, a sort order, a filter, a reference opened or closed), both come in one request, `POST /api2/notes/contexts-view` ([protocol](../design/differential-view-protocol.md#search-contexts-and-their-view-in-one-request)). The single-purpose endpoints serve what needs no list.
 - Scroll/search changes are throttled (≈1 Hz) and POSTed back so the cache stays
   aligned with the DOM without spamming requests. A scroll goes by name, one request for
   each tab whose scroll changed (`POST /api2/notes/tab-state/scroll`, `TabStateStore.set_scroll`;
@@ -542,8 +542,8 @@ ModeContext = {
   releases the pending request and still propagates. Scrolling or switching tabs
   during a save is picked up by the next poll, without duplicate completion writes.
 - A scroll is measured before it is sent, so one measured before a sort order, date
-  range or Files filter changes can reach the server after it (seen under parallel
-  browser-suite load, 2026-10-25). The scroll request carries the `version` the browser
+  range or Files filter changes could reach the server after it (seen under parallel
+  browser-suite load, 2026-10-25; since 2026-12-23 it goes in the same request, before the change). The scroll request carries the `version` the browser
   had; `TabStateStore.set_scroll` takes no scroll (`scrollY`, `scrollAnchor`,
   `anchorRootId`) for a tab whose scroll restarted at a later version, and only the
   sort-mode endpoint sets a tab's `sortMode`. Without
@@ -573,8 +573,11 @@ ModeContext = {
 - The server persists the tab-state snapshot per namespace in the main SQLite DB, so
   active tab/search/scroll context survives server restarts instead of only browser reloads.
 - Command-palette preferences and usage history now follow the same namespace-scoped model:
-  the browser loads them from `/api2/auth/client-state`, persists updates back to the
+  the browser loads them as it starts (`GET /api2/workspace-start`), persists updates back to the
   main SQLite DB, and only keeps `sessionStorage` for per-tab ephemeral ids.
+- One `PreferencesStore` per page holds the preferences, the palette's. Each save sends all of
+  them, so nothing else may read and rewrite the saved set: until 2026-12-23 the reminder stack
+  did, and the next setting changed undid its fold.
 - Session Idle Timeout… is also namespace-scoped, but it is server-owned auth state in
   `app_settings`, not client-state mirrored into the browser. It is disabled by default;
   when explicitly enabled, expiry invalidates authentication without purging the hydrated

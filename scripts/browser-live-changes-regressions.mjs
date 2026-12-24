@@ -542,9 +542,7 @@ async function changedWhileAReadingIsAnsweredCase(here, there, other) {
 async function removeAddedContext(here, there, original, added) {
   await there.evaluate(async ({original, added}) => {
     const keyboardEvents = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
-    await keyboardEvents.switchToTabContext(original, {});
-    const {deleteTabOnServer} = await import('/static/js/modules/mode-manager/services/tab-state-service.js');
-    await deleteTabOnServer(added);
+    await keyboardEvents.switchToTabContext(original, {closes: [added]});
   }, {original, added});
   await here.waitForFunction(async added => {
     const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');

@@ -19,6 +19,7 @@ import {
     startOwnCopyDownload,
 } from '../own-copy.js';
 import { TrimReminder } from '../trim-reminder-service.js';
+import { ReminderSurface } from '../reminder-surface-service.js';
 import { PasswordAuditReminder } from '../password-audit/password-audit-reminder.js';
 import { trimConfirmationText } from '../trim-reminder-schedule.js';
 import { receiveSearchSuggestionPreferences } from '../mode-manager/services/search-suggestion-windows-service.js';
@@ -44,7 +45,6 @@ import { NO_CREDIT, nothingMore } from '../mode-manager/actions/change-actions.j
 import { FilesAPI, NotesAPI } from '../api-client.js';
 import { CONFIG } from '../config.js';
 import {
-    loadClientState,
     persistClientPreferences,
     persistCommandPaletteUsage,
 } from '../client-state-api.js';
@@ -156,9 +156,7 @@ import { blockRootNoteCreation, requireCreatedNoteId } from '../mode-manager/ser
 import { createNoteAtTop } from '../mode-manager/actions/note-actions.js';
 import { typeReferenceOpenerAtCaret } from '../mode-manager/services/reference-suggestions-service.js';
 import { VAULT_WIZARD_STEP, readSetupSteps, writeSetupSteps } from '../new-vault-setup.js';
-import {
-    setTabDateFilterOnServer, setTabFileFilterOnServer, setTabSortModeOnServer, setTabUntaggedViewOnServer,
-} from '../mode-manager/services/tab-state-service.js';
+import { resetInfiniteScrollState } from '../mode-manager/services/infinite-scroll-service.js';
 import { FILE_FILTER_KINDS, getActiveFileFilterKind } from '../mode-manager/services/file-filter-service.js';
 import { isFileFilterKind } from '../mode-manager/services/file-filter-kinds.js';
 import {
@@ -175,7 +173,6 @@ import { isValidTagToken } from '../tag-token.js';
 import { updateSearchContextsOverlayPlacement } from '../mode-manager/services/search-contexts-overlay-service.js';
 import {
     adoptRenamedSearches, chooseFolder, navigateToReferenceOrigin, openSearchInNewSearchContext, setFoldersTreeShown,
-    wasTabDeletedElsewhere,
 } from '../mode-manager/events/keyboard-events.js';
 import { FolderNameModal } from '../modals/folder-name-modal.js';
 import { deletedNotesAndFilesText, filesDeletedTooSentence } from '../files-with-notes-text.js';
@@ -585,7 +582,8 @@ class CommandPaletteController {
         ApplicationState.own(this, 'CommandPaletteController', new.target === CommandPaletteController);
     }
 
-    async init() {
+    // savedClientState and problemReports: what the page read as it started (GET /workspace-start).
+    async init({ savedClientState, problemReports }) {
         if (this._initialized) {
             return;
         }
@@ -603,12 +601,12 @@ class CommandPaletteController {
             undo: async () => CommandGate.run('virtualFolders.undoMove', async () => actionUndo()),
         });
         const clientState = await migrateLegacyClientState({
-            clientState: await loadClientState(),
+            clientState: savedClientState,
             persistClientPreferencesFn: persistClientPreferences,
             persistCommandPaletteUsageFn: persistCommandPaletteUsage,
         });
         this._tagMap = await loadCommandPaletteTagMap();
-        if ((await keptReports()).length > 0) {
+        if (problemReports.reports.length > 0) {
             this._hasProblemReports = true;
         }
         this._preferences.replaceAll(clientState.preferences);
@@ -1711,37 +1709,9 @@ class CommandPaletteController {
         }
 
         ModeContext.bumpUndoContextEpoch(`sortMode.${normalizedSortMode}`);
-        const response = await setTabSortModeOnServer(activeTabId, normalizedSortMode);
-        if (wasTabDeletedElsewhere(response, activeTabId)) {
-            return;
-        }
-        ModeContext.hydrateTabState(response, { emitUpdate: false });
-        ModeContext.clearTabRevealedRedactions(activeTabId);
-        ModeContext.resetTabDiffCache(activeTabId, { preserveRootAnchor: false });
-        // Sort-mode changes often run while the view is already positioned at top.
-        if (ModeContext.getTabScrollPosition(activeTabId) !== 0) {
-            ModeContext.updateTabScroll(activeTabId, 0, { emit: false });
-        }
-        // updateTabScroll and resetTabDiffCache both clear anchors for the sorted view.
-        if (ModeContext.getTabScrollAnchor(activeTabId) !== null) {
-            ModeContext.updateTabScrollAnchor(activeTabId, null, { emit: false });
-        }
-        // resetTabDiffCache clears the root anchor unless preserveRootAnchor is set.
-        if (ModeContext.getRootAnchorId() !== null) {
-            ModeContext.setRootAnchorId(null);
-        }
-
-        ModeContext.beginIgnoreScrollEvents();
-        window.scrollTo(0, 0);
-        ModeContext.endIgnoreScrollEvents();
-
-        // A view request already in flight (the infinite-scroll poll, a link-title
-        // refresh) was answered in the old order: this one runs after it, not instead.
-        // It starts afresh at the top of the new order, whatever that answer or a poll
-        // tick while waiting left: their roots on screen and the view they cached belong
-        // to the old order or its window, and asking with them opened the sorted list
-        // partway down (2026-10-27). The cache is cleared again once it is this one's turn.
-        await this._refreshChangedViewFromTop(`sortMode.${normalizedSortMode}`);
+        await this._changeViewFromTop(`sortMode.${normalizedSortMode}`, {
+            kind: 'sort-mode', fields: { tabId: activeTabId, sortMode: normalizedSortMode },
+        });
     }
 
     // The active tab's date range (date-range-filter-service.js): 'none' when it shows every date.
@@ -1793,14 +1763,9 @@ class CommandPaletteController {
             await actionSaveAndExitEditingWithoutRefreshing();
         }
         ModeContext.bumpUndoContextEpoch(`dateFilter.${filter.rangeKind}`);
-        const response = await setTabDateFilterOnServer(activeTabId, filter);
-        if (wasTabDeletedElsewhere(response, activeTabId)) {
-            return;
-        }
-        ModeContext.hydrateTabState(response, { emitUpdate: false });
-        this._showChangedViewFromTop(activeTabId);
-        // As for a sort order: a view request in flight shows the old range.
-        await this._refreshChangedViewFromTop(`dateFilter.${filter.rangeKind}`);
+        await this._changeViewFromTop(`dateFilter.${filter.rangeKind}`, {
+            kind: 'date-filter', fields: { tabId: activeTabId, ...filter },
+        });
     }
 
     // Virtual folders, an experiment (virtual-folders-service.js): the toggle.
@@ -1857,27 +1822,51 @@ class CommandPaletteController {
             await actionSaveAndExitEditingWithoutRefreshing();
         }
         ModeContext.bumpUndoContextEpoch(`fileFilter.${kind}`);
-        const response = await setTabFileFilterOnServer(activeTabId, kind);
-        if (wasTabDeletedElsewhere(response, activeTabId)) {
-            return;
-        }
-        ModeContext.hydrateTabState(response, { emitUpdate: false });
-        this._showChangedViewFromTop(activeTabId);
-        // As for a sort order: a view request in flight shows the old filter.
-        await this._refreshChangedViewFromTop(`fileFilter.${kind}`);
+        await this._changeViewFromTop(`fileFilter.${kind}`, { kind: 'file-filter', fields: { tabId: activeTabId, kind } });
     }
 
-    // Not held to the note that was on top: the new view can list it far down, and the page
-    // followed it there (2026-11-09).
-    async _refreshChangedViewFromTop(context) {
+    /**
+     * The context shown lists other notes, or in another order: the change and its list in one
+     * request (fetchContextsView, tab-state-service.js), from the top. Not held to the note that was
+     * on top: the new view can list it far down, and the page followed it there (2026-11-09).
+     *
+     * A view request already in flight was answered as the view was: this one runs after it, not
+     * instead, and starts afresh whatever that answer left. Its roots on screen and the view they
+     * cached belong to the old order or its window, and asking with them opened the sorted list
+     * partway down (2026-10-27).
+     */
+    async _changeViewFromTop(context, change) {
+        const { tabId } = change.fields;
         await actionRefreshAndMaybeSelect({
             startedAt: performance.now(),
             context,
             animateNoteChanges: false,
             startAtListTop: true,
             scrollToTopAfterRender: true,
-            resetViewCacheBeforeFetch: true,
+            contextChange: {
+                changes: [change],
+                startsAfresh: true,
+                receive: (tabState) => {
+                    // Another view deleted the context a moment ago: this view hears of it with the contexts.
+                    if (tabState.activeTabId !== tabId) return;
+                    ModeContext.hydrateTabState(tabState, { emitUpdate: false });
+                    if (change.kind === 'untagged-view') this._syncSearchFieldToView();
+                    this._showChangedViewFromTop(tabId);
+                    resetInfiniteScrollState();
+                },
+            },
         });
+    }
+
+    // Untagged shows in the search field, as the context's search does.
+    _syncSearchFieldToView() {
+        const searchInput = document.getElementById('search-input');
+        if (!(searchInput instanceof HTMLInputElement)) {
+            throw new Error('search-input missing from DOM');
+        }
+        syncSearchInputValue(searchInput, resolveSearchInputDisplayQuery(
+            ModeContext.searchQuery, ModeContext.isUntaggedView, isViewingReferenceSource(),
+        ));
     }
 
     // A view that now shows other notes starts again at its top, as after a new sort order.
@@ -1950,27 +1939,9 @@ class CommandPaletteController {
 
         ModeContext.bumpUndoContextEpoch(`untaggedView.${isUntaggedView ? 'on' : 'off'}`);
         // Each search context keeps its own Untagged view (docs/ui/state-handling.md).
-        const response = await setTabUntaggedViewOnServer(activeTabId, isUntaggedView);
-        if (wasTabDeletedElsewhere(response, activeTabId)) {
-            return;
-        }
-        ModeContext.hydrateTabState(response, { emitUpdate: false });
-        const searchInput = document.getElementById('search-input');
-        if (!(searchInput instanceof HTMLInputElement)) {
-            throw new Error('search-input missing from DOM');
-        }
-        syncSearchInputValue(
-            searchInput,
-            resolveSearchInputDisplayQuery(
-                ModeContext.searchQuery,
-                isUntaggedView,
-                isViewingReferenceSource(),
-            ),
-        );
-        this._showChangedViewFromTop(activeTabId);
-
-        // As for a sort order: a view request in flight shows the old view.
-        await this._refreshChangedViewFromTop(`untaggedView.${isUntaggedView ? 'on' : 'off'}`);
+        await this._changeViewFromTop(`untaggedView.${isUntaggedView ? 'on' : 'off'}`, {
+            kind: 'untagged-view', fields: { tabId: activeTabId, isUntaggedView },
+        });
     }
 
     // Print the view as shown (print-service.js): the palette closes first.
@@ -2576,15 +2547,10 @@ class CommandPaletteController {
                 await actionSaveAndExitEditingWithoutRefreshing();
             }
 
-            if (ModeContext.isUntaggedView) {
-                const untaggedTabId = ModeContext.activeTabId;
-                const response = await setTabUntaggedViewOnServer(untaggedTabId, false);
-                // Its filters went with it: the context now shown keeps its own.
-                if (wasTabDeletedElsewhere(response, untaggedTabId)) {
-                    return;
-                }
-                ModeContext.hydrateTabState(response, { emitUpdate: false });
-            }
+            // Untagged off and the search cleared go with the list.
+            const changes = ModeContext.isUntaggedView
+                ? [{ kind: 'untagged-view', fields: { tabId: ModeContext.activeTabId, isUntaggedView: false } }]
+                : [];
 
             const searchInput = document.getElementById('search-input');
             if (!(searchInput instanceof HTMLInputElement)) {
@@ -2611,7 +2577,7 @@ class CommandPaletteController {
                 ModeContext.setRootAnchorId(null);
             }
 
-            await actionRefreshAndMaybeSelect({});
+            await actionRefreshAndMaybeSelect({ contextChange: { changes, startsAfresh: true, receive: () => {} } });
         });
         if (result === null) {
             return;
@@ -3148,21 +3114,29 @@ class CommandPaletteController {
         await this._reminderModal.open({ search });
     }
 
-    async startBackupReminder() {
+    // The due reminders on screen, folded or not as the preferences say. firstReminders: the ones
+    // the page started with, or null to read them.
+    async startReminders(firstReminders) {
+        await ReminderSurface.start({ preferences: this._preferences, firstReminders });
+    }
+
+    // `first`: what the page read for them as it started (GET /workspace-start/reminders).
+    async startBackupReminder(first) {
         // The hosted service has no backup folder for the reminder's clock to read: there it
         // reminds to keep one's own copy, by when that was last downloaded.
         if (hasFolderBackups(pageDeployment())) {
-            await this._startFolderBackupReminder();
+            await this._startFolderBackupReminder(first.backupTimes);
         } else {
-            await this._startOwnCopyReminder();
+            await this._startOwnCopyReminder(first.ownCopyTimes);
         }
-        await this._startOtherReminders();
-        await this._startVaultTimeZone();
+        await this._startOtherReminders(first);
+        await this._startVaultTimeZone(first.vaultTimeZone);
     }
 
-    async _startFolderBackupReminder() {
+    async _startFolderBackupReminder(firstTimes) {
         await BackupReminder.start({
             preferences: this._preferences,
+            firstTimes,
             fetchBackupTimes: () => this._authRequest(CONFIG.API.BACKUP.TIMES, 'GET', null),
             openBackup: () => this.createBackup(),
             wording: {
@@ -3173,16 +3147,17 @@ class CommandPaletteController {
         });
     }
 
-    async _startOwnCopyReminder() {
+    async _startOwnCopyReminder(firstTimes) {
+        const asBackupTimes = (payload) => {
+            if (!payload || !Array.isArray(payload.downloaded_times)) {
+                throw new Error('Own copy times response missing downloaded_times');
+            }
+            return { backup_times: payload.downloaded_times };
+        };
         await BackupReminder.start({
             preferences: this._preferences,
-            fetchBackupTimes: async () => {
-                const payload = await this._authRequest(CONFIG.API.OWN_COPY.TIMES, 'GET', null);
-                if (!payload || !Array.isArray(payload.downloaded_times)) {
-                    throw new Error('Own copy times response missing downloaded_times');
-                }
-                return { backup_times: payload.downloaded_times };
-            },
+            firstTimes: asBackupTimes(firstTimes),
+            fetchBackupTimes: async () => asBackupTimes(await this._authRequest(CONFIG.API.OWN_COPY.TIMES, 'GET', null)),
             openBackup: () => this.downloadOwnCopy(),
             wording: {
                 message: ownCopyReminderMessage,
@@ -3217,10 +3192,10 @@ class CommandPaletteController {
         await BackupReminder.ownCopyDownloadStarted();
     }
 
-    async _startVaultTimeZone() {
+    async _startVaultTimeZone(firstZone) {
         await VaultTimeZone.start({
             preferences: this._preferences,
-            readZone: () => this._authRequest(CONFIG.API.VAULT_TIME_ZONE.READ, 'GET', null),
+            firstZone,
             takeFirstBrowsersZone: () => this._authRequest(CONFIG.API.VAULT_TIME_ZONE.FIRST_BROWSER, 'POST', {}),
             setZone: (zone) => this._authRequest(CONFIG.API.VAULT_TIME_ZONE.SET, 'PUT', { zone }),
             switchZone: (zone) => this.switchVaultTimeZone(zone),
@@ -3228,14 +3203,16 @@ class CommandPaletteController {
         });
     }
 
-    async _startOtherReminders() {
+    async _startOtherReminders(first) {
         await TrimReminder.start({
             preferences: this._preferences,
+            firstUnused: first.unusedFiles,
             fetchUnusedFiles: () => FilesAPI.fetchUnusedFiles(),
             openTrim: () => this.trimUnusedFiles(),
         });
         await PasswordAuditReminder.start({
             preferences: this._preferences,
+            firstCount: first.passwordCount,
             fetchPasswordCount: () => NotesAPI.passwordCount(),
             openAudit: () => this.openPasswordAudit(),
         });
@@ -3243,6 +3220,7 @@ class CommandPaletteController {
         if (hasStorageLimits(pageDeployment())) {
             await StorageWarnings.start({
                 preferences: this._preferences,
+                firstStorage: first.storage,
                 fetchStorage: () => this._authRequest(CONFIG.API.STORAGE, 'GET', null),
                 openStorage: () => this.openStorage(),
             });

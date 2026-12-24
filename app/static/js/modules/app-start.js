@@ -13,6 +13,7 @@ import { AiChatPanel } from './ai-chat/ai-chat-panel-controller.js';
 import { PhoneMode } from './phone/phone-mode.js';
 import { loadNewCodeIfChanged, seeWorkspaceBusyWith } from './code-freshness.js';
 import { CommandGate } from './mode-manager/services/command-gate-service.js';
+import { loadReminderStart, loadWorkspaceStart } from './client-state-api.js';
 import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
 import { editedNoteHoldsUnsavedWork } from './mode-manager/actions/content-actions.js';
 import { watchFoldArrows } from './mode-manager/services/fold-arrow-alignment-service.js';
@@ -54,7 +55,12 @@ export async function startWorkspace({ auth, onStage }) {
     watchFoldability(notesContainer);
     await queueMermaidDiagramRendering(notesContainer);
     onStage('initializing the command palette');
-    await CommandPalette.init();
+    // Read in one request, not a part at a time: after a sign-in the notes stay hidden until the
+    // palette and the chat are ready (docs/design/hosted-search-stall.md, "Starting the page").
+    const workspaceAnswers = await loadWorkspaceStart();
+    await CommandPalette.init({
+        savedClientState: workspaceAnswers.clientState, problemReports: workspaceAnswers.problemReports,
+    });
     // Under 640 px: the phone's read-only view and capture (docs/ui/phone.md).
     PhoneMode.init();
     // New code loads when the page is shown again, but never over unsaved typing, a dialog or a command.
@@ -75,20 +81,23 @@ export async function startWorkspace({ auth, onStage }) {
         setVisible: (isVisible) => CommandPalette.applyPreference('pref.show_ai_chat', isVisible),
         openSettings: () => CommandPalette.openAiAgentSettings('keys'),
         openMenu: (menuId, scope, signal) => CommandPalette.openAgentMenu(menuId, scope, signal),
-    });
+    }, { debug: workspaceAnswers.aiDebug, session: workspaceAnswers.aiSession });
     onStage('revealing the workspace');
     auth.revealMainApp();
     // A read-only vault shows its card, and its reminders rest: one that came due would change
     // the vault (vault_access.py). The same when its access changes later (read-only-vault.js).
     onStage('starting reminders');
+    // Not waited for by the read-only card, which needs none of it.
+    const readingForReminders = loadReminderStart();
     await ReadOnlyVault.start({
         downloadOwnCopy: () => CommandPalette.downloadOwnCopy(),
-        startReminders: () => ReminderSurface.start(),
+        // Started again later (the vault takes changes again), they are read again.
+        startReminders: async ({ isOpening }) => CommandPalette.startReminders(isOpening ? (await readingForReminders).reminders : null),
         stopReminders: () => ReminderSurface.stop(),
         leaveEditing: () => leaveEditingInReadOnlyVault(),
     });
     onStage('starting the backup reminder');
-    await CommandPalette.startBackupReminder();
+    await CommandPalette.startBackupReminder(await readingForReminders);
     document.body.dataset.appReady = 'true';
 }
 

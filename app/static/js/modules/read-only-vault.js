@@ -37,8 +37,9 @@ class ReadOnlyVaultCard {
 
     /**
      * Sets the page up for the vault's access, and for each later change of it. `actions`:
-     * downloadOwnCopy (the card's button), startReminders and stopReminders (they rest in a
-     * read-only vault), leaveEditing (a note edited when the vault becomes read-only).
+     * downloadOwnCopy (the card's button), startReminders({ isOpening }) and stopReminders (they
+     * rest in a read-only vault; isOpening as the vault opens, not when its access changes later),
+     * leaveEditing (a note edited when the vault becomes read-only).
      */
     async start(actions) {
         for (const name of ACTION_NAMES) {
@@ -73,6 +74,7 @@ class ReadOnlyVaultCard {
         if (this._isSetUpReadOnly === isReadOnly) {
             return;
         }
+        const isOpening = this._isSetUpReadOnly === NOT_SET_UP;
         this._isSetUpReadOnly = isReadOnly;
         if (isReadOnly) {
             this._actions.stopReminders();
@@ -81,7 +83,7 @@ class ReadOnlyVaultCard {
             return;
         }
         this._removeCard();
-        await this._actions.startReminders();
+        await this._actions.startReminders({ isOpening });
     }
 
     /** The card, if it is not there: when the vault opens, and when a click would have edited. */

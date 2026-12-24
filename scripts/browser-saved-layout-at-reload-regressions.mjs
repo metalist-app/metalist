@@ -9,7 +9,7 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 // network: Note Layout, a theme with its own font (Fathom draws notes in a monospace font at 90%
 // size), and the AI chat, which narrows and moves the notes. They come with the sign-in status,
 // before the first notes are drawn. The page's own later load of its saved state
-// (auth/client-state) is held here until the drawn notes have been measured, so the check
+// (workspace-start) is held here until the drawn notes have been measured, so the check
 // does not depend on how fast that load happens to be.
 
 const HOLD_KEY = 'saved-layout-at-reload-test-hold';
@@ -57,8 +57,8 @@ async function reloadApp(page) {
 async function savePreferences(page, wanted) {
   await page.evaluate(async ({wanted, palette, clientState}) => {
     const {CommandPalette} = await import(palette);
-    const {loadClientState} = await import(clientState);
-    const {preferences} = await loadClientState();
+    const {loadWorkspaceStart} = await import(clientState);
+    const {preferences} = (await loadWorkspaceStart()).clientState;
     for (const [key, value] of Object.entries(wanted)) {
       if (preferences[key] !== value) await CommandPalette.applyPreference(key, value);
     }
@@ -80,7 +80,7 @@ async function installSavedStateHold(page) {
       let url = input;
       if (typeof input !== 'string') url = input.url;
       const answer = await pageFetch(input, init);
-      if (String(url).endsWith('/auth/client-state')) {
+      if (String(url).endsWith('/workspace-start')) {
         window.__isSavedStateHeld = true;
         await released;
       }

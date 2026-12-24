@@ -39,7 +39,8 @@ class BackupReminderService {
         ApplicationState.own(this, 'BackupReminderService', new.target === BackupReminderService);
     }
 
-    async start({ preferences, fetchBackupTimes, openBackup, wording }) {
+    // firstTimes: what fetchBackupTimes would answer, read as the page started.
+    async start({ preferences, firstTimes, fetchBackupTimes, openBackup, wording }) {
         if (this._started) {
             return;
         }
@@ -60,6 +61,7 @@ class BackupReminderService {
         this._preferences = preferences;
         this._fetchBackupTimes = fetchBackupTimes;
         this._openBackup = openBackup;
+        this._backupTimes = this._checkedTimes(firstTimes);
         document.addEventListener('pointerdown', this._handleInteraction, { capture: true });
         document.addEventListener('keydown', this._handleInteraction, { capture: true });
         document.addEventListener('visibilitychange', this._handleVisibilityChange);
@@ -163,7 +165,10 @@ class BackupReminderService {
     }
 
     async _loadBackupTimes() {
-        const payload = await this._fetchBackupTimes();
+        return this._checkedTimes(await this._fetchBackupTimes());
+    }
+
+    _checkedTimes(payload) {
         if (!payload || !Array.isArray(payload.backup_times)) {
             throw new Error('Backup times response missing backup_times');
         }

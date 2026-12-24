@@ -30,7 +30,13 @@ const VIEW_WIDE_CHANGE_URLS = new Set([
     CONFIG.API.NOTES.SET_COLLAPSED_BULK,
 ]);
 
-// The same, as kinds of change in a request that makes several (note_changes.py).
+// Views: they read the notes and change none.
+const READS_NOTES_ONLY = new Set([CONFIG.API.NOTES.VIEW, CONFIG.API.NOTES.CONTEXTS_VIEW]);
+// These also change what the search contexts are. Applied once, with the answer lost, the caller
+// reads both again (tab-state-service.js).
+const ANSWERS_WITH_TAB_STATE = READS_NOTES_ONLY;
+
+// The same as VIEW_WIDE_CHANGE_URLS, as kinds of change in a request that makes several (note_changes.py).
 const VIEW_WIDE_CHANGE_KINDS = new Set([
     'alphabetize', 'collapse-many', 'collapse-view', 'delete-view', 'prioritize', 'reset-updated', 'tag-view',
 ]);
@@ -76,6 +82,14 @@ function exportHoldings(payload) {
         passwordCount: payload.password_count, usernameCount: payload.username_count,
         fileCount: payload.file_count, fileBytes: payload.file_bytes, rules: [...payload.rules],
     };
+}
+
+// What Trim Unused Files would delete, as the server answers it: { count, size_bytes }.
+export function readUnusedFiles(payload) {
+    if (!Number.isInteger(payload.count) || !Number.isInteger(payload.size_bytes)) {
+        throw new Error('Unused files response is missing count or size_bytes');
+    }
+    return payload;
 }
 
 function pause(ms) {
@@ -367,7 +381,7 @@ export const NotesAPI = {
             // Sent again after its answer was lost: the server had applied it (fetchChange).
             if (isChange && data !== null && data.alreadyApplied === true) {
                 // The search writer can recover the missing results with a read.
-                if (url === CONFIG.API.NOTES.VIEW && typeof requestPayload.searchInput === 'string') return data;
+                if (ANSWERS_WITH_TAB_STATE.has(url)) return data;
                 throw new ChangeAlreadyApplied(url, Array.isArray(data.outcomes) ? data : null);
             }
 
@@ -386,7 +400,7 @@ export const NotesAPI = {
                     notesMayHaveChanged();
                     // This tab changed the notes (a view only reads them, a change made elsewhere
                     // included): its other tabs show it now, not at their next status check.
-                    if (url !== CONFIG.API.NOTES.VIEW) askOtherTabsToCheckNow();
+                    if (!READS_NOTES_ONLY.has(url)) askOtherTabsToCheckNow();
                 }
                 if (CONFIG.DEBUG.LOG_API_CALLS) {
                     console.log(' [API] Updated sync UUID:', data.updateUUID);
@@ -1043,6 +1057,7 @@ export const NotesAPI = {
             editingInWindow: noteId !== null && isEditingInWindow(),
         };
 
+        if (request !== null && request.contextChanges) return this.fetchContextsView(payload, searchInput, request);
         if (request !== null) return this.fetchChangesView(payload, request);
 
         const savesSearch = typeof searchInput === 'string';
@@ -1057,6 +1072,24 @@ export const NotesAPI = {
         });
 
         return response;
+    },
+
+    // What this view makes of its search contexts and the list after it, in one request (docs/design/
+    // differential-view-protocol.md, "Search contexts and their view in one request"): the view
+    // request with the changes in order (fetchContextsView, tab-state-service.js, its one caller's).
+    // startsAfresh: the context will show other notes, so nothing of the list on screen is kept.
+    async fetchContextsView(payload, searchInput, { contextChanges, startsAfresh }) {
+        if (!Array.isArray(contextChanges) || contextChanges.length === 0 || typeof startsAfresh !== 'boolean') {
+            throw new Error('NotesAPI.fetchContextsView requires its changes and whether the list starts afresh');
+        }
+        const body = { ...payload, contextChanges };
+        if (startsAfresh) Object.assign(body, { tabViewEmpty: true, visibleTopRootId: null, visibleBottomRootId: null });
+        if (searchInput !== null) body.searchInput = searchInput;
+        return this._apiCall(CONFIG.API.NOTES.CONTEXTS_VIEW, {
+            method: 'POST',
+            headers: EDITOR_PAGE_HEADERS,
+            body: JSON.stringify(body),
+        });
     },
 
     // Everything one action changes and the list after it, in one request (docs/design/
@@ -2317,11 +2350,7 @@ export const FilesAPI = {
             ErrorHandler.handleApiError(null, response);
             throw new HttpRequestError(`Reading unused files failed: ${response.status} ${response.statusText}`);
         }
-        const data = await response.json();
-        if (!Number.isInteger(data.count) || !Number.isInteger(data.size_bytes)) {
-            throw new Error('Unused files response is missing count or size_bytes');
-        }
-        return data;
+        return readUnusedFiles(await response.json());
     },
 
     async trimUnusedFiles() {

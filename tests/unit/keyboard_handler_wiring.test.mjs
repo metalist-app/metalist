@@ -61,7 +61,7 @@ function chooseWith({ runsCommand }) {
                     return command();
                 },
             },
-            switchToTabContext: note('switchToTabContext'),
+            switchToTabContext: async (tabId, options) => { calls.push(`switch ${tabId} ${JSON.stringify(options)}`); },
         },
         ['chooseSearchContext'],
         {},
@@ -69,58 +69,105 @@ function chooseWith({ runsCommand }) {
     return { calls, chooseSearchContext };
 }
 
-test('a chosen search context is credited before the command that shows it', async () => {
+test('a chosen search context is credited in the request that shows it', async () => {
     const h = chooseWith({ runsCommand: true });
     await h.chooseSearchContext('other');
-    assert.deepEqual(h.calls.slice(0, 3), [
-        'recordTabSearchSelection search of other', 'hideSearchContextsOverlay', 'command tab.select',
+    assert.deepEqual(h.calls, [
+        'hideSearchContextsOverlay', 'command tab.select', 'switch other {"closes":[],"creditsSearch":"search of other"}',
     ]);
-    assert.ok(h.calls.includes('switchToTabContext other [object Object]'));
+});
+
+test('the search context shown, chosen again, is credited by itself', async () => {
+    const h = chooseWith({ runsCommand: true });
+    await h.chooseSearchContext('shown');
+    assert.deepEqual(h.calls, [
+        'hideSearchContextsOverlay', 'command tab.select', 'recordTabSearchSelection search of shown',
+    ]);
 });
 
 test('a chosen search context is credited even when its command is dropped', async () => {
     const h = chooseWith({ runsCommand: false });
     await h.chooseSearchContext('other');
     assert.deepEqual(h.calls, [
-        'recordTabSearchSelection search of other', 'hideSearchContextsOverlay', 'command tab.select',
+        'hideSearchContextsOverlay', 'command tab.select', 'recordTabSearchSelection search of other',
     ]);
 });
 
-test('switching to a tab by program credits no search', async () => {
-    const { calls, note } = recorder();
+// The changes a switch sends with the view of the tab it shows.
+async function changesSentSwitching(options, { cold }) {
+    const calls = [];
+    const sent = [];
     const sync = (what) => () => { calls.push(what); };
+    const naming = (what) => (tabId) => { calls.push(`${what} ${tabId}`); };
+    const ModeContext = {
+        isUntaggedView: false, activeTabSortMode: 'normal', isEditing: false, searchQuery: '',
+        activeTabId: 'first', tabOrder: ['first', 'second'], tabs: { second: { anchorRootId: null } },
+        getTabNoteHashCount: () => (cold ? 0 : 1),
+        beginIgnoreScrollEvents: sync('beginIgnoreScrollEvents'),
+        endIgnoreScrollEvents: sync('endIgnoreScrollEvents'),
+        switchToTab(tabId) { calls.push(`switchToTab ${tabId}`); this.activeTabId = tabId; },
+        restoreScrollForActiveTabNow: sync('restoreScrollForActiveTabNow'),
+        restoreScrollForActiveTab: sync('restoreScrollForActiveTab'),
+        hydrateTabState(state, hydrateOptions) { calls.push(`tabs ${state.tabOrder} ${JSON.stringify(hydrateOptions)}`); },
+    };
     const { switchToTabContext } = runSlice(
         sliceOf(keyboardEvents, 'export async function switchToTabContext(', 'function snapshotActiveTabScrollState('),
         {
-            ModeContext: {
-                isUntaggedView: false, activeTabSortMode: 'normal', isEditing: false,
-                activeTabId: 'first', tabOrder: ['first', 'second'], getTabNoteHashCount: () => 1,
-                beginIgnoreScrollEvents: sync('beginIgnoreScrollEvents'),
-                endIgnoreScrollEvents: sync('endIgnoreScrollEvents'),
-                switchToTab: (tabId) => { calls.push(`switchToTab ${tabId}`); },
-                restoreScrollForActiveTabNow: sync('restoreScrollForActiveTabNow'),
-                restoreScrollForActiveTab: sync('restoreScrollForActiveTab'),
-            },
-            NotesAPI: { recordTabSearchSelection: note('recordTabSearchSelection') },
+            ModeContext,
             closeOpenSearchQuote: sync('closeOpenSearchQuote'),
             settleViewRequestsBeforeTabChange: async () => {},
             isViewingReferenceSource: () => false,
-            persistCurrentTabState: note('persistCurrentTabState'),
-            cacheNotesDomForTab: () => {},
+            snapshotActiveTabScrollState: sync('scroll noted'),
+            cacheNotesDomForTab: naming('keep rows of'),
+            holdListForReplacement: naming('hold list for'),
             restoreNotesDomForTab: () => ({ restored: false }),
+            clearCachedNotesDomForTab: naming('drop rows of'),
+            clearActiveNotesDom: sync('clear list'),
+            measureCachedResults: () => {},
             syncSearchInputField: () => {},
             isReferenceViewTransitionPending: () => false,
             showFolderOfActiveContext: () => {},
             updateSearchContextsList: () => {},
-            persistTabStateSnapshot: note('persistTabStateSnapshot'),
             performance: { now: () => 0 },
         },
         ['switchToTabContext'],
-        { '../actions/ui-actions.js': { actionRefreshAndMaybeSelect: note('actionRefreshAndMaybeSelect') } },
+        { '../actions/ui-actions.js': { actionRefreshAndMaybeSelect: async (refresh) => {
+            sent.push(...refresh.contextChange.changes);
+            calls.push('request');
+            refresh.contextChange.receive({ activeTabId: 'second', tabOrder: ['second'] });
+        } } },
     );
-    await switchToTabContext('second', {});
-    assert.ok(calls.includes('switchToTab second'), 'the tab is switched');
-    assert.equal(calls.filter((call) => call.startsWith('recordTabSearchSelection')).length, 0);
+    await switchToTabContext('second', options);
+    return { calls, sent };
+}
+
+test('a switch shows the other tab before its one request, and credits no search by itself', async () => {
+    const { calls, sent } = await changesSentSwitching({ closes: [] }, { cold: false });
+    assert.deepEqual(sent, []);
+    assert.deepEqual(calls.slice(2, 6), ['scroll noted', 'switchToTab second', 'keep rows of first', 'request']);
+    assert.ok(!calls.some(call => call.startsWith('tabs')), 'the tabs stay as the page has them');
+});
+
+test('a search context chosen by hand credits its search with the switch', async () => {
+    const { sent } = await changesSentSwitching({ closes: [], creditsSearch: 'work' }, { cold: false });
+    assert.deepEqual(sent, [{ kind: 'credit-search', fields: { searchQuery: 'work' } }]);
+});
+
+test('the tab gone back from closes with the switch, and keeps no rows', async () => {
+    const warm = await changesSentSwitching({ closes: ['first'] }, { cold: false });
+    assert.deepEqual(warm.sent, [{ kind: 'delete-tab', fields: { tabId: 'first' } }]);
+    assert.ok(!warm.calls.includes('keep rows of first'));
+    assert.deepEqual(warm.calls.slice(4), [
+        'clear list', 'drop rows of first', 'request', 'tabs second {"preserveActiveRootTracking":true}',
+        'restoreScrollForActiveTab', 'endIgnoreScrollEvents',
+    ]);
+    // With nothing of the other tab to show yet, the list on screen stays until its answer.
+    const cold = await changesSentSwitching({ closes: ['first'] }, { cold: true });
+    assert.deepEqual(cold.calls.slice(4, 8), ['drop rows of second', 'hold list for null', 'drop rows of first', 'request']);
+});
+
+test('a tab cannot be both shown and closed by a switch', async () => {
+    await assert.rejects(changesSentSwitching({ closes: ['second'] }, { cold: false }), /never the one to show/);
 });
 
 // ---- Opening references
@@ -161,15 +208,22 @@ function behindTransitionWith({ isViewingReference, viewKindShown }) {
         sliceOf(keyboardEvents, 'async function openReferenceQueryBehindTransition(', 'async function runReferenceSearchInActiveTab('),
         {
             AI_REFERENCE_VIEW_KINDS,
-            ModeContext: { activeTabId: 'shown' },
+            ModeContext: { activeTabId: 'shown', isEditing: false },
             isViewingReferenceSource: () => isViewingReference,
             getActiveReferenceViewKind: () => viewKindShown,
             replaceActiveReferenceNavigationQuery: (query, kind) => { calls.push(`replace ${query} ${kind}`); },
             runReferenceSearchInActiveTab: note('runReferenceSearchInActiveTab'),
             captureReferenceOriginScopeForActiveTab: () => 'scope',
-            duplicateTabContext: async () => { calls.push('duplicateTabContext'); return 'new-tab'; },
+            closeOpenSearchQuote: () => {},
+            isAtTabLimit: () => false,
+            // The server's answer names the tab; the page registers it before it is shown.
+            openTab: async ({ change, context, beforeShown }) => {
+                calls.push(`open ${change.kind} ${JSON.stringify(change.fields)} ${context}`);
+                beforeShown('new-tab');
+                return 'new-tab';
+            },
             pushReferenceNavigationEntry: (...details) => { calls.push(['push', ...details].join(' ')); },
-            switchToTabContext: note('switchToTabContext'),
+            actionEnterSearchMode: note('actionEnterSearchMode'),
         },
         ['openReferenceQueryBehindTransition'],
         {},
@@ -189,10 +243,9 @@ test('an AI reference opened from a note\'s own reference page makes a new level
     const tabId = await h.openReferenceQueryBehindTransition('id:c', 'reference.collection_open_tab', true, 'reference');
     assert.equal(tabId, 'new-tab');
     assert.deepEqual(h.calls, [
-        'duplicateTabContext',
+        'open open-reference {"fromTabId":"shown","referenceQuery":"id:c","viewKind":"reference","originScope":"scope"} reference.collection_open_tab',
         'push shown new-tab id:c scope reference',
-        'switchToTabContext new-tab [object Object]',
-        'runReferenceSearchInActiveTab id:c reference.collection_open_tab',
+        'actionEnterSearchMode',
     ]);
 });
 
@@ -200,7 +253,7 @@ test('an ordinary reference stacks a new level over AI references', async () => 
     const h = behindTransitionWith({ isViewingReference: true, viewKindShown: 'references' });
     const tabId = await h.openReferenceQueryBehindTransition('note-7', 'reference.link_open_tab', false, 'source');
     assert.equal(tabId, 'new-tab');
-    assert.equal(h.calls[0], 'duplicateTabContext');
+    assert.equal(h.calls[1], 'push shown new-tab note-7 scope source');
 });
 
 // ---- The list of search contexts
@@ -219,41 +272,52 @@ test('a reference page\'s hidden tab is not listed among the search contexts', (
     assert.deepEqual(listedSearchContextTabIds(), ['search', 'other']);
 });
 
-// ---- Deleting a tab
+// ---- Closing tabs
 
-async function deleteTab({ deleted, shown }) {
-    const hydrated = [];
-    const { deleteTabContext } = runSlice(
-        sliceOf(keyboardEvents, 'async function deleteTabContext(deleteTabId) {', '/** ▶ on a reference page'),
+async function closing(closed, { shown, order }) {
+    const calls = [];
+    const { closeTabs } = runSlice(
+        sliceOf(keyboardEvents, 'async function closeTabs(tabIds) {', '/** ▶ on a reference page'),
         {
             ModeContext: {
-                isEditing: false,
-                activeTabId: shown,
-                tabOrder: ['first', 'second'],
-                getTabStatePayload: () => ({ tabOrder: ['first', 'second'], tabs: { first: {}, second: {} } }),
+                isEditing: false, activeTabId: shown, tabOrder: order,
+                tabs: Object.fromEntries(order.map(tabId => [tabId, {}])),
                 // The server's answer leaves the tab shown as it was: nothing is redrawn here.
-                hydrateTabState: (response, options) => { hydrated.push(options); },
+                hydrateTabState: (_response, options) => { calls.push(`tabs ${JSON.stringify(options)}`); },
             },
             settleViewRequestsBeforeTabChange: async () => {},
-            clearActiveNotesDom: () => {},
             clearCachedNotesDomForTab: () => {},
             snapshotActiveTabScrollState: () => {},
             persistTabStateSnapshot: async () => {},
-            deleteTabOnServer: async () => ({}),
+            deleteTabOnServer: async (tabId) => { calls.push(`delete ${tabId}`); return {}; },
+            switchToTabContext: async (tabId, options) => { calls.push(`switch ${tabId} ${JSON.stringify(options)}`); },
             syncSearchInputField: () => {},
             updateSearchContextsList: () => {},
         },
-        ['deleteTabContext'],
+        ['closeTabs'],
         {},
     );
-    await deleteTabContext(deleted);
-    return hydrated;
+    await closeTabs(closed);
+    return calls;
 }
 
-test('deleting a tab that is not shown keeps the shown tab\'s place in its list', async () => {
-    assert.deepEqual(await deleteTab({ deleted: 'second', shown: 'first' }), [{ preserveActiveRootTracking: true }]);
+test('closing a tab that is not shown keeps the shown tab\'s place in its list', async () => {
+    assert.deepEqual(await closing(['second'], { shown: 'first', order: ['first', 'second'] }), [
+        'delete second', 'tabs {"preserveActiveRootTracking":true}',
+    ]);
 });
 
-test('deleting the tab shown does not keep its place', async () => {
-    assert.deepEqual(await deleteTab({ deleted: 'first', shown: 'first' }), [{ preserveActiveRootTracking: false }]);
+test('closing the tab shown is the switch to its neighbour, as the server picks it', async () => {
+    const order = ['first', 'second', 'third'];
+    assert.deepEqual(await closing(['second'], { shown: 'second', order }), ['switch third {"closes":["second"]}']);
+    assert.deepEqual(await closing(['third'], { shown: 'third', order }), ['switch second {"closes":["third"]}']);
+});
+
+test('a context closed with the page shown over it closes both in one switch', async () => {
+    const order = ['first', 'second', 'page', 'third'];
+    assert.deepEqual(await closing(['page', 'second'], { shown: 'page', order }), ['switch third {"closes":["page","second"]}']);
+});
+
+test('the last context stays', async () => {
+    assert.deepEqual(await closing(['page', 'first'], { shown: 'page', order: ['first', 'page'] }), []);
 });

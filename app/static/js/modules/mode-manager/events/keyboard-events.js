@@ -64,7 +64,7 @@ import { searchContextLabel } from '../services/search-context-label.js';
 import { checkBackgroundWork } from '../services/background-work-cards.js';
 import { isCopyOfDialogSelection } from '../services/dialog-copy-service.js';
 import {
-    persistTabStateSnapshot, moveTabOnServer, createTabOnServer, deleteTabOnServer, chooseFolderOnServer, setTreeShownOnServer,
+    persistTabStateSnapshot, moveTabOnServer, createTabOnServer, deleteTabOnServer, setTreeShownOnServer,
     reloadTabStateOnceViewRequestsLand,
 } from '../services/tab-state-service.js';
 import { getActiveDateFilter } from '../services/date-range-filter-service.js';
@@ -3722,7 +3722,6 @@ async function chooseSearchContext(tabId) {
     if (typeof searchQuery !== 'string') {
         throw new Error('A chosen search context\'s executed search must be a string');
     }
-    const activityPromise = NotesAPI.recordTabSearchSelection(searchQuery);
     hideSearchContextsOverlay();
     // A context on a reference page goes back to that page, as it was left (2026-11-14).
     let shownTabId = getReferencePageTabForContext(tabId);
@@ -3731,12 +3730,15 @@ async function chooseSearchContext(tabId) {
     }
     // Picking the search context already shown changes nothing: its Untagged view
     // stays until View → All Notes or its chip's × ends it (docs/ui/state-handling.md).
-    void CommandGate.run('tab.select', async () => {
+    let isCredited = false;
+    await CommandGate.run('tab.select', async () => {
         if (shownTabId !== ModeContext.activeTabId) {
-            await switchToTabContext(shownTabId, {});
+            isCredited = true;
+            await switchToTabContext(shownTabId, { closes: [], creditsSearch: searchQuery });
         }
     });
-    if (activityPromise !== null) await activityPromise;
+    // The choice counts when nothing is switched too: shown already, or a command still running.
+    if (!isCredited) await NotesAPI.recordTabSearchSelection(searchQuery);
 }
 
 // 1 to 9 choose the search context of that number while nothing is typed (the maintainer,
@@ -3863,10 +3865,7 @@ export function updateSearchContextsList() {
 	                void CommandGate.run('tab.delete', async () => {
 	                    if (wasContextDeletedBeforeItsTurn(deleteTabId)) return;
 	                    // Its reference pages first: left behind, another context would adopt them.
-	                    for (const pageTabId of getReferencePageTabsForContext(deleteTabId)) {
-	                        await deleteTabContext(pageTabId);
-	                    }
-	                    await deleteTabContext(deleteTabId);
+	                    await closeTabs([...getReferencePageTabsForContext(deleteTabId), deleteTabId]);
 	                });
 	            });
 	        });
@@ -3909,6 +3908,10 @@ export async function switchToTabContext(tabId, options) {
 	if (options === null || typeof options !== 'object') {
 		throw new Error('switchToTabContext requires options object');
 	}
+    // Tabs that close with the switch: the pages gone back from, the context deleted.
+    if (!Array.isArray(options.closes) || options.closes.includes(tabId)) {
+        throw new Error('switchToTabContext requires the tabs that close, never the one to show');
+    }
     closeOpenSearchQuote();
     await settleViewRequestsBeforeTabChange();
     const canAnimatePreviousView = !ModeContext.isUntaggedView
@@ -3936,36 +3939,18 @@ export async function switchToTabContext(tabId, options) {
 
 	ModeContext.beginIgnoreScrollEvents();
 	await (async () => {
-		await persistCurrentTabState();
-
-		await settleViewRequestsBeforeTabChange();
-		ModeContext.switchToTab(tabId, { force: true });
-        const cold = ModeContext.getTabNoteHashCount(tabId) === 0;
-        if (cold) {
-            clearCachedNotesDomForTab(tabId);
-            holdListForReplacement(previousTabId);
-        } else {
-            cacheNotesDomForTab(previousTabId);
-            const restoredDom = restoreNotesDomForTab(tabId);
-            if (restoredDom.restored) {
-                ModeContext.restoreScrollForActiveTabNow();
-                measureCachedResults(searchStartedAt);
-            }
+		// Where the context being left was goes with the request for the next one's list, as does
+		// which one is shown (fetchContextsView): the list on screen changes at once.
+		snapshotActiveTabScrollState();
+		const cold = showTab(tabId, options.closes);
+        if (!cold) {
+            measureCachedResults(searchStartedAt);
         }
 
-		syncSearchInputField();
-		// Into or out of a reference view, the tree follows once the slide lands (navigateWithReferenceSlide).
-		if (!isReferenceViewTransitionPending()) {
-			showFolderOfActiveContext();
-		}
-		updateSearchContextsList();
-
-        // The outgoing state is already saved. The view names its destination
-        // explicitly, so it can load while the server records the shown tab.
         const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
         const switchedQuery = ModeContext.searchQuery;
         const anchor = cold ? ModeContext.tabs[tabId].anchorRootId : null;
-        const tasks = await Promise.allSettled([persistTabStateSnapshot(), actionRefreshAndMaybeSelect({
+        await actionRefreshAndMaybeSelect({
             searchStartedAt, searchKind: cold ? 'cold' : 'cached', context: perfContext,
             stillRequested: () => ModeContext.searchQuery === switchedQuery,
             visibleRootAnchorId: anchor,
@@ -3976,14 +3961,63 @@ export async function switchToTabContext(tabId, options) {
                 && !isViewingReferenceSource(),
 			expectedUpdatedNotesMax: options.expectedUpdatedNotesMax,
 			expectedVdomOpsMax: options.expectedVdomOpsMax,
-        })]);
-        for (const task of tasks) {
-            if (task.status === 'rejected') throw task.reason;
-        }
+            contextChange: {
+                changes: [
+                    // The search chosen by hand (chooseSearchContext): its tags are credited.
+                    ...(typeof options.creditsSearch === 'string'
+                        ? [{ kind: 'credit-search', fields: { searchQuery: options.creditsSearch } }] : []),
+                    ...options.closes.map(closedTabId => ({ kind: 'delete-tab', fields: { tabId: closedTabId } })),
+                ],
+                startsAfresh: false,
+                receive: tabState => takeClosedTabs(tabState, options.closes),
+            },
+        });
 		ModeContext.restoreScrollForActiveTab();
 	})().finally(() => {
 		ModeContext.endIgnoreScrollEvents();
 	});
+}
+
+// tabId on screen in place of the tab shown: its rows as it was left, or, when it holds none (true
+// is answered), the list on screen stays until its own arrives. A tab being closed keeps no rows.
+function showTab(tabId, closes) {
+    const previousTabId = ModeContext.activeTabId;
+    const closesPrevious = closes.includes(previousTabId);
+    ModeContext.switchToTab(tabId, { force: true });
+    const cold = ModeContext.getTabNoteHashCount(tabId) === 0;
+    if (cold) {
+        clearCachedNotesDomForTab(tabId);
+        holdListForReplacement(closesPrevious ? null : previousTabId);
+    } else {
+        if (closesPrevious) {
+            clearActiveNotesDom();
+        } else {
+            cacheNotesDomForTab(previousTabId);
+        }
+        if (restoreNotesDomForTab(tabId).restored) {
+            ModeContext.restoreScrollForActiveTabNow();
+        }
+    }
+    for (const closedTabId of closes) {
+        clearCachedNotesDomForTab(closedTabId);
+    }
+    syncSearchInputField();
+    // Into or out of a reference view, the tree follows once the slide lands (navigateWithReferenceSlide).
+    if (!isReferenceViewTransitionPending()) {
+        showFolderOfActiveContext();
+    }
+    updateSearchContextsList();
+    return cold;
+}
+
+// The tabs without those just closed, as the server has them.
+function takeClosedTabs(tabState, closes) {
+    if (closes.length === 0) return;
+    // Another view deleted the tab shown meanwhile: this view takes the contexts as it hears of them.
+    if (tabState.activeTabId !== ModeContext.activeTabId) return;
+    ModeContext.hydrateTabState(tabState, { preserveActiveRootTracking: true });
+    syncSearchInputField();
+    updateSearchContextsList();
 }
 
 function snapshotActiveTabScrollState() {
@@ -4117,9 +4151,7 @@ async function duplicateTabContext(sourceTabId, copiesView, animateNoteChanges, 
     updateSearchContextsList();
 
     if (shouldSwitchImmediately) {
-        const switchOptions = { animateNoteChanges };
-
-        await switchToTabContext(newTabId, switchOptions);
+        await switchToTabContext(newTabId, { animateNoteChanges, closes: [] });
         focusSearchInputAndSelectAllText();
         return newTabId;
     }
@@ -4133,7 +4165,6 @@ export async function createBlankSearchContextFromHover() {
         return null;
     }
     focusSearchInputAndSelectAllText();
-    await persistTabStateSnapshot();
     return newTabId;
 }
 
@@ -4142,62 +4173,93 @@ export async function createBlankSearchContextFromHover() {
  * null when the limit of search contexts is reached (a banner says so).
  */
 export async function openSearchInNewSearchContext(query, context) {
-    const newTabId = await openBlankSearchContext();
+    const newTabId = await openSearchContext(completeSearch(query), context);
     if (newTabId === null) {
         return null;
     }
-    await runReferenceSearchInActiveTab(query, context);
-    await persistTabStateSnapshot();
+    focusSearchInputAtEnd();
     return newTabId;
 }
 
 // A new, blank search context in Normal order, switched to in search mode; null at the limit.
 async function openBlankSearchContext() {
+    return openSearchContext('', 'search-context.new');
+}
+
+// A new search context searching query ('' for every note), made, shown and listed in one request.
+async function openSearchContext(query, context) {
     closeOpenSearchQuote();
     const sourceTabId = ModeContext.activeTabId;
     if (typeof sourceTabId !== 'string' || sourceTabId.length === 0) {
         throw new Error('ModeContext.activeTabId must be a non-empty string');
     }
+    if (isAtTabLimit()) {
+        return null;
+    }
+    if (ModeContext.isEditing) {
+        await actionSaveAndExitEditingWithoutRefreshing();
+    }
+    // The server starts it with nothing but its search: Normal order, no filter. A search
+    // context, shared by every view.
+    const newTabId = await openTab({
+        change: { kind: 'new-context', fields: { copyFromTabId: sourceTabId, searchQuery: query } },
+        context,
+        beforeShown: () => {},
+    });
+    if (newTabId !== '') {
+        await actionEnterSearchMode();
+        return newTabId;
+    }
+    return null;
+}
+
+function isAtTabLimit() {
     if (!CONFIG.TABS || typeof CONFIG.TABS.MAX_TABS !== 'number' || CONFIG.TABS.MAX_TABS <= 0) {
         throw new Error('CONFIG.TABS.MAX_TABS must be a positive number');
     }
-
-    const payload = ModeContext.getTabStatePayload();
-    if (payload.tabOrder.length >= CONFIG.TABS.MAX_TABS) {
-        ErrorHandler.showInfoBanner(
-            `Search context limit reached (${CONFIG.TABS.MAX_TABS}). Close one before adding another.`,
-            TAB_LIMIT_BANNER_SECONDS * MS_PER_SECOND,
-        );
-        return null;
+    if (ModeContext.getTabStatePayload().tabOrder.length < CONFIG.TABS.MAX_TABS) {
+        return false;
     }
+    ErrorHandler.showInfoBanner(
+        `Search context limit reached (${CONFIG.TABS.MAX_TABS}). Close one before adding another.`,
+        TAB_LIMIT_BANNER_SECONDS * MS_PER_SECOND,
+    );
+    return true;
+}
 
-    snapshotActiveTabScrollState();
-    await persistTabStateSnapshot();
-
-    // The server starts it with nothing: no search, Normal order, no filter, all notes. A search
-    // context, shared by every view.
-    const response = await createTabOnServer(sourceTabId, false, false);
-    if (wasTabDeletedElsewhere(response, sourceTabId)) {
-        return null;
-    }
-    const newTabId = response?.newTabId;
-    if (typeof newTabId !== 'string' || newTabId.length === 0) {
-        throw new Error('Server did not return newTabId');
-    }
-    if (!response || typeof response !== 'object' || !response.tabs || typeof response.tabs !== 'object') {
-        throw new Error('Server did not return tab-state payload');
-    }
-    const newTab = response.tabs[newTabId];
-    if (!newTab || typeof newTab !== 'object') {
-        throw new Error('Server tab-state response missing new tab payload');
-    }
-
-    await settleViewRequestsBeforeTabChange();
-    ModeContext.hydrateTabState(response);
-    ModeContext.resetTabDiffCache(newTabId, { preserveRootAnchor: false });
-
-    await switchToTabContext(newTabId, {});
-    await actionEnterSearchMode();
+/**
+ * A tab the server makes, shows and lists in one request: a new search context ('new-context') or
+ * a reference page ('open-reference'). beforeShown(newTabId) runs once the page has the tab and
+ * before anything of it is on screen. Answers its id, or '' when the tab it was opened from was
+ * deleted by another view a moment ago.
+ */
+async function openTab({ change, context, beforeShown }) {
+    const sourceTabId = ModeContext.activeTabId;
+    let newTabId = '';
+    ModeContext.beginIgnoreScrollEvents();
+    await (async () => {
+        snapshotActiveTabScrollState();
+        const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
+        await actionRefreshAndMaybeSelect({
+            startedAt: performance.now(), context, animateNoteChanges: false,
+            startAtListTop: true, scrollToTopAfterRender: true,
+            contextChange: {
+                changes: [change],
+                startsAfresh: true,
+                receive: (tabState) => {
+                    if (!Object.hasOwn(tabState.tabs, sourceTabId) || tabState.activeTabId === sourceTabId) return;
+                    newTabId = tabState.activeTabId;
+                    // The tabs with the new one in them, then the switch to it, as to any other.
+                    ModeContext.hydrateTabState({ ...tabState, activeTabId: sourceTabId }, { preserveActiveRootTracking: true });
+                    beforeShown(newTabId);
+                    ModeContext.resetTabDiffCache(newTabId, { preserveRootAnchor: false });
+                    showTab(newTabId, []);
+                },
+            },
+        });
+    })().finally(() => {
+        ModeContext.endIgnoreScrollEvents();
+    });
     return newTabId;
 }
 
@@ -4219,16 +4281,27 @@ export async function chooseFolder(folder, adds) {
     if (ModeContext.isEditing) {
         await actionSaveAndExitEditingWithoutRefreshing();
     }
-    await persistTabStateSnapshot();
-    const response = await chooseFolderOnServer(folderTabId, folder, adds);
-    if (wasTabDeletedElsewhere(response, folderTabId)) {
+    const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
+    await actionRefreshAndMaybeSelect({
+        startedAt: performance.now(), context: 'folderContext.choose', animateNoteChanges: false,
+        startAtListTop: true, scrollToTopAfterRender: true,
+        contextChange: {
+            changes: [{ kind: 'folder', fields: { tabId: folderTabId, folder, adds } }],
+            startsAfresh: true,
+            receive: tabState => showChosenFolder(tabState, folderTabId),
+        },
+    });
+}
+
+// The server's answer to a folder chosen in folderTabId, before its list is drawn.
+function showChosenFolder(tabState, folderTabId) {
+    if (tabState.activeTabId !== folderTabId) {
         return;
     }
     ModeContext.bumpUndoContextEpoch('virtualFolder');
-    await settleViewRequestsBeforeTabChange();
     // Its search, now the folder (`Projects/`, '' for `/`), and top scroll come with the answer; it is
     // the search the view now runs (folder-tags-in-search.md §2).
-    ModeContext.hydrateTabState(response, { preserveActiveRootTracking: true });
+    ModeContext.hydrateTabState(tabState, { preserveActiveRootTracking: true });
     ModeContext.clearTabRevealedRedactions(folderTabId);
     ModeContext.clearActiveTabDiffCacheForSearchExecution(ModeContext.searchQuery, { forceClear: true });
     if (ModeContext.getRootAnchorId() !== null) {
@@ -4240,8 +4313,6 @@ export async function chooseFolder(folder, adds) {
     syncSearchInputField();
     showFolderOfActiveContext();
     updateSearchContextsList();
-    const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
-    await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'folderContext.choose', animateNoteChanges: false, startAtListTop: true, scrollToTopAfterRender: true });
 }
 
 /** The folders tab: the tree shown or hidden. No search context changes, nor the note being
@@ -4339,7 +4410,7 @@ async function openReferenceQueryInNewTabWithContext(
             replaceActiveReference,
             viewKind,
         );
-        return true;
+        return resultTabId !== '';
     });
     return resultTabId;
 }
@@ -4402,49 +4473,39 @@ async function openReferenceQueryBehindTransition(
     }
 
     const sourceTabId = ModeContext.activeTabId;
+    // Taken as the user finished it, with a quote still open closed.
+    closeOpenSearchQuote();
+    if (ModeContext.isEditing) {
+        await actionSaveAndExitEditingWithoutRefreshing();
+    }
     const originScope = captureReferenceOriginScopeForActiveTab();
-    const newTabId = await duplicateTabContext(sourceTabId, false, false, false, true);
-    if (typeof newTabId !== 'string' || newTabId.length === 0) {
-        throw new Error('Reference navigation expected duplicateTabContext to return a tab id');
+    if (isAtTabLimit()) {
+        return '';
     }
-
-    // Register the hidden-query view before any tab activation renders its search field.
-    pushReferenceNavigationEntry(sourceTabId, newTabId, referenceQuery, originScope, viewKind);
-    if (ModeContext.activeTabId !== newTabId) {
-        await switchToTabContext(newTabId, { animateNoteChanges: false });
+    const newTabId = await openTab({
+        change: { kind: 'open-reference', fields: { fromTabId: sourceTabId, referenceQuery, viewKind, originScope } },
+        context,
+        // The page is registered before any tab activation renders its search field.
+        beforeShown: pageTabId => pushReferenceNavigationEntry(sourceTabId, pageTabId, referenceQuery, originScope, viewKind),
+    });
+    if (newTabId !== '') {
+        await actionEnterSearchMode();
     }
-
-    await runReferenceSearchInActiveTab(referenceQuery, context);
     return newTabId;
 }
 
+// Another AI reference in the page shown: its search and the page's record go with the list.
 async function runReferenceSearchInActiveTab(referenceQuery, context) {
-    if (typeof referenceQuery !== 'string' || referenceQuery.length === 0) {
-        throw new Error('runReferenceSearchInActiveTab requires referenceQuery');
-    }
-    if (typeof context !== 'string' || context.length === 0) {
-        throw new Error('runReferenceSearchInActiveTab requires context');
-    }
-
-    const searchInput = document.getElementById('search-input');
-    if (!(searchInput instanceof HTMLInputElement)) {
-        throw new Error('Search input element not found for reference tab navigation');
-    }
-
-    const queryAnalysis = analyzeSearchQueryInput(referenceQuery);
-    if (!queryAnalysis.isComplete) {
-        throw new Error('Reference navigation query must be a complete search query');
-    }
-    const normalizedReferenceQuery = queryAnalysis.normalizedText;
+    const query = completeSearch(referenceQuery);
     // Opening the same reference from the same tab can leave the search query unchanged.
-    if (ModeContext.searchQuery !== normalizedReferenceQuery) {
-        ModeContext.setSearchQuery(normalizedReferenceQuery);
+    if (ModeContext.searchQuery !== query) {
+        ModeContext.setSearchQuery(query);
     }
     syncSearchInputField();
     updateSearchContextsList();
 
     await actionEnterSearchMode();
-    ModeContext.clearActiveTabDiffCacheForSearchExecution(normalizedReferenceQuery);
+    ModeContext.clearActiveTabDiffCacheForSearchExecution(query);
     ModeContext.resetRootTracking({ clear: true });
     window.scrollTo(0, 0);
     // Reference navigation can run while the active tab is already scrolled to top.
@@ -4459,23 +4520,31 @@ async function runReferenceSearchInActiveTab(referenceQuery, context) {
     if (ModeContext.getRootAnchorId() !== null) {
         ModeContext.setRootAnchorId(null);
     }
-    const startedAt = performance.now();
     const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
     await actionRefreshAndMaybeSelect({
-        startedAt,
+        startedAt: performance.now(),
         context,
         animateNoteChanges: false,
+        contextChange: { changes: [], startsAfresh: false, receive: () => {} },
     });
-    await persistTabStateSnapshot();
+}
 
-    syncSearchInputField();
-    if (!isViewingReferenceSource()) {
-        searchInput.focus();
-        searchInput.setSelectionRange(
-            normalizedReferenceQuery.length,
-            normalizedReferenceQuery.length,
-        );
+// A search as the server keeps it. One the app makes itself is always complete.
+function completeSearch(query) {
+    const analysis = analyzeSearchQueryInput(query);
+    if (!analysis.isComplete) {
+        throw new Error('A search the app opens must be a complete search query');
     }
+    return analysis.normalizedText;
+}
+
+function focusSearchInputAtEnd() {
+    const searchInput = document.getElementById('search-input');
+    if (!(searchInput instanceof HTMLInputElement)) {
+        throw new Error('search-input missing from DOM');
+    }
+    searchInput.focus();
+    searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
 }
 
 async function moveTabContext(tabId, hoveredTabId) {
@@ -4525,72 +4594,55 @@ async function moveTabContext(tabId, hoveredTabId) {
     await persistTabStateSnapshot();
 }
 
-async function deleteTabContext(deleteTabId) {
-	if (ModeContext.isEditing) {
-		await actionSaveAndExitEditingWithoutRefreshing();
-	}
-
-    await settleViewRequestsBeforeTabChange();
-    if (typeof deleteTabId !== 'string' || deleteTabId.length === 0) {
-        throw new Error('deleteTabId is required for tab deletion');
+/**
+ * These tabs closed, in this order: a search context with its reference pages. When the one shown is
+ * among them, the switch to its neighbour closes them all in one request.
+ */
+async function closeTabs(tabIds) {
+    if (!Array.isArray(tabIds) || tabIds.length === 0) {
+        throw new Error('closeTabs requires the tabs to close');
     }
-
-    const payload = ModeContext.getTabStatePayload();
-    if (payload.tabOrder.length <= 1) {
+    if (ModeContext.tabOrder.length <= tabIds.length) {
         return;
     }
-    if (!payload.tabs[deleteTabId]) {
-        throw new Error(`Cannot delete missing tab: ${deleteTabId}`);
+    for (const tabId of tabIds) {
+        if (!Object.hasOwn(ModeContext.tabs, tabId)) {
+            throw new Error(`Cannot delete missing tab: ${tabId}`);
+        }
     }
-
-    const activeBeforeDelete = ModeContext.activeTabId;
-    const beforeTabOrder = payload.tabOrder;
-    if (!Array.isArray(beforeTabOrder) || beforeTabOrder.length === 0) {
-        throw new Error('ModeContext.tabOrder must be a non-empty array');
+    if (tabIds.includes(ModeContext.activeTabId)) {
+        await switchToTabContext(tabShownAfterClosing(tabIds), { closes: tabIds });
+        return;
     }
-    const activeBeforeIndex = beforeTabOrder.indexOf(activeBeforeDelete);
-    if (activeBeforeIndex === -1) {
-        throw new Error(`activeTabId not present in ModeContext.tabOrder: ${activeBeforeDelete}`);
+    if (ModeContext.isEditing) {
+        await actionSaveAndExitEditingWithoutRefreshing();
     }
-    const deleteTabIndex = beforeTabOrder.indexOf(deleteTabId);
-    if (deleteTabIndex === -1) {
-        throw new Error(`deleteTabId not present in ModeContext.tabOrder: ${deleteTabId}`);
-    }
-
-    if (deleteTabId === activeBeforeDelete) {
-        clearActiveNotesDom();
-    } else {
-        clearCachedNotesDomForTab(deleteTabId);
-    }
-
+    await settleViewRequestsBeforeTabChange();
     snapshotActiveTabScrollState();
     await persistTabStateSnapshot();
-
-    const response = await deleteTabOnServer(deleteTabId);
-    await settleViewRequestsBeforeTabChange();
-    ModeContext.hydrateTabState(response, {
-        preserveActiveRootTracking: deleteTabId !== activeBeforeDelete,
-    });
-
+    for (const tabId of tabIds) {
+        clearCachedNotesDomForTab(tabId);
+        const response = await deleteTabOnServer(tabId);
+        await settleViewRequestsBeforeTabChange();
+        ModeContext.hydrateTabState(response, { preserveActiveRootTracking: true });
+    }
     syncSearchInputField();
     updateSearchContextsList();
+}
 
-	    if (ModeContext.activeTabId !== activeBeforeDelete) {
-        restoreNotesDomForTab(ModeContext.activeTabId);
-        const afterTabOrder = ModeContext.tabOrder;
-        if (!Array.isArray(afterTabOrder) || afterTabOrder.length === 0) {
-            throw new Error('ModeContext.tabOrder must be a non-empty array');
+// The tab after the one shown, once these are closed one by one; at the end of the row, the one
+// before it. The server picks the same way (tab_state.py, delete_tab).
+function tabShownAfterClosing(tabIds) {
+    let shown = ModeContext.activeTabId;
+    let order = [...ModeContext.tabOrder];
+    for (const tabId of tabIds) {
+        const index = order.indexOf(tabId);
+        order = order.filter(other => other !== tabId);
+        if (shown === tabId) {
+            shown = order[Math.min(index, order.length - 1)];
         }
-        const activeAfterIndex = afterTabOrder.indexOf(ModeContext.activeTabId);
-        if (activeAfterIndex === -1) {
-            throw new Error(`activeTabId not present in ModeContext.tabOrder: ${ModeContext.activeTabId}`);
-        }
-        const perfContext = `deleteTab tab#${deleteTabIndex + 1}→switch tab#${activeBeforeIndex + 1}→tab#${activeAfterIndex + 1}`;
-        const startedAt = performance.now();
-        const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
-        await actionRefreshAndMaybeSelect({ startedAt, context: perfContext });
-	        ModeContext.restoreScrollForActiveTab();
-	    }
+    }
+    return shown;
 }
 
 /** ▶ on a reference page: forward again to the page last gone back from, as it was left. */
@@ -4603,7 +4655,10 @@ export async function navigateForwardReference() {
         return false;
     }
     return navigateWithReferenceSlide('forward', async () => {
-        await openReferenceQueryBehindTransition(page.referenceQuery, 'reference.forward', false, page.viewKind);
+        const pageTabId = await openReferenceQueryBehindTransition(page.referenceQuery, 'reference.forward', false, page.viewKind);
+        if (pageTabId === '') {
+            return false;
+        }
         // Where the page was left: a new hidden tab shows it, scrolled back to the same place.
         window.scrollTo(0, page.scrollY);
         const scrollY = Math.max(0, Math.round(window.scrollY));
@@ -4652,31 +4707,30 @@ async function leaveActiveReferenceChain() {
         return false;
     }
 
-    await switchToTabContext(originTabId, { animateNoteChanges: false });
-
-    if (requireCloseReferenceTabOnBack()) {
-        for (const entry of chain) {
-            if (ModeContext.tabs[entry.toTabId]) {
-                await deleteTabContext(entry.toTabId);
-            }
-        }
-    }
-    await closeLeftOverPagesOfContext(originTabId);
+    await switchToTabContext(originTabId, {
+        animateNoteChanges: false,
+        closes: [...pagesToClose(chain), ...leftOverPagesOfContext(originTabId)],
+    });
     updateReferenceSourceIndicator();
     return true;
+}
+
+// The tabs of the reference pages just gone back from, those another view has not closed already.
+function pagesToClose(entries) {
+    if (!requireCloseReferenceTabOnBack()) {
+        return [];
+    }
+    return entries.map(entry => entry.toTabId).filter(pageTabId => Object.hasOwn(ModeContext.tabs, pageTabId));
 }
 
 /**
  * Back at a search context's search: any reference pages still open from it close. Tabs saved
  * before a context kept its page (2026-11-14) can hold older ways of pages from it; left open,
- * the next ◀ or ⏮ would land on one of those instead of the search.
+ * the next ◀ or ⏮ would land on one of those instead of the search. Asked once the pages gone back
+ * from have left the record.
  */
-async function closeLeftOverPagesOfContext(contextTabId) {
-    for (const pageTabId of getReferencePageTabsForContext(contextTabId)) {
-        if (ModeContext.tabs[pageTabId]) {
-            await deleteTabContext(pageTabId);
-        }
-    }
+function leftOverPagesOfContext(contextTabId) {
+    return getReferencePageTabsForContext(contextTabId).filter(pageTabId => Object.hasOwn(ModeContext.tabs, pageTabId));
 }
 
 /** Back to a level further up the active reference path, closing the levels after it. */
@@ -4696,15 +4750,7 @@ async function returnToReferenceLevel(levelTabId) {
         return false;
     }
 
-    await switchToTabContext(levelTabId, { animateNoteChanges: false });
-
-    if (requireCloseReferenceTabOnBack()) {
-        for (const entry of left) {
-            if (ModeContext.tabs[entry.toTabId]) {
-                await deleteTabContext(entry.toTabId);
-            }
-        }
-    }
+    await switchToTabContext(levelTabId, { animateNoteChanges: false, closes: pagesToClose(left) });
     updateReferenceSourceIndicator();
     return true;
 }
@@ -4737,16 +4783,10 @@ async function leaveActiveReferenceLevel() {
         return false;
     }
 
-    await switchToTabContext(fromTabId, { animateNoteChanges: false });
-
-    if (requireCloseReferenceTabOnBack()) {
-        if (ModeContext.tabs[toTabId]) {
-            await deleteTabContext(toTabId);
-        }
-    }
-    if (fromTabId === contextTabId) {
-        await closeLeftOverPagesOfContext(contextTabId);
-    }
+    await switchToTabContext(fromTabId, {
+        animateNoteChanges: false,
+        closes: [...pagesToClose([entry]), ...(fromTabId === contextTabId ? leftOverPagesOfContext(contextTabId) : [])],
+    });
 
     updateReferenceSourceIndicator();
     return true;
@@ -4920,18 +4960,4 @@ function syncSearchInputField() {
     );
     // A search another view is typing cannot be typed here (multi-view step 4).
     showSearchLock();
-}
-
-async function persistCurrentTabState() {
-    const currentScroll = Math.max(0, Math.round(window.scrollY));
-    // Explicit tab-state persists may follow a scroll watcher that already stored this Y.
-    if (ModeContext.getTabScrollPosition(ModeContext.activeTabId) !== currentScroll) {
-        ModeContext.updateActiveTabScroll(currentScroll);
-    }
-    const nextScrollAnchor = computeScrollAnchor({ anchorBias: 'auto' });
-    // Explicit tab-state persists can run when the stored anchor already matches the DOM anchor.
-    if (!areScrollAnchorsEqual(ModeContext.getTabScrollAnchor(ModeContext.activeTabId), nextScrollAnchor)) {
-        ModeContext.updateActiveTabScrollAnchor(nextScrollAnchor);
-    }
-    await persistTabStateSnapshot();
 }

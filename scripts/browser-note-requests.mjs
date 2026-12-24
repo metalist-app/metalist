@@ -1,24 +1,46 @@
 import { waitForAppFinished } from './browser-app-idle.mjs';
 
 // What an action sends, for the suites that count requests (docs/design/
-// differential-view-protocol.md, "Changes and their view in one request"). Over a network every
-// request an action waits for is a delay of its own, so an action sends one.
+// differential-view-protocol.md, "Changes and their view in one request" and "Search contexts and
+// their view in one request"). Over a network every request an action waits for is a delay of its
+// own, so an action sends one.
 
 export const FOLDERS = '/api2/virtual-folders';
 export const CHANGES = '/api2/notes/changes-view';
+export const CONTEXTS = '/api2/notes/contexts-view';
 
 // Sent on its own schedule, with no action waiting for it: the checks for other views' changes, for
 // the server's own work and for the AI's answer, the sign-in kept while in use, the count of unused
-// files after a start, the tab's scroll position, and the formula or diagram preview that follows
-// the caret.
-const BACKGROUND = /\/(status|background-work|chat\/live|auth\/sessions|files\/unused|scroll|edit-preview)$/;
+// files after a start, the tab's scroll position, the search box's suggestions, and the formula or
+// diagram preview that follows the caret.
+const BACKGROUND = /\/(status|background-work|chat\/live|auth\/sessions|files\/unused|scroll|search-suggestions|edit-preview)$/;
 
-// A request with several changes reads as "changes: save, undo"; any other as its address.
-function describe(request) {
-  const path = new URL(request.url()).pathname;
-  if (path !== CHANGES) return path;
-  const {changes} = JSON.parse(request.postData());
-  return `changes: ${changes.map(change => change.kind).join(', ')}`;
+// A request with several changes reads as "changes: save, undo", or "contexts: shown, delete-tab" for
+// changes of the search contexts; any other as its address. A tab's scroll goes with whatever
+// changes the contexts next, or on its own schedule: it is left out in both. kinds holds, by
+// address, those of each request sent there, in order.
+function describe(path, kinds) {
+  if (path === CHANGES) return `changes: ${kinds[path].shift().join(', ')}`;
+  if (path === CONTEXTS) return `contexts: ${kinds[path].shift().filter(kind => kind !== 'scroll').join(', ')}`;
+  return path;
+}
+
+// Read in the page: Firefox's driver does not give a request's body. Until __stopKeepingKinds().
+async function keepKinds(page) {
+  await page.evaluate((changes, contexts) => {
+    const realFetch = window.fetch;
+    const kinds = {[changes]: [], [contexts]: []};
+    window.fetch = (input, init) => {
+      const {pathname} = new URL(typeof input === 'string' ? input : input.url, location.href);
+      if (pathname === changes) kinds[changes].push(JSON.parse(init.body).changes.map(change => change.kind));
+      if (pathname === contexts) kinds[contexts].push(JSON.parse(init.body).contextChanges.map(change => change.kind));
+      return realFetch(input, init);
+    };
+    window.__stopKeepingKinds = () => {
+      window.fetch = realFetch;
+      return kinds;
+    };
+  }, CHANGES, CONTEXTS);
 }
 
 /**
@@ -38,16 +60,18 @@ export async function installSaveRequestCheck(page) {
 /** Every request to MetaList's server that `act` led to, in the order sent. */
 export async function requestsOf(page, act) {
   await waitForAppFinished(page);
-  const requests = [];
+  const paths = [];
   function observe(request) {
     const path = new URL(request.url()).pathname;
-    if (path.startsWith('/api2/') && !BACKGROUND.test(path)) requests.push(describe(request));
+    if (path.startsWith('/api2/') && !BACKGROUND.test(path)) paths.push(path);
   }
+  await keepKinds(page);
   page.on('request', observe);
   try {
     await act();
     await waitForAppFinished(page);
-    return requests;
+    const kinds = await page.evaluate(() => window.__stopKeepingKinds());
+    return paths.map(path => describe(path, kinds));
   } finally {
     page.off('request', observe);
   }
@@ -116,11 +140,12 @@ export async function loseNextChangesAnswer(page) {
   }, CHANGES);
 }
 
+// Firefox keeps a space typed at the end of a line as a no-break one: the reader sees no difference.
+const asRead = text => text.replaceAll('\u00a0', ' ').trim();
+
 /** The text a note shows, as the reader sees it. */
-export function textOf(page, noteId) {
-  return page.evaluate(noteId => (
-    document.querySelector(`.note[data-note-id="${noteId}"] > .note-content`).innerText.trim()
-  ), noteId);
+export async function textOf(page, noteId) {
+  return asRead(await page.$eval(`.note[data-note-id="${noteId}"] > .note-content`, content => content.innerText));
 }
 
 /** The note being edited, or null. */
@@ -132,12 +157,12 @@ export function editedNoteId(page) {
 }
 
 /** The text the server has for a note. */
-export function storedTextOf(page, noteId) {
-  return page.evaluate(async noteId => {
+export async function storedTextOf(page, noteId) {
+  return asRead(await page.evaluate(async noteId => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const {html} = await NotesAPI.getNoteFullscreen(noteId);
     const box = document.createElement('div');
     box.innerHTML = html;
-    return box.innerText.trim();
-  }, noteId);
+    return box.innerText;
+  }, noteId));
 }

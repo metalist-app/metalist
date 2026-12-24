@@ -966,6 +966,8 @@ Auth:
 - `POST /api2/auth/session` - Claim passwordless session (only when no password is set)
 - `GET /api2/auth/status` - Poll auth/encryption status
 - `GET /api2/auth/client-state` - Load namespace-scoped client preferences and command-palette usage
+- `GET /api2/workspace-start` - What the page needs before it shows the workspace, in one request: the client state above, the unsent problem reports, the agent's debug view and the AI chat, each by its own route's code. Needs a session token; never kept by the browser (`no-store`)
+- `GET /api2/workspace-start/reminders` - The same for the reminders: due reminders, unused files, password count, vault time zone, and the backup times (hosted: own copy times and storage)
 - `PUT /api2/auth/client-state/preferences` - Persist namespace-scoped client preferences; the stored `pref.copied_note_id` (the note copied last, offered first by `[[`) is kept whatever a client sends: only Copy Note sets it, server-side, inside the same encrypted preferences
 - `PUT /api2/auth/client-state/command-palette-usage` - Persist namespace-scoped command-palette usage history
 - `POST /api2/auth/namespaces/delete/preflight` / `POST /api2/auth/namespaces/delete` - Delete a named non-default namespace after typed namespace confirmation and, when that namespace is password-protected, password re-entry. Deleting the active namespace moves the tab to a namespace-removal status page while a detached worker shuts down the current namespace and deletes its directory; deleting an inactive namespace stays in the current tab.
@@ -994,6 +996,7 @@ Notes:
 - `POST /api2/notes/new-sibling/{note_id}`
 - `POST /api2/notes/new-child/{note_id}`
 - `POST /api2/notes/changes-view`: the changes one action makes and the view after them in one request, each change running its plain route's code and checks (`docs/design/differential-view-protocol.md`)
+- `POST /api2/notes/contexts-view`: what a view makes of its search contexts and the list after it in one request, each change running its plain route's code and checks
 - `PUT /api2/notes/{note_id}/save`
 - `POST /api2/notes/{note_id}/move`
 - `POST /api2/notes/{note_id}/collapse`

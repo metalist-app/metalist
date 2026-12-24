@@ -49,7 +49,7 @@ async function harness() {
     };
     const dependencies = {
         ApplicationState, ModeContext: context, window, document: { hidden: false },
-        CONFIG: { API: { NOTES: { TAB_STATE: '/tabs', TAB_STATE_SEARCH: '/tabs/search', TAB_STATE_SHOWN: '/tabs/shown', TAB_STATE_MOVE: '/tabs/move', TAB_STATE_SCROLL: '/tabs/scroll', TAB_STATE_REFERENCE_PAGE: '/tabs/reference-page', TAB_STATE_UNTAGGED_VIEW: '/tabs/untagged' }, VIRTUAL_FOLDERS: { FOLDER_CONTEXT: '/folder-context', TREE_SHOWN: '/tree-shown' } } },
+        CONFIG: { API: { NOTES: { TAB_STATE: '/tabs', TAB_STATE_SEARCH: '/tabs/search', TAB_STATE_SHOWN: '/tabs/shown', TAB_STATE_MOVE: '/tabs/move', TAB_STATE_SCROLL: '/tabs/scroll', TAB_STATE_REFERENCE_PAGE: '/tabs/reference-page', TAB_STATE_DELETE_TAB: '/tabs/delete' }, VIRTUAL_FOLDERS: { TREE_SHOWN: '/tree-shown' } } },
         isDebouncedSearchPending: () => false, CommandGate: freeGate(), buildSessionHeaders: () => ({}),
         computeScrollAnchor: () => null, areScrollAnchorsEqual: (a, b) => a === b,
         restoreReferenceNavigation: (state) => restoredReferenceTabs.push(state.tabs),
@@ -82,7 +82,7 @@ async function harness() {
         },
     };
     const service = new Function(...Object.keys(dependencies), `${source}
-        return { initializeTabStateService, fetchSearchView, persistTabStateSnapshot, moveTabOnServer, reloadTabStateFromServer, reloadTabStateOnceViewRequestsLand, setTabUntaggedViewOnServer };`)(...Object.values(dependencies));
+        return { initializeTabStateService, fetchSearchView, persistTabStateSnapshot, moveTabOnServer, reloadTabStateFromServer, reloadTabStateOnceViewRequestsLand, setTreeShownOnServer, fetchContextsView };`)(...Object.values(dependencies));
     await service.initializeTabStateService();
     assert.equal(polls.length, 1);
     // Reference views are restored from the freshly loaded server tab state.
@@ -339,7 +339,7 @@ test('a reading answered after a change of the page is not taken, and is asked a
     h.holdReads();
     const reading = h.service.reloadTabStateFromServer();
     await settle();
-    const change = h.service.setTabUntaggedViewOnServer('first', true);
+    const change = h.service.setTreeShownOnServer(true);
     await settle();
     h.requests[0].complete();
     await change;
@@ -359,7 +359,7 @@ test('a reading answered while a change of the page is on its way waits for the 
     h.holdReads();
     const reading = h.service.reloadTabStateFromServer();
     await settle();
-    const change = h.service.setTabUntaggedViewOnServer('first', true);
+    const change = h.service.setTreeShownOnServer(true);
     await settle();
     h.reads[0].answer(VERSION_BEFORE);
     await settle();
@@ -377,7 +377,7 @@ test('a reading answered while a change of the page is on its way waits for the 
 test('a reading asked while a change of the page is on its way is sent after its answer', async () => {
     const h = await harness();
     h.holdReads();
-    const change = h.service.setTabUntaggedViewOnServer('first', true);
+    const change = h.service.setTreeShownOnServer(true);
     await settle();
     const reading = h.service.reloadTabStateFromServer();
     await settle();
@@ -507,11 +507,11 @@ test('a move waits for a save on its way, so the two are never sent together', a
 
 // Every change of the page's own goes one at a time (idea 4): an answer that came after a newer
 // one put the screen back (a typed search answered late turned the Untagged view off again).
-test('a view change waits for a save on its way, and is sent even when that save fails', async () => {
+test('a change waits for a save on its way, and is sent even when that save fails', async () => {
     const h = await harness();
     h.window.scrollY = 100;
     const earlier = h.poll();
-    const chosen = h.service.setTabUntaggedViewOnServer('first', true);
+    const chosen = h.service.setTreeShownOnServer(true);
     await settle();
     assert.deepEqual(h.requests.map(request => request.endpoint), ['/tabs/scroll']);
     const failure = new Error('Connection reset');
@@ -520,7 +520,7 @@ test('a view change waits for a save on its way, and is sent even when that save
     await refused;
     await h.answerAll();
     await chosen;
-    assert.deepEqual(h.requests.map(request => request.endpoint), ['/tabs/scroll', '/tabs/untagged']);
+    assert.deepEqual(h.requests.map(request => request.endpoint), ['/tabs/scroll', '/tree-shown']);
 });
 
 // The server takes this view's scroll in a tab by name (idea 1; cases agreed 2026-11-17), and the
@@ -719,4 +719,146 @@ test('an unsuccessful search releases the writer and does not consume newer inpu
     await h.answerAll();
     await saving;
     assert.deepEqual(h.requests.map(r => r.sent.searchQuery), ['newer']);
+});
+
+// ---- The search contexts and their view in one request (fetchContextsView)
+
+const ORIGIN = Object.freeze({ scopeTabId: 'first', searchQuery: '', sortMode: 'normal', isUntaggedView: false });
+
+// What the server answers to the changes of one view request: the tabs, as h.payload has them.
+function contextsAnswer(h, { version, activeTabId, tabs, referenceViews }) {
+    return {
+        snapshot: {}, updateUUID: 'later',
+        tabState: { ...structuredClone(h.payload), version, activeTabId, tabs: { ...h.payload.tabs, ...tabs }, referenceViews },
+    };
+}
+
+function askForContexts(h, { changes, searchInput }) {
+    const asked = [];
+    const answers = [];
+    const answered = h.service.fetchContextsView('first', {
+        changes, searchInput,
+        load: (input, contextChanges) => new Promise((resolve, reject) => {
+            asked.push({ input, contextChanges });
+            answers.push({ resolve, reject });
+        }),
+    });
+    return { asked, answers, answered };
+}
+
+const SECOND_CLOSES = Object.freeze({ kind: 'delete-tab', fields: Object.freeze({ tabId: 'second' }) });
+
+test('what the server was not told of goes with the view, first, and is not sent again', async () => {
+    const h = await harness();
+    h.typeSearch('"typed"');
+    h.payload.tabs.first.scrollY = 40;
+    h.showTab('second');
+    h.referencePages.second = { fromTabId: 'first', referenceQuery: 'n1', viewKind: 'source', originScope: ORIGIN };
+    const { asked, answers, answered } = askForContexts(h, { changes: [], searchInput: null });
+    await settle();
+    assert.deepEqual(asked[0].contextChanges.map(({ kind, fields }) => [kind, fields.tabId]), [
+        ['search', 'first'], ['shown', 'second'], ['scroll', 'first'], ['reference-page', 'second'],
+    ]);
+    answers[0].resolve(contextsAnswer(h, { version: 5, activeTabId: 'second', tabs: {}, referenceViews: {} }));
+    await answered;
+    assert.equal(h.context.tabStateVersion, 5);
+    const saved = h.service.persistTabStateSnapshot();
+    await h.answerAll();
+    await saved;
+    assert.deepEqual(h.requests, [], 'nothing is left to send by itself');
+});
+
+test('with nothing to tell the server, the view is only read', async () => {
+    const h = await harness();
+    const { asked, answers, answered } = askForContexts(h, { changes: [], searchInput: null });
+    await settle();
+    assert.deepEqual(asked, [{ input: null, contextChanges: null }]);
+    answers[0].resolve({ snapshot: {} });
+    assert.deepEqual(await answered, { snapshot: {} });
+});
+
+test('a request for contexts waits for a save on its way, and a save for it', async () => {
+    const h = await harness();
+    h.window.scrollY = 100;
+    const polled = h.poll();
+    const { asked, answers, answered } = askForContexts(h, { changes: [SECOND_CLOSES], searchInput: null });
+    await settle();
+    assert.equal(asked.length, 0);
+    await h.answerAll();
+    await polled;
+    await settle();
+    assert.deepEqual(asked[0].contextChanges, [SECOND_CLOSES], 'the scroll just saved is not sent again');
+    h.moveTab(['second', 'first']);
+    const moved = h.service.moveTabOnServer('first', 'second');
+    await settle();
+    assert.equal(h.requests.length, 1, 'the move waits');
+    answers[0].resolve(contextsAnswer(h, { version: 5, activeTabId: 'first', tabs: {}, referenceViews: {} }));
+    await answered;
+    await h.answerAll();
+    await moved;
+    assert.deepEqual(h.requests.map(request => request.endpoint), ['/tabs/scroll', '/tabs/move']);
+});
+
+test('text typed while the contexts are changed stays the search of its tab', async () => {
+    const h = await harness();
+    const { answers, answered } = askForContexts(h, { changes: [SECOND_CLOSES], searchInput: null });
+    await settle();
+    h.typeSearch('"newer"');
+    answers[0].resolve(contextsAnswer(h, {
+        version: 5, activeTabId: 'first', tabs: { first: { scrollY: 0, scrollAnchor: null, searchQuery: '"older"' } }, referenceViews: {},
+    }));
+    const { tabState } = await answered;
+    assert.equal(tabState.tabs.first.searchQuery, '"newer"');
+    const saved = h.service.persistTabStateSnapshot();
+    await h.answerAll();
+    await saved;
+    assert.deepEqual(h.requests.map(request => request.sent.searchQuery), ['"newer"'], 'and is saved after');
+});
+
+test('a typed search that turns Untagged off goes once, and is kept when the request fails', async () => {
+    const h = await harness();
+    const untaggedOff = { kind: 'untagged-view', fields: { tabId: 'first', isUntaggedView: false } };
+    h.typeSearch('"typed"');
+    const failing = askForContexts(h, { changes: [untaggedOff], searchInput: '"typed"' });
+    await settle();
+    assert.deepEqual(failing.asked, [{ input: '"typed"', contextChanges: [untaggedOff] }]);
+    const failure = new Error('Connection reset');
+    failing.answers[0].reject(failure);
+    await assert.rejects(failing.answered, error => error === failure);
+    const again = askForContexts(h, { changes: [untaggedOff], searchInput: '"typed"' });
+    await settle();
+    assert.deepEqual(again.asked, [{ input: '"typed"', contextChanges: [untaggedOff] }], 'the search is still to be sent');
+    again.answers[0].resolve(contextsAnswer(h, { version: 5, activeTabId: 'first', tabs: {}, referenceViews: {} }));
+    await again.answered;
+});
+
+test('changes answered without their view are not sent again: the contexts are read', async () => {
+    const h = await harness();
+    const { asked, answers, answered } = askForContexts(h, { changes: [SECOND_CLOSES], searchInput: null });
+    await settle();
+    answers[0].resolve({ alreadyApplied: true });
+    const { tabState, isAnswerLost } = await answered;
+    assert.equal(isAnswerLost, true);
+    assert.deepEqual(Object.keys(tabState.tabs), ['first', 'second']);
+    assert.equal(asked.length, 1);
+});
+
+test('a page the server opened and shows needs nothing sent after it', async () => {
+    const h = await harness();
+    const page = { fromTabId: 'first', referenceQuery: 'n1', viewKind: 'source', originScope: ORIGIN };
+    const { answers, answered } = askForContexts(h, {
+        changes: [{ kind: 'open-reference', fields: page }], searchInput: null,
+    });
+    await settle();
+    const made = { page: { scrollY: 0, scrollAnchor: null } };
+    answers[0].resolve(contextsAnswer(h, { version: 5, activeTabId: 'page', tabs: made, referenceViews: { page } }));
+    await answered;
+    // The page takes the tab, then shows it.
+    Object.assign(h.payload.tabs, made);
+    h.referencePages.page = page;
+    h.showTab('page');
+    const saved = h.service.persistTabStateSnapshot();
+    await h.answerAll();
+    await saved;
+    assert.deepEqual(h.requests, []);
 });

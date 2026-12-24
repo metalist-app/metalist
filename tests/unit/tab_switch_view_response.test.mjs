@@ -32,7 +32,7 @@ function deferred() {
     return { promise, resolve };
 }
 
-function buildHarness(persist, fade) {
+function buildHarness(fade) {
     const events = [];
     const heldFetch = deferred();
     let fetchCount = 0;
@@ -55,6 +55,8 @@ function buildHarness(persist, fade) {
         switchToTab(tabId) { events.push(`switch:${tabId}`); this.activeTabId = tabId; },
         restoreScrollForActiveTabNow() { events.push(`scroll-now:${this.activeTabId}`); },
     };
+    // What a change of the contexts answers besides the list (fetchContextsView).
+    const harness = { contexts: {} };
     const uiDependencies = {
         MS_PER_SECOND,
         // These tests set a refresh against a tab switch themselves, as before every refresh took a turn.
@@ -105,6 +107,12 @@ function buildHarness(persist, fade) {
         rebuildRootDateSeparators() {}, rebuildFileSizePills() {}, async refreshBacklinksPanel() {},
         captureViewportRoot: () => null, holdViewportRoot() {},
         measureVisibleRootRange: () => null,
+        // The changes are tab-state-service.js's own (tab_state_service.test.mjs): here, only the view.
+        fetchContextsView: async (_tabId, { load, changes }) => {
+            const answer = await load(null, null);
+            if (changes.length === 0) return answer;
+            return { ...answer, tabState: {}, ...harness.contexts };
+        },
     };
     const uiFunctionNames = ['actionRefreshAndMaybeSelect', 'resolveVisibleRootRange', 'waitForViewRequestIdle', 'sendChanges', 'viewAfter', 'requestChangesView'];
     const uiActions = new Function(
@@ -112,7 +120,7 @@ function buildHarness(persist, fade) {
         `${uiNamedConstants}\n${uiFunctionNames.map((name) => extractFunction(uiSource, name)).join('\n')}\nreturn { ${uiFunctionNames.join(', ')} };`,
     )(...Object.values(uiDependencies));
 
-    const switchFunctionNames = ['switchToTabContext', 'settleViewRequestsBeforeTabChange'];
+    const switchFunctionNames = ['switchToTabContext', 'showTab', 'takeClosedTabs', 'settleViewRequestsBeforeTabChange'];
     const switchSource = switchFunctionNames.map((name) => extractFunction(keyboardSource, name)).join('\n')
         .replaceAll("await import('../actions/ui-actions.js')", 'await loadUiActions()');
     const switchDependencies = {
@@ -121,7 +129,7 @@ function buildHarness(persist, fade) {
         isViewingReferenceSource: () => false,
         async actionSaveAndExitEditingWithoutRefreshing() {},
         clearCachedNotesDomForTab() {}, clearActiveNotesDom() {},
-        async persistCurrentTabState() {}, async persistTabStateSnapshot() { if (persist) await persist.promise; },
+        snapshotActiveTabScrollState() { events.push(`note-scroll:${ModeContext.activeTabId}`); },
         holdListForReplacement(tabId) { events.push(`hold:${tabId}`); },
         measureCachedResults() {},
         cacheNotesDomForTab(tabId) { events.push(`cache:${tabId}`); },
@@ -131,7 +139,7 @@ function buildHarness(persist, fade) {
     const switchToTabContext = new Function(
         ...Object.keys(switchDependencies), `${switchSource}\nreturn switchToTabContext;`,
     )(...Object.values(switchDependencies));
-    return { events, heldFetch, shownBefore, folderReads, snapshot, uiDependencies, uiActions: { ...uiActions, ModeContext }, switchToTabContext };
+    return { events, harness, heldFetch, shownBefore, folderReads, snapshot, uiDependencies, uiActions: { ...uiActions, ModeContext }, switchToTabContext };
 }
 
 test('folds keep the loaded roots, while scrolling and a cold view still use the viewport', () => {
@@ -149,7 +157,7 @@ test('tab switch applies an in-flight view response to its own tab before cachin
     const { events, heldFetch, uiActions, switchToTabContext } = buildHarness();
 
     const pendingRefresh = uiActions.actionRefreshAndMaybeSelect({ context: 'infinite-scroll' });
-    const pendingSwitch = switchToTabContext('B', {});
+    const pendingSwitch = switchToTabContext('B', { closes: [] });
     await new Promise((resolve) => setTimeout(resolve, 50));
     heldFetch.resolve();
     await Promise.all([pendingRefresh, pendingSwitch]);
@@ -162,7 +170,7 @@ test('tab switch applies an in-flight view response to its own tab before cachin
 test('tab switch positions the restored DOM before waiting on any refresh', async () => {
     const { events, heldFetch, switchToTabContext } = buildHarness();
     heldFetch.resolve();
-    await switchToTabContext('B', {});
+    await switchToTabContext('B', { closes: [] });
 
     const restoreIndex = events.indexOf('restore:B');
     assert.ok(restoreIndex >= 0, events.join(' '));
@@ -177,7 +185,7 @@ test('a refresh that waited behind a tab switch asks for the tab shown now', asy
     const { events, heldFetch, uiActions, switchToTabContext } = buildHarness();
 
     const first = uiActions.actionRefreshAndMaybeSelect({ context: 'infinite-scroll' });
-    const pendingSwitch = switchToTabContext('B', {});
+    const pendingSwitch = switchToTabContext('B', { closes: [] });
     // The switch is waiting first, so it goes first.
     await new Promise((resolve) => setTimeout(resolve, 0));
     const waiting = uiActions.actionRefreshAndMaybeSelect({ context: 'poll' });
@@ -194,17 +202,48 @@ test('a refresh that waited behind a tab switch asks for the tab shown now', asy
     assert.equal(tabsAsked[tabsAsked.length - 1], 'B', 'the last view is of the tab shown');
 });
 
-test('a cold search fetches while selection persists and holds the old tab until its answer', async () => {
-    const persist = deferred();
-    const { events, heldFetch, uiActions, switchToTabContext } = buildHarness(persist);
+test('a search not shown yet is asked for at once and holds the old list until its answer', async () => {
+    const { events, heldFetch, uiActions, switchToTabContext } = buildHarness();
     uiActions.ModeContext.getTabNoteHashCount = () => 0;
-    const switching = switchToTabContext('B', {});
+    const switching = switchToTabContext('B', { closes: [] });
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(events, ['switch:B', 'hold:A', 'fetch:B']);
+    assert.deepEqual(events, ['note-scroll:A', 'switch:B', 'hold:A', 'fetch:B']);
     heldFetch.resolve();
-    persist.resolve();
     await switching;
     assert.deepEqual(events.slice(-2), ['fade', 'apply:B']);
+});
+
+// A change of the contexts that shows tab B, from tab A.
+function showingB(contexts) {
+    const { events, harness, heldFetch, uiActions } = buildHarness();
+    harness.contexts = contexts;
+    heldFetch.resolve();
+    const refresh = () => uiActions.actionRefreshAndMaybeSelect({
+        context: 'new', startAtListTop: true,
+        contextChange: {
+            changes: [{ kind: 'new-context', fields: {} }], startsAfresh: true,
+            receive() { events.push('receive'); uiActions.ModeContext.activeTabId = 'B'; },
+        },
+    });
+    return { events, refresh };
+}
+
+test('the list after a change of the contexts is drawn in the tab the change shows', async () => {
+    const { events, refresh } = showingB({});
+    await refresh();
+    assert.deepEqual(events, ['fetch:A', 'receive', 'apply:B']);
+});
+
+test('with the answer to a change of the contexts lost, the list of the tab shown now is read', async () => {
+    const { events, refresh } = showingB({ snapshot: undefined, isAnswerLost: true });
+    await refresh();
+    assert.deepEqual(events, ['fetch:A', 'receive', 'fetch:B', 'apply:B']);
+});
+
+test('a context gone by the time it is changed draws nothing', async () => {
+    const { events, refresh } = showingB({ snapshot: undefined });
+    assert.equal(await refresh(), null);
+    assert.deepEqual(events, ['fetch:A', 'receive']);
 });
 
 test('a superseded empty answer cannot fade or replace a list and invalidates the server diff base', async () => {
@@ -226,7 +265,7 @@ test('an empty background answer never starts a search fade', async () => {
 
 test('a new view can arrive while the old empty-result fade is still playing', async () => {
     const fade = deferred();
-    const {events, heldFetch, uiActions} = buildHarness(null, fade.promise);
+    const {events, heldFetch, uiActions} = buildHarness(fade.promise);
     heldFetch.resolve();
     const first = uiActions.actionRefreshAndMaybeSelect({searchKind: 'input', stillRequested: () => true});
     await new Promise(resolve => setImmediate(resolve));

@@ -39,7 +39,10 @@ async function installFakeServer(page) {
             const path = new URL(url, location.href).pathname;
             const method = options && options.method ? options.method : 'GET';
             if (path === '/api2/ai/session' && method === 'GET') {
-                return json({messages: [...fake.transcript], summaries: [...fake.summaries]}, 200);
+                return json({
+                    messages: [...fake.transcript], summaries: [...fake.summaries],
+                    mark: AiChatPanel._liveMark, text_counts: {sent_bytes: 0, received_bytes: 0},
+                }, 200);
             }
             if (path === '/api2/ai/session' && method === 'DELETE') {
                 fake.transcript.splice(0);

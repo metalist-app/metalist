@@ -49,6 +49,14 @@ test('feature app JS modules map to their covering browser suites', () => {
   // One request for each action (2026-12-23): the counts, and an undo over unsaved text.
   assert.ok(suitesTouchedBy(['app/static/js/modules/mode-manager/actions/change-actions.js']).includes('action-requests'));
   assert.ok(suitesTouchedBy(['app/static/js/modules/mode-manager/actions/history-actions.js']).includes('action-requests'));
+  for (const module of ['mode-manager/services/tab-state-service.js', 'mode-manager/events/keyboard-events.js', 'command-palette/command-palette-controller.js']) {
+    assert.ok(suitesTouchedBy([`app/static/js/modules/${module}`]).includes('context-requests'), module);
+  }
+  // The page's start hands its answers to the saved look, the reminders and the chat.
+  for (const module of ['app-start.js', 'client-state-api.js']) {
+    const startSuites = suitesTouchedBy([`app/static/js/modules/${module}`]);
+    for (const suite of ['theme-fade', 'reminder-surface', 'backup-reminder']) assert.ok(startSuites.includes(suite), `${module}: ${suite}`);
+  }
   assert.deepEqual(suitesTouchedBy(['app/static/js/modules/backup-reminder-service.js']), ['backup-reminder']);
 });
 

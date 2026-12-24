@@ -667,6 +667,35 @@ Restart MetaList first: the page calls a route an older server does not have.
 9. On the phone, tap an AI answer and choose Save as Note. It is at the top of
    the list, with the search's tags.
 
+## Search contexts in one request (2026-12-23)
+
+Changing what the list shows sends one request
+([protocol](../design/differential-view-protocol.md#search-contexts-and-their-view-in-one-request)).
+Restart MetaList first, as above.
+
+1. Scroll down in one search context, choose another, then go back. The first one
+   is where you left it, also after a reload.
+2. Open a new context (`New Search Context` in the menu of a right-click beside the
+   notes), type a search, choose the first context, then the new one. Both keep their
+   searches.
+3. Choose a folder, a sort order, a Files filter and Untagged from View. Each list
+   opens at its top. Type a search over Untagged: it ends and the search runs.
+4. Follow a link to another note, then go back. You are at the note you left.
+5. Close the context shown. The one shown next has its own list and place.
+6. Type in a note and choose another context at once. Go back: the words are kept.
+
+## Starting the page in two requests (2026-12-23)
+
+After the list, the page reads what the command palette, AI chat and reminders need
+in two requests ([why](../design/hosted-search-stall.md#starting-the-page)). Restart
+MetaList first, as above.
+
+1. Reload. Your theme, command palette, AI chat and any due reminder or backup card
+   appear as before, sooner over a slow connection.
+2. Lock the vault and sign in again. The notes appear, then the reminders.
+3. With two reminders due, fold the stack, change `Theme`, then reload. The stack is
+   still folded. Before this change it opened again.
+
 ## A reload shows the saved look at once (2026-12-23)
 
 Restart MetaList first (the server changed). On the hosted service, after it runs this version.

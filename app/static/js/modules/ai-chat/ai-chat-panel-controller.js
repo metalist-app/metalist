@@ -445,9 +445,13 @@ class AiChatPanelController {
         setVisible,
         openSettings,
         openMenu,
-    }) {
+    }, first) {
         if (this._initialized) {
             return;
+        }
+        // What the page read as it started (GET /workspace-start): { debug, session }.
+        if (first === null || typeof first !== 'object') {
+            throw new Error('AiChatPanel.init requires what the page read as it started');
         }
         if (typeof getSettings !== 'function') {
             throw new Error('AiChatPanel.init requires getSettings');
@@ -573,7 +577,7 @@ class AiChatPanelController {
             characterData: true,
             subtree: true,
         });
-        await AgentDebugView.init();
+        await AgentDebugView.init(first.debug);
         this._initialized = true;
         this._syncDiagnosticActivityToggle();
         this._syncSpendToggle();
@@ -587,7 +591,7 @@ class AiChatPanelController {
         if (document.body.classList.contains('pref-show-ai-chat')) {
             await this._loadModels();
         }
-        await this._loadSession({ shouldScrollToBottom: true, isForChangeElsewhere: false });
+        await this._showSession(first.session, { shouldScrollToBottom: true, isForChangeElsewhere: false });
         await this._refreshOpenAiCostSnapshot();
         followAiChatLive((state, askedAtMs) => this._applyLiveState(state, askedAtMs));
     }
@@ -1403,57 +1407,9 @@ class AiChatPanelController {
         this._elements.input.focus();
     }
 
-    // isForChangeElsewhere: a load for another view's change (multi-view step 5). It keeps the
-    // Thinking and References the user opened here (principle 4), and is dropped when this view
-    // started a Send or a Clear while it loaded: that turn shown here is newer than the load.
     async _loadSession({ shouldScrollToBottom, isForChangeElsewhere }) {
-        if (typeof shouldScrollToBottom !== 'boolean' || typeof isForChangeElsewhere !== 'boolean') {
-            throw new Error('_loadSession requires boolean scroll and change behavior');
-        }
         try {
-            const payload = await loadAiChatSession();
-            // This view's own question waiting its turn stays at the end, the stream writing into it.
-            const isOwnTurnWaiting = this._isBusy && this._waitingAssistantId !== '';
-            if (isForChangeElsewhere && ((this._isBusy && !isOwnTurnWaiting) || this._isClearingSession)) {
-                return;
-            }
-            const keepsOwnWaitingTurn = isForChangeElsewhere && isOwnTurnWaiting;
-            if (!payload || !Array.isArray(payload.messages) || !Array.isArray(payload.summaries)) {
-                throw new Error('AI chat session response missing messages or summaries');
-            }
-            const summaries = payload.summaries.map(validateSummary);
-            // A load for a change elsewhere that brings nothing new draws nothing: a redraw would
-            // close a menu open on an answer (found 2026-11-15: this view's own summary changed the
-            // chat's mark, and the next live check reloaded the chat under the user's right-click).
-            let isChanged = false;
-            if (!stateValuesEqual(this._summaries, summaries)) {
-                this._summaries = summaries;
-                isChanged = true;
-            }
-            if (!isForChangeElsewhere && this._expandedThinkingMessageIds.size > 0) this._expandedThinkingMessageIds.clear();
-            if (!isForChangeElsewhere && this._expandedReferenceMessageIds.size > 0) this._expandedReferenceMessageIds.clear();
-            const placed = placeRefusedTurns(payload.messages.map(validateMessage), this._refusedTurns);
-            // Turns whose earlier message the server trimmed go with it.
-            if (placed.keptTurns.length !== this._refusedTurns.length) {
-                this._refusedTurns = placed.keptTurns;
-                isChanged = true;
-            }
-            if (keepsOwnWaitingTurn) {
-                // Only the messages before it change: the stream writes into the turn's own objects,
-                // which a new list would replace with copies.
-                const earlierCount = this._messages.length - MESSAGES_PER_TURN;
-                if (!stateValuesEqual(this._messages.slice(0, earlierCount), placed.messages)) {
-                    this._messages.splice(0, earlierCount, ...placed.messages);
-                    isChanged = true;
-                }
-            } else if (!stateValuesEqual(this._messages, placed.messages)) {
-                this._messages = placed.messages;
-                isChanged = true;
-            }
-            if (isForChangeElsewhere && !isChanged) return;
-            this._render({ shouldScrollToBottom });
-            await queueMermaidDiagramRendering(this._elements.messages);
-            await this._refreshHistoryMeter();
+            await this._showSession(await loadAiChatSession(), { shouldScrollToBottom, isForChangeElsewhere });
         } catch (error) {
             rethrowUnexpectedError(error);
             if (!(error instanceof AiApiError)) {
@@ -1462,6 +1418,64 @@ class AiChatPanelController {
             this._appendLocalErrorPanel(error.message);
             throw error;
         }
+    }
+
+    // payload: what loadAiChatSession answers, just loaded or read as the page started.
+    // isForChangeElsewhere: loaded for another view's change (multi-view step 5). It keeps the
+    // Thinking and References the user opened here (principle 4), and is dropped when this view
+    // started a Send or a Clear while it loaded: that turn shown here is newer than the load.
+    async _showSession(payload, { shouldScrollToBottom, isForChangeElsewhere }) {
+        if (typeof shouldScrollToBottom !== 'boolean' || typeof isForChangeElsewhere !== 'boolean') {
+            throw new Error('_showSession requires boolean scroll and change behavior');
+        }
+        // This view's own question waiting its turn stays at the end, the stream writing into it.
+        const isOwnTurnWaiting = this._isBusy && this._waitingAssistantId !== '';
+        if (isForChangeElsewhere && ((this._isBusy && !isOwnTurnWaiting) || this._isClearingSession)) {
+            return;
+        }
+        const keepsOwnWaitingTurn = isForChangeElsewhere && isOwnTurnWaiting;
+        if (!payload || !Array.isArray(payload.messages) || !Array.isArray(payload.summaries)) {
+            throw new Error('AI chat session response missing messages or summaries');
+        }
+        if (typeof payload.mark !== 'string' || payload.mark === '') {
+            throw new Error('AI chat session response missing its mark');
+        }
+        // The next live check finds this conversation already shown.
+        if (this._liveMark !== payload.mark) this._liveMark = payload.mark;
+        const summaries = payload.summaries.map(validateSummary);
+        // A load for a change elsewhere that brings nothing new draws nothing: a redraw would
+        // close a menu open on an answer (found 2026-11-15: this view's own summary changed the
+        // chat's mark, and the next live check reloaded the chat under the user's right-click).
+        let isChanged = false;
+        if (!stateValuesEqual(this._summaries, summaries)) {
+            this._summaries = summaries;
+            isChanged = true;
+        }
+        if (!isForChangeElsewhere && this._expandedThinkingMessageIds.size > 0) this._expandedThinkingMessageIds.clear();
+        if (!isForChangeElsewhere && this._expandedReferenceMessageIds.size > 0) this._expandedReferenceMessageIds.clear();
+        const placed = placeRefusedTurns(payload.messages.map(validateMessage), this._refusedTurns);
+        // Turns whose earlier message the server trimmed go with it.
+        if (placed.keptTurns.length !== this._refusedTurns.length) {
+            this._refusedTurns = placed.keptTurns;
+            isChanged = true;
+        }
+        if (keepsOwnWaitingTurn) {
+            // Only the messages before it change: the stream writes into the turn's own objects,
+            // which a new list would replace with copies.
+            const earlierCount = this._messages.length - MESSAGES_PER_TURN;
+            if (!stateValuesEqual(this._messages.slice(0, earlierCount), placed.messages)) {
+                this._messages.splice(0, earlierCount, ...placed.messages);
+                isChanged = true;
+            }
+        } else if (!stateValuesEqual(this._messages, placed.messages)) {
+            this._messages = placed.messages;
+            isChanged = true;
+        }
+        if (isForChangeElsewhere && !isChanged) return;
+        this._render({ shouldScrollToBottom });
+        await queueMermaidDiagramRendering(this._elements.messages);
+        this._showTextSent(payload.text_counts);
+        await this._refreshMeterBar();
     }
 
     // --- One conversation live in every view (multi-view editing step 5) -----------------------
@@ -1633,15 +1647,25 @@ class AiChatPanelController {
     async _refreshTextSent() {
         this._textSentRequest += 1;
         const request = this._textSentRequest;
-        const counts = validateTextCounts(await loadAiTextCounts());
+        const counts = await loadAiTextCounts();
         if (request !== this._textSentRequest) return;
-        renderTextSent(this._elements.textSent, counts, this._getSettings().provider);
+        this._showTextSent(counts);
+    }
+
+    // Counts that came with the conversation, or were just read: any still on their way are older.
+    _showTextSent(counts) {
+        this._textSentRequest += 1;
+        renderTextSent(this._elements.textSent, validateTextCounts(counts), this._getSettings().provider);
     }
 
     // The history meter above the message box (ai-chat-history-meter.js), for the chosen
     // AI: its context sets the budget. Hidden while no AI model is available.
     async _refreshHistoryMeter() {
         await this._refreshTextSent();
+        await this._refreshMeterBar();
+    }
+
+    async _refreshMeterBar() {
         this._historyMeterRequest += 1;
         const request = this._historyMeterRequest;
         const settings = this._getSettings();

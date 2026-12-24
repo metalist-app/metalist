@@ -7,6 +7,7 @@
 // A read-only vault (a lapsed hosted account's) is not asked to trim: Trim Unused Files is
 // refused there, so the card rests, and goes if the vault becomes read-only while it shows.
 
+import { readUnusedFiles } from './api-client.js';
 import { ApplicationState } from './application-state.js';
 import { appNoticeStack } from './app-notice-stack.js';
 import { VAULT_ACCESS_CHANGED_EVENT, isVaultReadOnly } from './deployment-profile.js';
@@ -44,7 +45,8 @@ class TrimReminderService {
         ApplicationState.own(this, 'TrimReminderService', new.target === TrimReminderService);
     }
 
-    async start({ preferences, fetchUnusedFiles, openTrim }) {
+    // firstUnused: what fetchUnusedFiles would answer, read as the page started.
+    async start({ preferences, firstUnused, fetchUnusedFiles, openTrim }) {
         if (this._started) {
             return;
         }
@@ -65,7 +67,7 @@ class TrimReminderService {
         document.addEventListener(VAULT_ACCESS_CHANGED_EVENT, () => {
             if (isVaultReadOnly()) this._removeNotice();
         });
-        await this.check();
+        await this._checkWith(async () => readUnusedFiles(firstUnused));
     }
 
     // The setting changed, or files were trimmed: show or hide the card at once.
@@ -77,6 +79,10 @@ class TrimReminderService {
     }
 
     async check() {
+        await this._checkWith(this._fetchUnusedFiles);
+    }
+
+    async _checkWith(readUnused) {
         if (!this._started || document.visibilityState !== 'visible') {
             return;
         }
@@ -90,7 +96,7 @@ class TrimReminderService {
         }
         this._checksAsked += 1;
         const thisCheck = this._checksAsked;
-        const unused = await this._fetchUnusedFiles();
+        const unused = await readUnused();
         if (thisCheck !== this._checksAsked) {
             return;
         }

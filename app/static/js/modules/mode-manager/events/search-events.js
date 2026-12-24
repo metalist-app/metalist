@@ -2,7 +2,7 @@ import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { actionRefreshAndMaybeSelect } from '../actions/ui-actions.js';
 import { updateSearchContextsList } from './keyboard-events.js';
-import { initializeTabStateService, setTabUntaggedViewOnServer } from '../services/tab-state-service.js';
+import { initializeTabStateService } from '../services/tab-state-service.js';
 import { analyzeSearchQueryInput } from '../services/search-syntax-service.js';
 import { enforceSearchInputElement, setSearchValidationState, syncSearchInputValue } from '../services/search-input-service.js';
 import { CommandGate } from '../services/command-gate-service.js';
@@ -130,9 +130,6 @@ export function handleSearchInput(event) {
 
         void CommandGate.run('search.execute', async () => {
             Logger.logAction('executeSearch', { searchQuery: currentSearch });
-            if (wasUntaggedView && ModeContext.isUntaggedView) {
-                await setTabUntaggedViewOnServer(ModeContext.activeTabId, false);
-            }
             resetActiveTabForSearchExecution(currentSearch, { isFreshSearchInput });
             ModeContext.resetRootTracking({ clear: true });
             // Move to the top only when the replacement has been drawn.
@@ -148,8 +145,14 @@ export function handleSearchInput(event) {
             if (ModeContext.getRootAnchorId() !== null) {
                 ModeContext.setRootAnchorId(null);
             }
+            // Typing over an Untagged view turns it off, in the same request.
+            const untaggedOff = wasUntaggedView && ModeContext.isUntaggedView ? { contextChange: {
+                changes: [{ kind: 'untagged-view', fields: { tabId: inputTabId, isUntaggedView: false } }],
+                startsAfresh: true, receive: () => {},
+            } } : {};
             // Refresh the view with the search query (let errors crash)
             await actionRefreshAndMaybeSelect({
+                ...untaggedOff,
                 context: 'search', searchKind: 'input', startAtListTop: true, scrollToTopAfterRender: true,
                 searchStartedAt: searchRequestedAt, searchInput: currentAnalysis.normalizedText,
                 stillRequested: () => {

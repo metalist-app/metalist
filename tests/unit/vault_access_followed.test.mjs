@@ -50,7 +50,7 @@ async function startedOn(page) {
     const calls = [];
     await ReadOnlyVault.start({
         downloadOwnCopy: async () => { calls.push('download'); },
-        startReminders: async () => { calls.push('start reminders'); },
+        startReminders: async ({ isOpening }) => { calls.push(isOpening ? 'start reminders' : 'start reminders again'); },
         stopReminders: () => { calls.push('stop reminders'); },
         leaveEditing: () => { calls.push('leave editing'); },
     });
@@ -97,7 +97,7 @@ test('after subscribing the card goes and the reminders start, once', async () =
     noteVaultAccess('full');
     await ReadOnlyVault.followVaultAccess();
     await ReadOnlyVault.followVaultAccess();
-    assert.deepEqual(calls, ['start reminders']);
+    assert.deepEqual(calls, ['start reminders again'], 'the ones read as the page opened are old by now');
     assert.equal(page.getElementById(CARD_ID), null);
     delete globalThis.document;
 });
