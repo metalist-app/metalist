@@ -260,7 +260,14 @@ function themeAttributeOf(theme) {
     return theme === 'system' ? null : theme;
 }
 
+const themeState = ApplicationState.createFields('command-palette-theme', {
+    // The theme a fade is about to show: the browser changes the page a frame or two after it is
+    // asked to. Until then the page still has the theme before.
+    onItsWay: null,
+});
+
 function applyTheme(theme) {
+    if (themeState.onItsWay === theme) return;
     const root = document.documentElement;
     const nextTheme = themeAttributeOf(theme);
     const nextSkin = isSkinTheme(theme) ? theme : null;
@@ -271,12 +278,16 @@ function applyTheme(theme) {
         setOldeWordsActive(isManuscript);
         setSkinPointerActive(isManuscript);
     };
-    if (root.getAttribute('data-theme') === nextTheme && root.getAttribute('data-skin') === nextSkin) {
+    const isOnThePage = root.getAttribute('data-theme') === nextTheme && root.getAttribute('data-skin') === nextSkin;
+    if (themeState.onItsWay === null && isOnThePage) {
         // At start the saved theme is on the page already (saved-look.js), without its marks.
         setMarks();
         return;
     }
     const setTheme = () => {
+        // Changed again before this one showed: the later one is shown instead.
+        if (themeState.onItsWay !== theme) return;
+        themeState.onItsWay = null;
         setOrRemoveAttribute(root, 'data-theme', nextTheme);
         setOrRemoveAttribute(root, 'data-skin', nextSkin);
         // After the attribute: the marks measure against the skin's own sizes.
@@ -287,6 +298,7 @@ function applyTheme(theme) {
         && document.body.classList.contains('pref-animated-transitions')
         && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
         && typeof document.startViewTransition === 'function';
+    themeState.onItsWay = theme;
     if (!isFaded) {
         setTheme();
         return;
