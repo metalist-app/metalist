@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
+import { joinedPlaces } from './browser-joined-scripts.mjs';
 import { waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
 import { holdFor, pollUntil } from './browser-waits.mjs';
 
@@ -192,7 +193,8 @@ async function aChangeOutsideATurnIsSaid(page) {
     return {outside, afterOwnCall, afterCommand};
   });
   assert.equal(said.outside.length, 1, `a tab change sent with no turn taken is said once (${JSON.stringify(said)})`);
-  assert.match(said.outside[0], /tree-shown.*no turn.*tab-state-service/, 'it names the request and where it came from');
+  const inModules = await joinedPlaces(new URL(page.url()).origin);
+  assert.match(inModules(said.outside[0]), /tree-shown.*no turn.*tab-state-service/, 'it names the request and where it came from');
   assert.deepEqual(said.afterOwnCall, said.outside, 'a change the suite sends itself is not the page\'s, and is not said');
   assert.deepEqual(said.afterCommand, said.outside, 'the same change sent in a command is not said');
 }

@@ -44,7 +44,7 @@ const CURATED_APP_MODULE_SUITES = Object.freeze({
   'app/static/js/modules/mode-manager/services/live-changes-service.js': ['live-changes', 'action-requests', 'floating-edit'],
   'app/static/js/modules/mode-manager/services/tab-state-service.js': ['context-requests', 'tab-switching', 'sorted-tabs', 'reference-views', 'folder-context'],
   'app/static/js/modules/mode-manager/events/keyboard-events.js': ['context-requests', 'tab-switching', 'reference-views', 'folder-context', 'action-requests'],
-  'app/static/js/modules/command-palette/command-palette-controller.js': ['context-requests', 'sorted-tabs', 'view-commands', 'slow-answers'],
+  'app/static/js/modules/command-palette/command-palette-controller.js': ['context-requests', 'sorted-tabs', 'view-commands', 'slow-answers', 'theme-fade'],
   'app/static/js/modules/command-palette/usage-store.js': ['slow-answers', 'palette-order'],
   'app/static/js/modules/context-menu/': ['slow-answers', 'view-menu', 'tag-suggestion-menu', 'ai-note-tags', 'image-menu'],
   'app/static/js/modules/mode-manager/events/context-menu-events.js': ['slow-answers', 'view-menu', 'tag-suggestion-menu', 'ai-note-tags', 'image-menu'],

@@ -74,7 +74,7 @@ export const Auth = {
     // Where the page stood when the login screen came over it: the scroll position and the caret.
     _pageBeforeSigningBackIn: null,
     
-    // The workspace's code: app-start.js and the ~290 modules under it, loaded once. The login
+    // The workspace's code: app-start.js and the ~340 modules under it, loaded once. The login
     // page asks for it only after showing its vaults, so the vault list waits for none of it
     // (the maintainer, 2026-11-12); with no login needed, main.js asks at once.
     loadApp() {

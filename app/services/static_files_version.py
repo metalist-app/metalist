@@ -1,8 +1,8 @@
 """The version of MetaList's own files (app/static), for addresses the browser may keep.
 
 A page loads its scripts and stylesheets from /static/v/<version>/…, and an import map points
-/static/js/ there too, so all 318 scripts the page imports share one versioned folder. The
-browser keeps them until the version changes, and a later visit downloads none of them (the
+/static/js/ there too, so all the scripts the page imports share one versioned folder, where
+most of them are joined into two files (combined_scripts.py). The browser keeps them until the version changes, and a later visit downloads none of them (the
 maintainer, 2026-11-12: over Wi-Fi the vault list came a second or more later, every one of
 those files fetched again on each visit).
 
@@ -21,9 +21,13 @@ import os
 from pathlib import Path
 import threading
 
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
+
+from app.services.combined_scripts import CombinedScripts, ScriptFile
 
 STATIC_DIRECTORY = Path(__file__).resolve().parent.parent / "static"
 # Where app/static is served.
@@ -45,6 +49,10 @@ _ASKED_AGAIN = "no-cache"
 _VERSIONED_PATH_LEAST_PARTS = 3
 # Where the file's own path starts, after v and the version.
 _VERSIONED_FILE_PATH_START = 2
+# The scripts' folder within app/static.
+_SCRIPTS_FOLDER = "js"
+_SCRIPT_MEDIA_TYPE = "text/javascript"
+_READING_METHODS = frozenset({"GET", "HEAD"})
 _KEPT_STATUSES = frozenset({HTTPStatus.OK, HTTPStatus.NOT_MODIFIED})
 
 
@@ -87,18 +95,41 @@ class StaticFilesVersion:
 static_files_version = StaticFilesVersion(STATIC_DIRECTORY)
 
 
+def _script_response(script: ScriptFile, headers: Headers) -> Response:
+    """Compressed once, when the scripts are joined: four megabytes take a tenth of a second."""
+    vary = {"Vary": "Accept-Encoding"}
+    if "accept-encoding" in headers and "gzip" in headers["accept-encoding"]:
+        return Response(
+            content=script.compressed, media_type=_SCRIPT_MEDIA_TYPE, headers={**vary, "Content-Encoding": "gzip"})
+    return Response(content=script.text, media_type=_SCRIPT_MEDIA_TYPE, headers=vary)
+
+
 class MetaListStaticFiles(StaticFiles):
     """app/static, at /static/ and under each version's folder."""
 
     def __init__(self, *, directory: str, version: StaticFilesVersion) -> None:
         super().__init__(directory=directory)
         self._version = version
+        self._scripts = CombinedScripts(Path(directory) / _SCRIPTS_FOLDER)
+
+    def join_scripts(self) -> None:
+        """Joins the scripts ahead of the first page (about half a second)."""
+        self._scripts.files()
+
+    async def _versioned_file(self, parts: list[str], scope: Scope) -> Response:
+        # The page's scripts come joined; any other file as it is.
+        if parts[0] == _SCRIPTS_FOLDER and scope["method"] in _READING_METHODS:
+            joined = await run_in_threadpool(self._scripts.files)
+            name = "/".join(parts[1:])
+            if name in joined:
+                return _script_response(joined[name], Headers(scope=scope))
+        return await super().get_response(os.path.join(*parts), scope)
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         # Starlette passes the path with the system's separators, '..' already resolved.
         parts = path.split(os.sep)
         if len(parts) >= _VERSIONED_PATH_LEAST_PARTS and parts[0] == VERSIONED_FOLDER:
-            response = await super().get_response(os.path.join(*parts[_VERSIONED_FILE_PATH_START:]), scope)
+            response = await self._versioned_file(parts[_VERSIONED_FILE_PATH_START:], scope)
             cache_control = _NEVER_KEPT
             if self._version.is_current(parts[1]):
                 cache_control = _KEPT_FOR_GOOD

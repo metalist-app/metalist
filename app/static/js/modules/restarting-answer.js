@@ -39,7 +39,8 @@ async function saysRestarting(response) {
  */
 export function takingRestartAsLostConnection(send, pageUrl) {
     const pageOrigin = new URL(pageUrl).origin;
-    return async (resource, init) => {
+    // Named for the browser suites, which skip it in a stack (browser-app-idle.mjs).
+    return async function fetchUnlessRestarting(resource, init) {
         const response = await send(resource, init);
         const url = new URL(resource instanceof Request ? resource.url : String(resource), pageUrl);
         if (url.origin === pageOrigin && await saysRestarting(response)) throw new ServerRestarting();

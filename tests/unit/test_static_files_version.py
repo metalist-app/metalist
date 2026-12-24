@@ -32,6 +32,8 @@ def _static_folder(tmp_path: Path) -> Path:
     # Bytes, so Windows writes \n as it is rather than \r\n (Windows CI, 2026-11-12).
     (folder / "js" / "main.js").write_bytes(b"import './modules/config.js';\n")
     (folder / "js" / "modules" / "config.js").write_bytes(b"export const A = 1;\n")
+    (folder / "config").mkdir()
+    (folder / "config" / "rules.json").write_bytes(b"[1]\n")
     return folder
 
 
@@ -77,8 +79,18 @@ def test_a_versioned_file_is_kept_for_good_and_an_old_version_never(tmp_path: Pa
 
     current = client.get(f"/static/v/{given}/js/modules/config.js")
     assert current.status_code == 200
-    assert current.text == "export const A = 1;\n"
     assert current.headers["cache-control"] == KEPT_FOR_GOOD
+    # The page's scripts come joined (test_combined_scripts.py), each address passing its own on.
+    assert 'scripts.run("modules/config.js")' in current.text
+    assert current.headers["content-type"].startswith("text/javascript")
+    joined = client.get(f"/static/v/{given}/js/combined/sign-in.js")
+    assert joined.headers["cache-control"] == KEPT_FOR_GOOD and "const A = 1;" in joined.text
+    assert joined.headers["content-encoding"] == "gzip" and joined.headers["vary"] == "Accept-Encoding"
+    plain = client.get(f"/static/v/{given}/js/combined/sign-in.js", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in plain.headers and plain.text == joined.text
+
+    rules = client.get(f"/static/v/{given}/config/rules.json")
+    assert rules.text == "[1]\n" and rules.headers["cache-control"] == KEPT_FOR_GOOD
 
     old = client.get("/static/v/0123456789abcdef/js/modules/config.js")
     assert old.status_code == 200
@@ -93,6 +105,7 @@ def test_an_unversioned_file_is_asked_about_again_and_answered_not_modified(tmp_
     plain = client.get("/static/js/main.js")
     assert plain.status_code == 200
     assert plain.headers["cache-control"] == "no-cache"
+    assert plain.text == "import './modules/config.js';\n", "an unversioned script is the file itself"
     again = client.get("/static/js/main.js", headers={"If-None-Match": plain.headers["etag"]})
     assert again.status_code == 304
 
@@ -110,4 +123,6 @@ def test_the_page_loads_its_scripts_from_the_version_and_maps_static_js_there() 
     assert importmap in page
     assert '<script type="module" src="/static/v/abc/js/main.js"></script>' in page
     assert page.index(importmap) < page.index('type="module"'), "an import map must come before any module"
+    preloaded = '<link rel="modulepreload" href="/static/v/abc/js/combined/sign-in.js">'
+    assert page.index(importmap) < page.index(preloaded), "and before a module is asked for ahead"
     assert '<link rel="stylesheet" href="/static/v/abc/css/main.css">' in page

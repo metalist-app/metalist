@@ -299,9 +299,24 @@ async function commandCase(page) {
   await waitForAppFinished(page);
 }
 
+// The page's 400 modules come in two files (app/services/combined_scripts.py): over a network each
+// file more is a wait of its own.
+async function scriptFilesCase(page) {
+  const scripts = await page.evaluate(() => performance.getEntriesByType('resource')
+    .map(entry => new URL(entry.name).pathname).filter(path => path.endsWith('.js'))
+    .map(path => path.replace(/^\/static\/v\/[0-9a-f]+\/js\//, ''))
+    // Asked for by the suites' own look at whether the page is idle (browser-app-idle.mjs).
+    .filter(path => path !== 'modules/mode-manager/services/command-gate-service.js'));
+  assert.deepEqual([...new Set(scripts)].sort(), [
+    'combined/sign-in.js', 'combined/workspace.js', 'main.js', 'modules/combined-modules.js', 'vendor/dompurify-3.5.0.min.js',
+  ], 'the page starts with these scripts and no others');
+}
+
 export async function checkSlowAnswers(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
+  await scriptFilesCase(page);
+  console.log('PASS the page asks for its scripts in two files');
   await waitForAppFinished(page);
   const noteId = await page.evaluate(async tag => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');

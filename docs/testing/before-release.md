@@ -745,3 +745,13 @@ connection; here, everything works as before.
    **About this tag** follows below it.
 5. While editing a note, right-click its text. The menu opens at once. With an AI set
    up, `Suggest Tags with AI` can follow a moment later the first time after a reload.
+
+## The page's scripts in two files (2026-12-24)
+
+Restart MetaList first.
+
+1. Reload, sign in, edit a note, open the command menu and the AI chat. Everything works
+   as before.
+2. On the hosted service, open the vault for the first time after it runs this version.
+   The notes show within a second or two of signing in, instead of six to eight.
+3. Change `Theme` twice quickly. The page ends on the second one.

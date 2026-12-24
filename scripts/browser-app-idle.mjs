@@ -112,8 +112,9 @@ export async function installRequestMonitor(page) {
     const SUITES_OWN = /pptr:|__puppeteer_evaluation_script__/;
     // fetch's own wrappers, MetaList's: the problem report's recorder, and the turning of a
     // restarting vault's answer into a lost connection (restarting-answer.js, 2026-12-03).
-    const FETCH_WRAPPERS = /input-recorder\.js|restarting-answer\.js/;
-    const PLUMBING = /input-recorder\.js|restarting-answer\.js|at (requestTabState|send|callTabStateApiAt) /;
+    // Known by their functions' names: a joined script's line names no module.
+    const FETCH_WRAPPERS = /recordedFetch|fetchUnlessRestarting/;
+    const PLUMBING = /recordedFetch|fetchUnlessRestarting|at (requestTabState|send|callTabStateApiAt) /;
     let gate = null;
     const noteTabChange = (resource, options) => {
       const path = pathOf(resource);

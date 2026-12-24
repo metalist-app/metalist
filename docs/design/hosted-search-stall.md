@@ -203,11 +203,36 @@ the order of work the maintainer approved on 2026-12-23.
 | 5 | A change, its tag credit and the view are separate requests. | New note 3, indent 3, delete 3, move 2, outdent 2, undo and redo 2, save and close 2. Code only: another note clicked while editing up to 4; task boxes, callouts and an embedded note's arrow 3. Hosted: 257–290 ms for three against 118 ms for one. | Built 2026-12-23: one request each, the edited note's save included ([protocol](differential-view-protocol.md#changes-and-their-view-in-one-request), which also lists the few actions still sending more). A deletion is still preceded by the read that counts the notes referring to it. Checked in a real browser, not timed on Hosted. |
 | 6 | Switching searches waits for the old context's scroll to be saved; a new context makes 4 writes before its view. | About 470 ms of writes. Code only: a reference or search link makes 5–6 requests and loads one view that is replaced at once. | Built 2026-12-23: one request each, going back and View's choices included ([protocol](differential-view-protocol.md#search-contexts-and-their-view-in-one-request)). Not timed on the hosted service. |
 | 7 | Menus wait for the network. | A menu command waits for the usage-counter write (116 ms). Code only: the right-click menu waits for `notes/file-filter-kinds`, a tag's menu for its details, a setting for its write. Found while building: the edited note's menu waits for whether the AI may suggest tags. | Built 2026-12-24 ([below](#menus-and-settings)). Each checked in a browser with the server's answer held back (`BROWSER_TEST_SUITE=slow-answers`). Not timed on the hosted service. |
-| 8 | About 400 files on the first load after each release. | 406 files, 2.5 MB on the wire, 11.8 s to ready (5.9 s at 30 ms). Hosted: 6.5–7.9 s. | Open. |
+| 8 | About 400 files on the first load after each release. | 406 files, 2.5 MB on the wire, 11.8 s to ready (5.9 s at 30 ms). Hosted: 6.5–7.9 s. | Built 2026-12-24 ([below](#the-pages-scripts-in-two-files)): 8.7 s became 1.6 s at 100 ms on the same Mac and browser, 3.3 s became 0.7 s at 30 ms, and 1.0 s became 0.4 s with none added. Not timed on the hosted service. |
 | 9 | The database is opened again for every request. | Hosted only (network storage). | Open. |
 | 10 | Three status requests a second when idle; `virtual-folders` after every view with the tree hidden, and again when the tree opens. | Counted in the page. | Open. With the tree shown, a reload also moves the notes sideways when the tree arrives (0.62 s, then 0.78 s with 100 ms added). |
 | 11 | More notes load only when an 800 ms check finds the edge of the band. | 619 and 1,469 ms before the request began (above). | Built 2026-12-24: also looked at 0.1 s after a scroll. Scrolling at 1,500, 4,000 and 9,000 px a second never stood at the end of the loaded notes, slowed four times included. |
 | 12 | Every picture in a loaded note downloads at full size, off-screen and collapsed notes included. | Code only. | Open. |
+
+### The page's scripts in two files
+
+A browser asks for six files at a time over HTTP/1.1, and learns what a module
+imports only once it has the module. Asking for all 400 ahead would still take 67
+rounds. So the server joins them (2026-12-24, `app/services/combined_scripts.py`):
+`combined/sign-in.js` holds `main.js` and the 54 modules it imports,
+`combined/workspace.js` the other 339. The page asks for the first with the page
+itself and for the second as before, once the login page shows its vaults or at once
+when signed in.
+
+- **No build step.** The source stays one module per file. The server joins them as it
+  starts (0.7 s on the maintainer's Mac) and again when a script changes, reading only
+  the changed one. The checkout, the tests and an installed MetaList run the same files.
+- **Each module means what it did.** It becomes one function with its own names, run by
+  `combined-modules.js` in the browser's order, circles included. A module's own
+  address answers the same single instance, which is how the browser suites reach it.
+- **Lines stay.** Line n of a module is line n plus a constant of the joined file. A
+  problem report names the module and its own line (`joined-places.js`), and so do the
+  browser suites' printed stacks (`scripts/browser-joined-scripts.mjs`). The browser's
+  developer tools show the joined file; its `scripts.define("…")` lines name each module.
+- **What a module may use:** named and namespace imports, exported functions, classes
+  and constants, and export lists. A default export, `export *`, an exported `let` or
+  an `await` outside functions stops the page from loading, and
+  `tests/unit/test_combined_scripts.py` names the module and the line first.
 
 ### Menus and settings
 

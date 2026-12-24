@@ -125,6 +125,7 @@ from .models.database import SafeSession
 from loguru import logger
 import io
 import logging
+import threading
 import time
 import sys
 import types
@@ -238,6 +239,12 @@ app.add_middleware(UploadLimitMiddleware)
 async def discard_left_import_uploads():
     # A dropped folder's upload interrupted by a restart starts over (import_uploads.py).
     import_uploads.discard_every_upload()
+
+
+@app.on_event("startup")
+async def join_page_scripts():
+    # Beside the start: the first page then finds its scripts joined (combined_scripts.py).
+    threading.Thread(target=_static_files.join_scripts, name="metalist-join-scripts", daemon=True).start()
 
 
 @app.on_event("startup")
@@ -509,11 +516,8 @@ app.add_middleware(GZipMiddleware, minimum_size=_GZIP_MINIMUM_RESPONSE_BYTES)
 # Add authentication middleware
 app.add_middleware(AuthMiddleware)
 
-app.mount(
-    "/static",
-    MetaListStaticFiles(directory=str(STATIC_DIRECTORY), version=static_files_version),
-    name="static",
-)
+_static_files = MetaListStaticFiles(directory=str(STATIC_DIRECTORY), version=static_files_version)
+app.mount("/static", _static_files, name="static")
 
 templates = get_templates(
     template_directory=Path(__file__).resolve().parent / "templates",

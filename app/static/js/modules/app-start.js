@@ -1,4 +1,4 @@
-// The workspace: the notes, command palette, AI chat and reminders, and the ~290 modules under
+// The workspace: the notes, command palette, AI chat and reminders, and the ~340 modules under
 // them. main.js and auth.js load it with import() (Auth.loadApp), after the login page shows its
 // vaults or at once when no login is needed, so the login page waits for none of it (the
 // maintainer, 2026-11-12: over Wi-Fi the vault list came 2.5 s late, every module downloaded

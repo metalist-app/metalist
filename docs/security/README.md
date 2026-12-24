@@ -517,7 +517,9 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   (asked about again on each use). A missing file is never stored.
   `app/services/static_files_version.py`; the maintainer, 2026-11-12: over Wi-Fi
   the vault list came a second or more late, the page downloading its 318
-  scripts again on every visit.
+  scripts again on every visit. Most scripts come joined into two of those files
+  (`app/services/combined_scripts.py`, 2026-12-24), from the same address and under
+  the same script policy: no inline, `blob:` or evaluated script.
 
 ### Application, Database, and Vault Versions
 

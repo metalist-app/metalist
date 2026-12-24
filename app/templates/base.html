@@ -16,6 +16,10 @@
     the version changes (app/services/static_files_version.py). The import map sends code that
     names /static/js/ to the same folder, so each module loads once, from one address.</%doc>
     <script type="importmap" nonce="${request.state.csp_nonce}">{"imports": {"/static/js/": "/static/v/${asset_version}/js/"}}</script>
+    <%doc>What main.js needs, asked for with the page rather than one after the other
+    (app/services/combined_scripts.py).</%doc>
+    <link rel="modulepreload" href="/static/v/${asset_version}/js/modules/combined-modules.js">
+    <link rel="modulepreload" href="/static/v/${asset_version}/js/combined/sign-in.js">
     <link rel="stylesheet" href="/static/v/${asset_version}/css/main.css">
     <link rel="stylesheet" href="/static/v/${asset_version}/css/forms.css">
     <link rel="stylesheet" href="/static/v/${asset_version}/css/skins/illuminated.css">

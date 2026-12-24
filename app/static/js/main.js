@@ -1,4 +1,4 @@
-// The login page's own code only: the workspace (app-start.js, ~290 modules) loads with
+// The login page's own code only: the workspace (app-start.js, ~340 modules) loads with
 // import() once the login page shows its vaults, or at once when no login is needed, so the
 // vault list waits for none of it (the maintainer, 2026-11-12).
 import { installInputRecorder } from './modules/problem-reports/input-recorder.js';

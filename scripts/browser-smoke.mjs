@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer';
 
 import {installRequestMonitor} from './browser-app-idle.mjs';
+import {joinedPlaces} from './browser-joined-scripts.mjs';
 import {runCoreSuite} from './browser-core-suite.mjs';
 import {cpuSlowdownFor, slowEveryPage} from './browser-cpu-slowdown.mjs';
 import {assertInstalledDriverIsPinned} from './browser-driver-pin.mjs';
@@ -138,6 +139,7 @@ export async function runSingleSuiteWithBrowser({
   let onTargetCreated = null;
   try {
     assert(await waitUntilServerReady(), 'Server did not become ready');
+    const inModules = await joinedPlaces(origin);
     if (useBrowserContext) {
       context = await browser.createBrowserContext();
       page = await context.newPage();
@@ -151,7 +153,7 @@ export async function runSingleSuiteWithBrowser({
       const asText = value => (value instanceof Error ? `${value.name}: ${value.message}\n${value.stack}` : value);
       console.error = (...values) => pageConsoleError(...values.map(asText));
     });
-    page.on('console', message => browserDiagnostics.push(`${new Date().toISOString()} ${message.type()} ${message.text()}`));
+    page.on('console', message => browserDiagnostics.push(`${new Date().toISOString()} ${message.type()} ${inModules(message.text())}`));
     page.on('framenavigated', frame => {
       if (frame === page.mainFrame()) browserDiagnostics.push(`${new Date().toISOString()} navigate ${frame.url()}`);
     });
@@ -173,7 +175,7 @@ export async function runSingleSuiteWithBrowser({
       updateFixture.releaseInitial();
     }
     const errors = [];
-    page.on('pageerror', error => { errors.push(error.message); console.error('BROWSER ERROR', error.stack); });
+    page.on('pageerror', error => { errors.push(error.message); console.error('BROWSER ERROR', inModules(String(error.stack))); });
     const pageFailure = new Promise((_resolve, reject) => page.on('pageerror', reject));
     await page.goto(origin);
     await Promise.race([page.waitForSelector('[data-app-ready="true"]', {timeout: 30000}), pageFailure]);

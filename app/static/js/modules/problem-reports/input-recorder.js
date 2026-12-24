@@ -214,7 +214,8 @@ function requestIdOf(response) {
 
 function wrapFetch() {
     const originalFetch = window.fetch.bind(window);
-    window.fetch = async (resource, init) => {
+    // Named for the browser suites, which skip it in a stack (browser-app-idle.mjs).
+    window.fetch = async function recordedFetch(resource, init) {
         const startedAt = nowMs();
         const url = new URL(resource instanceof Request ? resource.url : String(resource), window.location.href);
         let method = 'GET';
