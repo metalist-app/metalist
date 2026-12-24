@@ -5,6 +5,14 @@ What changed in each MetaList version, newest first, from its changelog
 Compare with installed_version from the help lookup to tell the user whether
 they already have a release. Version info offers updates (see the data topic).
 
+## 0.38.5
+
+- Making, moving, indenting and outdenting a note each take one request instead of two or three, and deleting or cutting one takes two instead of three. On a slower connection the list shows the change sooner. A note you leave with unsaved typing is still saved first.
+- Every reply over HTTPS arrives sooner when requests come close together. Each one could wait about 40 milliseconds for no reason.
+- After a reload the notes show in your theme, font and note layout at once, with room for the AI chat if it was open. Over a network they first showed for about half a second in the default look, with larger top-level notes.
+- A theme, layout or other preference changed in one browser no longer goes back to its old value when another signed-in browser reloads.
+- “Entire vault” works again in AI-Proposed Tags. Apply was refused since the word namespace became vault on screen.
+
 ## 0.38.4
 
 - Expanding or collapsing a note with its arrow now takes one request to update the note and return the result. This saves time on slower connections, especially the first time you expand a note in a search.
