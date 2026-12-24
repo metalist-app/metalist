@@ -623,16 +623,16 @@ Restart MetaList first: the page calls routes an older server does not have.
 
 Restart MetaList first (the server changed). On the hosted service, after it runs this version.
 
-1. In Note Layout & Appearance… set Top-level note size to `Same as children`
-   (or keep it, if it already is). Reload the page.
-   Expected: the notes appear at that size from the start. They do not show
-   larger for a moment and then shrink.
-2. Change the theme in one browser. Reload the vault in a second browser that
-   was already signed in.
-   Expected: the second browser shows the new theme and layout from the start,
-   and its command palette shows the new settings.
+1. Reload the page with your own theme, Note Layout & Appearance… and AI chat
+   as you keep them. Expected: the notes have their size, font, colours and place
+   from the first moment. They do not show larger and then shrink.
+2. The same with the theme Fathom, and with Top-level note size at
+   `Same as children`.
+3. The same with the AI chat shown. Expected: the notes are beside it from the
+   start, at the chat's saved width.
+4. Change the theme in one browser. Reload the vault in a second browser that
+   was already signed in. Expected: the second browser shows the new theme from
+   the start, and its command palette shows the new setting.
 
-Not fixed by this: with the AI chat shown, a reload still draws the notes in the
-middle of the window and moves them beside the chat when it arrives (network
-audit, row 4).
-
+Not fixed by this: with the folder tree shown, a reload draws the notes in the
+middle and moves them sideways when the tree arrives (network audit, row 10).

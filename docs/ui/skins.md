@@ -6,7 +6,7 @@ Skins are reviewed and ship with MetaList; nobody installs one. A contributed sk
 
 ## What a skin is
 
-- `app/static/css/skins/<name>.css`, linked from `app/templates/base.html`. Every rule starts with `html[data-skin="<name>"]`, so with another theme chosen the file does nothing and its art is never downloaded.
+- `app/static/css/skins/<name>.css`, linked from `app/templates/base.html`. Every rule starts with `html[data-skin="<name>"]`, so with another theme chosen the file does nothing and its art is never downloaded. Its fonts are linked relative to it (`../../fonts/…`), so they share its versioned address, which the browser keeps without asking again: linked as `/static/fonts/…` they were checked with the server at every reload, and Vellum's notes changed font a moment after they appeared (2026-12-23).
 - `app/static/img/skins/<name>/`, its art.
 - Any font it uses, in `app/static/fonts/<font>/` with its licence beside it: a skin never names a font that only some systems have. One exception, agreed 2026-11-11: Fathom writes in each system's own monospace, as the editor it follows does, ending on the generic `monospace` every system has (`tests/unit/test_skins.py`). Phosphor takes the same exception, as a terminal does (agreed 2026-11-12).
 - One entry in `app/static/js/modules/theme-choices.js` (its label, its base theme, and whether it is the manuscript) and in the allowed values of `pref.theme` (`app/services/client_state_service.py`).

@@ -1,4 +1,4 @@
-import { AI_CHAT_COMPOSER_MAXIMUM_HEIGHT, AI_CHAT_COMPOSER_MINIMUM_HEIGHT, AI_CHAT_MAXIMUM_WIDTH, AI_CHAT_MINIMUM_WIDTH } from '../ai-chat/ai-chat-size-limits.js';
+import { AI_CHAT_COMPOSER_MAXIMUM_HEIGHT, AI_CHAT_COMPOSER_MINIMUM_HEIGHT, AI_CHAT_MAXIMUM_WIDTH, AI_CHAT_MINIMUM_WIDTH, savedAiChatWidth } from '../ai-chat/ai-chat-size-limits.js';
 import { openAgentMenu } from '../ai-chat/agent-menu-actions.js';
 import { addDiagramToNote } from '../excalidraw/excalidraw-actions.js';
 import { insertFormatAtCaret } from '../mode-manager/services/insert-format-service.js';
@@ -265,17 +265,23 @@ function applyTheme(theme) {
     const root = document.documentElement;
     const nextTheme = themeAttributeOf(theme);
     const nextSkin = isSkinTheme(theme) ? theme : null;
+    // The manuscript's marks; each does nothing when it is already as asked.
+    const setMarks = () => {
+        const isManuscript = nextSkin !== null && isManuscriptSkin(nextSkin);
+        setSkinInitialsActive(isManuscript);
+        setOldeWordsActive(isManuscript);
+        setSkinPointerActive(isManuscript);
+    };
     if (root.getAttribute('data-theme') === nextTheme && root.getAttribute('data-skin') === nextSkin) {
+        // At start the saved theme is on the page already (saved-look.js), without its marks.
+        setMarks();
         return;
     }
     const setTheme = () => {
         setOrRemoveAttribute(root, 'data-theme', nextTheme);
         setOrRemoveAttribute(root, 'data-skin', nextSkin);
         // After the attribute: the marks measure against the skin's own sizes.
-        const isManuscript = nextSkin !== null && isManuscriptSkin(nextSkin);
-        setSkinInitialsActive(isManuscript);
-        setOldeWordsActive(isManuscript);
-        setSkinPointerActive(isManuscript);
+        setMarks();
     };
     const isFaded = document.body.dataset.appReady === 'true'
         && !document.hidden
@@ -958,20 +964,7 @@ class CommandPaletteController {
     }
 
     getAiChatPanelWidth() {
-        const rawWidth = this._preferences.getRaw('pref.ai.chat_width');
-        if (rawWidth === null) {
-            return null;
-        }
-        const width = Number(rawWidth);
-        if (
-            !Number.isInteger(width)
-            || width < AI_CHAT_MINIMUM_WIDTH
-            || width > AI_CHAT_MAXIMUM_WIDTH
-            || String(width) !== rawWidth
-        ) {
-            throw new Error('Stored AI chat width is invalid');
-        }
-        return width;
+        return savedAiChatWidth(this._preferences.getRaw('pref.ai.chat_width'));
     }
 
     async saveAiChatPanelWidth(width) {
