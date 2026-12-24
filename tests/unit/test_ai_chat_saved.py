@@ -269,3 +269,20 @@ def test_a_chat_saved_before_answers_kept_their_web_pages_still_opens(vault) -> 
     # The next answer keeps its pages.
     _answered(store, "Again?", "Yes.")
     assert _restarted().web_references(message_id=store.snapshot()["messages"][3]["id"]) == ()
+
+
+def test_the_chat_can_be_read_once_the_vault_is_unlocked(vault) -> None:
+    set_encryption_required(True)
+    set_session_dek(DEK)
+    store = _restarted()
+    assert store.can_be_read(), "no conversation yet"
+    turn_id = store.start_turn(user_content=QUESTION, provider="openai", model="gpt-5.6-sol")
+    store.complete_turn(turn_id=turn_id, final_content=ANSWER, actions=ACTIONS, request_tokens=REQUEST)
+
+    clear_encryption_key()
+    locked = _restarted()
+    assert not locked.can_be_read(), "encrypted, and the vault is locked"
+    set_session_dek(DEK)
+    assert locked.can_be_read()
+    locked.reset()
+    assert not locked.can_be_read(), "not read from the vault yet"

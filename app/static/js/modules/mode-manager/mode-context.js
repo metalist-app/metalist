@@ -1830,7 +1830,11 @@ class ModeContext {
 
     /** Whether the active tab shows its untagged notes instead of its search. */
     get isUntaggedView() {
-        return this._untaggedViewTabIds.includes(this._activeTabId);
+        return this.isUntaggedViewOf(this._activeTabId);
+    }
+
+    isUntaggedViewOf(tabId) {
+        return this._untaggedViewTabIds.includes(tabId);
     }
 
     setFindRevealNoteId(noteId) {

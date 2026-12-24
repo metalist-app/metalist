@@ -8,7 +8,8 @@ import { Auth } from '../../auth.js';
 import { CONFIG } from '../../config.js';
 import { buildSessionHeaders, EDITOR_PAGE_HEADERS } from '../../session-auth.js';
 import { CommandGate } from './command-gate-service.js';
-import { checkBackgroundWork } from './background-work-cards.js';
+import { checkBackgroundWork, hearBackgroundWork } from './background-work-cards.js';
+import { hearAiChat } from '../../ai-chat/ai-chat-heard.js';
 import { notesMayHaveChanged } from '../../notes-change-signal.js';
 import { noticeStatusRevisions } from './live-changes-service.js';
 import { leaveTakenOverEditing, sendEditorDeparture } from './edit-lock-service.js';
@@ -180,6 +181,7 @@ function editingHeader() {
 }
 
 async function pingAuthStatus() {
+    const askedAtMs = performance.now();
     const response = await fetch(CONFIG.API.AUTH.STATUS, {
         method: 'GET',
         cache: 'no-store',
@@ -214,13 +216,25 @@ async function pingAuthStatus() {
         if (hasReconnected && status.authenticated === true) sendUnsentTextAfterReconnecting();
         // The card and the reminders follow the vault's access (read-only-vault.js).
         if (status.authenticated === true) await ReadOnlyVault.followVaultAccess();
-        // The server's work beside the user's, shown as it goes (background-work-cards.js).
-        if (status.authenticated === true) await checkBackgroundWork();
+        if (status.authenticated === true) await hearWhatGoesOnBeside(status, askedAtMs);
         return;
     }
 
     // Use centralized handler for HTTP errors
     ErrorHandler.handleApiError(null, response);
+}
+
+// The server's work beside the user's, shown as it goes (background-work-cards.js), and how the AI
+// conversation stands (ai-chat-live.js): in the status answer, not requests of their own every
+// second (docs/design/hosted-search-stall.md, "One status check a second").
+async function hearWhatGoesOnBeside(status, askedAtMs) {
+    if (Object.hasOwn(status, 'ai_chat')) hearAiChat(status.ai_chat, askedAtMs);
+    // A server not restarted since the update that put the work here: asked for as before.
+    if (!Object.hasOwn(status, 'background_work')) {
+        await checkBackgroundWork();
+        return;
+    }
+    hearBackgroundWork(status.background_work, askedAtMs);
 }
 
 function handleLinkTitleRevision(status) {

@@ -61,6 +61,8 @@ from app.services.server_restart import restart_in_place
 from app.services.tokens import environ_for_restart, token_service
 from app.services.vault_access import vault_access
 from app.services.ai_chat import ai_chat_store
+from app.services.ai_chat_followed import chat_as_followed
+from app.services.background_work import background_work
 from app.services.agent.web_evidence import web_evidence_store
 from app.services.agent.summary_batch_store import summary_batch_store
 from app.services.agent.trace import agent_trace_store
@@ -959,6 +961,8 @@ def auth_status(
             keep_tag_list_current()
     with measuring(RequestStep.STATUS_REVISIONS):
         status = _view_status(asking_view_id, edit_lock, authenticated=token is not None)
+        if token is not None and "x-metalist-editing" in request.headers:
+            status.update(_beside_the_notes(asking_view_id))
     if db is not None:
         with measuring(RequestStep.STATUS_SETTINGS):
             status.update(_full_status_fields(db, token))
@@ -985,6 +989,16 @@ def _view_status(asking_view_id: str, edit_lock: dict[str, object], *, authentic
         "edit_locks_revision": edit_locks.revision(view_id=asking_view_id),
         "edit_lock": edit_lock,
     }
+
+
+def _beside_the_notes(asking_view_id: str) -> dict[str, object]:
+    """What else an open view follows every second, in the one answer: the work the server does
+    beside the user's, and the AI conversation (hosted-search-stall.md, "One status check a
+    second"). A view whose vault is just being unlocked hears of the conversation at a later check."""
+    beside: dict[str, object] = {"background_work": background_work.snapshot()}
+    if ai_chat_store.can_be_read():
+        beside["ai_chat"] = chat_as_followed(view_id=asking_view_id)
+    return beside
 
 
 def _full_status_fields(db: SafeSession, token: str | None) -> dict[str, object]:

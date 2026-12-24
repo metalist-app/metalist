@@ -16,6 +16,7 @@ import {
 } from '../services/reference-source-navigation-service.js';
 import { handleDictationPasteEvent, isDictationRawInsertInProgress, isFinalPasteInsertion } from '../services/dictation-paste-service.js';
 import { noteSearchTyped, releaseTypedSearch } from '../services/edit-lock-service.js';
+import { startVirtualFolders } from '../services/virtual-folders-service.js';
 import { MS_PER_SECOND } from '../../time-units.js';
 
 // A search waits for a busy CommandGate, rechecking this often, and fails loudly
@@ -228,6 +229,7 @@ export async function initializeSearchEvents() {
     initializeSearchSuggestions();
 
     await initializeTabStateService();
+    startVirtualFolders();
 
     const activeTabQuery = ModeContext.searchQuery;
     if (typeof activeTabQuery !== 'string') {

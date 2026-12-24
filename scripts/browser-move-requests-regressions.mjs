@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
-import { clickInto, FOLDERS, pressShortcut, requestsOf } from './browser-note-requests.mjs';
+import { clickInto, pressShortcut, requestsOf } from './browser-note-requests.mjs';
 
 // Moving a note sends one request: the edited note's save, the move, its tag credit and the list
 // after them. So does deleting one, once the notes referring to it have been counted (docs/design/
@@ -72,9 +72,9 @@ async function moveCases(page, ids) {
   assert.deepEqual(await move(page, ids, 'ArrowUp', ['Meta']),
     {requests: ['changes: move, credit'], roots: ['first', 'second', 'third'], parent: null, isEditing: true}, 'Cmd+Up');
   assert.deepEqual(await move(page, ids, 'ArrowRight', ['Meta']),
-    {requests: ['changes: indent, credit', FOLDERS], roots: ['first', 'third'], parent: 'first', isEditing: true}, 'Cmd+Right');
+    {requests: ['changes: indent, credit'], roots: ['first', 'third'], parent: 'first', isEditing: true}, 'Cmd+Right');
   assert.deepEqual(await move(page, ids, 'ArrowLeft', ['Meta']),
-    {requests: ['changes: outdent, credit', FOLDERS], roots: ['first', 'second', 'third'], parent: null, isEditing: true}, 'Cmd+Left');
+    {requests: ['changes: outdent, credit'], roots: ['first', 'second', 'third'], parent: null, isEditing: true}, 'Cmd+Left');
   assert.deepEqual(await move(page, ids, 'ArrowUp', ['Meta', 'Shift']),
     {requests: ['changes: move-to-top, credit'], roots: ['second', 'first', 'third'], parent: null, isEditing: true}, 'Cmd+Shift+Up');
   // Moving to the bottom ends editing (the note may leave sight; move-to-bottom suite).
@@ -88,12 +88,12 @@ async function deleteCases(page, ids) {
   await clickInto(page, ids.third);
   const third = `/api2/notes/${ids.third}`;
   assert.deepEqual(await move(page, ids, 'Backspace', ['Meta']),
-    {requests: [`${third}/outside-referrers`, 'changes: delete', FOLDERS], roots: ['first', 'second'], parent: null, isEditing: false},
+    {requests: [`${third}/outside-referrers`, 'changes: delete'], roots: ['first', 'second'], parent: null, isEditing: false},
     'Cmd+Backspace on the note being edited');
 
   const first = `/api2/notes/${ids.first}`;
   assert.deepEqual(await outcomeOf(page, ids, () => deleteFromMenu(page, ids.first)),
-    {requests: [`${first}/outside-referrers`, 'changes: delete', FOLDERS], roots: ['second'], parent: null, isEditing: false},
+    {requests: [`${first}/outside-referrers`, 'changes: delete'], roots: ['second'], parent: null, isEditing: false},
     'Delete Note in the menu, with no note being edited');
   assert.equal(await page.evaluate(() => document.getElementById('fatal-error-overlay')), null);
 }

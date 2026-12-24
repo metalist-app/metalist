@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from typing_extensions import Self
 
 from app.api.note_requests import MAX_NOTE_CONTENT_CHARS
+from app.services.ai_chat_followed import chat_as_followed
 from app.services.ai_chat_live import ai_chat_live
 from app.services.ai_chat_stream import answer_in_turn
 from app.services.edit_locks import edit_locks
@@ -1014,11 +1015,7 @@ def get_ai_chat_live(
     AI's question, and a question another view is typing."""
     response.headers["Cache-Control"] = "no-store"
     token_service.get_session_key(token)
-    return {
-        **ai_chat_live.state(view_id=view_id),
-        "mark": ai_chat_store.live_mark(),
-        "composer": edit_locks.composer_for(view_id=view_id),
-    }
+    return chat_as_followed(view_id=view_id)
 
 
 @router.post("/chat/stop")

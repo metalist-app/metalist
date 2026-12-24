@@ -45,6 +45,7 @@ export async function startWorkspace({ auth, onStage }) {
     onStage('reading the note format rules');
     await initializeNoteHtmlSanitizer();
     window.ModeManager = ModeManager;
+    CommandPalette.wireFolderTree();
     onStage('initializing the workspace UI');
     await ModeManager.init({});
     const notesContainer = document.getElementById('notes-container');

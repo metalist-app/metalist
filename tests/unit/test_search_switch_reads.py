@@ -17,6 +17,7 @@ from app.db.session import connect_reader
 from app.deployment_profile import DEPLOYMENT_VARIABLE_NAME
 from app.models.database import SafeSession
 from app.services import applied_changes, request_history, safe_log, search_history
+from app.services.ai_chat import AiChatSessionStore
 from app.services.edit_locks import edit_locks
 from app.services.tab_state import TabStateStore
 from app.services.vault_access import ACCESS_VARIABLE_NAME, ACCOUNT_ADDRESS_VARIABLE_NAME
@@ -101,6 +102,19 @@ def test_folder_read_with_a_change_id_leaves_the_writer_for_scroll_and_switch(va
     assert notes.show_tab({"tabId": first}, VIEW)["tabs"][first]["scrollY"] == 480
 
 
+def test_a_vault_not_read_yet_tells_nothing_of_its_chat(vault, monkeypatch):
+    # Signed in, an older vault still upgrading: its conversation is read once it has.
+    unread = AiChatSessionStore()
+    unread.reset()
+    monkeypatch.setattr(auth, "ai_chat_store", unread)
+    app = FastAPI()
+    app.include_router(auth.router)
+    with TestClient(app) as client:
+        poll = client.get("/auth/status", headers={"Authorization": "Bearer signed-in", **POLL})
+    assert poll.status_code == 200
+    assert "ai_chat" not in poll.json() and poll.json()["background_work"] == []
+
+
 def test_only_signed_in_revision_polls_skip_database_open(vault, monkeypatch):
     app = FastAPI()
     app.include_router(auth.router)
@@ -111,6 +125,7 @@ def test_only_signed_in_revision_polls_skip_database_open(vault, monkeypatch):
         opened.append("open")
         return real_open()
 
+    monkeypatch.setattr(auth, "ai_chat_store", AiChatSessionStore())
     monkeypatch.setattr(SafeSession, "_create_connection", staticmethod(record_open))
     with TestClient(app) as client:
         signed = {"Authorization": "Bearer signed-in", "X-Metalist-Tab-Id": VIEW}
@@ -121,10 +136,14 @@ def test_only_signed_in_revision_polls_skip_database_open(vault, monkeypatch):
         assert opened == ["open"]
         keys = {"authenticated", "server_run_id", "vault_access", "link_title_revision", "first_page_revision",
                 "notes_revision", "search_contexts_revision", "edit_locks_revision", "edit_lock"}
-        assert poll.json() == {key: full[key] for key in keys}
+        # The poll alone carries what an open view follows beside the notes; the login page's check doesn't.
+        assert set(poll.json()) - keys == {"background_work", "ai_chat"}
+        assert set(full) & {"background_work", "ai_chat"} == set()
+        assert {key: poll.json()[key] for key in keys} == {key: full[key] for key in keys}
         assert full["authenticated"] and "database_user_version" in full
         expired = client.get("/auth/status", headers={**POLL, "Authorization": "Bearer expired"}).json()
         assert not expired["authenticated"] and "has_password" in expired
+        assert set(expired) & {"background_work", "ai_chat"} == set(), "nothing of the vault's without a sign-in"
         assert opened == ["open", "open"]
 
 

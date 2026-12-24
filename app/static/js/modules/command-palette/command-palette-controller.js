@@ -594,11 +594,8 @@ class CommandPaletteController {
         ApplicationState.own(this, 'CommandPaletteController', new.target === CommandPaletteController);
     }
 
-    // savedClientState and problemReports: what the page read as it started (GET /workspace-start).
-    async init({ savedClientState, problemReports }) {
-        if (this._initialized) {
-            return;
-        }
+    // The folder tree's clicks, before the first view draws it: it is there before init has run.
+    wireFolderTree() {
         wireVirtualFolders({
             // In the command gate, waiting for a command still running (a click while editing:
             // the note's save), so one click leaves the note and shows the folder.
@@ -612,6 +609,13 @@ class CommandPaletteController {
             afterRename: async () => adoptRenamedSearches(),
             undo: async () => CommandGate.run('virtualFolders.undoMove', async () => actionUndo()),
         });
+    }
+
+    // savedClientState and problemReports: what the page read as it started (GET /workspace-start).
+    async init({ savedClientState, problemReports }) {
+        if (this._initialized) {
+            return;
+        }
         const clientState = await migrateLegacyClientState({
             clientState: savedClientState,
             persistClientPreferencesFn: persistClientPreferences,

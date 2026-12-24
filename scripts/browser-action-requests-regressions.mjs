@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { pollUntil } from './browser-waits.mjs';
 import {
-  clickInto, editedNoteId, FOLDERS, holdNextChanges, pressShortcut, releaseChanges, requestsOf, storedTextOf, textOf,
+  clickInto, editedNoteId, holdNextChanges, pressShortcut, releaseChanges, requestsOf, storedTextOf, textOf,
   untilChangesHeld,
 } from './browser-note-requests.mjs';
 
@@ -10,6 +11,11 @@ import {
 // their view in one request"; 2026-12-23): the save of the note being edited, the action's own
 // change, its search credit and the list after them. Before, undoing, closing a note, going to
 // another one and ticking a box sent two to four, each waiting for the one before.
+
+const STATUS_CHECK = '/api2/auth/status';
+// This many in a row with nothing between them: a request of another kind, sent as often, would show.
+const STATUS_CHECKS_IN_A_ROW = 4;
+const IDLE_WITHIN_MS = 20_000;
 
 const UNDO_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -39,19 +45,44 @@ async function typeInto(page, noteId, text) {
   await page.keyboard.type(text);
 }
 
+// With nothing going on, the status check is the page's only request (until 2026-12-24 it asked for
+// the server's own work and for the AI chat as often: docs/design/hosted-search-stall.md, "One
+// status check a second"). The list's place is saved once after a start, and the sign-in kept at
+// most once a minute after something was done: neither comes again while nothing happens.
+async function idlePageCase(page) {
+  const sent = [];
+  function observe(request) {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api2/')) sent.push(path);
+  }
+  await waitForAppFinished(page);
+  page.on('request', observe);
+  try {
+    const onlyChecks = Array(STATUS_CHECKS_IN_A_ROW).fill(STATUS_CHECK);
+    const latest = await pollUntil(
+      async () => sent.slice(-STATUS_CHECKS_IN_A_ROW),
+      paths => paths.join() === onlyChecks.join(),
+      IDLE_WITHIN_MS,
+    );
+    assert.deepEqual(latest, onlyChecks, 'an idle page asks for its status alone');
+  } finally {
+    page.off('request', observe);
+  }
+}
+
 async function leavingCases(page, ids) {
-  assert.deepEqual(await requestsOf(page, () => clickInto(page, ids.first)), ['changes: credit', FOLDERS], 'opening a note');
+  assert.deepEqual(await requestsOf(page, () => clickInto(page, ids.first)), ['changes: credit'], 'opening a note');
   await page.keyboard.press('End');
   await page.keyboard.type(' typed');
-  assert.deepEqual(await requestsOf(page, () => page.keyboard.press('Escape')), ['changes: save', FOLDERS], 'typed, then Escape');
+  assert.deepEqual(await requestsOf(page, () => page.keyboard.press('Escape')), ['changes: save'], 'typed, then Escape');
   assert.equal(await editedNoteId(page), null);
   assert.equal(await storedTextOf(page, ids.first), 'Action requests first typed');
 
   await clickInto(page, ids.first);
-  assert.deepEqual(await requestsOf(page, () => page.keyboard.press('Escape')), ['/api2/notes/view', FOLDERS], 'Escape with nothing typed');
+  assert.deepEqual(await requestsOf(page, () => page.keyboard.press('Escape')), ['/api2/notes/view'], 'Escape with nothing typed');
 
   await typeInto(page, ids.first, ' more');
-  assert.deepEqual(await requestsOf(page, () => clickInto(page, ids.other)), ['changes: save, credit', FOLDERS], 'typed, then another note');
+  assert.deepEqual(await requestsOf(page, () => clickInto(page, ids.other)), ['changes: save, credit'], 'typed, then another note');
   assert.equal(await editedNoteId(page), ids.other);
   assert.equal(await textOf(page, ids.first), 'Action requests first typed more');
   assert.equal(await storedTextOf(page, ids.first), 'Action requests first typed more');
@@ -62,9 +93,9 @@ async function undoCases(page, ids) {
   await typeInto(page, ids.other, ' again');
   await page.keyboard.press('Escape');
   await waitForAppFinished(page);
-  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'z', [UNDO_MODIFIER])), ['changes: undo', FOLDERS], 'undo');
+  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'z', [UNDO_MODIFIER])), ['changes: undo'], 'undo');
   assert.equal(await textOf(page, ids.other), 'Action requests other');
-  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'z', [UNDO_MODIFIER, 'Shift'])), ['changes: redo', FOLDERS], 'redo');
+  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'z', [UNDO_MODIFIER, 'Shift'])), ['changes: redo'], 'redo');
   assert.equal(await textOf(page, ids.other), 'Action requests other again');
   assert.equal(await editedNoteId(page), null, 'undo and redo open nothing');
 }
@@ -89,7 +120,7 @@ function savedByItself(page) {
 // is a new step, kept.
 async function undoOverTypingCase(page, ids) {
   await typeInto(page, ids.first, ' unsaved');
-  assert.deepEqual(await requestsOf(page, () => undoFromMenu(page)), ['changes: save, undo', FOLDERS], 'undo over unsaved text');
+  assert.deepEqual(await requestsOf(page, () => undoFromMenu(page)), ['changes: save, undo'], 'undo over unsaved text');
   assert.equal(await editedNoteId(page), ids.first, 'the note stays open');
   assert.equal(await textOf(page, ids.first), 'Action requests first typed more', 'the editor shows the undone text');
 
@@ -115,7 +146,7 @@ async function undoOverTagsCase(page, ids) {
   await page.keyboard.type('undonetag');
   await waitForAppFinished(page);
   assert.equal(await tagsShown(), 'undonetag');
-  assert.deepEqual(await requestsOf(page, () => undoFromMenu(page)), ['changes: save, undo', FOLDERS], 'undo over an unsaved tag');
+  assert.deepEqual(await requestsOf(page, () => undoFromMenu(page)), ['changes: save, undo'], 'undo over an unsaved tag');
   assert.equal(await tagsShown(), '', 'the tag bar shows the undone tags');
   await page.keyboard.press('Escape');
   await waitForAppFinished(page);
@@ -126,13 +157,13 @@ async function toggleCases(page, ids) {
   await typeInto(page, ids.first, ' then');
   const box = `.note[data-note-id="${ids.todo}"] .meta-status-toggle`;
   await page.waitForSelector(box);
-  assert.deepEqual(await requestsOf(page, () => page.click(box)), ['changes: save, toggle-todo, credit', FOLDERS], 'typed, then a to-do box');
+  assert.deepEqual(await requestsOf(page, () => page.click(box)), ['changes: save, toggle-todo, credit'], 'typed, then a to-do box');
   assert.equal(await editedNoteId(page), null);
   assert.equal(await storedTextOf(page, ids.first), 'Action requests first typed more then');
 
   const task = `.note[data-note-id="${ids.tasks}"] .meta-markdown-task-toggle`;
   await page.waitForSelector(task);
-  assert.deepEqual(await requestsOf(page, () => page.click(task)), ['changes: toggle-task, credit', FOLDERS], 'a task box');
+  assert.deepEqual(await requestsOf(page, () => page.click(task)), ['changes: toggle-task, credit'], 'a task box');
 }
 
 // Text that reaches the note while the request that closes it is out (dictation sends it with no
@@ -163,10 +194,10 @@ function runCommand(page, name, argument) {
 // Commands on every shown note leave the note being edited with its text saved, all in one request.
 async function commandCases(page, ids) {
   await typeInto(page, ids.first, ' folded');
-  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'collapseAll')), ['changes: save, collapse-view', FOLDERS], 'typed, then Collapse All');
+  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'collapseAll')), ['changes: save, collapse-view'], 'typed, then Collapse All');
   assert.equal(await editedNoteId(page), null);
   assert.equal(await storedTextOf(page, ids.first), 'Action requests first typed more then folded');
-  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'expandAll')), ['changes: collapse-view', FOLDERS], 'Expand All');
+  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'expandAll')), ['changes: collapse-view'], 'Expand All');
 }
 
 // Accepting a tag the AI suggests keeps the note open, with what was typed.
@@ -182,8 +213,8 @@ async function tagSuggestionCase(page, ids) {
   }, ids.other);
   await typeInto(page, ids.other, ' tagged');
   const press = action => page.click(`.note[data-note-id="${ids.other}"] [data-proposal-action="${action}"]`);
-  assert.deepEqual(await requestsOf(page, () => press('accept')), ['changes: save, accept-tag', FOLDERS], 'typed, then accepting a tag');
-  assert.deepEqual(await requestsOf(page, () => press('reject')), ['changes: reject-tag', FOLDERS], 'rejecting a tag');
+  assert.deepEqual(await requestsOf(page, () => press('accept')), ['changes: save, accept-tag'], 'typed, then accepting a tag');
+  assert.deepEqual(await requestsOf(page, () => press('reject')), ['changes: reject-tag'], 'rejecting a tag');
   assert.equal(await editedNoteId(page), ids.other);
   assert.equal(await page.$eval(`.note[data-note-id="${ids.other}"] .note-tag-bar-input`, input => input.value.trim()), 'suggestedone');
   await page.keyboard.press('Escape');
@@ -198,6 +229,7 @@ export async function checkActionRequests(page) {
   await page.waitForSelector('[data-app-ready="true"]');
   await waitForAppFinished(page);
   await runThenCleanUp('action requests', async () => {
+    await idlePageCase(page);
     await leavingCases(page, ids);
     await undoCases(page, ids);
     await undoOverTypingCase(page, ids);

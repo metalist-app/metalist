@@ -60,6 +60,13 @@ session = started["aiSession"]
 assert session["mark"] == answer("/ai/chat/live")["mark"], "the page finds the chat it loaded unchanged"
 assert session["text_counts"] == answer("/ai/chat/text-counts")
 
+# A view's status check brings, in its one answer, what these two addresses answer.
+headers["X-Metalist-Editing"] = ""
+checked = answer("/auth/status")
+assert checked["ai_chat"] == answer("/ai/chat/live"), checked
+assert checked["background_work"] == answer("/background-work")["work"], checked
+del headers["X-Metalist-Editing"]
+
 own = {
     "reminders": answer("/reminders"),
     "unusedFiles": answer("/files/unused"),

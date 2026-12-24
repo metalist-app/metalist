@@ -624,9 +624,10 @@ export const NotesAPI = {
 
     // Virtual folders, an experiment: whether the tree shows, the tab's folder filter, and
     // the folders the view's notes are filed in.
-    async listVirtualFolders() {
+    // scope: the view its counts are of (viewScope, or a reference view's origin).
+    async listVirtualFolders(scope) {
         return this._apiCall(CONFIG.API.VIRTUAL_FOLDERS.LIST, {
-            method: 'POST', repeatsSafely: true, body: JSON.stringify(this.viewScope()),
+            method: 'POST', repeatsSafely: true, body: JSON.stringify(scope),
         });
     },
 

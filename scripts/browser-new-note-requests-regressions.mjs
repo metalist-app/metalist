@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import {
-  clickInto, FOLDERS, holdNextChanges, loseNextChangesAnswer, pressShortcut, releaseChanges, requestsOf, untilChangesHeld,
+  clickInto, holdNextChanges, loseNextChangesAnswer, pressShortcut, releaseChanges, requestsOf, untilChangesHeld,
 } from './browser-note-requests.mjs';
 
 // Making a note sends one request: the save of the note edited until then, the new note, its search
@@ -42,7 +42,7 @@ function shown(page, prefix) {
 
 async function requestCases(page, ids) {
   await clickInto(page, ids.child);
-  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta'])), ['changes: new-sibling, credit', FOLDERS], 'Cmd+Enter');
+  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta'])), ['changes: new-sibling, credit'], 'Cmd+Enter');
   await page.keyboard.type('New note sibling');
   assert.deepEqual(await shown(page, 'New note'), {
     notes: [['New note parent', null], ['New note child', 'New note parent'], ['New note sibling', 'New note parent']],
@@ -50,19 +50,19 @@ async function requestCases(page, ids) {
   }, 'Cmd+Enter: the new note is below the one it was made from, and takes the typing');
 
   await clickInto(page, ids.child);
-  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta', 'Shift'])), ['changes: new-child, credit', FOLDERS], 'Cmd+Shift+Enter');
+  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta', 'Shift'])), ['changes: new-child, credit'], 'Cmd+Shift+Enter');
   await page.keyboard.type('New note grandchild');
   assert.deepEqual((await shown(page, 'New note')).notes[2], ['New note grandchild', 'New note child'], 'Cmd+Shift+Enter: the new note is under it');
 
   await clickInto(page, ids.child);
   assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta', 'Alt'])),
-    ['changes: new-sibling, credit', FOLDERS], 'Cmd+Option+Enter');
+    ['changes: new-sibling, credit'], 'Cmd+Option+Enter');
   await page.keyboard.type('New note after parent');
   assert.deepEqual((await shown(page, 'New note')).notes.at(-1), ['New note after parent', null], 'Cmd+Option+Enter: the new note is one level out');
 
   await page.keyboard.press('Escape');
   await waitForAppFinished(page);
-  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta'])), ['changes: new-top', FOLDERS], 'Cmd+Enter with no note being edited');
+  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta'])), ['changes: new-top'], 'Cmd+Enter with no note being edited');
   await page.keyboard.type('New note top');
   const top = await shown(page, 'New note');
   assert.deepEqual(top.notes[0], ['New note top', null], 'Cmd+Enter with no note being edited: the new note is at the top');
@@ -75,7 +75,7 @@ async function typedBeforeCase(page, ids) {
   await page.keyboard.press('End');
   await page.keyboard.type(' typed');
   assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta', 'Shift'])),
-    ['changes: save, new-child, credit', FOLDERS], 'typed, then Cmd+Shift+Enter');
+    ['changes: save, new-child, credit'], 'typed, then Cmd+Shift+Enter');
   await page.keyboard.type('New note second child');
   assert.ok((await shown(page, 'New note')).notes.some(([text]) => text === 'New note parent typed'), 'the typing stays in the note it was typed in');
 }

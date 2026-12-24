@@ -110,8 +110,8 @@ read. The changes are never sent again to recover a view.
   with the suggestions is edited as by a click.
 - A note edited in a floating window: the window draws its own notes.
 - Renaming a file, and running an `@shell` note.
-- `virtual-folders` after a view
-  ([audit, row 10](hosted-search-stall.md#network-audit-2026-12-23)).
+- With the folder tree shown, its folders and counts are read after each view
+  ([The folder tree](hosted-search-stall.md#the-folder-tree)). Nothing waits for them.
 
 See the [latency measurements](hosted-search-stall.md#ordinary-arrow-clicks-and-other-actions).
 

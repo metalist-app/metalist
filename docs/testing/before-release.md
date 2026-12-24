@@ -729,8 +729,7 @@ Restart MetaList first (the server changed). On the hosted service, after it run
    was already signed in. Expected: the second browser shows the new theme from
    the start, and its command palette shows the new setting.
 
-Not fixed by this: with the folder tree shown, a reload draws the notes in the
-middle and moves them sideways when the tree arrives (network audit, row 10).
+With the folder tree shown, see "Fewer background requests" below.
 
 ## Menus and settings don't wait for the server (2026-12-24)
 
@@ -755,3 +754,17 @@ Restart MetaList first.
 2. On the hosted service, open the vault for the first time after it runs this version.
    The notes show within a second or two of signing in, instead of six to eight.
 3. Change `Theme` twice quickly. The page ends on the second one.
+
+## Fewer background requests (2026-12-24)
+
+Restart MetaList first.
+
+1. Show the folder tree and reload. The notes are beside it from the first moment and do
+   not move sideways.
+2. Hide the tree, search for something, and show the tree again. Its counts are for that
+   search.
+3. Open a note's reference page with the tree shown, and reload there. The tree still
+   lists your folders.
+4. With MetaList open in two browsers, ask the AI something in one. The other shows the
+   question and its answer as it is written.
+5. Import or drop a PDF. The "Reading document text" card shows, and leaves when done.

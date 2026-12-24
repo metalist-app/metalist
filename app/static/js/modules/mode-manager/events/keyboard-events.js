@@ -57,7 +57,7 @@ import { NotesAPI } from '../../api-client.js';
 import { ErrorHandler } from '../../error-handler.js';
 import { describeDroppedItems, loneDroppedFolderEntry, readDroppedFolder } from '../services/dropped-folders.js';
 import {
-    fileNewNoteInFolder, virtualFoldersUpToDate, showFolderOfActiveContext, updateVirtualFolders, virtualFolderAt,
+    fileNewNoteInFolder, virtualFoldersUpToDate, showFolderOfActiveContext, readVirtualFolders, virtualFolderAt,
 } from '../services/virtual-folders-service.js';
 import { CHOSEN_FOLDERS, chosenFoldersOfSearch } from '../services/folder-search-terms.js';
 import { searchContextLabel } from '../services/search-context-label.js';
@@ -4321,9 +4321,9 @@ export async function setFoldersTreeShown(isShown) {
     if (typeof isShown !== 'boolean') {
         throw new Error('setFoldersTreeShown requires whether the tree shows');
     }
-    await setTreeShownOnServer(isShown);
-    showFolderOfActiveContext();
-    if (isShown) await updateVirtualFolders();
+    const showing = setTreeShownOnServer(isShown).then(showFolderOfActiveContext);
+    // Its folders are asked for along with it, not once it shows: one wait for the server, not two.
+    await Promise.all(isShown ? [showing, readVirtualFolders()] : [showing]);
 }
 
 export async function openReferenceInNewTab(referenceNoteId) {

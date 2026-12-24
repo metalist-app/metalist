@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
 import { installRequestMonitor, waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
-import {clickInto, FOLDERS, requestsOf, storedTextOf} from './browser-note-requests.mjs';
+import {clickInto, requestsOf, storedTextOf} from './browser-note-requests.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 import { holdFor, pollUntil } from './browser-waits.mjs';
 
@@ -228,7 +228,7 @@ async function autosavedCase(here, there, ids) {
 
   await here.keyboard.type(' third pause');
   await autosave(here);
-  assert.deepEqual(await requestsOf(here, () => here.keyboard.press('Escape')), ['/api2/notes/view', FOLDERS], 'leaving an autosaved note');
+  assert.deepEqual(await requestsOf(here, () => here.keyboard.press('Escape')), ['/api2/notes/view'], 'leaving an autosaved note');
   assert.ok((await textOf(here, holder)).includes('third pause'), 'left after an autosave: the copy is up to date');
   await here.evaluate(async holder => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');

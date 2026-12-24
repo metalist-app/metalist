@@ -8,9 +8,10 @@ import { waitForAppFinished } from './browser-app-idle.mjs';
 // screen"). Three saved settings arrived after the notes, each a visible change over the
 // network: Note Layout, a theme with its own font (Fathom draws notes in a monospace font at 90%
 // size), and the AI chat, which narrows and moves the notes. They come with the sign-in status,
-// before the first notes are drawn. The page's own later load of its saved state
-// (workspace-start) is held here until the drawn notes have been measured, so the check
-// does not depend on how fast that load happens to be.
+// before the first notes are drawn. The folder tree, which moves the notes too, comes with the
+// search contexts (until 2026-12-24 it showed only once the palette had started). The page's own
+// later load of its saved state (workspace-start) is held here until the drawn notes have been
+// measured, so the check does not depend on how fast that load happens to be.
 
 const HOLD_KEY = 'saved-layout-at-reload-test-hold';
 const PALETTE = '/static/js/modules/command-palette/command-palette-controller.js';
@@ -35,6 +36,11 @@ const SAVED_THEME_AND_CHAT = Object.freeze({
 });
 const DEFAULT_THEME_AND_CHAT = Object.freeze({'pref.theme': 'system', 'pref.show_ai_chat': 'false'});
 const CHAT_WIDTH_PX = 380;
+// The tree at a width of its own, kept in this browser (virtual-folders-width.js).
+const TREE_WIDTH_KEY = 'metalist.virtual_folders.width';
+const TREE_WIDTH_PX = 300;
+// Wide enough for the tree, the notes' 480px and the chat.
+const WINDOW_FOR_ALL = Object.freeze({width: 1600, height: 900});
 // Wide enough for the chat at that width beside the notes' least 480px (main.css narrows it otherwise).
 const WIDE_WINDOW = Object.freeze({width: 1280, height: 900});
 // What main.css gives the saved layout: "Wide" indentation, "Spacious" spacing, "Subtle" corners.
@@ -101,7 +107,10 @@ function look(page, ids) {
     const rootStyle = getComputedStyle(root);
     const contentStyle = getComputedStyle(root.querySelector(':scope > .note-content'));
     const chat = document.getElementById('ai-chat-panel').getBoundingClientRect();
+    const tree = document.getElementById('virtual-folders');
+    const resizer = document.querySelector('.virtual-folders-resizer').getBoundingClientRect();
     return {
+      tree: tree.hidden ? null : {right: tree.getBoundingClientRect().right, handle: resizer.x + resizer.width / 2},
       mainApp: getComputedStyle(document.getElementById('main-app')).display,
       loginPage: getComputedStyle(document.getElementById('login-page')).display,
       attributes: {
@@ -178,6 +187,36 @@ async function savedThemeAndChatCase(page, ids) {
   assert.deepEqual(started, first, 'the notes look the same once the page has started');
 }
 
+async function setTreeShown(page, isShown) {
+  await page.evaluate(async isShown => {
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    const {setFoldersTreeShown} = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
+    const {isVirtualFoldersShown} = await import('/static/js/modules/mode-manager/services/virtual-folders-service.js');
+    if (isVirtualFoldersShown() !== isShown) await CommandGate.runWhenFree('test.tree_shown', () => setFoldersTreeShown(isShown), null);
+  }, isShown);
+  await idle(page);
+}
+
+// The tree beside the notes, alone and with the chat: the notes never move sideways.
+async function folderTreeCase(page, ids) {
+  await page.setViewport(WINDOW_FOR_ALL);
+  await page.evaluate((key, width) => localStorage.setItem(key, String(width)), TREE_WIDTH_KEY, TREE_WIDTH_PX);
+  for (const isChatShown of ['false', 'true']) {
+    await savePreferences(page, {'pref.show_ai_chat': isChatShown});
+    await setTreeShown(page, false);
+    const hidden = await looksAtReload(page, ids);
+    assert.equal(hidden.first.tree, null, 'no tree while it is hidden');
+    assert.deepEqual(hidden.started, hidden.first, 'the tree hidden: the notes stay where they are');
+    await setTreeShown(page, true);
+    const {first, started} = await looksAtReload(page, ids);
+    assert.equal(first.tree.handle, first.tree.right, 'the tree is there with the first notes, its handle on its edge');
+    assert.ok(first.tree.right > TREE_WIDTH_PX && first.root.x >= first.tree.right, 'at its kept width, the notes clear of it');
+    // Beside the tree the notes start elsewhere than without it: a tree that came late would move them.
+    assert.notEqual(first.root.x, hidden.first.root.x, 'the tree moves the notes');
+    assert.deepEqual(started, first, 'the notes and the tree stay where they were drawn');
+  }
+}
+
 async function cleanUp(page, ids, viewport) {
   // A failed case may have left the reload held.
   await page.evaluate(key => {
@@ -187,6 +226,8 @@ async function cleanUp(page, ids, viewport) {
   await page.waitForSelector('[data-app-ready="true"]');
   await idle(page);
   await savePreferences(page, {...DEFAULT_LAYOUT, ...DEFAULT_THEME_AND_CHAT});
+  await setTreeShown(page, false);
+  await page.evaluate(key => localStorage.removeItem(key), TREE_WIDTH_KEY);
   await page.evaluate(async ids => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     await NotesAPI.deleteNote(ids.root);
@@ -211,5 +252,6 @@ export async function checkSavedLayoutAtReload(page) {
   await runThenCleanUp('saved layout at reload', async () => {
     await savedLayoutCase(page, ids);
     await savedThemeAndChatCase(page, ids);
+    await folderTreeCase(page, ids);
   }, () => cleanUp(page, ids, viewport));
 }

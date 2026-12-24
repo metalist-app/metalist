@@ -637,6 +637,16 @@ class AiChatSessionStore:
                 return dict(NO_TEXT)
             return {"sent_bytes": session.text_sent_bytes, "received_bytes": session.text_received_bytes}
 
+    def can_be_read(self) -> bool:
+        """Whether the conversation can be read now. Not between a vault locking and its next
+        sign-in: it is read from the vault again then, once an older vault has upgraded."""
+        with self._lock:
+            if not self._is_loaded:
+                return False
+            if self._encrypted is None:
+                return True
+            return _encryption_service(token="", explicit_service=None) is not None
+
     def live_mark(self) -> str:
         """Changes whenever what the chat shows changes: views load it again (step 5). A chat
         nobody used yet shows what an empty one does, so starting it changes no mark (2026-11-15:

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
-import { clickInto, FOLDERS, requestsOf, storedTextOf } from './browser-note-requests.mjs';
+import { clickInto, requestsOf, storedTextOf } from './browser-note-requests.mjs';
 
 // One request for each change of the search contexts (docs/design/differential-view-protocol.md,
 // "Search contexts and their view in one request"; 2026-12-23): what changes, where the context
@@ -94,7 +94,7 @@ async function searchFor(page, text) {
 
 async function contextCases(page, ids) {
   const first = await agreedView(page, 'at the start');
-  assert.deepEqual(await requestsOf(page, () => newContext(page)), ['contexts: new-context', FOLDERS], 'a new context');
+  assert.deepEqual(await requestsOf(page, () => newContext(page)), ['contexts: new-context'], 'a new context');
   const made = await agreedView(page, 'a new context');
   assert.deepEqual(made.tabs, [...first.tabs, made.tab], 'the new one is last');
   assert.equal(made.search, '');
@@ -103,9 +103,9 @@ async function contextCases(page, ids) {
   await searchFor(page, SEARCH);
   assert.deepEqual((await agreedView(page, 'searched')).notes, [ids.holder, ids.target]);
   await page.evaluate(() => document.activeElement.blur());
-  assert.deepEqual(await clickInList(page, nameOf(first.tab)), ['contexts: shown, credit-search', FOLDERS], 'another context');
+  assert.deepEqual(await clickInList(page, nameOf(first.tab)), ['contexts: shown, credit-search'], 'another context');
   assert.equal((await agreedView(page, 'the first context')).tab, first.tab);
-  assert.deepEqual(await clickInList(page, nameOf(made.tab)), ['contexts: shown, credit-search', FOLDERS], 'and back');
+  assert.deepEqual(await clickInList(page, nameOf(made.tab)), ['contexts: shown, credit-search'], 'and back');
   const back = await agreedView(page, 'and back');
   assert.deepEqual([back.tab, back.search, back.serverSearch], [made.tab, SEARCH, SEARCH]);
   assert.deepEqual(back.notes, [ids.holder, ids.target]);
@@ -113,18 +113,18 @@ async function contextCases(page, ids) {
 }
 
 async function viewCases(page, ids) {
-  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setSortMode', 'alphabetical')), ['contexts: sort-mode', FOLDERS], 'a sort order');
+  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setSortMode', 'alphabetical')), ['contexts: sort-mode'], 'a sort order');
   assert.deepEqual((await agreedView(page, 'sorted')).notes, [ids.target, ids.holder]);
-  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setSortMode', 'normal')), ['contexts: sort-mode', FOLDERS]);
-  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setDateRangePreset', 'today')), ['contexts: date-filter', FOLDERS], 'a date range');
+  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setSortMode', 'normal')), ['contexts: sort-mode']);
+  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setDateRangePreset', 'today')), ['contexts: date-filter'], 'a date range');
   assert.deepEqual((await agreedView(page, 'today')).notes, [ids.holder, ids.target]);
-  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setDateRangePreset', 'none')), ['contexts: date-filter', FOLDERS]);
-  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setFileFilter', 'any')), ['contexts: file-filter', FOLDERS], 'a Files filter');
+  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setDateRangePreset', 'none')), ['contexts: date-filter']);
+  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setFileFilter', 'any')), ['contexts: file-filter'], 'a Files filter');
   assert.deepEqual((await agreedView(page, 'with files')).notes, []);
-  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setFileFilter', 'none')), ['contexts: file-filter', FOLDERS]);
+  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setFileFilter', 'none')), ['contexts: file-filter']);
 
   // Untagged on; typing a search turns it off again with the search it runs.
-  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setIsUntaggedView', true)), ['contexts: untagged-view', FOLDERS], 'Untagged');
+  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'setIsUntaggedView', true)), ['contexts: untagged-view'], 'Untagged');
   const untagged = await agreedView(page, 'Untagged');
   assert.ok(untagged.notes.includes(ids.untagged) && !untagged.notes.includes(ids.target));
   assert.equal(untagged.search, '');
@@ -142,10 +142,10 @@ async function folderCases(page, ids) {
     const {chooseFolder} = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
     await CommandGate.runWhenFree('test.folder', () => chooseFolder(folder, adds));
   }, folder, adds);
-  assert.deepEqual(await requestsOf(page, () => choose(FOLDER, false)), ['contexts: folder', FOLDERS], 'a folder');
+  assert.deepEqual(await requestsOf(page, () => choose(FOLDER, false)), ['contexts: folder'], 'a folder');
   const chosen = await agreedView(page, 'a folder');
   assert.deepEqual([chosen.notes, chosen.search, chosen.serverSearch], [[ids.filed], FOLDER, FOLDER]);
-  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'resetViewFilters')), ['contexts: search', FOLDERS], 'the filters cleared');
+  assert.deepEqual(await requestsOf(page, () => runCommand(page, 'resetViewFilters')), ['contexts: search'], 'the filters cleared');
   const cleared = await agreedView(page, 'the filters cleared');
   assert.deepEqual([cleared.search, cleared.serverSearch], ['', '']);
   assert.ok(cleared.notes.includes(ids.untagged));
@@ -166,7 +166,7 @@ async function referenceCases(page, ids) {
   const opened = await agreedView(page, 'a reference');
   assert.deepEqual(opened.notes, [ids.target]);
   assert.equal(opened.tabs.length, before.tabs.length + 1);
-  assert.deepEqual(await requestsOf(page, () => page.click('#reference-view-chip-back')), ['contexts: shown, delete-tab', FOLDERS], 'going back');
+  assert.deepEqual(await requestsOf(page, () => page.click('#reference-view-chip-back')), ['contexts: shown, delete-tab'], 'going back');
   const back = await agreedView(page, 'going back');
   assert.deepEqual([back.tab, back.tabs], [before.tab, before.tabs]);
   assert.deepEqual(back.notes, before.notes);
@@ -174,7 +174,7 @@ async function referenceCases(page, ids) {
 
 async function closingCase(page, tabs) {
   const order = (await agreedView(page, 'before closing')).tabs;
-  assert.deepEqual(await clickInList(page, closeOf(tabs.made)), ['contexts: shown, delete-tab', FOLDERS], 'closing the context shown');
+  assert.deepEqual(await clickInList(page, closeOf(tabs.made)), ['contexts: shown, delete-tab'], 'closing the context shown');
   const left = await agreedView(page, 'closed');
   assert.deepEqual(left.tabs, order.filter(tabId => tabId !== tabs.made));
   assert.equal(left.tab, tabs.first);
