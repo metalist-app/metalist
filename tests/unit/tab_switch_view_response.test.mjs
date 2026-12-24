@@ -114,7 +114,7 @@ function buildHarness(fade) {
             return { ...answer, tabState: {}, ...harness.contexts };
         },
     };
-    const uiFunctionNames = ['actionRefreshAndMaybeSelect', 'resolveVisibleRootRange', 'waitForViewRequestIdle', 'sendChanges', 'viewAfter', 'requestChangesView'];
+    const uiFunctionNames = ['actionRefreshAndMaybeSelect', 'resolveVisibleRootRange', 'waitForViewRequestIdle', 'runBeforeListIsDrawn', 'sendChanges', 'viewAfter', 'requestChangesView'];
     const uiActions = new Function(
         ...Object.keys(uiDependencies),
         `${uiNamedConstants}\n${uiFunctionNames.map((name) => extractFunction(uiSource, name)).join('\n')}\nreturn { ${uiFunctionNames.join(', ')} };`,
@@ -427,6 +427,25 @@ function harnessEditing(...answers) {
     });
     return { ...harness, ModeContext, opening };
 }
+
+test('a change that starts a new editing pass before its list is drawn fails: the list would be thrown away', async () => {
+    const { events, uiActions, ModeContext } = harnessEditing(answered(outcome('resize-image', {})));
+    const resize = { kind: 'resize-image', noteId: 'left', fields: {}, answered() { ModeContext.editPassId = 'pass-after-resize'; } };
+    await assert.rejects(
+        uiActions.actionRefreshAndMaybeSelect({ context: 'resizeImage', change: send(resize) }), /start it in receiveAnswer/,
+    );
+    assert.deepEqual(events, ['changes:resize-image']);
+});
+
+test('a change that starts its new editing pass once its answer is received has its list drawn', async () => {
+    const { events, uiActions, ModeContext } = harnessEditing(answered(outcome('resize-image', {})));
+    const resize = { kind: 'resize-image', noteId: 'left', fields: {}, answered: () => events.push('shown') };
+    await uiActions.actionRefreshAndMaybeSelect({
+        context: 'resizeImage', change: send(resize),
+        receiveAnswer() { ModeContext.editPassId = 'pass-after-resize'; return true; },
+    });
+    assert.deepEqual(events, ['changes:resize-image', 'shown', 'apply:A']);
+});
 
 test('the answer that made a note opens it, then its list is drawn', async () => {
     const { events, sent, uiActions, ModeContext, opening } = harnessEditing(MADE);

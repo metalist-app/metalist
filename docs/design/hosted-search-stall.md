@@ -238,9 +238,9 @@ catalogue, the problem report rules) are read from the versioned address its scr
 use (`static-file-address.js`). The browser keeps them until MetaList's files change,
 so a reload asks for none of them.
 
-Measured on this Mac, a small throwaway vault, 100 ms added to every request: ready
-at 2,179 ms before and 1,154 ms with the two requests, one run each. The fixed files
-still took two round trips in that run; they have not been timed since.
+Measured on this Mac, a small throwaway vault, a reload with 100 ms added to every
+request: ready at 2,179 ms before (one run), 882 and 892 ms after (two runs). Not yet
+timed on the hosted service.
 
 A command asked for while another runs is dropped (`CommandGate.run`), so each
 request removed from a chain also shortens the time in which a click or key is lost.

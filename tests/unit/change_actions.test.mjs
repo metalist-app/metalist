@@ -33,6 +33,7 @@ function harness({ unsaved, arriving, fold, failWith }) {
             if (state.saved) return sendWith([]);
             return sendWith([{ kind: 'save', text: state.text, answered() { state.saved = true; } }]);
         },
+        runBeforeListIsDrawn(step) { step(); },
         async withCredit(noteId, type, sendWith) { return sendWith([{ kind: 'credit', noteId, type }]); },
         // The list read: sends, tells each change its answer, then asks whether to draw.
         async actionRefreshAndMaybeSelect({ change, receiveAnswer, viewEditingNoteId, context }) {

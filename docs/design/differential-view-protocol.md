@@ -77,6 +77,12 @@ through `change-actions.js`:
 - `actionChangeAndOpenNote` (`selection-actions.js`) opens the note a change made
   or pasted, before the answer is drawn and in a new editing pass. Only the pass
   that asked can hand over.
+- **A new editing pass starts in `receiveAnswer`, never in `answered` or
+  `onApplied`.** Started there, the list in the same answer belongs to another
+  pass and is thrown away, and the page goes on comparing with the list from
+  before. Make Bigger did this (2026-12-24, found before release): the undo after
+  it left the picture and its tag at the new size. `runBeforeListIsDrawn`
+  (`ui-actions.js`) now stops with an error when one does.
 - The request waits its turn in the view queue, and its answer passes the same
   tab, query and editing-pass checks as any view (`actionRefreshAndMaybeSelect`'s
   `change`, `ui-actions.js`).

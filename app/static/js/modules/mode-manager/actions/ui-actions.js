@@ -184,6 +184,18 @@ export function isViewRequestInFlight() {
     return moduleState.viewRequestInFlight;
 }
 
+// What a change does between its answer and the drawing of the list that came with it (`answered`,
+// `onApplied`). It cannot start another editing pass: the list, asked for in this one, would be
+// thrown away as another edit's, and the page would go on comparing with the list from before
+// (Make Bigger, 2026-12-24: the ⌘Z after it changed nothing on screen). `receiveAnswer` can.
+export function runBeforeListIsDrawn(step) {
+    const passId = ModeContext.editPassId;
+    step();
+    if (ModeContext.editPassId !== passId) {
+        throw new Error('A new editing pass started before the list of its change was drawn: start it in receiveAnswer');
+    }
+}
+
 // Sends an action's changes in order (docs/design/differential-view-protocol.md, "Changes and their
 // view in one request") and tells each what it answered (its `answered`), before the list is drawn.
 // `load(changes)` sends them. Answers `outcomes` (null when what they answered is lost) with the
@@ -205,7 +217,8 @@ async function sendChanges(tabId, changes, load) {
             if (answer === null) return { alreadyApplied: true, outcomes: null };
         }
         for (const [index, outcome] of answer.outcomes.entries()) {
-            if (unsent[index].answered) unsent[index].answered(outcome);
+            const change = unsent[index];
+            if (change.answered) runBeforeListIsDrawn(() => change.answered(outcome));
         }
         outcomes = [...outcomes, ...answer.outcomes];
         if (answer.refusedAt === undefined) return { ...answer, outcomes, alreadyApplied: isAnswerLost };

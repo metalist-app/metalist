@@ -148,6 +148,7 @@ async function resizeImageFromContext(imageContext, action) {
     }
     const passId = ModeContext.editPassId;
     let shiftedFocus = null;
+    let isShownInEditor = false;
     // The edited note as the resize left it, before the list is drawn. The list learns the saved
     // note too: its tags, and the fingerprint that tells a later undo apart from this state.
     const showInEditor = (response) => {
@@ -183,9 +184,7 @@ async function resizeImageFromContext(imageContext, action) {
         if (ModeContext.isDirty) {
             ModeContext.setDirty(false);
         }
-        // Everything is saved, the resize last: ⌘Z undoes it first, then what was
-        // typed before (as after a saved paste, the session's history restarts).
-        ModeContext.resetEditSessionState({ startedCollapsed: ModeContext.editSessionStartedCollapsed });
+        isShownInEditor = true;
     };
     const isEditingHost = ModeContext.isEditingNote(hostNoteId);
     await actionChangeNotes({
@@ -207,6 +206,14 @@ async function resizeImageFromContext(imageContext, action) {
         refresh: {
             startedAt: performance.now(),
             context: isEditingHost ? `resizeImage.${action}.editing` : `resizeImage.${action}`,
+            // Everything is saved, the resize last: ⌘Z undoes it first, then what was typed before
+            // (as after a saved paste, the session's history restarts).
+            receiveAnswer() {
+                if (isShownInEditor) {
+                    ModeContext.resetEditSessionState({ startedCollapsed: ModeContext.editSessionStartedCollapsed });
+                }
+                return true;
+            },
         },
     });
     if (shiftedFocus !== null) {

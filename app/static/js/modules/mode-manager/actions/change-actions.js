@@ -1,6 +1,6 @@
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { actionSaveNoteWith, editedNoteHoldsUnsavedWork } from './content-actions.js';
-import { actionRefreshAndMaybeSelect } from './ui-actions.js';
+import { actionRefreshAndMaybeSelect, runBeforeListIsDrawn } from './ui-actions.js';
 import { withCredit } from '../services/search-interaction-service.js';
 import { expandedEditSessionChanges, restoreCollapsedStateLocallyIfNeeded } from '../services/edit-session-collapse-service.js';
 import { findNoteElement } from '../../editing-surface.js';
@@ -43,7 +43,7 @@ export function actionChangeNotes({ savedNoteId, listChanges, credit, onApplied,
             let answer;
             if (savedNoteId === NO_NOTE_SAVED) answer = await sendAll([]);
             else answer = await actionSaveNoteWith(savedNoteId, sendAll);
-            onApplied(answer.outcomes);
+            runBeforeListIsDrawn(() => onApplied(answer.outcomes));
             return answer;
         },
     });
