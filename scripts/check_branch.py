@@ -9,8 +9,9 @@ After pushing main, follow its push runs without dispatching another matrix:
 
     .venv/bin/python scripts/check_branch.py --watch-main <full-commit-sha>
 
-It starts "Publish to PyPI" (the Windows, macOS and Linux matrix; nothing is published) and
-"Browser suites" on the branch's pushed commit, waits for both, and prints each failed job.
+It starts "Publish to PyPI" (Linux only, the installed package opened in Chrome and Firefox
+included; every system with --full; nothing is published) and "Browser suites" on the
+branch's pushed commit, waits for both, and prints each failed job.
 Exit status 1 when either fails. The branch must be pushed and clean: GitHub runs commits.
 A release's evidence is still the push to main (scripts/release.py); this run only shows a
 red run before main has it.
