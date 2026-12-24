@@ -690,7 +690,9 @@ def test_main_enable_shell_launches_all_namespaces_with_shared_capability(
     calls: list[str] = []
 
     def fake_enable_shell_execution_for_launch(*, environ) -> None:
-        environ["METALIST_SHELL_ENABLED"] = "1"
+        # main() hands on the real environment: monkeypatch takes this back out after the test.
+        assert environ is main_entrypoint.os.environ
+        monkeypatch.setenv("METALIST_SHELL_ENABLED", "1")
         calls.append("enable_shell_execution_for_launch")
 
     def fake_open_or_launch_all_namespaces(*, environ):
