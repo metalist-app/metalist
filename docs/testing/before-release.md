@@ -659,7 +659,7 @@ Restart MetaList first: the page calls a route an older server does not have.
 5. Accept one of a note's 🤖 suggestions while its text is being edited. The tag
    appears in the tag bar and the caret stays.
 6. Make a picture bigger from its menu while its note is being edited. The caret
-   stays where it was.
+   stays where it was. Press ⌘Z: the picture and its size tag go back.
 7. Type in a note, then choose Collapse All from the menu (⌘/). The note closes
    with its words, and every note folds.
 8. Turn Wi-Fi off while typing and press Escape. The note stays open with its
