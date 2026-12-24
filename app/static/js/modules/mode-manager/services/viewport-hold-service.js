@@ -15,7 +15,7 @@ import { NOT_FOUND } from '../../not-found.js';
 import { half } from '../../half.js';
 import { ApplicationState } from '../../application-state.js';
 import { getViewportTopInset } from './viewport-reference.js';
-import { DELIBERATE_SCROLL_EVENT } from './animated-scroll-service.js';
+import { DELIBERATE_SCROLL_EVENT, finishActiveScroll } from './animated-scroll-service.js';
 
 // How much of a kept-visible note must remain below the search controls.
 const MIN_VISIBLE_PX = 24;
@@ -62,7 +62,11 @@ function noteContent(noteElement) {
     return content;
 }
 
+// The first root on screen, where it is. A scroll still on its way ends first: notes drawn while
+// the page glided to find's next match kept the place half way, and the match ended short of
+// where it was going (GitHub's find-in-list, Firefox, 2026-12-24).
 export function captureViewportRoot() {
+    finishActiveScroll();
     for (const element of notesContainer().querySelectorAll(':scope > .note[data-note-id]')) {
         const rect = element.getBoundingClientRect();
         if (rect.bottom > 0) {
@@ -90,8 +94,10 @@ function readingNeighbours(element, notes) {
 // What a change made in another view keeps still: the note at the window's top, the first whose
 // own text reaches below the search controls (a child, when its parent's text has scrolled away).
 // Moved away or deleted there, the note that was below it takes its place (multi-view editing
-// step 3, cases 2 to 5). Null when no note reaches the visible area.
+// step 3, cases 2 to 5). Null when no note reaches the visible area. A scroll still on its way
+// ends first, as in captureViewportRoot.
 export function captureWindowTopNote() {
+    finishActiveScroll();
     const inset = getViewportTopInset();
     const notes = notesInReadingOrder();
     for (const element of notes) {

@@ -11,6 +11,8 @@ export const DELIBERATE_SCROLL_EVENT = 'metalist:deliberate-scroll';
 
 const moduleState = ApplicationState.createFields('animated-scroll-service', {
     activeAnimationFrame: null,
+    // Where the running scroll ends; null when none runs.
+    activeTargetY: null,
 });
 
 function prefersReducedMotion() {
@@ -25,7 +27,23 @@ function cancelActiveScroll() {
         return;
     }
     window.cancelAnimationFrame(moduleState.activeAnimationFrame);
+    endActiveScroll();
+}
+
+function endActiveScroll() {
     moduleState.activeAnimationFrame = null;
+    moduleState.activeTargetY = null;
+}
+
+// A scroll still on its way goes where it was going at once: for whoever is about to record the
+// place the user sees (viewport-hold-service.js), which half way is no place at all.
+export function finishActiveScroll() {
+    const targetY = moduleState.activeTargetY;
+    if (targetY === null) {
+        return;
+    }
+    cancelActiveScroll();
+    window.scrollTo(0, targetY);
 }
 
 export function scrollWindowToYFastAnimated(targetScrollY) {
@@ -67,9 +85,10 @@ export function scrollWindowToYFastAnimated(targetScrollY) {
             moduleState.activeAnimationFrame = window.requestAnimationFrame(tick);
             return;
         }
-        moduleState.activeAnimationFrame = null;
+        endActiveScroll();
     };
 
+    moduleState.activeTargetY = clampedTarget;
     moduleState.activeAnimationFrame = window.requestAnimationFrame(tick);
     return { scrolled: true, animated: true, reason: 'animated' };
 }
