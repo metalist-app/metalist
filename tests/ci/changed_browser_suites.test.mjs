@@ -36,6 +36,11 @@ test('generic app entrypoints do not fan out to all suites, while branchSuitesFo
 
 test('feature app JS modules map to their covering browser suites', () => {
   assert.ok(suitesTouchedBy(['app/static/js/modules/mode-manager/services/polling-service.js']).includes('connection-drop'));
+  // The moves (2026-12-23): too many suites import this module to select them all, and a branch
+  // that changed it ran neither of the suites that move a note.
+  const moveSuites = suitesTouchedBy(['app/static/js/modules/mode-manager/actions/note-actions.js']);
+  assert.ok(moveSuites.includes('typing-after-move'));
+  assert.ok(moveSuites.includes('move-to-bottom'));
   assert.deepEqual(suitesTouchedBy(['app/static/js/modules/backup-reminder-service.js']), ['backup-reminder']);
 });
 

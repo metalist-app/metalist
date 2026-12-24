@@ -36,6 +36,7 @@ const SUITE_CONSTANT_RE = /export const (?<constant>[A-Z_]+) = '(?<suite>[a-z0-9
 
 // Feature-specific app JS modules exercised primarily through UI events rather than direct page.evaluate imports.
 const CURATED_APP_MODULE_SUITES = Object.freeze({
+  'app/static/js/modules/mode-manager/actions/note-actions.js': ['typing-after-move', 'move-to-bottom'],
   'app/static/js/modules/mode-manager/services/polling-service.js': ['connection-drop'],
   'app/static/js/modules/mode-manager/services/reconnect-save-service.js': ['connection-drop'],
   'app/static/js/modules/restarting-answer.js': ['connection-drop'],

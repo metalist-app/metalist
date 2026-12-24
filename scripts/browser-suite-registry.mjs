@@ -141,7 +141,17 @@ export const SUITE_REGISTRY = Object.freeze({
   'task-boxes': simpleSuite('./browser-task-box-regressions.mjs', 'checkTaskBoxes', 'task box regressions', false),
   'super-tags': simpleSuite('./browser-super-tag-regressions.mjs', 'checkSuperTags', 'super tag regressions', false),
   'ontology-search': simpleSuite('./browser-ontology-search-regressions.mjs', 'checkOntologySearch', 'ontology search regressions', false),
-  'typing-after-move': simpleSuite('./browser-typing-after-move-regressions.mjs', 'checkTypingAfterMove', 'typing after move regressions', false),
+  'typing-after-move': {
+    modules: ['./browser-typing-after-move-regressions.mjs', './browser-move-requests-regressions.mjs'],
+    isolated: false,
+    label: 'typing after move regressions',
+    async run({page}) {
+      const {checkTypingAfterMove} = await import('./browser-typing-after-move-regressions.mjs');
+      const {checkMoveRequests} = await import('./browser-move-requests-regressions.mjs');
+      await checkTypingAfterMove(page);
+      await checkMoveRequests(page);
+    },
+  },
   'input-target': {
     ...simpleSuite('./browser-input-target-regressions.mjs', 'checkInputTarget', 'input target regressions', false),
     isolated: true,

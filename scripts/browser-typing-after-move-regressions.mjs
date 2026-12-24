@@ -66,9 +66,12 @@ async function leaveEditing(page, noteId) {
   return {inEditor, afterEscape: await shownText(page, noteId)};
 }
 
-// The list refresh that ends the move waits until released, so what arrives meanwhile arrives
-// while the move runs, however fast the machine.
-async function holdListRefresh(page) {
+// The move's request waits until released, so what arrives meanwhile arrives while the move
+// runs, however fast the machine. It is one request, the move and the list after it
+// (differential-view-protocol.md, "A change and its view in one request"). A note already at
+// the end of the list has no neighbour to move past: the press then only refreshes the list
+// (/notes/view), and that request is held.
+async function holdMoveRequest(page) {
   await page.evaluate(() => {
     const realFetch = window.fetch;
     const hold = {isWaiting: false, release: null};
@@ -76,7 +79,7 @@ async function holdListRefresh(page) {
     window.typingAfterMoveHold = hold;
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.url;
-      if (url.includes('/notes/view')) {
+      if (url.endsWith('/move-view') || url.endsWith('/notes/view')) {
         hold.isWaiting = true;
         await released;
         window.fetch = realFetch;
@@ -89,7 +92,7 @@ async function holdListRefresh(page) {
 async function insertDuringMove(page, noteId, arrow, typedFirst, inserted) {
   await clickAtEndOf(page, noteId);
   await page.keyboard.type(typedFirst);
-  await holdListRefresh(page);
+  await holdMoveRequest(page);
   await pressMove(page, arrow);
   await page.waitForFunction(() => window.typingAfterMoveHold.isWaiting);
   // Text with no key press, as dictation sends it.
