@@ -40,11 +40,14 @@ async function waitForMotionEnded(page) {
     || animation.effect === null || !Number.isFinite(animation.effect.getComputedTiming().endTime)));
 }
 
+// A typed or cleared search runs after a short pause and draws the list again: until it has, a
+// note found now can be gone by the time it is tapped.
 async function waitQuiet(page) {
   await page.waitForFunction(async () => {
     const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
-    return !state.isLoading && !CommandGate.isBusy();
+    const {isDebouncedSearchPending} = await import('/static/js/modules/mode-manager/services/search-debounce-service.js');
+    return !isDebouncedSearchPending() && !state.isLoading && !CommandGate.isBusy();
   });
   await settle(page);
 }

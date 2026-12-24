@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
 import { requestsOf } from './browser-note-requests.mjs';
+import { loadWholeList } from './browser-whole-list.mjs';
 
 // Where a note's fold arrow (▾/▸) sits (agreed 2026-10-26, docs/ui/references.md and
 // docs/ui/controls.md): on the baseline of the note's first line of text, as a bullet
@@ -53,7 +54,8 @@ async function idle(page) {
 async function reloadApp(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
-  await idle(page);
+  // The cases measure notes all over the list, more of them than it opens with.
+  await loadWholeList(page);
 }
 
 // The fitsWide note's line made as wide as halfway between the note's width in the narrow
