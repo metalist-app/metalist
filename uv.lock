@@ -1076,7 +1076,7 @@ requires-dist = [
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "resvg-py", specifier = "==0.5.0" },
     { name = "rich", specifier = "==14.3.4" },
-    { name = "shockharness", marker = "extra == 'dev'", specifier = "==0.37.1" },
+    { name = "shockharness", marker = "extra == 'dev'", specifier = "==0.38.0" },
     { name = "starlette", specifier = "==1.3.1" },
     { name = "tqdm", specifier = "==4.70.0" },
     { name = "tree-sitter", specifier = "==0.25.2" },
@@ -1809,7 +1809,7 @@ wheels = [
 
 [[package]]
 name = "shockharness"
-version = "0.37.1"
+version = "0.38.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "tree-sitter" },
@@ -1818,9 +1818,9 @@ dependencies = [
     { name = "tree-sitter-rust" },
     { name = "tree-sitter-typescript" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/18/91/f0fb0423c02ed7101f6fc49908d3b18d7e20a78e82a43f06e016378a1094/shockharness-0.37.1.tar.gz", hash = "sha256:7daa7327ff46e5ade7bff2c85b4664e0964e8efa61a0071804fee0dffe354c44", size = 4084114, upload-time = "2026-12-22T17:29:35.957Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/88/1e/9a95e69a03620b3953dd2fc4a531bbb4d87ad4a91848a88b9ba3f6fa4611/shockharness-0.38.0.tar.gz", hash = "sha256:f55d93a011f538b35b5d2dda85719aed040b712c8f8c1be8ee0f217c187c2b18", size = 4102564, upload-time = "2026-12-24T16:58:24.354Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/49/5e/686f78a70d80770994cec5f633fdafee4d1cfaf7c50b16fb9fb8dbbd2c0f/shockharness-0.37.1-py3-none-any.whl", hash = "sha256:7938c02db802565432f161ea0c211f60305065860e03e4bd1bd40628194a3e60", size = 857149, upload-time = "2026-12-22T17:29:33.878Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/b9/c2269b1e667809ac609e6ec8006b56676cfd45d3d814a4dca241cc81d30f/shockharness-0.38.0-py3-none-any.whl", hash = "sha256:69a10f8dd919c274b5e2c22137e025e462a239dcf012b25e2f59827e2fb4d8c1", size = 865909, upload-time = "2026-12-24T16:58:21.689Z" },
 ]
 
 [[package]]

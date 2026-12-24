@@ -4,7 +4,7 @@
   "skills": {
     "adopt-shockharness": {
       "path": "adopt-shockharness/SKILL.md",
-      "sha256": "c63564e7be4d765c854d0879dcd5b46d4be57e41436ee97e0e5ccfadd64ac7d4"
+      "sha256": "10aedc2d942caae0ae6c84be6d962a8868aea4a8a5a4502b37dc894e71587c9d"
     },
     "async-lifecycle": {
       "path": "async-lifecycle/SKILL.md",
@@ -16,7 +16,7 @@
     },
     "pre-commit-review": {
       "path": "pre-commit-review/SKILL.md",
-      "sha256": "29ebbfb218ed4a4de7cfc1680d82b592d5f61b9fce611ef71120b46321966c82"
+      "sha256": "b4104839e62cf03a7317346f64429fc822d1ecb178a1854f017a22ad022cc072"
     },
     "property-contracts": {
       "path": "property-contracts/SKILL.md",
@@ -35,5 +35,5 @@
       "sha256": "f9634ef2aee225e178503a89a217081fad02a8333bd8be52df73a570a1064a18"
     }
   },
-  "tool_version": "0.37.1"
+  "tool_version": "0.38.0"
 }
