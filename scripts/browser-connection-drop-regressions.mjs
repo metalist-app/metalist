@@ -4,6 +4,7 @@ import {runThenCleanUp} from './suite-outcome.mjs';
 import {waitForAppFinished} from './browser-app-idle.mjs';
 import {setFirstPasswordAndOpenLogin} from './browser-set-password.mjs';
 import {pollUntil} from './browser-waits.mjs';
+import {installSaveRequestCheck} from './browser-note-requests.mjs';
 
 // Saves that survive a bad connection, steps 1 and 2 (docs/ready-to-build/commit-and-shutdown-protocol.md
 // §3.2; cases agreed 2026-11-28). When MetaList loses its server while a note is being edited,
@@ -492,6 +493,7 @@ async function onlyASlowSaveShowsSaving(page, ids) {
   await idle(page);
   assert.equal((await cardTexts(page)).includes(SAVING_TEXT), false, 'quick save: no "Saving…" card');
   await editNote(page, ids.shopping, ' rice');
+  await installSaveRequestCheck(page);
   // A slow save: the server's answer is held until "Saving…" has shown (it shows once a save
   // has taken a second), then let go.
   await page.evaluate(() => {
@@ -501,7 +503,7 @@ async function onlyASlowSaveShowsSaving(page, ids) {
     window.connectionDropTest = {restore: () => { window.fetch = pageFetch; }, releaseSaves};
     window.fetch = async (resource, options) => {
       const url = String(resource instanceof Request ? resource.url : resource);
-      if (url.endsWith('/save')) await released;
+      if (window.__storesTypedText(url, options)) await released;
       return pageFetch(resource, options);
     };
   });

@@ -7,10 +7,16 @@ applied and its ID recorded in the same transaction (transactional_route); a rep
 "already applied" without applying anything again. The view then shows the change as it shows one
 made elsewhere: the notes' revision has moved (live-changes-service.js). IDs are kept
 CHANGE_ID_RETENTION_DAYS, far longer than any retry, and hold no content.
+
+What several changes in one request answered (note_changes.py) is remembered in memory until the
+vault is locked, for the newest few requests only: a repeat then learns which note was made and
+which revision a save reached, so the page neither loses its place nor takes its own save for
+another view's.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextvars import ContextVar, Token
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -20,6 +26,8 @@ from fastapi.responses import JSONResponse
 
 from app.db.applied_changes_sql import delete_applied_changes_before, has_applied_change, insert_applied_change
 from app.db.session import begin_writer, connect_reader
+from app.security.sensitive_cache import SensitiveMemo
+from app.utils.byte_sizes import MIB
 
 CHANGE_ID_HEADER = "x-metalist-change-id"
 # A request without a change ID (a background job, an older page): applied as before.
@@ -29,6 +37,11 @@ CHANGE_ID_RETENTION_DAYS = 7
 _CHANGE_ID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
 _request_change_id: ContextVar[str] = ContextVar("applied_changes_request_change_id", default=NO_CHANGE_ID)
+
+
+# A repeat comes within seconds, from a page that waits for it.
+_REMEMBERED_ANSWERS = 32
+_remembered_answers = SensitiveMemo(name="change_answers", maxsize=_REMEMBERED_ANSWERS, max_bytes=MIB)
 
 
 def is_change_id(value: str) -> bool:
@@ -58,7 +71,17 @@ def has_been_applied() -> bool:
 
 
 def already_applied_answer() -> JSONResponse:
-    return JSONResponse(status_code=HTTPStatus.OK, content={"alreadyApplied": True})
+    is_remembered, answer = _remembered_answers.lookup(_request_change_id.get())
+    if not is_remembered:
+        return JSONResponse(status_code=HTTPStatus.OK, content={"alreadyApplied": True})
+    return JSONResponse(status_code=HTTPStatus.OK, content={**answer, "alreadyApplied": True})
+
+
+def remember_answer(answer: Mapping[str, object]) -> None:
+    """What the request's changes answered, for the same request sent again."""
+    change_id = _request_change_id.get()
+    if change_id != NO_CHANGE_ID:
+        _remembered_answers.store(change_id, dict(answer))
 
 
 def record_applied(*, now: datetime) -> None:

@@ -194,8 +194,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
         try:
             response = await call_next(request)
             # Only a successful response from the committed save can finish a departure.
-            if (response.status_code == HTTPStatus.OK and request.method == "PUT"
-                    and path.endswith("/save") and EDITOR_SAVE_HEADER in request.headers):
+            # The header is on a save alone (/save) and on one that travels with other changes.
+            is_save = request.method == "PUT" and path.endswith("/save")
+            is_save_among_changes = request.method == "POST" and path.endswith("/notes/changes-view")
+            if (response.status_code == HTTPStatus.OK and (is_save or is_save_among_changes)
+                    and EDITOR_SAVE_HEADER in request.headers):
                 edit_locks.saved(view_id=request.headers["x-metalist-tab-id"], page_id=page_id,
                                  save_id=request.headers[EDITOR_SAVE_HEADER])
             return response

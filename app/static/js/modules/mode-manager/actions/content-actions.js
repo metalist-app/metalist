@@ -92,40 +92,64 @@ export function applyEditorTagChange(noteElement, passId, answer) {
     }
 }
 
-// Every editor save uses the same base, in-flight snapshot and acknowledgement.
-async function sendEditorSave(save) {
-    const response = await NotesAPI.saveNote(save.noteId, save.content, save.tags, save.revision, save.passId, save.id);
-    if (!ModeContext.isPendingEditorSave(save)) return response;
-    const element = getNoteElementIfPresent(save.noteId);
-    if (element === null) throw new Error('The active editor disappeared during its save');
-    const html = DOMUtils.getNoteContentHTML(element);
-    const hasUnsentText = sanitizeNoteHtmlForStorage(html) !== save.content;
-    const tagsChanged = ModeContext.savedEditorTags !== save.tags;
-    ModeContext.acknowledgeEditorSave(save, response.revision, html, hasUnsentText);
-    // Dictation, autocorrect and a tag edit can reach the editor while the request runs.
-    if (tagsChanged && getTagBarValue(element) === save.tags) setTagBarValue(element, save.tags);
-    return response;
+const SAVED_ALONE = null;
+
+// Every editor save uses the same base, in-flight snapshot and acknowledgement, whether it is
+// sent alone (SAVED_ALONE) or by `sendWith(changes)`, as the first change of a request that also
+// makes others and reads the list (docs/design/differential-view-protocol.md).
+async function sendEditorSave(save, sendWith) {
+    const sendAlone = () => NotesAPI.saveNote(save.noteId, save.content, save.tags, save.revision, save.passId, save.id);
+    const acknowledge = (response) => {
+        if (!ModeContext.isPendingEditorSave(save)) return;
+        const element = getNoteElementIfPresent(save.noteId);
+        if (element === null) throw new Error('The active editor disappeared during its save');
+        const html = DOMUtils.getNoteContentHTML(element);
+        const hasUnsentText = sanitizeNoteHtmlForStorage(html) !== save.content;
+        const tagsChanged = ModeContext.savedEditorTags !== save.tags;
+        ModeContext.acknowledgeEditorSave(save, response.revision, html, hasUnsentText);
+        // Dictation, autocorrect and a tag edit can reach the editor while the request runs.
+        if (tagsChanged && getTagBarValue(element) === save.tags) setTagBarValue(element, save.tags);
+    };
+    if (sendWith === SAVED_ALONE) {
+        const response = await sendAlone();
+        acknowledge(response);
+        return response;
+    }
+    const answer = await sendWith([{ ...NotesAPI.saveChange(save), answered: acknowledge }]);
+    // Saved, but the server no longer knows what it answered (it was started again meanwhile):
+    // sent again by itself, the save changes nothing more and says which revision it reached.
+    if (answer.outcomes === null && ModeContext.isPendingEditorSave(save)) acknowledge(await sendAlone());
+    return answer;
 }
 
-async function saveEditor(noteId, idle) {
+async function saveEditor(noteId, idle, sendWith) {
     if (!ModeContext.isEditingNote(noteId)) throw new Error(`Cannot save inactive note ${noteId}`);
     const element = getNoteElementIfPresent(noteId);
+    let save = null;
     if (element === null) {
         Logger.logDebug('Skipping save for missing note element', { noteId });
-        return;
+    } else {
+        const content = reconcileContentBeforeSave(element);
+        save = ModeContext.beginEditorSave(noteId, content, getTagBarValue(element), idle);
     }
-    const content = reconcileContentBeforeSave(element);
-    const save = ModeContext.beginEditorSave(noteId, content, getTagBarValue(element), idle);
-    if (save === null) return;
-    return sendEditorSave(save).finally(() => ModeContext.finishEditorSave(save));
+    if (save !== null) return sendEditorSave(save, sendWith).finally(() => ModeContext.finishEditorSave(save));
+    if (sendWith === SAVED_ALONE) return null;
+    return sendWith([]);
 }
 
 export async function actionSaveNote(noteId) {
     Logger.logAction('saveNote', { noteId });
-    return saveEditor(noteId, false);
+    return saveEditor(noteId, false, SAVED_ALONE);
 }
 
 export async function actionSaveNoteOnIdle(noteId) {
     Logger.logAction('saveNoteOnIdle', { noteId, idle: !ModeContext.isActive });
-    return saveEditor(noteId, true);
+    return saveEditor(noteId, true, SAVED_ALONE);
+}
+
+// The edited note's save with the changes that follow it: `sendWith(changes)` gets the save in a
+// list (empty when there is nothing to save), adds its own and sends them all. Answers its answer.
+export async function actionSaveNoteWith(noteId, sendWith) {
+    Logger.logAction('saveNoteWith', { noteId });
+    return saveEditor(noteId, false, sendWith);
 }

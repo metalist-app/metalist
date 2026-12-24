@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
+import { requestsOf } from './browser-note-requests.mjs';
 
 // Where a note's fold arrow (▾/▸) sits (agreed 2026-10-26, docs/ui/references.md and
 // docs/ui/controls.md): on the baseline of the note's first line of text, as a bullet
@@ -590,13 +591,7 @@ export async function checkToggleRoundTrip(page, noteId, collapsed) {
   });
   await idle(page);
   const before = await position();
-  const requests = [];
-  function observe(request) {
-    const path = new URL(request.url()).pathname;
-    if (/\/(expand|collapse|toggle-view|view|tag-interactions|virtual-folders)$/.test(path)) requests.push(path);
-  }
-  page.on('request', observe);
-  try {
+  const requests = await requestsOf(page, async () => {
     await page.click(arrow);
     await page.waitForFunction(async (id, expected) => {
       const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
@@ -605,10 +600,9 @@ export async function checkToggleRoundTrip(page, noteId, collapsed) {
         && !note.classList.contains('is-collapse-transitioning')
         && note.classList.contains('collapsed') === expected;
     }, {}, noteId, collapsed);
-    await idle(page);
-    assert.deepEqual(await position(), before);
-    assert.deepEqual(requests, [`/api2/notes/${noteId}/toggle-view`]);
-  } finally {
-    page.off('request', observe);
-  }
+  });
+  assert.deepEqual(await position(), before);
+  assert.equal(requests.length, 1, `the arrow sent ${JSON.stringify(requests)}`);
+  // An expand also counts as an interaction in a search that has not had one from this note.
+  assert.match(requests[0], collapsed ? /^changes: collapse$/ : /^changes: expand(, credit)?$/);
 }

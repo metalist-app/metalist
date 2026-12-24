@@ -153,6 +153,7 @@ export const SUITE_REGISTRY = Object.freeze({
     },
   },
   'new-note': simpleSuite('./browser-new-note-requests-regressions.mjs', 'checkNewNoteRequests', 'new note regressions', false),
+  'action-requests': simpleSuite('./browser-action-requests-regressions.mjs', 'checkActionRequests', 'action request regressions', false),
   'input-target': {
     ...simpleSuite('./browser-input-target-regressions.mjs', 'checkInputTarget', 'input target regressions', false),
     isolated: true,

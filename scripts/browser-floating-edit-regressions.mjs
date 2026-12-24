@@ -380,7 +380,7 @@ function noteCount(page) {
   return page.evaluate(async () => {
     const {NotesAPI} = await import('/static/js/modules/api-client.js');
     const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
-    return (await NotesAPI.fetchView(mode.currentNoteId, null, mode.activeTabId, {topRootId: null, bottomRootId: null}, false)).snapshot.rootCountTotal;
+    return (await NotesAPI.fetchView(mode.currentNoteId, null, mode.activeTabId, {topRootId: null, bottomRootId: null}, false, null, null, null)).snapshot.rootCountTotal;
   });
 }
 

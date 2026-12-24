@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
-import { clickInto, pressShortcut } from './browser-move-requests-regressions.mjs';
+import {
+  clickInto, FOLDERS, holdNextChanges, loseNextChangesAnswer, pressShortcut, releaseChanges, requestsOf, untilChangesHeld,
+} from './browser-note-requests.mjs';
 
-// Making a note sends one request: the note, its search credit and the list with it open for
-// editing (docs/design/differential-view-protocol.md, "A change and its view in one request";
-// 2026-12-23). Before, it sent three, one after the other. Text that reaches the note being left
+// Making a note sends one request: the save of the note edited until then, the new note, its search
+// credit and the list with it open for editing (docs/design/differential-view-protocol.md, "Changes
+// and their view in one request"; 2026-12-23). Before, it sent four, one after the other. Text that reaches the note being left
 // while the request is out (dictation sends it with no key press) stays in that note.
-
-// Every request making a note could send, the ones sent before 2026-12-23 included.
-const WATCHED = /\/notes\/(new|new-view|new-sibling\/[^/]+|new-child\/[^/]+|[^/]+\/(new-sibling-view|new-child-view|save|expand)|view|tag-interactions)$|\/virtual-folders$/;
-const FOLDERS = '/api2/virtual-folders';
 
 async function createNotes(page) {
   return page.evaluate(async () => {
@@ -42,31 +40,9 @@ function shown(page, prefix) {
   }, prefix);
 }
 
-// What one shortcut sent.
-async function requestsOf(page, key, modifiers) {
-  await waitForAppFinished(page);
-  const requests = [];
-  function observe(request) {
-    const path = new URL(request.url()).pathname;
-    if (request.method() !== 'GET' || path === FOLDERS) {
-      if (WATCHED.test(path)) requests.push(path);
-    }
-  }
-  page.on('request', observe);
-  try {
-    await pressShortcut(page, key, modifiers);
-    await waitForAppFinished(page);
-    return requests;
-  } finally {
-    page.off('request', observe);
-  }
-}
-
 async function requestCases(page, ids) {
-  const child = `/api2/notes/${ids.child}`;
-
   await clickInto(page, ids.child);
-  assert.deepEqual(await requestsOf(page, 'Enter', ['Meta']), [`${child}/new-sibling-view`, FOLDERS], 'Cmd+Enter');
+  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta'])), ['changes: new-sibling, credit', FOLDERS], 'Cmd+Enter');
   await page.keyboard.type('New note sibling');
   assert.deepEqual(await shown(page, 'New note'), {
     notes: [['New note parent', null], ['New note child', 'New note parent'], ['New note sibling', 'New note parent']],
@@ -74,33 +50,32 @@ async function requestCases(page, ids) {
   }, 'Cmd+Enter: the new note is below the one it was made from, and takes the typing');
 
   await clickInto(page, ids.child);
-  assert.deepEqual(await requestsOf(page, 'Enter', ['Meta', 'Shift']), [`${child}/new-child-view`, FOLDERS], 'Cmd+Shift+Enter');
+  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta', 'Shift'])), ['changes: new-child, credit', FOLDERS], 'Cmd+Shift+Enter');
   await page.keyboard.type('New note grandchild');
   assert.deepEqual((await shown(page, 'New note')).notes[2], ['New note grandchild', 'New note child'], 'Cmd+Shift+Enter: the new note is under it');
 
   await clickInto(page, ids.child);
-  assert.deepEqual(await requestsOf(page, 'Enter', ['Meta', 'Alt']),
-    [`/api2/notes/${ids.parent}/new-sibling-view`, FOLDERS], 'Cmd+Option+Enter');
+  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta', 'Alt'])),
+    ['changes: new-sibling, credit', FOLDERS], 'Cmd+Option+Enter');
   await page.keyboard.type('New note after parent');
   assert.deepEqual((await shown(page, 'New note')).notes.at(-1), ['New note after parent', null], 'Cmd+Option+Enter: the new note is one level out');
 
   await page.keyboard.press('Escape');
   await waitForAppFinished(page);
-  assert.deepEqual(await requestsOf(page, 'Enter', ['Meta']), ['/api2/notes/new-view', FOLDERS], 'Cmd+Enter with no note being edited');
+  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta'])), ['changes: new-top', FOLDERS], 'Cmd+Enter with no note being edited');
   await page.keyboard.type('New note top');
   const top = await shown(page, 'New note');
   assert.deepEqual(top.notes[0], ['New note top', null], 'Cmd+Enter with no note being edited: the new note is at the top');
   assert.equal(top.edited, 'New note top');
 }
 
-// Typing just before the shortcut is saved first, in a request of its own.
+// Typing just before the shortcut is saved first, in the same request.
 async function typedBeforeCase(page, ids) {
   await clickInto(page, ids.parent);
   await page.keyboard.press('End');
   await page.keyboard.type(' typed');
-  const parent = `/api2/notes/${ids.parent}`;
-  assert.deepEqual(await requestsOf(page, 'Enter', ['Meta', 'Shift']),
-    [`${parent}/save`, `${parent}/new-child-view`, FOLDERS], 'typed, then Cmd+Shift+Enter');
+  assert.deepEqual(await requestsOf(page, () => pressShortcut(page, 'Enter', ['Meta', 'Shift'])),
+    ['changes: save, new-child, credit', FOLDERS], 'typed, then Cmd+Shift+Enter');
   await page.keyboard.type('New note second child');
   assert.ok((await shown(page, 'New note')).notes.some(([text]) => text === 'New note parent typed'), 'the typing stays in the note it was typed in');
 }
@@ -108,27 +83,13 @@ async function typedBeforeCase(page, ids) {
 // Text that arrives with no key press while the request is out belongs to the note it was put in.
 async function insertedMeanwhileCase(page, ids) {
   await clickInto(page, ids.dictation);
-  await page.evaluate(() => {
-    const realFetch = window.fetch;
-    const hold = {isWaiting: false, release: null};
-    const released = new Promise(resolve => { hold.release = resolve; });
-    window.newNoteHold = hold;
-    window.fetch = async (input, init) => {
-      const url = typeof input === 'string' ? input : input.url;
-      if (/\/new-sibling(-view$|\/)/.test(url)) {
-        window.fetch = realFetch;
-        hold.isWaiting = true;
-        await released;
-      }
-      return realFetch(input, init);
-    };
-  });
+  await holdNextChanges(page);
   await page.keyboard.press('End');
   await pressShortcut(page, 'Enter', ['Meta']);
-  await page.waitForFunction(() => window.newNoteHold.isWaiting);
+  await untilChangesHeld(page);
   // One at a time: Firefox's driver sends no more at once.
   for (const character of ' dictated') await page.keyboard.sendCharacter(character);
-  await page.evaluate(() => window.newNoteHold.release());
+  await releaseChanges(page);
   await waitForAppFinished(page);
   await page.keyboard.type('Dictation sibling');
   await page.keyboard.press('Escape');
@@ -141,32 +102,21 @@ async function insertedMeanwhileCase(page, ids) {
   assert.deepEqual((await shown(page, 'Dictation')).notes, expected, 'dictated while the request was out, after a reload');
 }
 
-// The answer lost on its way back: the note is made once and shows in the list. Which one it is is
-// not known, so nothing opens, and the note being edited stays open with its caret.
+// The answer lost on its way back: the changes are sent again, made once, and the server still knows
+// what they answered, so the new note opens and takes the typing.
 async function lostAnswerCase(page, ids) {
   await clickInto(page, ids.dictation);
   await page.keyboard.press('End');
   const before = await rootIds(page);
-  await page.evaluate(() => {
-    const realFetch = window.fetch;
-    window.newNoteSends = 0;
-    window.fetch = async (input, init) => {
-      const url = typeof input === 'string' ? input : input.url;
-      if (!url.endsWith('/new-sibling-view')) return realFetch(input, init);
-      window.newNoteSends += 1;
-      const answer = await realFetch(input, init);
-      if (window.newNoteSends > 1) return answer;
-      throw new TypeError('Failed to fetch');
-    };
-  });
+  await loseNextChangesAnswer(page);
   await pressShortcut(page, 'Enter', ['Meta']);
   await page.waitForFunction(count => document.querySelectorAll('#notes-container > .note').length > count, {}, before.length);
   await waitForAppFinished(page);
   const made = (await rootIds(page)).filter(id => !before.includes(id));
   assert.equal(made.length, 1, 'lost answer: one note is made');
-  assert.equal(await page.evaluate(() => window.newNoteSends), 2, 'lost answer: sent again once');
-  await page.keyboard.type(' on');
-  assert.equal((await shown(page, 'Dictation')).edited, 'Dictation note dictated on', 'lost answer: the note being edited keeps its caret');
+  assert.equal(await page.evaluate(() => window.changesSent), 2, 'lost answer: sent again once');
+  await page.keyboard.type('Dictation after all');
+  assert.equal((await shown(page, 'Dictation')).edited, 'Dictation after all', 'lost answer: the new note takes the typing');
   await page.keyboard.press('Escape');
   await waitForAppFinished(page);
   await page.evaluate(async id => {

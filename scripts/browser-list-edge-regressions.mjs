@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {runThenCleanUp} from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import { holdFor, pollUntil } from './browser-waits.mjs';
+import {installSaveRequestCheck} from './browser-note-requests.mjs';
 
 
 // The up and down arrows (docs/ui/interaction-principles.md, docs/ui/controls.md):
@@ -236,6 +237,7 @@ const HOLD_SAVE_BINDING = '__listEdgeHoldSave';
 const pagesHoldingSaves = new WeakSet();
 
 async function slowSaves(page, isSlow) {
+  await installSaveRequestCheck(page);
   if (isSlow && !pagesHoldingSaves.has(page)) {
     pagesHoldingSaves.add(page);
     await page.exposeFunction(HOLD_SAVE_BINDING, () => holdFor(SLOW_SAVE_MS, 'a slow server: the save is sent after the click arrives'));
@@ -250,7 +252,7 @@ async function slowSaves(page, isSlow) {
     let held = 0;
     window.fetch = async (resource, options) => {
       const url = String(resource instanceof Request ? resource.url : resource);
-      if (url.endsWith('/save')) {
+      if (window.__storesTypedText(url, options)) {
         const requests = window.__metalistRequests;
         held += 1;
         const key = `slow save ${held}`;

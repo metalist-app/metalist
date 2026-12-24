@@ -105,6 +105,11 @@ def works_in_read_only_vault(func: Callable[P, R]) -> Callable[P, R]:
     return func
 
 
+def is_open_in_read_only_vault(route: Callable[..., Any]) -> bool:
+    """Whether a route's change is one a read-only vault still takes (works_in_read_only_vault)."""
+    return _is_marked(route, _WORKS_IN_READ_ONLY_VAULT_MARKER)
+
+
 def _mark_refused() -> None:
     """A change refused as rejected input (a paste the search leaves out, a note another view
     edits): when it changed nothing, its failure reloads nothing (request_recovery.py). The

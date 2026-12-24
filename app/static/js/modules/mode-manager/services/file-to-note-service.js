@@ -1,7 +1,7 @@
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { CommandGate } from './command-gate-service.js';
-import { actionSaveAndExitEditingWithoutRefreshing } from '../actions/selection-actions.js';
-import { actionRefreshAndMaybeSelect } from '../actions/ui-actions.js';
+import { NO_CREDIT, nothingMore } from '../actions/change-actions.js';
+import { actionExitEditingAndChange } from '../actions/selection-actions.js';
 import { NotesAPI } from '../../api-client.js';
 
 // Convert to Note, from a text or Markdown file's card menu or its viewer
@@ -23,13 +23,18 @@ export async function convertFileCardToNote(fileId, place) {
         return;
     }
     await CommandGate.run('file.convert_to_note', async () => {
-        if (ModeContext.isEditing) {
-            await actionSaveAndExitEditingWithoutRefreshing();
-        }
-        const response = await NotesAPI.convertFileToNote(place.noteId, fileId, place.occurrenceIndex);
-        if (response === null || typeof response !== 'object' || response.status !== CONVERTED) {
-            throw new Error('Convert to Note must answer that the card was converted');
-        }
-        await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'file.convertToNote' });
+        await actionExitEditingAndChange({
+            listChanges: () => [{
+                ...NotesAPI.convertFileChange(place.noteId, fileId, place.occurrenceIndex),
+                answered(outcome) {
+                    if (outcome.status !== CONVERTED) {
+                        throw new Error('Convert to Note must answer that the card was converted');
+                    }
+                },
+            }],
+            credit: NO_CREDIT,
+            onApplied: nothingMore,
+            refresh: { startedAt: performance.now(), context: 'file.convertToNote' },
+        });
     });
 }

@@ -3,7 +3,7 @@ from __future__ import annotations
 from http import HTTPStatus
 import json
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Annotated, Dict, TypedDict
 
@@ -25,15 +25,6 @@ from app.api.note_requests import (
     DeleteNotesInViewRequest,
     ViewScope,
     ViewDiffRequest,
-    ChangeViewRequest,
-    ToggleViewRequest,
-    MoveViewRequest,
-    MoveToEdgeViewRequest,
-    IndentViewRequest,
-    OutdentViewRequest,
-    DeleteViewRequest,
-    NewNoteViewRequest,
-    NewTopNoteViewRequest,
     FindFileSnippetRequest,
     FindInListRequest,
     UpdateTabDateFilterRequest,
@@ -400,10 +391,10 @@ def _revision_of_edited(note_id: str | None) -> int | None:
 @transactional_route
 @works_in_read_only_vault
 def view_diff(payload: ViewDiffRequest):
-    return _view_snapshot(payload)
+    return view_snapshot(payload)
 
 
-def _view_snapshot(payload: ViewDiffRequest) -> dict[str, object]:
+def view_snapshot(payload: ViewDiffRequest) -> dict[str, object]:
     # Strict: require keys, let FastAPI raise if invalid
     client_id = payload["clientId"]
     touch_client(client_id)
@@ -1709,10 +1700,6 @@ def _compute_lock_diff(previous: Dict[str, str], current: Dict[str, str]) -> Dic
 @router.post("/notes/new")
 @transactional_route
 def create_note_top(request: Request, body: CreateNoteTopRequest):
-    return _create_note_top(request, body)
-
-
-def _create_note_top(request: Request, body: CreateNoteTopRequest) -> dict[str, str]:
     token = _require_bearer_token(request)
     viewport = _require_viewport(body)
     cmd = CmdCreateNote(
@@ -1729,10 +1716,6 @@ def _create_note_top(request: Request, body: CreateNoteTopRequest) -> dict[str, 
 @router.post("/notes/new-sibling/{note_id}")
 @transactional_route
 def create_sibling(request: Request, note_id: str, body: CreateSiblingRequest):
-    return _create_sibling(request, note_id, body)
-
-
-def _create_sibling(request: Request, note_id: str, body: CreateSiblingRequest) -> dict[str, str]:
     token = _require_bearer_token(request)
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.new-sibling")
@@ -1750,10 +1733,6 @@ def _create_sibling(request: Request, note_id: str, body: CreateSiblingRequest) 
 @router.post("/notes/new-child/{note_id}")
 @transactional_route
 def create_child(request: Request, note_id: str, body: CreateChildRequest):
-    return _create_child(request, note_id, body)
-
-
-def _create_child(request: Request, note_id: str, body: CreateChildRequest) -> dict[str, str]:
     token = _require_bearer_token(request)
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.new-child")
@@ -1766,73 +1745,6 @@ def _create_child(request: Request, note_id: str, body: CreateChildRequest) -> d
         viewport=viewport,
     )
     return cmd.execute()
-
-
-# A new note with the view that opens it for editing (docs/design/differential-view-protocol.md, "A
-# change and its view in one request"). Each runs the same code as its own route above, which stays
-# for callers that need no view.
-
-@router.post("/notes/new-view")
-@transactional_route
-def new_top_view(request: Request, body: NewTopNoteViewRequest) -> dict[str, object]:
-    note = CreateNoteTopRequest(
-        first_visible_note_id=body["first_visible_note_id"],
-        search_query=body["search_query"],
-        tabId=body["tabId"],
-        clientId=body["clientId"],
-        undoContext=body["undoContext"],
-        viewport=body["viewport"],
-    )
-    return _new_note_view(request, body, create=lambda: _create_note_top(request, note))
-
-
-@router.post("/notes/{note_id}/new-sibling-view")
-@transactional_route
-def new_sibling_view(request: Request, note_id: str, body: NewNoteViewRequest) -> dict[str, object]:
-    note = CreateSiblingRequest(
-        search_query=body["search_query"],
-        tabId=body["tabId"],
-        clientId=body["clientId"],
-        undoContext=body["undoContext"],
-        viewport=body["viewport"],
-    )
-    return _new_note_view(request, body, create=lambda: _create_sibling(request, note_id, note))
-
-
-@router.post("/notes/{note_id}/new-child-view")
-@transactional_route
-def new_child_view(request: Request, note_id: str, body: NewNoteViewRequest) -> dict[str, object]:
-    note = CreateChildRequest(
-        search_query=body["search_query"],
-        tabId=body["tabId"],
-        clientId=body["clientId"],
-        undoContext=body["undoContext"],
-        viewport=body["viewport"],
-    )
-    return _new_note_view(request, body, create=lambda: _create_child(request, note_id, note))
-
-
-def _new_note_view(
-    request: Request, body: NewNoteViewRequest, *, create: Callable[[], Mapping[str, str]],
-) -> dict[str, object]:
-    """Make a note, credit it when it was made from a note being edited, then build the originating
-    tab's next view with the new note open for editing, all in the request's one transaction. The
-    answer is the view's, with the new note's id."""
-    if "searchInput" in body:
-        raise InputRejected("Adding a note cannot change the search.")
-    before = note_store.revision
-    note_id = create()["id"]
-    credited = False
-    if body["recordInteraction"]:
-        credited = record_note_interaction(
-            note_id=note_id,
-            interaction_type="edit",
-            token=_require_bearer_token(request),
-            interacted_on=current_local_date(),
-        )
-    opened = body.copy()
-    opened["editingNoteId"] = note_id
-    return {**_view_snapshot(opened), "id": note_id, "credited": credited, "beforeChangeRevision": before}
 
 
 @router.put("/notes/{note_id}/save")
@@ -2295,10 +2207,6 @@ def run_shell_status_endpoint(request: Request, note_id: str, run_id: str) -> Di
 @router.post("/notes/{note_id}/move")
 @transactional_route
 def move_note_endpoint(note_id: str, body: MoveNoteEndpointRequest):
-    return _move_note(note_id, body)
-
-
-def _move_note(note_id: str, body: MoveNoteEndpointRequest) -> dict[str, str]:
     """Move a note before or after a sibling, under the same parent or a new one."""
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.move")
@@ -2367,10 +2275,6 @@ def _move_note_to_edge(note_id: str, body: MoveNoteToTopEndpointRequest, *, comm
 @router.post("/notes/{note_id}/indent")
 @transactional_route
 def indent_note_endpoint(note_id: str, body: IndentNoteEndpointRequest):
-    return _indent_note(note_id, body)
-
-
-def _indent_note(note_id: str, body: IndentNoteEndpointRequest) -> dict[str, str]:
     """Make a note the last child of the note shown above it."""
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.indent")
@@ -2390,10 +2294,6 @@ def _indent_note(note_id: str, body: IndentNoteEndpointRequest) -> dict[str, str
 @router.post("/notes/{note_id}/outdent")
 @transactional_route
 def outdent_note_endpoint(request: Request, note_id: str, body: OutdentNoteEndpointRequest):
-    return _outdent_note(request, note_id, body)
-
-
-def _outdent_note(request: Request, note_id: str, body: OutdentNoteEndpointRequest) -> dict[str, str]:
     """Move a note out of its parent, to directly after it."""
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
@@ -2407,144 +2307,6 @@ def _outdent_note(request: Request, note_id: str, body: OutdentNoteEndpointReque
         viewport=viewport,
     )
     return cmd.execute()
-
-
-@router.post("/notes/{note_id}/toggle-view")
-@transactional_route
-@works_in_read_only_vault
-def toggle_view(request: Request, note_id: str, body: ToggleViewRequest) -> dict[str, object]:
-    """Apply a specific fold state and build the originating tab's next view in the same turn."""
-    if "searchInput" in body:
-        raise InputRejected("Folding a note cannot change the search.")
-    _require_note_present(note_id, context="notes.toggle-view")
-    before = note_store.revision
-    command: type[CmdCollapse] | type[CmdExpand]
-    if body["collapsed"]:
-        command = CmdCollapse
-    else:
-        command = CmdExpand
-    command(
-        note_id=note_id,
-        client_id=body["clientId"],
-        undo_context=body["undoContext"],
-        viewport=_require_viewport(body),
-    ).execute()
-    credited = False
-    if not body["collapsed"] and body["recordInteraction"]:
-        credited = record_note_interaction(
-            note_id=note_id,
-            interaction_type="expand",
-            token=_require_bearer_token(request),
-            interacted_on=current_local_date(),
-        )
-    return {**_view_snapshot(body), "credited": credited, "beforeChangeRevision": before}
-
-
-# What a move, indent or outdent answers (app/usecases/move.py and its neighbours).
-_STATUS_MOVED = "moved"
-_STRUCTURAL_CHANGE_STATUSES = frozenset({_STATUS_MOVED, "noop"})
-
-
-# A move, indent or outdent with its view (docs/design/differential-view-protocol.md, "A change and
-# its view in one request"). Each runs the same code as its own route above, which stays for callers
-# that need no view.
-
-@router.post("/notes/{note_id}/move-view")
-@transactional_route
-def move_view(request: Request, note_id: str, body: MoveViewRequest) -> dict[str, object]:
-    move = MoveNoteEndpointRequest(
-        tab_id=body["tabId"],
-        new_parent_id=body["new_parent_id"],
-        sibling_id=body["sibling_id"],
-        position=body["position"],
-        clientId=body["clientId"],
-        undoContext=body["undoContext"],
-        viewport=body["viewport"],
-    )
-    return _structural_change_view(request, note_id, body, interaction_type="move", change=lambda: _move_note(note_id, move))
-
-
-@router.post("/notes/{note_id}/move-to-top-view")
-@transactional_route
-def move_to_top_view(request: Request, note_id: str, body: MoveToEdgeViewRequest) -> dict[str, object]:
-    return _move_to_edge_view(request, note_id, body, command_class=CmdMoveToTop, context="notes.move-to-top-view")
-
-
-@router.post("/notes/{note_id}/move-to-bottom-view")
-@transactional_route
-def move_to_bottom_view(request: Request, note_id: str, body: MoveToEdgeViewRequest) -> dict[str, object]:
-    return _move_to_edge_view(request, note_id, body, command_class=CmdMoveToBottom, context="notes.move-to-bottom-view")
-
-
-def _move_to_edge_view(
-    request: Request, note_id: str, body: MoveToEdgeViewRequest, *, command_class: type, context: str,
-) -> dict[str, object]:
-    move = MoveNoteToTopEndpointRequest(
-        search_query=body["search_query"],
-        tab_id=body["tabId"],
-        clientId=body["clientId"],
-        undoContext=body["undoContext"],
-        viewport=body["viewport"],
-    )
-    return _structural_change_view(
-        request, note_id, body, interaction_type="move",
-        change=lambda: _move_note_to_edge(note_id, move, command_class=command_class, context=context),
-    )
-
-
-@router.post("/notes/{note_id}/indent-view")
-@transactional_route
-def indent_view(request: Request, note_id: str, body: IndentViewRequest) -> dict[str, object]:
-    indent = IndentNoteEndpointRequest(
-        visible_prev_id=body["visible_prev_id"],
-        clientId=body["clientId"],
-        undoContext=body["undoContext"],
-        viewport=body["viewport"],
-    )
-    return _structural_change_view(request, note_id, body, interaction_type="indent", change=lambda: _indent_note(note_id, indent))
-
-
-@router.post("/notes/{note_id}/outdent-view")
-@transactional_route
-def outdent_view(request: Request, note_id: str, body: OutdentViewRequest) -> dict[str, object]:
-    outdent = OutdentNoteEndpointRequest(
-        search_query=body["search_query"],
-        clientId=body["clientId"],
-        undoContext=body["undoContext"],
-        viewport=body["viewport"],
-    )
-    return _structural_change_view(
-        request, note_id, body, interaction_type="outdent", change=lambda: _outdent_note(request, note_id, outdent),
-    )
-
-
-def _structural_change_view(
-    request: Request,
-    note_id: str,
-    body: ChangeViewRequest,
-    *,
-    interaction_type: str,
-    change: Callable[[], Mapping[str, object]],
-) -> dict[str, object]:
-    """Run a move, indent or outdent, credit it when it moved the note, then build the originating
-    tab's next view, all in the request's one transaction. The answer is the view's, with the
-    change's status ('moved' or 'noop'), whether it was credited, and the notes revision directly
-    before the change."""
-    if "searchInput" in body:
-        raise InputRejected("Moving a note cannot change the search.")
-    before = note_store.revision
-    status = change()["status"]
-    if status not in _STRUCTURAL_CHANGE_STATUSES:
-        raise ValueError(f"Unknown structural change status: {status}")
-    credited = False
-    if status == _STATUS_MOVED and body["recordInteraction"]:
-        credited = record_note_interaction(
-            note_id=note_id,
-            interaction_type=interaction_type,
-            token=_require_bearer_token(request),
-            interacted_on=current_local_date(),
-        )
-    return {**_view_snapshot(body), "status": status, "credited": credited, "beforeChangeRevision": before}
 
 
 @router.post("/notes/{note_id}/collapse")
@@ -2730,25 +2492,6 @@ def reset_updated_at_to_created_at_endpoint(body: ResetUpdatedAtToCreatedAtEndpo
 @router.delete("/notes/{note_id}")
 @transactional_route
 def delete_note(note_id: str, body: DeleteNoteRequest):
-    return _delete_note(note_id, body)
-
-
-@router.post("/notes/{note_id}/delete-view")
-@transactional_route
-def delete_view(note_id: str, body: DeleteViewRequest) -> dict[str, object]:
-    """Delete a note with everything under it, then build the originating tab's next view, in the
-    request's one transaction (docs/design/differential-view-protocol.md, "A change and its view in
-    one request")."""
-    if "searchInput" in body:
-        raise InputRejected("Deleting a note cannot change the search.")
-    before = note_store.revision
-    _delete_note(note_id, DeleteNoteRequest(
-        clientId=body["clientId"], undoContext=body["undoContext"], viewport=body["viewport"],
-    ))
-    return {**_view_snapshot(body), "beforeChangeRevision": before}
-
-
-def _delete_note(note_id: str, body: DeleteNoteRequest) -> dict[str, str]:
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.delete")
     return CmdDeleteSubtree(

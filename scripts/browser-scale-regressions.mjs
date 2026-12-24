@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {join, resolve} from 'node:path';
 import { waitForAppIdle, waitForAppFinished } from './browser-app-idle.mjs';
+import { CHANGES } from './browser-note-requests.mjs';
 import { holdFor, pollUntil } from './browser-waits.mjs';
 
 // The `scale` suite (docs/future-plans/scale-testing.md, part 3): MetaList on a large vault, in a real
@@ -333,7 +334,9 @@ function observeFoldView(page, treeId) {
   const observe = response => {
     // A background /notes/view can move the window. Only the arrow's own
     // combined response tells us which roots moved during the fold.
-    if (new URL(response.url()).pathname === `/api2/notes/${treeId}/toggle-view`) views.push(response);
+    if (new URL(response.url()).pathname !== CHANGES) return;
+    const {changes} = JSON.parse(response.request().postData());
+    if (changes.some(change => change.noteId === treeId && ['collapse', 'expand'].includes(change.kind))) views.push(response);
   };
   page.on('response', observe);
   return async () => {

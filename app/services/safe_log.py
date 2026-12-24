@@ -223,9 +223,19 @@ def _render_thread_name(value: object) -> str | None:
     return value
 
 
+# The changes one request can make together (app/api/routes/note_changes.py).
+NOTE_CHANGE_KINDS = frozenset({
+    "accept-tag", "alphabetize", "collapse", "collapse-many", "collapse-subtree", "collapse-view",
+    "convert-file", "credit", "delete", "delete-view", "expand", "indent", "move", "move-to-bottom",
+    "move-to-top", "new-child", "new-sibling", "new-top", "new-with-text", "open-proposals", "outdent",
+    "paste-child", "paste-sibling", "prioritize", "propose-tags", "redo", "reject-tag", "replace-text",
+    "reset-updated", "resize-image", "resolve-proposals", "save", "split", "tag-from-text",
+    "tag-view", "toggle-callout", "toggle-fold", "toggle-task", "toggle-todo", "undo", "unformat",
+})
 # Every memo of private data (app/security/sensitive_cache.py), named in the log when it refuses an entry.
 SENSITIVE_MEMO_NAMES = frozenset({
     "alphabetical_key",
+    "change_answers",
     "client_preferences",
     "collapsed_preview",
     "email_card_name",
@@ -406,6 +416,8 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "search.index.rebuild": {"elapsed_ms": MILLISECONDS, "notes": COUNT, "unique_tag_terms": COUNT, "revision": COUNT},
     "search.index.upsert": {"elapsed_ms": MILLISECONDS, "revision": COUNT},
     # An entry too large for its memo, so not kept (sensitive_cache.py): said once per memo.
+    # One change of a request that makes several, with how long it took (note_changes.py).
+    "notes.change": {"kind": _choice("change kind", NOTE_CHANGE_KINDS), "elapsed_ms": MILLISECONDS},
     "memo.entry_refused": {"memo": _choice("memo", SENSITIVE_MEMO_NAMES), "entry_bytes": COUNT, "limit_bytes": COUNT},
     # Where a slow list of tag suggestions spent its time, by step (tag_suggestions.py).
     "tag_suggestions.stages": {

@@ -1,18 +1,16 @@
-import { findNoteElement } from '../../editing-surface.js';
+import { findNoteElement, redrawsEditedNoteInWindow } from '../../editing-surface.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { stateValuesEqual } from '../../application-state.js';
 import * as Logger from '../mode-logger.js';
 import { ErrorHandler } from '../../error-handler.js';
 import { NotesAPI } from '../../api-client.js';
-import { actionSaveNote } from './content-actions.js';
-import { actionRefreshAndMaybeSelect } from './ui-actions.js';
+import { actionChangeNotes, NO_CREDIT, NO_NOTE_SAVED } from './change-actions.js';
 import { CONFIG } from '../../config.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { scrollNoteIntoView } from '../services/scroll-restoration-service.js';
 import { detachEditorSurface } from '../../editor-toolbar.js';
 import { clearTagBar } from '../services/tag-bar-service.js';
 import { resolveHistoryEditingState } from '../services/history-selection-policy-service.js';
-import { refreshEditingImageSizes } from '../services/editing-image-size-service.js';
 import { MS_PER_SECOND } from '../../time-units.js';
 
 const NOTHING_TO_UNDO_BANNER_SECONDS = 5;
@@ -44,28 +42,7 @@ function applyScrollRestore(scrollRestore, contextLabel) {
         ModeContext.updateActiveTabScrollAnchor(scrollAnchor);
     }
 
-    const viewAnchorRootId = typeof scrollRestore.viewAnchorRootId === 'string' && scrollRestore.viewAnchorRootId.length > 0
-        ? scrollRestore.viewAnchorRootId
-        : null;
-
-    const focusNoteId = typeof scrollRestore.focusNoteId === 'string'
-        ? scrollRestore.focusNoteId
-        : '';
-
-    const opType = scrollRestore.opType;
-    if (typeof opType !== 'string' || opType.length === 0) {
-        throw new Error(`${contextLabel} scrollRestore.opType must be a non-empty string`);
-    }
-
-    const anchorId = scrollAnchor && typeof scrollAnchor.anchorId === 'string' && scrollAnchor.anchorId.length > 0
-        ? scrollAnchor.anchorId
-        : null;
-
-    return {
-        visibleRootAnchorId: viewAnchorRootId === null ? anchorId : viewAnchorRootId,  // shockharness: ignore[DEF004] reason="a restore may carry no view anchor; the scroll anchor stands in"
-        focusNoteId,
-        opType,
-    };
+    return typeof scrollRestore.focusNoteId === 'string' ? scrollRestore.focusNoteId : '';
 }
 
 function _applyHistorySelectionState({
@@ -128,169 +105,90 @@ function _applyHistorySelectionState({
 }
 
 export async function actionUndo() {
-    let startedAt = performance.now();
-    let visibleRootAnchorId = null;
-    let focusNoteId = '';
-    const restoreEditing = ModeContext.isEditing;
-    const restoreEditingNoteId = ModeContext.currentNoteId;
-    Logger.logAction('undo', {
-        currentNoteId: ModeContext.currentNoteId,
-        isEditing: ModeContext.isEditing,
-        isDirty: ModeContext.isDirty,
-        isSearching: ModeContext.isSearching
-    });
-
-    if (ModeContext.isDirty && ModeContext.currentNoteId) {
-        await actionSaveNote(ModeContext.currentNoteId);
-    }
-
-    if (ModeContext.isSearching) {
-        ModeContext.setSearching(false);
-    }
-
-    Logger.logAction('undo_api_call_start', { timestamp: Date.now() });
-    const result = await NotesAPI.undo();
-    Logger.logDebug('Undo API response', result, Logger.LogCategory.DEBUG);
-
-    if (result.status === 'noop') {
+    await stepThroughHistory('undo', (result) => {
         Logger.logAction('undo_noop', { message: result.message });
         ErrorHandler.showInfoBanner(result.message, NOTHING_TO_UNDO_BANNER_SECONDS * MS_PER_SECOND);
-        return; 
-    }
-
-    if (result.status === 'success') {
-        Logger.logAction('undo_success', { message: result.message });
-
-        const restored = applyScrollRestore(result.scrollRestore, 'Undo');
-        visibleRootAnchorId = restored.visibleRootAnchorId;
-        focusNoteId = restored.focusNoteId;
-        const opType = restored.opType;
-
-        if (ModeContext.isDirty) {
-            ModeContext.setDirty(false);
-        }
-
-        let opDeletesEditingTarget = false;
-        if (opType === 'create_note') {
-            opDeletesEditingTarget = true;
-        } else if (opType === 'paste_subtree') {
-            opDeletesEditingTarget = true;
-        }
-
-        // focusNoteId is scroll guidance only. Saved-history navigation must not
-        // create a new selection when it started in view mode.
-        const editingState = resolveHistoryEditingState({
-            wasEditing: restoreEditing,
-            editingNoteId: restoreEditingNoteId,
-            removesEditingTarget: opDeletesEditingTarget,
-        });
-        _applyHistorySelectionState({
-            ...editingState,
-            priorEditingNoteId: restoreEditingNoteId,
-        });
-    } else {
-        
-        throw new Error(`Undo failed: ${JSON.stringify(result.message)}`);
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({ startedAt, context: 'actionUndo', visibleRootAnchorId });
-
-    ModeContext.restoreScrollForActiveTab();
-    if (focusNoteId) {
-		window.setTimeout(() => {
-			scrollNoteIntoView(focusNoteId, {});
-		}, SCROLL_TO_CHANGED_NOTE_DELAY_MS);
-	}
-
-    if (ModeContext.currentContent !== newContent && newContent !== null) {
-        ModeContext.setCurrentContent(newContent);
-    }
-    // An undone or redone size tag leaves the text as it was: the sizes follow it.
-    if (ModeContext.isEditing) {
-        await refreshEditingImageSizes(ModeContext.currentNoteId);
-    }
-
-    ModeContext.validate();
+    });
 }
 
 export async function actionRedo() {
-    let startedAt = performance.now();
-    let visibleRootAnchorId = null;
-    let focusNoteId = '';
-    const restoreEditing = ModeContext.isEditing;
-    const restoreEditingNoteId = ModeContext.currentNoteId;
-    Logger.logAction('redo', {
-        currentNoteId: ModeContext.currentNoteId,
-        isEditing: ModeContext.isEditing,
-        isDirty: ModeContext.isDirty,
-        isSearching: ModeContext.isSearching
-    });
-
-    if (ModeContext.isDirty && ModeContext.currentNoteId) {
-        await actionSaveNote(ModeContext.currentNoteId);
-    }
-
-    if (ModeContext.isSearching) {
-        ModeContext.setSearching(false);
-    }
-
-    Logger.logAction('redo_api_call_start', { timestamp: Date.now() });
-    const result = await NotesAPI.redo();
-    Logger.logDebug('Redo API response', result, Logger.LogCategory.DEBUG);
-
-    if (result.status === 'noop') {
+    await stepThroughHistory('redo', (result) => {
         Logger.logAction('redo_noop', { message: result.message });
         // Another view's change emptied redo too (multi-view editing, 2026-11-14): say why.
         if (result.changedOnAnotherDevice === true) {
             ErrorHandler.showInfoBanner(result.message, NOTHING_TO_UNDO_BANNER_SECONDS * MS_PER_SECOND);
         }
+    });
+}
+
+// One undo or redo with the edited note's unsaved text before it and the list after it, in one
+// request (change-actions.js). `tellNothingToDo(result)`: there was no step to take.
+async function stepThroughHistory(step, tellNothingToDo) {
+    const startedAt = performance.now();
+    const editedNoteId = ModeContext.currentNoteId;
+    const wasEditing = ModeContext.isEditing;
+    Logger.logAction(step, {
+        currentNoteId: editedNoteId,
+        isEditing: wasEditing,
+        isDirty: ModeContext.isDirty,
+        isSearching: ModeContext.isSearching
+    });
+
+    if (ModeContext.isSearching) {
+        ModeContext.setSearching(false);
+    }
+
+    // Stays null when the step's own answer is lost: the list alone shows what it did.
+    let result = null;
+    let focusNoteId = '';
+    const newContent = await actionChangeNotes({
+        savedNoteId: wasEditing && ModeContext.isDirty ? editedNoteId : NO_NOTE_SAVED,
+        listChanges: () => [{ ...NotesAPI.historyChange(step), answered(outcome) { result = outcome; } }],
+        credit: NO_CREDIT,
+        onApplied(outcomes) {
+            Logger.logDebug(`${step} answered`, outcomes, Logger.LogCategory.DEBUG);
+        },
+        refresh: {
+            startedAt,
+            context: step,
+            receiveAnswer() {
+                if (result === null) return true;
+                focusNoteId = applyScrollRestore(result.scrollRestore, step);
+                if (ModeContext.isDirty) {
+                    ModeContext.setDirty(false);
+                }
+                // focusNoteId is scroll guidance only. Saved-history navigation must not
+                // create a new selection when it started in view mode.
+                _applyHistorySelectionState({
+                    ...resolveHistoryEditingState({
+                        wasEditing, editingNoteId: editedNoteId, removesEditingTarget: result.endsEditing,
+                    }),
+                    priorEditingNoteId: editedNoteId,
+                });
+                return true;
+            },
+        },
+    });
+
+    if (result !== null && result.status === 'noop') {
+        tellNothingToDo(result);
         return;
     }
-
-    if (result.status === 'success') {
-        Logger.logAction('redo_success', { message: result.message });
-
-        const restored = applyScrollRestore(result.scrollRestore, 'Redo');
-        visibleRootAnchorId = restored.visibleRootAnchorId;
-        focusNoteId = restored.focusNoteId;
-        const opType = restored.opType;
-
-        if (ModeContext.isDirty) {
-            ModeContext.setDirty(false);
-        }
-
-        const opDeletesEditingTarget = opType === 'delete_subtree';
-        // focusNoteId is scroll guidance only. Saved-history navigation must not
-        // create a new selection when it started in view mode.
-        const editingState = resolveHistoryEditingState({
-            wasEditing: restoreEditing,
-            editingNoteId: restoreEditingNoteId,
-            removesEditingTarget: opDeletesEditingTarget,
-        });
-        _applyHistorySelectionState({
-            ...editingState,
-            priorEditingNoteId: restoreEditingNoteId,
-        });
-    } else {
-        
-        throw new Error(`Redo failed: ${JSON.stringify(result.message)}`);
+    if (result !== null && result.status !== 'success') {
+        throw new Error(`${step} failed: ${JSON.stringify(result.message)}`);
     }
-
-    const newContent = await actionRefreshAndMaybeSelect({ startedAt, context: 'actionRedo', visibleRootAnchorId });
 
     ModeContext.restoreScrollForActiveTab();
     if (focusNoteId) {
-		window.setTimeout(() => {
-			scrollNoteIntoView(focusNoteId, {});
-		}, SCROLL_TO_CHANGED_NOTE_DELAY_MS);
-	}
+        window.setTimeout(() => {
+            scrollNoteIntoView(focusNoteId, {});
+        }, SCROLL_TO_CHANGED_NOTE_DELAY_MS);
+    }
 
+    // A note edited in a floating window is drawn there, not by the list.
+    if (ModeContext.isEditing && await redrawsEditedNoteInWindow()) return;
     if (ModeContext.currentContent !== newContent && newContent !== null) {
         ModeContext.setCurrentContent(newContent);
-    }
-    // An undone or redone size tag leaves the text as it was: the sizes follow it.
-    if (ModeContext.isEditing) {
-        await refreshEditingImageSizes(ModeContext.currentNoteId);
     }
 
     ModeContext.validate();

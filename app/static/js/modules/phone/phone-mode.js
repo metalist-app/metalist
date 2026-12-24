@@ -7,7 +7,7 @@ import { createNoteAtTop } from '../mode-manager/actions/note-actions.js';
 import { NotesAPI } from '../api-client.js';
 import { AiChatPanel } from '../ai-chat/ai-chat-panel-controller.js';
 import { contextMenuIconMarkup, showContextMenu } from '../context-menu/context-menu-service.js';
-import { actionRefreshAndMaybeSelect } from '../mode-manager/actions/ui-actions.js';
+import { actionChangeNotes, NO_CREDIT, NO_NOTE_SAVED, nothingMore } from '../mode-manager/actions/change-actions.js';
 import { searchQueryForNewNotes } from '../mode-manager/services/reference-page-edit-guard.js';
 import { actionDeselectNote } from '../mode-manager/actions/selection-actions.js';
 import { actionRedo, actionUndo } from '../mode-manager/actions/history-actions.js';
@@ -740,11 +740,15 @@ async function saveAnswerAsNote(messageId) {
     const answer = await AiChatPanel.responseAsNote(messageId);
     await showScreen(SCREEN.NOTES);
     await CommandGate.runWhenFree('phone.save_answer', async () => {
-        const note = await NotesAPI.createNote(null, searchQueryForNewNotes());
-        const created = await NotesAPI.getFloatingNote(note.id, '');
-        const tags = [created.notes[note.id].tags, answer.tags].filter((part) => part.trim() !== '').join(' ');
-        await NotesAPI.saveNote(note.id, answer.html, tags, note.revision, crypto.randomUUID());
-        await actionRefreshAndMaybeSelect({ context: 'phoneSaveAnswer' });
+        await actionChangeNotes({
+            savedNoteId: NO_NOTE_SAVED,
+            listChanges: () => [NotesAPI.newNoteWithTextChange({
+                content: answer.html, tags: answer.tags, searchQuery: searchQueryForNewNotes(),
+            })],
+            credit: NO_CREDIT,
+            onApplied: nothingMore,
+            refresh: { context: 'phoneSaveAnswer' },
+        });
     });
 }
 

@@ -30,6 +30,6 @@ test('root-only and recursive collapse commands explicitly disable note animatio
         );
     }
     const sharedMethod = readAsyncMethod(source, '_setAllNotesCollapsed');
-    assert.match(sharedMethod, /setCollapsedInContext\(searchQuery, collapsed, recursive\)/);
-    assert.match(sharedMethod, /actionRefreshAndMaybeSelect\(\{ animateNoteChanges: false \}\)/);
+    assert.match(sharedMethod, /foldViewChange\(\{ searchQuery: ModeContext\.searchQuery, collapsed, recursive \}\)/);
+    assert.match(sharedMethod, /changeShownNotes\(change, nothingMore, \{ animateNoteChanges: false,/);
 });

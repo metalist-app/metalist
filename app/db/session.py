@@ -208,6 +208,18 @@ def request_changed_rows() -> bool:
     return request_state.session is not None and request_state.session.connection().total_changes > 0
 
 
+def request_progress() -> tuple[int, int]:
+    """How far the request has changed anything stored: rows of its own transaction, and other
+    databases it recovers. The same twice means nothing was written in between."""
+    request_state = _request_transaction_state.get()
+    if request_state is None:
+        raise RuntimeError("request_progress needs a request transaction")
+    rows = 0
+    if request_state.session is not None:
+        rows = request_state.session.connection().total_changes
+    return rows, len(request_state.recoveries)
+
+
 def note_change_refused() -> None:
     """The request's change was refused (rejected input, such as a note another view edits or a
     paste the search leaves out): when it changed nothing, its failure needs no reload

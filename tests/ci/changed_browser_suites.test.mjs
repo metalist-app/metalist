@@ -46,6 +46,9 @@ test('feature app JS modules map to their covering browser suites', () => {
   const switchSuites = suitesTouchedBy(['app/static/js/modules/mode-manager/actions/selection-actions.js']);
   assert.ok(switchSuites.includes('new-note'));
   assert.ok(switchSuites.includes('click-while-editing'));
+  // One request for each action (2026-12-23): the counts, and an undo over unsaved text.
+  assert.ok(suitesTouchedBy(['app/static/js/modules/mode-manager/actions/change-actions.js']).includes('action-requests'));
+  assert.ok(suitesTouchedBy(['app/static/js/modules/mode-manager/actions/history-actions.js']).includes('action-requests'));
   assert.deepEqual(suitesTouchedBy(['app/static/js/modules/backup-reminder-service.js']), ['backup-reminder']);
 });
 

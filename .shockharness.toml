@@ -247,6 +247,24 @@ exception = "app.services.input_errors.InputRejected"
 reason = "A typed import folder name is user input: what is wrong with it is shown beside the field as it is typed."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/api/routes/note_changes.py"
+language = "python"
+exception = "pydantic.ValidationError"
+reason = "The fields of one change in a request are the page's input: malformed ones are answered as a malformed request to that change's own route is (422)."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/api/routes/note_changes.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "A change refused after others in its request leaves those standing, as when each was its own request; the page sends the refused one alone and is told why."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/api/routes/note_changes.py"
+language = "python"
+exception = "fastapi.HTTPException"
+reason = "As InputRejected above: a route's own refusal of a change that follows others already made in the request."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/api/routes/notes.py"
 language = "python"
 exceptions = ["app.services.input_errors.InputRejected", "app.services.selected_text_tag.SelectedTextTagValidationError"]

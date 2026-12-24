@@ -89,6 +89,7 @@ from app.services import safe_log
 from app.services import request_history
 from app.api.request_auth import clear_auth_cookie
 from app.presentation.login_page import login_is_certainly_needed
+from app.api.routes.note_changes import router as api2_note_changes_router
 from app.api.routes.notes import router as api2_router
 from app.api.routes.auth import router as api2_auth_router
 from app.api.routes.app_updates import router as api2_app_updates_router
@@ -520,6 +521,7 @@ allowed_request_hosts = resolve_allowed_request_hosts(environ=os.environ, bind_h
 
 # v2 routers mounted under configured API_PREFIX
 app.include_router(api2_router, prefix=API_PREFIX, tags=["api2"]) 
+app.include_router(api2_note_changes_router, prefix=API_PREFIX)
 app.include_router(api2_auth_router, prefix=API_PREFIX)
 app.include_router(api2_app_updates_router, prefix=API_PREFIX)
 app.include_router(api2_health_router, prefix=API_PREFIX)

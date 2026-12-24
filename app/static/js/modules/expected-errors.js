@@ -98,9 +98,11 @@ export class NoteChangedElsewhereError extends HttpRequestError {
 // (api-client.js; app/services/applied_changes.py). The command that sent it ends here; the view
 // shows the change as it shows one made elsewhere (live-changes-service.js).
 export class ChangeAlreadyApplied extends Error {
-    constructor(url) {
+    // answer: what the server remembers of its answer (note_changes.py), or null.
+    constructor(url, answer) {
         super(`The change sent to ${url} was applied already; its answer was lost`);
         this.name = 'ChangeAlreadyApplied';
+        this.answer = answer;
         ApplicationState.own(this, 'ChangeAlreadyApplied', new.target === ChangeAlreadyApplied);
     }
 }

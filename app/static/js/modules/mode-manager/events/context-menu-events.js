@@ -10,12 +10,13 @@ import * as Logger from '../mode-logger.js';
 import { actionExitSearchMode } from '../actions/search-actions.js';
 import {
     actionDeselectNote,
+    actionExitEditingAndChange,
     actionSaveAndExitEditingWithoutRefreshing,
     actionSelectNote,
     actionSwitchNotes,
 } from '../actions/selection-actions.js';
 import { actionSaveNote } from '../actions/content-actions.js';
-import { actionRefreshAndMaybeSelect } from '../actions/ui-actions.js';
+import { actionChangeNotes, NO_CREDIT, NO_NOTE_SAVED, nothingMore } from '../actions/change-actions.js';
 import {
     actionCopyNoteById,
     addSelectedTextAsTag,
@@ -38,7 +39,7 @@ import {
 import { CommandGate } from '../services/command-gate-service.js';
 import { captureEditingFocus, contentTextOf, restoreEditingFocus } from '../services/viewport-hold-service.js';
 import { editingFocusAtRightPress, rememberEditingFocusAtRightPress } from '../services/right-press-focus-service.js';
-import { applyEditingImageSizes, refreshEditingImageSizes } from '../services/editing-image-size-service.js';
+import { applyEditingImageSizes } from '../services/editing-image-size-service.js';
 import {
     prepareDeleteNoteContextAction,
     prepareOutlineMoveContextAction,
@@ -144,25 +145,12 @@ async function resizeImageFromContext(imageContext, action) {
         if (editingFocus === null) {
             editingFocus = captureEditingFocus(editedNote);
         }
-        await actionSaveNote(hostNoteId);
     }
     const passId = ModeContext.editPassId;
-    const response = await NotesAPI.resizeImage(
-        hostNoteId,
-        imageContext.sourceKind,
-        occurrenceIndex,
-        action,
-    );
-    if (response === null || typeof response !== 'object') {
-        throw new Error('Image resize response must be an object');
-    }
-    if (typeof response.content !== 'string' || typeof response.tags !== 'string') {
-        throw new Error('Image resize response must include content and tags');
-    }
-    if (!Array.isArray(response.editingImageSizes)) {
-        throw new Error('Image resize response must include editingImageSizes');
-    }
-    if (ModeContext.isEditingNote(hostNoteId)) {
+    let shiftedFocus = null;
+    // The edited note as the resize left it, before the list is drawn. The list learns the saved
+    // note too: its tags, and the fingerprint that tells a later undo apart from this state.
+    const showInEditor = (response) => {
         const noteElement = findNoteElement(hostNoteId);
         if (!(noteElement instanceof HTMLElement)) {
             throw new Error(`Editing note element missing after image resize: ${hostNoteId}`);
@@ -181,7 +169,6 @@ async function resizeImageFromContext(imageContext, action) {
         // In the same frame as the new text, so an image never shows at full size between.
         applyEditingImageSizes(noteContent, response.editingImageSizes);
         setTagBarValue(noteElement, response.tags);
-        let shiftedFocus = null;
         if (editingFocus !== null) {
             shiftedFocus = shiftedEditingFocus(editingFocus, textBefore, contentTextOf(noteContent));
             restoreEditingFocus(noteElement, shiftedFocus);
@@ -199,22 +186,32 @@ async function resizeImageFromContext(imageContext, action) {
         // Everything is saved, the resize last: ⌘Z undoes it first, then what was
         // typed before (as after a saved paste, the session's history restarts).
         ModeContext.resetEditSessionState({ startedCollapsed: ModeContext.editSessionStartedCollapsed });
-        // The view learns the saved note too (its tags, and the fingerprint that
-        // tells a later undo apart from this state), then the caret goes back.
-        await actionRefreshAndMaybeSelect({
+    };
+    const isEditingHost = ModeContext.isEditingNote(hostNoteId);
+    await actionChangeNotes({
+        savedNoteId: isEditingHost ? hostNoteId : NO_NOTE_SAVED,
+        listChanges: () => [{
+            ...NotesAPI.resizeImageChange(hostNoteId, { sourceKind: imageContext.sourceKind, occurrenceIndex, action }),
+            answered(response) {
+                if (typeof response.content !== 'string' || typeof response.tags !== 'string') {
+                    throw new Error('Image resize response must include content and tags');
+                }
+                if (!Array.isArray(response.editingImageSizes)) {
+                    throw new Error('Image resize response must include editingImageSizes');
+                }
+                if (ModeContext.isEditingNote(hostNoteId)) showInEditor(response);
+            },
+        }],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: {
             startedAt: performance.now(),
-            context: `resizeImage.${action}.editing`,
-        });
-        if (shiftedFocus !== null) {
-            restoreEditingFocus(noteElement, shiftedFocus);
-        }
-        await refreshEditingImageSizes(hostNoteId);
-        return;
-    }
-    await actionRefreshAndMaybeSelect({
-        startedAt: performance.now(),
-        context: `resizeImage.${action}`,
+            context: isEditingHost ? `resizeImage.${action}.editing` : `resizeImage.${action}`,
+        },
     });
+    if (shiftedFocus !== null) {
+        restoreEditingFocus(findNoteElement(hostNoteId), shiftedFocus);
+    }
 }
 
 // Captured editing focus moved through a text change: positions after the first
@@ -735,11 +732,12 @@ async function setNoteSubtreeCollapsedFromContextMenu(noteId, collapsed) {
     if (typeof collapsed !== 'boolean') {
         throw new Error('Recursive note collapse requires collapsed boolean');
     }
-    if (ModeContext.isEditing) {
-        await actionSaveAndExitEditingWithoutRefreshing();
-    }
-    await NotesAPI.setCollapsedSubtree(noteId, collapsed);
-    await actionRefreshAndMaybeSelect({ animateNoteChanges: false });
+    await actionExitEditingAndChange({
+        listChanges: () => [NotesAPI.foldSubtreeChange(noteId, collapsed)],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: { animateNoteChanges: false },
+    });
 }
 
 function isMacPlatform() {
@@ -969,22 +967,22 @@ async function suggestTagsWithAi(noteId, includeChildren, focus) {
     await CommandGate.runWhenFree('contextMenu.suggestTagsWithAi.add', async () => {
         let addedCount = 0;
         if (Object.keys(tags).length > 0) {
-            // What was typed while the AI worked is saved first, as accepting a proposal does,
-            // so the refresh that shows the proposals keeps it.
-            if (isEditingNote(noteId)) {
-                await actionSaveNote(noteId);
-            }
-            const response = await NotesAPI.addTagProposals(noteId, tags);
-            if (!response || !Number.isInteger(response.addedCount)) {
-                throw new Error('Adding tag proposals must answer how many were added');
-            }
-            addedCount = response.addedCount;
-        }
-        if (addedCount > 0) {
-            await actionRefreshAndMaybeSelect({
-                startedAt: performance.now(),
-                context: 'contextMenu.suggestTagsWithAi',
-                keepEditingFocus: true,
+            // What was typed while the AI worked goes first, as when accepting a proposal, so the
+            // list that shows the proposals keeps it.
+            await actionChangeNotes({
+                savedNoteId: isEditingNote(noteId) ? noteId : NO_NOTE_SAVED,
+                listChanges: () => [{
+                    ...NotesAPI.proposeTagsChange(noteId, tags),
+                    answered(outcome) {
+                        if (!Number.isInteger(outcome.addedCount)) {
+                            throw new Error('Adding tag proposals must answer how many were added');
+                        }
+                        addedCount = outcome.addedCount;
+                    },
+                }],
+                credit: NO_CREDIT,
+                onApplied: nothingMore,
+                refresh: { startedAt: performance.now(), context: 'contextMenu.suggestTagsWithAi', keepEditingFocus: true },
             });
         }
         showAiTagStatus(noteId, addedCount > 0 ? '' : 'nothing-new', '');
@@ -1026,17 +1024,14 @@ function showTagBarContextMenu(event, input) {
 // undo step; a note being edited is saved first and keeps its caret.
 async function resolveAllTagProposals(noteId, action, includesHiddenChildren) {
     await CommandGate.runWhenFree(`contextMenu.tagProposals.${action}All`, async () => {
-        if (ModeContext.isEditing) {
-            await actionSaveNote(ModeContext.currentNoteId);
-        }
-        const response = await NotesAPI.resolveRobotProposals(noteId, action, includesHiddenChildren);
-        if (response.status === 'unchanged') {
-            return;
-        }
-        await actionRefreshAndMaybeSelect({
-            startedAt: performance.now(),
-            context: `contextMenu.tagProposals.${action}All`,
-            keepEditingFocus: true,
+        await actionChangeNotes({
+            savedNoteId: ModeContext.isEditing ? ModeContext.currentNoteId : NO_NOTE_SAVED,
+            listChanges: () => [NotesAPI.resolveProposalsChange(noteId, action, includesHiddenChildren)],
+            credit: NO_CREDIT,
+            onApplied: nothingMore,
+            refresh: {
+                startedAt: performance.now(), context: `contextMenu.tagProposals.${action}All`, keepEditingFocus: true,
+            },
         });
     });
 }

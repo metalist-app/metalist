@@ -51,7 +51,8 @@ OPEN_IN_A_READ_ONLY_VAULT = sorted([
     "POST /api2/notes/tab-state/file-filter", "POST /api2/notes/tab-state/untagged-view",
     "POST /api2/notes/tab-state/search-context-for-search", "POST /api2/notes/tab-state/new-tab",
     "POST /api2/notes/tab-state/delete-tab",
-    "POST /api2/notes/{note_id}/toggle-view",
+    # Each change in it is refused inside unless its own route is listed here (test_note_changes.py).
+    "POST /api2/notes/changes-view",
     "POST /api2/notes/{note_id}/collapse", "POST /api2/notes/{note_id}/expand",
     "POST /api2/notes/set-collapsed-bulk", "POST /api2/notes/set-collapsed-in-context",
     "POST /api2/notes/{note_id}/set-collapsed-subtree",

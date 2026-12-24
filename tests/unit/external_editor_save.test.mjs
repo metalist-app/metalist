@@ -31,14 +31,14 @@ function harness(initializing = false) {
             await during.save();
             revision += 1;
             return {status:'success', revision};
-        }},
+        }, saveChange:save => ({kind:'save', noteId:save.noteId, fields:{content:save.content, tags:save.tags, baseRevision:save.revision}})},
         DOMUtils:{getNoteContentHTML:element => element.innerHTML},
         findNoteElement:() => note,
         getTagBarValue:element => element.tags,
         setTagBarValue(element, value) { element.tags = value; element.dataset.noteTags = value; },
         sanitizeNoteHtmlForStorage:html => html.replaceAll(' data-render-only="true"', ''),
     };
-    const actions = new Function(...Object.keys(dependencies), `${source}\nreturn {actionSaveNote, actionSaveNoteOnIdle, editedNoteHoldsUnsavedWork, editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh};`)(...Object.values(dependencies));
+    const actions = new Function(...Object.keys(dependencies), `${source}\nreturn {actionSaveNote, actionSaveNoteOnIdle, actionSaveNoteWith, editedNoteHoldsUnsavedWork, editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh};`)(...Object.values(dependencies));
     return {note, mode, saves, during, ...actions};
 }
 
@@ -246,4 +246,38 @@ test('hiding a tab during editor startup never compares a missing base to the pr
     h.mode.setCurrentContent(h.note.innerHTML);
     h.note.innerHTML = '<p>typed before hiding</p>';
     assert.equal(h.editedNoteHoldsUnsavedWork('note-1'), true);
+});
+
+// The save as the first change of a request that makes others too (change-actions.js).
+test('a save sent with other changes is acknowledged by its own answer, and only once stored', async () => {
+    const h = harness();
+    h.note.innerHTML = '<p>new</p>';
+    const answer = await h.actionSaveNoteWith('note-1', async ([save, ...others]) => {
+        assert.deepEqual(others, []);
+        assert.deepEqual(save.fields, {content:'<p>new</p>', tags:'', baseRevision:3});
+        assert.equal(h.mode.isDirty, true, 'unsaved until its answer');
+        save.answered({revision:4});
+        return {outcomes:[{kind:'save', revision:4}]};
+    });
+    assert.equal(answer.outcomes.length, 1);
+    assert.equal(h.mode.isDirty, false);
+    assert.equal(h.mode.beginEditorSave('note-1', '<p>next</p>', 'next', false).revision, 4);
+    assert.deepEqual(h.saves, [], 'not sent alone as well');
+});
+
+test('with nothing to save the other changes go alone', async () => {
+    const h = harness();
+    await h.actionSaveNoteWith('note-1', async saves => { assert.deepEqual(saves, []); return {outcomes:[]}; });
+    assert.equal(h.mode.isDirty, false);
+});
+
+test('a save whose request failed leaves the draft ready to send, and one whose answer was lost asks for its revision', async () => {
+    const h = harness();
+    h.note.innerHTML = '<p>new</p>';
+    await assert.rejects(h.actionSaveNoteWith('note-1', async () => { throw new Error('connection lost'); }), /connection lost/);
+    assert.equal(h.mode.isDirty, true);
+    // Stored, but the server was started again and no longer knows what it answered.
+    await h.actionSaveNoteWith('note-1', async () => ({alreadyApplied:true, outcomes:null}));
+    assert.deepEqual(h.saves, [['note-1', '<p>new</p>', '']], 'sent again by itself, which changes nothing more');
+    assert.equal(h.mode.isDirty, false);
 });

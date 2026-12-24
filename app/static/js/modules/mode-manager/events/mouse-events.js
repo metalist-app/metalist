@@ -30,7 +30,8 @@ import { CommandGate } from '../services/command-gate-service.js';
 import { showLinkedText } from '../services/find-in-list-service.js';
 import { handleValueButtonClick, VALUE_BUTTONS_SELECTOR } from '../services/value-buttons-service.js';
 import { deleteEditedNoteAskingIfReferenced } from '../services/referenced-note-removal-service.js';
-import { actionSaveNote, applyEditorTagChange } from '../actions/content-actions.js';
+import { applyEditorTagChange } from '../actions/content-actions.js';
+import { actionChangeNotes, NO_CREDIT, NO_NOTE_SAVED, nothingMore } from '../actions/change-actions.js';
 import { CommandPalette } from '../../command-palette/command-palette-controller.js';
 import { NotesAPI } from '../../api-client.js';
 import { isContextMenuInteractionTarget } from '../../context-menu/context-menu-target-service.js';
@@ -591,20 +592,22 @@ function handleRobotPress(event, robot) {
     void CommandGate.runWhenFree('mouse.proposal_robot', async () => {
         let editNoteId = noteId;
         if (showsCollapsed) {
-            const response = await NotesAPI.openToTagProposals(noteId);
-            if (typeof response.editNoteId !== 'string' || response.editNoteId === '') {
-                throw new Error('Opening to tag proposals must name the note to edit');
-            }
-            editNoteId = response.editNoteId;
-            if (response.status === 'opened') {
-                // Imported here: ui-actions imports this module.
-                const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
-                await actionRefreshAndMaybeSelect({
-                    startedAt: performance.now(),
-                    context: 'mouse.proposal_robot',
-                    keepEditingFocus: true,
-                });
-            }
+            // The folded notes open first: the note to edit may be one of them.
+            await actionChangeNotes({
+                savedNoteId: NO_NOTE_SAVED,
+                listChanges: () => [{
+                    ...NotesAPI.openProposalsChange(noteId),
+                    answered(outcome) {
+                        if (typeof outcome.editNoteId !== 'string' || outcome.editNoteId === '') {
+                            throw new Error('Opening to tag proposals must name the note to edit');
+                        }
+                        editNoteId = outcome.editNoteId;
+                    },
+                }],
+                credit: NO_CREDIT,
+                onApplied: nothingMore,
+                refresh: { startedAt: performance.now(), context: 'mouse.proposal_robot', keepEditingFocus: true },
+            });
         }
         // Decided in page-press-policy-service.js, where every case is tested.
         const edit = decideRobotEdit({
@@ -1245,9 +1248,14 @@ async function moveDroppedNoteInWindow(noteId, drop) {
         await outdentNote(noteId);
         return;
     }
-    await NotesAPI.moveNote(noteId, drop.siblingId, drop.position, drop.newParentId);
-    const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
-    await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'moveDroppedNoteInWindow' });
+    const { siblingId, position, newParentId } = drop;
+    await actionChangeNotes({
+        savedNoteId: NO_NOTE_SAVED,
+        listChanges: () => [NotesAPI.moveChange({ noteId, siblingId, position, newParentId })],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: { startedAt: performance.now(), context: 'moveDroppedNoteInWindow' },
+    });
 }
 
 // Overlay geometry for a resolved drop: the note it is placed relative to, and
@@ -1760,21 +1768,19 @@ function handleClick(event) {
             return;
         }
         void CommandGate.run(`tagProposal.${action}`, async () => {
-            // Saves typed text and tags first (it skips when nothing changed), so
-            // the refresh shows the accepted tag beside what was typed.
-            await actionSaveNote(noteId);
-            if (proposalClick === TAG_PROPOSAL_CLICK.ACCEPT) {
-                const passId = ModeContext.editPassId;
-                const answer = await NotesAPI.acceptTagProposal(noteId, proposal);
-                applyEditorTagChange(DOMUtils.getNoteById(noteId), passId, answer);
-            } else {
-                await NotesAPI.rejectTagProposal(noteId, proposal);
-            }
-            const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
-            await actionRefreshAndMaybeSelect({
-                startedAt: performance.now(),
-                context: `tagProposal.${action}`,
-                keepEditingFocus: true,
+            const passId = ModeContext.editPassId;
+            const change = proposalClick === TAG_PROPOSAL_CLICK.ACCEPT ? {
+                ...NotesAPI.acceptTagChange(noteId, proposal),
+                answered(outcome) { applyEditorTagChange(DOMUtils.getNoteById(noteId), passId, outcome); },
+            } : NotesAPI.rejectTagChange(noteId, proposal);
+            // Typed text and tags go first (nothing goes when nothing changed), so the list
+            // shows the accepted tag beside what was typed.
+            await actionChangeNotes({
+                savedNoteId: noteId,
+                listChanges: () => [change],
+                credit: NO_CREDIT,
+                onApplied: nothingMore,
+                refresh: { startedAt: performance.now(), context: `tagProposal.${action}`, keepEditingFocus: true },
             });
             if (proposalClick === TAG_PROPOSAL_CLICK.ACCEPT) {
                 placeTagBarCaretAfterLastTag(DOMUtils.getNoteById(noteId));

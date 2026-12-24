@@ -25,7 +25,7 @@ import { receiveSearchSuggestionPreferences } from '../mode-manager/services/sea
 import { receiveGalleryOutlineNotes } from '../mode-manager/services/gallery-view-service.js';
 import { receiveFoldedSearchEmbeds } from '../mode-manager/services/search-embed-service.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
-import { HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
+import { ChangeAlreadyApplied, HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
 import { showFatalError } from '../error-overlay.js';
 import {
     openProposalMenu,
@@ -37,8 +37,10 @@ import { scrollNoteIntoView } from '../mode-manager/services/scroll-restoration-
 import { actionUndo } from '../mode-manager/actions/history-actions.js';
 import {
     actionDeselectNote,
+    actionExitEditingAndChange,
     actionSaveAndExitEditingWithoutRefreshing,
 } from '../mode-manager/actions/selection-actions.js';
+import { NO_CREDIT, nothingMore } from '../mode-manager/actions/change-actions.js';
 import { FilesAPI, NotesAPI } from '../api-client.js';
 import { CONFIG } from '../config.js';
 import {
@@ -475,6 +477,35 @@ function computeSuggestedTags(matches, committedTokens, prefix, usageSnapshot) {
     });
 
     return suggestions.slice(0, MAX_SUGGESTED_TAGS).map((s) => s.tag);
+}
+
+// A command that changes the shown notes, and the list after it, in one request; a note being
+// edited is saved and left with it. `receive(outcome)` reads what the change answered before the
+// list is drawn (`refresh`: how); that answer is what this answers.
+async function changeShownNotes(change, receive, refresh) {
+    let answered = null;
+    await actionExitEditingAndChange({
+        listChanges: () => [{
+            ...change,
+            answered(outcome) {
+                answered = outcome;
+                receive(outcome);
+            },
+        }],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh,
+    });
+    // Done, but what it answered is lost: the list shows it, and there is nothing to report.
+    if (answered === null) throw new ChangeAlreadyApplied(refresh.context, null);
+    return answered;
+}
+
+// A new order of the list can't be undone, so undo starts afresh once it is `done` (its status).
+function startNewUndoHistory(reason, done) {
+    return ({ status }) => {
+        if (status === done) ModeContext.bumpUndoContextEpoch(reason);
+    };
 }
 
 class CommandPaletteController {
@@ -2262,24 +2293,12 @@ class CommandPaletteController {
         }
 
         const result = await CommandGate.run(`commandPalette.prioritize.${direction}`, async () => {
-            if (ModeContext.isEditing) {
-                await actionSaveAndExitEditingWithoutRefreshing();
-            }
-
-            const payload = await NotesAPI.prioritize(tag, direction, searchQuery);
-            if (!payload || typeof payload !== 'object') {
-                throw new Error('Prioritize response missing body');
-            }
-
-            if (payload.status === 'moved') {
-                ModeContext.bumpUndoContextEpoch(`prioritize.${direction}`);
-                await actionRefreshAndMaybeSelect({
-                    resetViewCacheBeforeFetch: true,
-                    scrollToTopAfterRender: direction === 'front',
-                    context: `prioritize.${direction}`,
-                });
-            }
-            return payload;
+            const change = NotesAPI.prioritizeChange({ tag, direction, searchQuery });
+            return changeShownNotes(change, startNewUndoHistory(`prioritize.${direction}`, 'moved'), {
+                resetViewCacheBeforeFetch: true,
+                scrollToTopAfterRender: direction === 'front',
+                context: `prioritize.${direction}`,
+            });
         }, {
             showLoadingImmediately: true,
             timeoutMs: LONG_COMMAND_TIMEOUT_SECONDS * MS_PER_SECOND,
@@ -2347,20 +2366,9 @@ class CommandPaletteController {
         }
 
         const result = await CommandGate.run(`commandPalette.alphabetizeRootNotes.${direction}`, async () => {
-            if (ModeContext.isEditing) {
-                await actionSaveAndExitEditingWithoutRefreshing();
-            }
-
-            const payload = await NotesAPI.alphabetizeRootNotes(direction, searchQuery);
-            if (!payload || typeof payload !== 'object') {
-                throw new Error('Alphabetize root notes response missing body');
-            }
-
-            if (payload.status === 'moved') {
-                ModeContext.bumpUndoContextEpoch(`alphabetizeRootNotes.${direction}`);
-                await actionRefreshAndMaybeSelect({});
-            }
-            return payload;
+            const change = NotesAPI.alphabetizeChange({ direction, searchQuery });
+            const context = `alphabetizeRootNotes.${direction}`;
+            return changeShownNotes(change, startNewUndoHistory(context, 'moved'), { context });
         });
         if (result === null) {
             return;
@@ -2430,8 +2438,9 @@ class CommandPaletteController {
             return;
         }
         await CommandGate.run('commandPalette.deleteNotesInView', async () => {
-            const result = await NotesAPI.deleteNotesInView(noteCount);
-            await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'deleteNotesInView' });
+            const result = await changeShownNotes(NotesAPI.deleteViewChange(noteCount), nothingMore, {
+                startedAt: performance.now(), context: 'deleteNotesInView',
+            });
             FloatingMessages.show({
                 text: deletedNotesAndFilesText({ noteCount: result.deletedCount, fileCount: result.deletedFileCount }), type: 'success', detail: '', isClosable: false, isLasting: false, key: null, action: null,
             });
@@ -2456,11 +2465,13 @@ class CommandPaletteController {
             return;
         }
         await CommandGate.run('commandPalette.tagNotesInView', async () => {
-            const result = await NotesAPI.tagNotesInView(choice.action, choice.tag, choice.noteCount);
+            const change = NotesAPI.tagViewChange({
+                action: choice.action, tag: choice.tag, expectedNoteCount: choice.noteCount,
+            });
+            const result = await changeShownNotes(change, nothingMore, { startedAt: performance.now(), context: 'tagNotesInView' });
             if (!Number.isInteger(result.changedCount)) {
                 throw new Error('Tag in view response malformed');
             }
-            await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'tagNotesInView' });
             const notes = result.changedCount === 1 ? '1 note' : `${result.changedCount} notes`;
             const text = choice.action === TAG_ADD ? `Added ${choice.tag} to ${notes}.` : `Removed ${choice.tag} from ${notes}.`;
             FloatingMessages.show({
@@ -2486,11 +2497,13 @@ class CommandPaletteController {
             return;
         }
         await CommandGate.run('commandPalette.replaceText', async () => {
-            const result = await NotesAPI.replaceText(choice.findText, choice.replaceWith, choice.noteCount);
+            const change = NotesAPI.replaceTextChange({
+                findText: choice.findText, replaceWith: choice.replaceWith, expectedNoteCount: choice.noteCount,
+            });
+            const result = await changeShownNotes(change, nothingMore, { startedAt: performance.now(), context: 'replaceText' });
             if (!Number.isInteger(result.changedCount) || !Number.isInteger(result.matchCount)) {
                 throw new Error('Replace text response malformed');
             }
-            await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'replaceText' });
             const notes = result.changedCount === 1 ? '1 note' : `${result.changedCount} notes`;
             FloatingMessages.show({
                 text: `Replaced ${choice.findText.trim()} in ${notes}.`, type: 'success', detail: '',
@@ -2522,23 +2535,11 @@ class CommandPaletteController {
         }
 
         const result = await CommandGate.run('commandPalette.resetUpdatedAtToCreatedAt', async () => {
-            if (ModeContext.isEditing) {
-                await actionSaveAndExitEditingWithoutRefreshing();
-            }
-
-            const payload = await NotesAPI.resetUpdatedAtToCreatedAt(searchQuery);
-            if (!payload || typeof payload !== 'object') {
-                throw new Error('Reset updated-at response missing body');
-            }
-
-            if (payload.status === 'updated') {
-                ModeContext.bumpUndoContextEpoch('resetUpdatedAtToCreatedAt');
-                await actionRefreshAndMaybeSelect({
-                    resetViewCacheBeforeFetch: true,
-                    context: 'resetUpdatedAtToCreatedAt',
-                });
-            }
-            return payload;
+            const change = NotesAPI.resetUpdatedChange({ searchQuery });
+            const context = 'resetUpdatedAtToCreatedAt';
+            return changeShownNotes(change, startNewUndoHistory(context, 'updated'), {
+                resetViewCacheBeforeFetch: true, context,
+            });
         });
         if (result === null) {
             return;
@@ -2642,17 +2643,8 @@ class CommandPaletteController {
         }
         const result = await CommandGate.run(`commandPalette.${commandName}`, async () => {
             ModeContext.bumpUndoContextEpoch(`commandPalette.${commandName}`);
-            if (ModeContext.isEditing) {
-                await actionSaveAndExitEditingWithoutRefreshing();
-            }
-
-            const searchQuery = ModeContext.searchQuery;
-            if (typeof searchQuery !== 'string') {
-                throw new Error('ModeContext.searchQuery must be a string');
-            }
-
-            await NotesAPI.setCollapsedInContext(searchQuery, collapsed, recursive);
-            await actionRefreshAndMaybeSelect({ animateNoteChanges: false });
+            const change = NotesAPI.foldViewChange({ searchQuery: ModeContext.searchQuery, collapsed, recursive });
+            await changeShownNotes(change, nothingMore, { animateNoteChanges: false, context: commandName });
         });
         if (result === null) {
             return;

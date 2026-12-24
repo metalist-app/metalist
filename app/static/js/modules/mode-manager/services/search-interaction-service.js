@@ -65,83 +65,76 @@ export function primeActiveSearchInteractionState() {
     }
 }
 
-export async function recordNoteInteractionIfNew(noteId, interactionType) {
-    if (typeof noteId !== 'string' || noteId.length === 0) {
-        throw new Error('recordNoteInteractionIfNew requires noteId');
+// The note a change makes: its id comes only with the answer, so nothing is reserved for it.
+export const NOTE_MADE_BEFORE = '';
+
+function requireInteraction(noteId, interactionType) {
+    if (typeof noteId !== 'string') {
+        throw new Error('Search credit requires noteId');
     }
     if (typeof interactionType !== 'string' || interactionType.length === 0) {
-        throw new Error('recordNoteInteractionIfNew requires interactionType');
+        throw new Error('Search credit requires interactionType');
     }
-    const result = await withNoteInteractionCredit(noteId, async eligible => {
-        if (!eligible) return { credited: false };
-        return NotesAPI.recordNoteInteraction(noteId, interactionType);
-    });
-    return result.credited;
 }
 
-// The view still needs its answer when the note was already counted. Hold the
-// original search episode across the wait, even if another tab is now active.
-export async function withNoteInteractionCredit(noteId, send) {
-    primeActiveSearchInteractionState();
-    const state = moduleState.stateByTabId[getActiveTabId()];
-    if (getLimitNoteCreditsPerSearchContext()
-        && (state.creditedNoteIds.has(noteId) || state.pendingNoteIds.has(noteId))) {
-        return send(false);
+function isCountedAlready(state, noteId) {
+    return getLimitNoteCreditsPerSearchContext()
+        && (state.creditedNoteIds.has(noteId) || state.pendingNoteIds.has(noteId));
+}
+
+function receiveCredit(state, noteId, credited) {
+    if (typeof credited !== 'boolean') {
+        throw new Error('Note interaction response requires credited boolean');
     }
+    if (credited && !state.creditedNoteIds.has(noteId)) state.creditedNoteIds.add(noteId);
+}
+
+export async function recordNoteInteractionIfNew(noteId, interactionType) {
+    requireInteraction(noteId, interactionType);
+    if (noteId === NOTE_MADE_BEFORE) throw new Error('recordNoteInteractionIfNew requires noteId');
+    primeActiveSearchInteractionState();
+    // The search credited is the one shown now, even if another tab is active when the answer comes.
+    const state = moduleState.stateByTabId[getActiveTabId()];
+    if (isCountedAlready(state, noteId)) return false;
     state.pendingNoteIds.add(noteId);
     return (async () => {
-        const response = await send(true);
+        const response = await NotesAPI.recordNoteInteraction(noteId, interactionType);
         if (!response || typeof response !== 'object') {
             throw new Error('Note interaction response missing');
         }
-        // A retry can confirm commit without returning the original credit
-        // decision. Reserve the attempt only in the originating episode.
-        if (response.alreadyApplied === true) {
-            state.creditedNoteIds.add(noteId);
-            return response;
-        }
-        if (typeof response.credited !== 'boolean') {
-            throw new Error('Note interaction response requires credited boolean');
-        }
-        if (response.credited && !state.creditedNoteIds.has(noteId)) state.creditedNoteIds.add(noteId);
-        return response;
+        receiveCredit(state, noteId, response.credited);
+        return response.credited;
     })().finally(() => state.pendingNoteIds.delete(noteId));
 }
 
-// A new note sent with the view that opens it. Opening it is its edit credit in this search, and
-// its id comes only with the answer, so it is counted as credited then.
-export async function withNewNoteCredit(send) {
+// Search credit sent with the change that earns it (docs/design/differential-view-protocol.md,
+// "Changes and their view in one request"): `sendWith(changes)` gets the credit in a list, empty
+// when the note was counted already in this search, puts it after its own change and sends them.
+// The server credits a move, indent or outdent only when the note moved, so one that stayed can
+// still earn it. noteId NOTE_MADE_BEFORE: the note the change before it makes. Answers its answer.
+export async function withCredit(noteId, interactionType, sendWith) {
+    requireInteraction(noteId, interactionType);
     primeActiveSearchInteractionState();
     const state = moduleState.stateByTabId[getActiveTabId()];
-    const answer = await send(true);
-    // Confirmed without its original reply: no id came back.
-    if (answer.alreadyApplied === true) return answer;
-    if (typeof answer.id !== 'string' || answer.id === '' || typeof answer.credited !== 'boolean') {
-        throw new Error('A new note\'s answer requires its id and whether it was credited');
-    }
-    if (answer.credited && !state.creditedNoteIds.has(answer.id)) state.creditedNoteIds.add(answer.id);
-    return answer;
-}
-
-const STRUCTURAL_CHANGE_STATUSES = Object.freeze(['moved', 'noop']);
-
-// A move, indent or outdent sent with its view (docs/design/differential-view-protocol.md, "A
-// change and its view in one request"). `send(recordInteraction)` answers the server's reply. The
-// server credits only a note that moved, so one that stayed where it was can still earn its credit.
-export async function withStructuralChangeCredit(noteId, send) {
-    if (typeof noteId !== 'string' || noteId.length === 0) {
-        throw new Error('withStructuralChangeCredit requires noteId');
-    }
-    const answer = await withNoteInteractionCredit(noteId, send);
-    // Confirmed without its original reply: no status came back.
-    if (answer.alreadyApplied === true) return answer;
-    if (!STRUCTURAL_CHANGE_STATUSES.includes(answer.status)) {
-        throw new Error(`Unknown structural change status: ${answer.status}`);
-    }
-    if (answer.status === 'noop' && answer.credited) {
-        throw new Error('A note that did not move was credited');
-    }
-    return answer;
+    const isKnown = noteId !== NOTE_MADE_BEFORE;
+    if (isKnown && isCountedAlready(state, noteId)) return sendWith([]);
+    if (isKnown) state.pendingNoteIds.add(noteId);
+    const credit = {
+        ...NotesAPI.creditChange(noteId, interactionType),
+        answered(outcome) {
+            // A move that moved nothing answers without the note.
+            if (outcome.credited === false) return;
+            receiveCredit(state, outcome.noteId, outcome.credited);
+        },
+    };
+    return (async () => {
+        const answer = await sendWith([credit]);
+        // Applied, but what it answered is lost: count the note, so it is not credited twice.
+        if (answer.outcomes === null && isKnown && !state.creditedNoteIds.has(noteId)) state.creditedNoteIds.add(noteId);
+        return answer;
+    })().finally(() => {
+        if (isKnown) state.pendingNoteIds.delete(noteId);
+    });
 }
 
 export function resetNoteInteractionStateForTests() {

@@ -27,12 +27,12 @@ function buildAuthHeaders(includeContentType) {
 // (only acting on that root takes it over).
 const VIEW_WIDE_CHANGE_URLS = new Set([
     CONFIG.API.NOTES.DELETE_IN_VIEW,
-    CONFIG.API.NOTES.TAG_IN_VIEW,
     CONFIG.API.NOTES.SET_COLLAPSED_BULK,
-    CONFIG.API.NOTES.SET_COLLAPSED_IN_CONTEXT,
-    CONFIG.API.NOTES.PRIORITIZE,
-    CONFIG.API.NOTES.ALPHABETIZE_ROOT_NOTES,
-    CONFIG.API.NOTES.RESET_UPDATED_AT_TO_CREATED_AT,
+]);
+
+// The same, as kinds of change in a request that makes several (note_changes.py).
+const VIEW_WIDE_CHANGE_KINDS = new Set([
+    'alphabetize', 'collapse-many', 'collapse-view', 'delete-view', 'prioritize', 'reset-updated', 'tag-view',
 ]);
 
 const FILE_REVISION_HEADER = 'X-MetaList-File-Revision';
@@ -100,6 +100,36 @@ export function fitsKeepalive(requestBody) {
         throw new Error('fitsKeepalive requires the request body as text');
     }
     return new TextEncoder().encode(requestBody).length <= KEEPALIVE_BODY_LIMIT_BYTES;
+}
+
+function requireProposal(proposal) {
+    if (typeof proposal !== 'string' || proposal.length === 0) {
+        throw new Error('A tag proposal change requires proposal string');
+    }
+}
+
+function requireProposalsByNote(proposals) {
+    if (!proposals || typeof proposals !== 'object' || Object.keys(proposals).length === 0) {
+        throw new Error('Adding tag proposals requires proposals by note id');
+    }
+}
+
+function requireCollapsed(collapsed) {
+    if (typeof collapsed !== 'boolean') throw new Error('A fold change requires collapsed boolean');
+}
+
+function requireConfirmedCount(noteCount) {
+    if (!Number.isInteger(noteCount) || noteCount < 0) {
+        throw new Error('A change to many notes requires the confirmed note count');
+    }
+}
+
+// The list a command on the top-level notes works on: the active context and its search.
+function listScope(searchQuery) {
+    if (searchQuery !== null && typeof searchQuery !== 'string') {
+        throw new Error('A change to the list requires searchQuery string or null');
+    }
+    return { search_query: searchQuery, tab_id: ModeContext.activeTabId };
 }
 
 function readFileRevision(response) {
@@ -232,6 +262,7 @@ export const NotesAPI = {
             delete fetchOptions.outlivesPage;
             delete fetchOptions.repeatsSafely;
             delete fetchOptions.editorSaveId;
+            delete fetchOptions.isViewWide;
             delete fetchOptions.viewTiming;
 
             // Add sync context to request body for non-GET requests
@@ -302,7 +333,7 @@ export const NotesAPI = {
                     // to the whole view, or one refused again, shows the root's marker and says why.
                     if (typeof rejection.lockedRootId === 'string') {
                         const editLocks = await import('./mode-manager/services/edit-lock-service.js');
-                        if (!hasTakenOver && !VIEW_WIDE_CHANGE_URLS.has(url)) {
+                        if (!hasTakenOver && !VIEW_WIDE_CHANGE_URLS.has(url) && options.isViewWide !== true) {
                             await editLocks.takeOverForChange(rejection.lockedRootId);
                             const answer = await this._apiCall(url, { ...options, hasTakenOver: true });
                             const { releaseRootsNotEdited } = await import('./mode-manager/services/polling-service.js');
@@ -337,7 +368,7 @@ export const NotesAPI = {
             if (isChange && data !== null && data.alreadyApplied === true) {
                 // The search writer can recover the missing results with a read.
                 if (url === CONFIG.API.NOTES.VIEW && typeof requestPayload.searchInput === 'string') return data;
-                throw new ChangeAlreadyApplied(url);
+                throw new ChangeAlreadyApplied(url, Array.isArray(data.outcomes) ? data : null);
             }
 
             if (CONFIG.DEBUG.LOG_API_CALLS) {
@@ -456,43 +487,13 @@ export const NotesAPI = {
         return this.saveNote(noteId, content, tags, answer.revision, crypto.randomUUID());
     },
 
-    async addSelectedTextTag(noteId, selectedText) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.addSelectedTextTag requires noteId string');
-        }
-        if (typeof selectedText !== 'string' || selectedText.length === 0) {
-            throw new Error('NotesAPI.addSelectedTextTag requires selectedText string');
-        }
-        return this._apiCall(CONFIG.API.NOTES.ADD_SELECTED_TEXT_TAG(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ selectedText }),
-        });
-    },
-
-    async acceptTagProposal(noteId, proposal) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.acceptTagProposal requires noteId string');
-        }
-        if (typeof proposal !== 'string' || proposal.length === 0) {
-            throw new Error('NotesAPI.acceptTagProposal requires proposal string');
-        }
-        return this._apiCall(CONFIG.API.NOTES.ACCEPT_TAG_PROPOSAL(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ proposal }),
-        });
-    },
-
     // The AI's tags (Suggest Tags with AI) for the note and maybe notes below it,
     // { noteId: [tags] }, added as proposals in one undo step.
     async addTagProposals(noteId, proposals) {
         if (typeof noteId !== 'string' || noteId.length === 0) {
             throw new Error('NotesAPI.addTagProposals requires noteId string');
         }
-        if (!proposals || typeof proposals !== 'object' || Object.keys(proposals).length === 0) {
-            throw new Error('NotesAPI.addTagProposals requires proposals by note id');
-        }
+        requireProposalsByNote(proposals);
         return this._apiCall(CONFIG.API.NOTES.ADD_TAG_PROPOSALS(noteId), {
             method: 'POST',
             isUserChange: true,
@@ -550,16 +551,6 @@ export const NotesAPI = {
         });
     },
 
-    async tagNotesInView(action, tag, expectedNoteCount) {
-        if ((action !== 'add' && action !== 'remove') || typeof tag !== 'string' || tag === ''
-            || !Number.isInteger(expectedNoteCount) || expectedNoteCount < 1) {
-            throw new Error('NotesAPI.tagNotesInView requires the action, the tag and the confirmed count');
-        }
-        return this._apiCall(CONFIG.API.NOTES.TAG_IN_VIEW, {
-            method: 'POST', isUserChange: true, body: JSON.stringify({ action, tag, expectedNoteCount, ...this.viewScope() }),
-        });
-    },
-
     // Replace Text (Global)…: how many notes in the vault and matches replacing changes, then
     // the change, which the server refuses if that count of notes no longer holds.
     async countReplaceText(findText, replaceWith) {
@@ -568,16 +559,6 @@ export const NotesAPI = {
         }
         return this._apiCall(CONFIG.API.NOTES.REPLACE_TEXT_COUNT, {
             method: 'POST', body: JSON.stringify({ findText, replaceWith }),
-        });
-    },
-
-    async replaceText(findText, replaceWith, expectedNoteCount) {
-        if (typeof findText !== 'string' || findText.trim() === '' || typeof replaceWith !== 'string'
-            || !Number.isInteger(expectedNoteCount) || expectedNoteCount < 1) {
-            throw new Error('NotesAPI.replaceText requires the text, its replacement and the confirmed count');
-        }
-        return this._apiCall(CONFIG.API.NOTES.REPLACE_TEXT, {
-            method: 'POST', isUserChange: true, body: JSON.stringify({ findText, replaceWith, expectedNoteCount }),
         });
     },
 
@@ -611,119 +592,9 @@ export const NotesAPI = {
         });
     },
 
-    // Click on a collapsed note's robot: open the way to every proposal it counts.
-    async openToTagProposals(noteId) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.openToTagProposals requires noteId string');
-        }
-        return this._apiCall(CONFIG.API.NOTES.OPEN_TO_TAG_PROPOSALS(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify(this.viewScope()),
-        });
-    },
-
-    // The robot's menu: accept or reject every proposal it counts.
-    async resolveRobotProposals(noteId, action, includesHiddenChildren) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.resolveRobotProposals requires noteId string');
-        }
-        if (action !== 'accept' && action !== 'reject') {
-            throw new Error('NotesAPI.resolveRobotProposals action must be accept or reject');
-        }
-        if (typeof includesHiddenChildren !== 'boolean') {
-            throw new Error('NotesAPI.resolveRobotProposals requires includesHiddenChildren boolean');
-        }
-        return this._apiCall(CONFIG.API.NOTES.RESOLVE_ROBOT_TAG_PROPOSALS(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ action, includesHiddenChildren, ...this.viewScope() }),
-        });
-    },
-
-    async rejectTagProposal(noteId, proposal) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.rejectTagProposal requires noteId string');
-        }
-        if (typeof proposal !== 'string' || proposal.length === 0) {
-            throw new Error('NotesAPI.rejectTagProposal requires proposal string');
-        }
-        return this._apiCall(CONFIG.API.NOTES.REJECT_TAG_PROPOSAL(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ proposal }),
-        });
-    },
-
-    async splitNote(noteId, segments, tags) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.splitNote requires noteId string');
-        }
-        if (!Array.isArray(segments) || segments.length < MIN_SPLIT_NOTE_SEGMENTS) {
-            throw new Error('NotesAPI.splitNote requires at least two segments');
-        }
-        for (const segment of segments) {
-            if (typeof segment !== 'string') {
-                throw new Error('NotesAPI.splitNote segments must be strings');
-            }
-        }
-        if (typeof tags !== 'string') {
-            throw new Error('NotesAPI.splitNote requires tags string');
-        }
-        const sanitizedSegments = segments.map(segment => sanitizeNoteHtmlForStorage(segment));
-        return this._apiCall(CONFIG.API.NOTES.SPLIT(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ segments: sanitizedSegments, tags }),
-        });
-    },
-
-    async toggleTodo(noteId) {
-        return this._apiCall(CONFIG.API.NOTES.TOGGLE_TODO(noteId), {
-            method: 'POST',
-            isUserChange: true
-        });
-    },
-
-    // A click on box taskIndex of a Markdown note's tasks; isTicked is the state asked for.
-    async toggleMarkdownTask(noteId, taskIndex, isTicked) {
-        if (typeof noteId !== 'string' || noteId.length === 0 || !Number.isInteger(taskIndex) || typeof isTicked !== 'boolean') {
-            throw new Error('NotesAPI.toggleMarkdownTask requires noteId, taskIndex and isTicked');
-        }
-        return this._apiCall(CONFIG.API.NOTES.TOGGLE_MARKDOWN_TASK(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ taskIndex, isTicked }),
-        });
-    },
-
-    // A click on folding callout calloutIndex's title in a Markdown note; isOpen is the state asked for.
-    async toggleMarkdownCallout(noteId, calloutIndex, isOpen) {
-        if (typeof noteId !== 'string' || noteId.length === 0 || !Number.isInteger(calloutIndex) || typeof isOpen !== 'boolean') {
-            throw new Error('NotesAPI.toggleMarkdownCallout requires noteId, calloutIndex and isOpen');
-        }
-        return this._apiCall(CONFIG.API.NOTES.TOGGLE_MARKDOWN_CALLOUT(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ calloutIndex, isOpen }),
-        });
-    },
-
     // The kinds of file the Notes with Files menu lists, most files first.
     async getFileFilterKinds() {
         return this._apiCall(CONFIG.API.NOTES.FILE_FILTER_KINDS, { method: 'GET' });
-    },
-
-    // A click on the title of <details> fold foldIndex in a Markdown note; isOpen is the state asked for.
-    async toggleMarkdownFold(noteId, foldIndex, isOpen) {
-        if (typeof noteId !== 'string' || noteId.length === 0 || !Number.isInteger(foldIndex) || typeof isOpen !== 'boolean') {
-            throw new Error('NotesAPI.toggleMarkdownFold requires noteId, foldIndex and isOpen');
-        }
-        return this._apiCall(CONFIG.API.NOTES.TOGGLE_MARKDOWN_FOLD(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ foldIndex, isOpen }),
-        });
     },
 
     // The folder import (developer version, PLAN.md; source 'obsidian' or 'markdown',
@@ -939,52 +810,6 @@ export const NotesAPI = {
         return this._apiCall(CONFIG.API.IMPORT.PREFIX_FOLDER, { method: 'POST', body: JSON.stringify({ name, folderName }) });
     },
 
-    async unformatNote(noteId) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.unformatNote requires noteId string');
-        }
-        return this._apiCall(CONFIG.API.NOTES.UNFORMAT(noteId), {
-            method: 'POST',
-            isUserChange: true,
-        });
-    },
-
-    async resizeImage(noteId, sourceKind, occurrenceIndex, action) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.resizeImage requires noteId string');
-        }
-        if (sourceKind !== 'inline' && sourceKind !== 'file') {
-            throw new Error('NotesAPI.resizeImage requires inline or file sourceKind');
-        }
-        if (!Number.isInteger(occurrenceIndex) || occurrenceIndex < 0) {
-            throw new Error('NotesAPI.resizeImage requires non-negative occurrenceIndex');
-        }
-        if (action !== 'bigger' && action !== 'smaller' && action !== 'reset') {
-            throw new Error('NotesAPI.resizeImage requires bigger, smaller, or reset action');
-        }
-        return this._apiCall(CONFIG.API.NOTES.RESIZE_IMAGE(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ sourceKind, occurrenceIndex, action }),
-        });
-    },
-
-    // Convert to Note: the text or Markdown file's card that is the note's occurrenceIndex-th
-    // reference becomes the file's text (docs/ready-to-build/files-shown-not-copied.md §6).
-    async convertFileToNote(noteId, fileId, occurrenceIndex) {
-        if (typeof noteId !== 'string' || noteId.length === 0 || typeof fileId !== 'string' || fileId.length === 0) {
-            throw new Error('NotesAPI.convertFileToNote requires the note id and the file id');
-        }
-        if (!Number.isInteger(occurrenceIndex) || occurrenceIndex < 0) {
-            throw new Error('NotesAPI.convertFileToNote requires non-negative occurrenceIndex');
-        }
-        return this._apiCall(CONFIG.API.NOTES.CONVERT_FILE_TO_NOTE(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ fileId, occurrenceIndex }),
-        });
-    },
-
     // The size each inline image shows at in the editor, for unsaved text and tags.
     async fetchEditingImageSizes(noteId, content, tags) {
         if (typeof noteId !== 'string' || noteId.length === 0) {
@@ -1092,30 +917,6 @@ export const NotesAPI = {
         });
     },
 
-    async setCollapsedInContext(searchQuery, collapsed, recursive) {
-        if (typeof searchQuery !== 'string') {
-            throw new Error('NotesAPI.setCollapsedInContext requires searchQuery string');
-        }
-        if (typeof collapsed !== 'boolean') {
-            throw new Error('NotesAPI.setCollapsedInContext requires collapsed boolean');
-        }
-        if (typeof recursive !== 'boolean') {
-            throw new Error('NotesAPI.setCollapsedInContext requires recursive boolean');
-        }
-
-        const body = {
-            search_query: searchQuery,
-            collapsed: collapsed,
-            recursive: recursive,
-        };
-
-        return this._apiCall(CONFIG.API.NOTES.SET_COLLAPSED_IN_CONTEXT, {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify(body),
-        });
-    },
-
     async setCollapsedSubtree(noteId, collapsed) {
         if (typeof noteId !== 'string' || noteId.length === 0) {
             throw new Error('NotesAPI.setCollapsedSubtree requires noteId string');
@@ -1133,12 +934,6 @@ export const NotesAPI = {
     async undo() {
         const undoContext = captureUndoContext();
         const url = `${CONFIG.API.NOTES.UNDO}?client_id=${encodeURIComponent(ModeContext.clientId)}&undoContext=${encodeURIComponent(undoContext)}`;
-        return this._apiCall(url, { method: 'POST', isUserChange: true });
-    },
-
-    async redo() {
-        const undoContext = captureUndoContext();
-        const url = `${CONFIG.API.NOTES.REDO}?client_id=${encodeURIComponent(ModeContext.clientId)}&undoContext=${encodeURIComponent(undoContext)}`;
         return this._apiCall(url, { method: 'POST', isUserChange: true });
     },
 
@@ -1211,7 +1006,7 @@ export const NotesAPI = {
         return noteElement;
     },
 
-    async fetchView(noteId, searchQuery, tabId, visibleRootRange, startAtListEnd, viewTiming, searchInput, change) {
+    async fetchView(noteId, searchQuery, tabId, visibleRootRange, startAtListEnd, viewTiming, searchInput, request) {
         if (typeof noteId === 'undefined') {
             throw new Error('NotesAPI.fetchView requires noteId (use null when not editing)');
         }
@@ -1248,7 +1043,7 @@ export const NotesAPI = {
             editingInWindow: noteId !== null && isEditingInWindow(),
         };
 
-        if (change) return this.fetchChangeView(payload, change);
+        if (request !== null) return this.fetchChangesView(payload, request);
 
         const savesSearch = typeof searchInput === 'string';
         if (savesSearch) payload.searchInput = searchInput;
@@ -1264,28 +1059,271 @@ export const NotesAPI = {
         return response;
     },
 
-    // A change and the list after it in one request (docs/design/differential-view-protocol.md,
-    // "A change and its view in one request"): the view request with the change's own fields,
-    // sent to the change's route. foldChange, moveChange and their neighbours build `change`.
-    async fetchChangeView(payload, change) {
-        if (change === null || typeof change !== 'object' || typeof change.url !== 'string'
-            || change.fields === null || typeof change.fields !== 'object') {
-            throw new Error('NotesAPI.fetchChangeView requires a change with its url and fields');
+    // Everything one action changes and the list after it, in one request (docs/design/
+    // differential-view-protocol.md, "Changes and their view in one request"): the view request
+    // with the changes in order. saveChange, moveChange and their neighbours build each.
+    // editsAnsweredNote: the view opens the note a change makes.
+    async fetchChangesView(payload, { changes, editsAnsweredNote }) {
+        if (!Array.isArray(changes) || changes.length === 0) {
+            throw new Error('NotesAPI.fetchChangesView requires at least one change');
         }
-        return this._apiCall(change.url, {
+        if (typeof editsAnsweredNote !== 'boolean') {
+            throw new Error('NotesAPI.fetchChangesView requires editsAnsweredNote boolean');
+        }
+        const options = {
             method: 'POST',
             isUserChange: true,
+            isViewWide: changes.some(({ kind }) => VIEW_WIDE_CHANGE_KINDS.has(kind)),
             headers: EDITOR_PAGE_HEADERS,
-            body: JSON.stringify({ ...payload, ...change.fields }),
+            body: JSON.stringify({
+                ...payload,
+                editsAnsweredNote,
+                changes: changes.map(({ kind, noteId, fields }) => ({ kind, noteId, fields })),
+            }),
+        };
+        const save = changes.find(({ kind }) => kind === 'save');
+        if (save === undefined) return this._apiCall(CONFIG.API.NOTES.CHANGES_VIEW, options);
+        // With the editor's text in it, as saveNote: said when slow, and it still arrives when the
+        // page is closed while it is on its way.
+        return noticingSlowSave(this._apiCall(CONFIG.API.NOTES.CHANGES_VIEW, {
+            ...options, outlivesPage: true, editorSaveId: save.editorSaveId,
+        }));
+    },
+
+    // One change of such a request: its kind, the note it is about ('' for none), and its fields.
+    noteChange(kind, noteId, fields) {
+        if (typeof noteId !== 'string' || noteId.length === 0) {
+            throw new Error(`NotesAPI: a ${kind} change requires noteId string`);
+        }
+        return { kind, noteId, fields };
+    },
+
+    // The editor's save (ModeContext.beginEditorSave), as saveNote sends it alone.
+    saveChange(save) {
+        return {
+            ...this.noteChange('save', save.noteId, {
+                content: sanitizeNoteHtmlForStorage(save.content), tags: save.tags,
+                baseRevision: save.revision, editPass: save.passId,
+            }),
+            editorSaveId: save.id,
+        };
+    },
+
+    // A change to the notes a view shows, or to the whole vault: about no single note.
+    viewChange(kind, fields) {
+        return { kind, noteId: '', fields };
+    },
+
+    acceptTagChange(noteId, proposal) {
+        requireProposal(proposal);
+        return this.noteChange('accept-tag', noteId, { proposal });
+    },
+
+    rejectTagChange(noteId, proposal) {
+        requireProposal(proposal);
+        return this.noteChange('reject-tag', noteId, { proposal });
+    },
+
+    // The AI's tags (Suggest Tags with AI) for the note and maybe notes below it,
+    // { noteId: [tags] }, added as proposals in one undo step.
+    proposeTagsChange(noteId, proposals) {
+        requireProposalsByNote(proposals);
+        return this.noteChange('propose-tags', noteId, { proposals });
+    },
+
+    // A press on a folded note's robot count: opens it down to the proposals the robot counts,
+    // and answers which note to edit.
+    openProposalsChange(noteId) {
+        return this.noteChange('open-proposals', noteId, this.viewScope());
+    },
+
+    // The robot's menu: accept or reject every proposal it counts.
+    resolveProposalsChange(noteId, action, includesHiddenChildren) {
+        if (action !== 'accept' && action !== 'reject') {
+            throw new Error('NotesAPI.resolveProposalsChange action must be accept or reject');
+        }
+        if (typeof includesHiddenChildren !== 'boolean') {
+            throw new Error('NotesAPI.resolveProposalsChange requires includesHiddenChildren boolean');
+        }
+        return this.noteChange('resolve-proposals', noteId, { action, includesHiddenChildren, ...this.viewScope() });
+    },
+
+    resizeImageChange(noteId, { sourceKind, occurrenceIndex, action }) {
+        if (sourceKind !== 'inline' && sourceKind !== 'file') {
+            throw new Error('NotesAPI.resizeImageChange requires inline or file sourceKind');
+        }
+        if (!Number.isInteger(occurrenceIndex) || occurrenceIndex < 0) {
+            throw new Error('NotesAPI.resizeImageChange requires non-negative occurrenceIndex');
+        }
+        if (action !== 'bigger' && action !== 'smaller' && action !== 'reset') {
+            throw new Error('NotesAPI.resizeImageChange requires bigger, smaller, or reset action');
+        }
+        return this.noteChange('resize-image', noteId, { sourceKind, occurrenceIndex, action });
+    },
+
+    // Convert to Note: the text or Markdown file's card that is the note's occurrenceIndex-th
+    // reference becomes the file's text (docs/ready-to-build/files-shown-not-copied.md §6).
+    convertFileChange(noteId, fileId, occurrenceIndex) {
+        if (typeof fileId !== 'string' || fileId.length === 0) {
+            throw new Error('NotesAPI.convertFileChange requires the file id');
+        }
+        if (!Number.isInteger(occurrenceIndex) || occurrenceIndex < 0) {
+            throw new Error('NotesAPI.convertFileChange requires non-negative occurrenceIndex');
+        }
+        return this.noteChange('convert-file', noteId, { fileId, occurrenceIndex });
+    },
+
+    // A note and every note under it, folded or open.
+    foldSubtreeChange(noteId, collapsed) {
+        requireCollapsed(collapsed);
+        return this.noteChange('collapse-subtree', noteId, { collapsed });
+    },
+
+    // Every note a view shows; `recursive`: the notes under them too.
+    foldViewChange({ searchQuery, collapsed, recursive }) {
+        requireCollapsed(collapsed);
+        if (typeof searchQuery !== 'string' || typeof recursive !== 'boolean') {
+            throw new Error('NotesAPI.foldViewChange requires searchQuery string and recursive boolean');
+        }
+        return this.viewChange('collapse-view', { search_query: searchQuery, collapsed, recursive });
+    },
+
+    prioritizeChange({ tag, direction, searchQuery }) {
+        if (typeof tag !== 'string' || tag.length === 0 || typeof direction !== 'string' || direction.length === 0) {
+            throw new Error('NotesAPI.prioritizeChange requires tag and direction strings');
+        }
+        return this.viewChange('prioritize', { tag, direction, ...listScope(searchQuery) });
+    },
+
+    alphabetizeChange({ direction, searchQuery }) {
+        if (typeof direction !== 'string' || direction.length === 0) {
+            throw new Error('NotesAPI.alphabetizeChange requires direction string');
+        }
+        return this.viewChange('alphabetize', { direction, ...listScope(searchQuery) });
+    },
+
+    resetUpdatedChange({ searchQuery }) {
+        return this.viewChange('reset-updated', listScope(searchQuery));
+    },
+
+    // Delete Notes (Current View)…, Add or Remove Tag (Current View)… and Replace Text (Global)…:
+    // the server refuses each if the count of notes the user confirmed no longer holds.
+    deleteViewChange(expectedNoteCount) {
+        requireConfirmedCount(expectedNoteCount);
+        return this.viewChange('delete-view', { expectedNoteCount, ...this.viewScope() });
+    },
+
+    tagViewChange({ action, tag, expectedNoteCount }) {
+        requireConfirmedCount(expectedNoteCount);
+        if ((action !== 'add' && action !== 'remove') || typeof tag !== 'string' || tag === '') {
+            throw new Error('NotesAPI.tagViewChange requires the action and the tag');
+        }
+        return this.viewChange('tag-view', { action, tag, expectedNoteCount, ...this.viewScope() });
+    },
+
+    replaceTextChange({ findText, replaceWith, expectedNoteCount }) {
+        requireConfirmedCount(expectedNoteCount);
+        if (typeof findText !== 'string' || findText.trim() === '' || typeof replaceWith !== 'string') {
+            throw new Error('NotesAPI.replaceTextChange requires the text to replace and its replacement');
+        }
+        return this.viewChange('replace-text', { findText, replaceWith, expectedNoteCount });
+    },
+
+    // A new note at the top of the list with a text in it, and its tags beside the search's own.
+    newNoteWithTextChange({ content, tags, searchQuery }) {
+        if (typeof content !== 'string' || typeof tags !== 'string') {
+            throw new Error('NotesAPI.newNoteWithTextChange requires content and tags strings');
+        }
+        return this.viewChange('new-with-text', {
+            content, tags, search_query: searchQuery, tabId: ModeContext.activeTabId,
         });
     },
 
-    foldChange({ noteId, collapsed, recordInteraction }) {
-        return { url: CONFIG.API.NOTES.TOGGLE_VIEW(noteId), fields: { collapsed, recordInteraction } };
+    // Remove Formatting on the whole note.
+    unformatChange(noteId) {
+        return this.noteChange('unformat', noteId, {});
+    },
+
+    splitChange(noteId, segments, tags) {
+        if (!Array.isArray(segments) || segments.length < MIN_SPLIT_NOTE_SEGMENTS) {
+            throw new Error('NotesAPI.splitChange requires at least two segments');
+        }
+        if (!segments.every(segment => typeof segment === 'string')) {
+            throw new Error('NotesAPI.splitChange segments must be strings');
+        }
+        if (typeof tags !== 'string') {
+            throw new Error('NotesAPI.splitChange requires tags string');
+        }
+        return this.noteChange('split', noteId, {
+            segments: segments.map(segment => sanitizeNoteHtmlForStorage(segment)), tags,
+        });
+    },
+
+    // The copied note, pasted as targetNoteId's next sibling (or into it, when it is empty) or as
+    // its first child.
+    pasteChange(targetNoteId, placement) {
+        if (placement !== 'sibling' && placement !== 'child') {
+            throw new Error('NotesAPI.pasteChange placement must be sibling or child');
+        }
+        return this.noteChange(`paste-${placement}`, targetNoteId, { search_query: ModeContext.searchQuery });
+    },
+
+    // The chosen text becomes a tag of the note.
+    tagFromTextChange(noteId, selectedText) {
+        if (typeof selectedText !== 'string' || selectedText.length === 0) {
+            throw new Error('NotesAPI.tagFromTextChange requires selectedText string');
+        }
+        return this.noteChange('tag-from-text', noteId, { selectedText });
+    },
+
+    // A press on the note's own @todo or @done box.
+    toggleTodoChange(noteId) {
+        return this.noteChange('toggle-todo', noteId, {});
+    },
+
+    // A press on box taskIndex of a Markdown note's tasks; isTicked is the state asked for.
+    toggleTaskChange(noteId, taskIndex, isTicked) {
+        if (!Number.isInteger(taskIndex) || typeof isTicked !== 'boolean') {
+            throw new Error('NotesAPI.toggleTaskChange requires taskIndex and isTicked');
+        }
+        return this.noteChange('toggle-task', noteId, { taskIndex, isTicked });
+    },
+
+    // A click on folding callout calloutIndex's title in a Markdown note; isOpen is the state asked for.
+    toggleCalloutChange(noteId, calloutIndex, isOpen) {
+        if (!Number.isInteger(calloutIndex) || typeof isOpen !== 'boolean') {
+            throw new Error('NotesAPI.toggleCalloutChange requires calloutIndex and isOpen');
+        }
+        return this.noteChange('toggle-callout', noteId, { calloutIndex, isOpen });
+    },
+
+    // A click on the title of <details> fold foldIndex in a Markdown note; isOpen is the state asked for.
+    toggleFoldChange(noteId, foldIndex, isOpen) {
+        if (!Number.isInteger(foldIndex) || typeof isOpen !== 'boolean') {
+            throw new Error('NotesAPI.toggleFoldChange requires foldIndex and isOpen');
+        }
+        return this.noteChange('toggle-fold', noteId, { foldIndex, isOpen });
+    },
+
+    // Search credit for a note; noteId '' is the note the change before it made.
+    creditChange(noteId, interactionType) {
+        return { kind: 'credit', noteId, fields: { interactionType } };
+    },
+
+    // step: 'undo' or 'redo'.
+    historyChange(step) {
+        if (step !== 'undo' && step !== 'redo') {
+            throw new Error('NotesAPI.historyChange step must be undo or redo');
+        }
+        return { kind: step, noteId: '', fields: {} };
+    },
+
+    foldChange({ noteId, collapsed }) {
+        return this.noteChange(collapsed ? 'collapse' : 'expand', noteId, {});
     },
 
     // Before or after a sibling, under the same parent or a new one (null: a root).
-    moveChange({ noteId, siblingId, position, newParentId, recordInteraction }) {
+    moveChange({ noteId, siblingId, position, newParentId }) {
         if (typeof siblingId !== 'string' || siblingId.length === 0) {
             throw new Error('NotesAPI.moveChange requires siblingId string');
         }
@@ -1295,66 +1333,57 @@ export const NotesAPI = {
         if (newParentId !== null && typeof newParentId !== 'string') {
             throw new Error('NotesAPI.moveChange requires newParentId string or null');
         }
-        return {
-            url: CONFIG.API.NOTES.MOVE_VIEW(noteId),
-            fields: { sibling_id: siblingId, position, new_parent_id: newParentId, recordInteraction },
-        };
+        return this.noteChange('move', noteId, {
+            sibling_id: siblingId, position, new_parent_id: newParentId, tab_id: ModeContext.activeTabId,
+        });
     },
 
     // To the top ('top') or the bottom ('bottom') of its siblings, or of the view's roots for a root.
-    moveToEdgeChange({ noteId, edge, searchQuery, recordInteraction }) {
+    moveToEdgeChange({ noteId, edge, searchQuery }) {
         if (edge !== 'top' && edge !== 'bottom') {
             throw new Error('NotesAPI.moveToEdgeChange edge must be top or bottom');
         }
         if (searchQuery !== null && typeof searchQuery !== 'string') {
             throw new Error('NotesAPI.moveToEdgeChange requires searchQuery string or null');
         }
-        const url = edge === 'top' ? CONFIG.API.NOTES.MOVE_TO_TOP_VIEW(noteId) : CONFIG.API.NOTES.MOVE_TO_BOTTOM_VIEW(noteId);
-        return { url, fields: { search_query: searchQuery, recordInteraction } };
+        return this.noteChange(`move-to-${edge}`, noteId, { search_query: searchQuery, tab_id: ModeContext.activeTabId });
     },
 
-    indentChange({ noteId, visiblePrevId, recordInteraction }) {
+    indentChange({ noteId, visiblePrevId }) {
         if (typeof visiblePrevId !== 'string' || visiblePrevId.length === 0) {
             throw new Error('NotesAPI.indentChange requires visiblePrevId string');
         }
-        return { url: CONFIG.API.NOTES.INDENT_VIEW(noteId), fields: { visible_prev_id: visiblePrevId, recordInteraction } };
+        return this.noteChange('indent', noteId, { visible_prev_id: visiblePrevId });
     },
 
-    outdentChange({ noteId, searchQuery, recordInteraction }) {
+    outdentChange({ noteId, searchQuery }) {
         if (searchQuery !== null && typeof searchQuery !== 'string') {
             throw new Error('NotesAPI.outdentChange requires searchQuery string or null');
         }
-        return { url: CONFIG.API.NOTES.OUTDENT_VIEW(noteId), fields: { search_query: searchQuery, recordInteraction } };
+        return this.noteChange('outdent', noteId, { search_query: searchQuery });
     },
 
-    // A new note, open for editing in the view it comes with. firstVisibleNoteId '': at the true top.
-    newTopNoteChange({ firstVisibleNoteId, searchQuery, recordInteraction }) {
+    // A new note. firstVisibleNoteId '': at the true top.
+    newTopNoteChange({ firstVisibleNoteId, searchQuery }) {
         if (typeof firstVisibleNoteId !== 'string') {
             throw new Error('NotesAPI.newTopNoteChange requires firstVisibleNoteId string');
         }
         return {
-            url: CONFIG.API.NOTES.NEW_TOP_VIEW,
-            fields: { first_visible_note_id: firstVisibleNoteId, search_query: searchQuery, recordInteraction },
+            kind: 'new-top', noteId: '',
+            fields: { first_visible_note_id: firstVisibleNoteId, search_query: searchQuery, tabId: ModeContext.activeTabId },
         };
     },
 
     // Beside `noteId`, directly below it ('sibling'), or under it ('child').
-    newNoteChange({ noteId, placement, searchQuery, recordInteraction }) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.newNoteChange requires noteId string');
-        }
+    newNoteChange({ noteId, placement, searchQuery }) {
         if (placement !== 'sibling' && placement !== 'child') {
             throw new Error('NotesAPI.newNoteChange placement must be sibling or child');
         }
-        const url = placement === 'sibling' ? CONFIG.API.NOTES.NEW_SIBLING_VIEW(noteId) : CONFIG.API.NOTES.NEW_CHILD_VIEW(noteId);
-        return { url, fields: { search_query: searchQuery, recordInteraction } };
+        return this.noteChange(`new-${placement}`, noteId, { search_query: searchQuery, tabId: ModeContext.activeTabId });
     },
 
     deleteChange({ noteId }) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.deleteChange requires noteId string');
-        }
-        return { url: CONFIG.API.NOTES.DELETE_VIEW(noteId), fields: {} };
+        return this.noteChange('delete', noteId, {});
     },
 
     // One step of find in the list (docs/ui/find.md): the notes text occurs in, from a
@@ -1643,77 +1672,6 @@ export const NotesAPI = {
         });
     },
 
-    async moveNoteToBottom(noteId, searchQuery) {
-        if (typeof noteId !== 'string' || noteId.length === 0) {
-            throw new Error('NotesAPI.moveNoteToBottom requires noteId string');
-        }
-        if (searchQuery !== null && typeof searchQuery !== 'string') {
-            throw new Error('NotesAPI.moveNoteToBottom requires searchQuery string or null');
-        }
-        return this._apiCall(CONFIG.API.NOTES.MOVE_TO_BOTTOM(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify({ search_query: searchQuery, tab_id: ModeContext.activeTabId }),
-        });
-    },
-
-    async prioritize(tag, direction, searchQuery) {
-        if (typeof tag !== 'string' || tag.length === 0) {
-            throw new Error('NotesAPI.prioritize requires tag string');
-        }
-        if (typeof direction !== 'string' || direction.length === 0) {
-            throw new Error('NotesAPI.prioritize requires direction string');
-        }
-        if (searchQuery !== null && typeof searchQuery !== 'string') {
-            throw new Error('NotesAPI.prioritize requires searchQuery string or null');
-        }
-        const body = {
-            tag,
-            direction,
-            search_query: searchQuery,
-            tab_id: ModeContext.activeTabId,
-        };
-        return this._apiCall(CONFIG.API.NOTES.PRIORITIZE, {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify(body),
-        });
-    },
-
-    async alphabetizeRootNotes(direction, searchQuery) {
-        if (typeof direction !== 'string' || direction.length === 0) {
-            throw new Error('NotesAPI.alphabetizeRootNotes requires direction string');
-        }
-        if (searchQuery !== null && typeof searchQuery !== 'string') {
-            throw new Error('NotesAPI.alphabetizeRootNotes requires searchQuery string or null');
-        }
-        const body = {
-            direction,
-            search_query: searchQuery,
-            tab_id: ModeContext.activeTabId,
-        };
-        return this._apiCall(CONFIG.API.NOTES.ALPHABETIZE_ROOT_NOTES, {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify(body),
-        });
-    },
-
-    async resetUpdatedAtToCreatedAt(searchQuery) {
-        if (searchQuery !== null && typeof searchQuery !== 'string') {
-            throw new Error('NotesAPI.resetUpdatedAtToCreatedAt requires searchQuery string or null');
-        }
-        const body = {
-            search_query: searchQuery,
-            tab_id: ModeContext.activeTabId,
-        };
-        return this._apiCall(CONFIG.API.NOTES.RESET_UPDATED_AT_TO_CREATED_AT, {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify(body),
-        });
-    },
-
     async indentNote(noteId, visiblePrevId) {
         if (typeof visiblePrevId !== 'string' || visiblePrevId.length === 0) {
             throw new Error('NotesAPI.indentNote requires visiblePrevId string');
@@ -1722,17 +1680,6 @@ export const NotesAPI = {
             visible_prev_id: visiblePrevId,
         };
         return this._apiCall(CONFIG.API.NOTES.INDENT(noteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify(body)
-        });
-    },
-
-    async outdentNote(noteId, searchQuery) {
-        const body = {
-            search_query: searchQuery,
-        };
-        return this._apiCall(CONFIG.API.NOTES.OUTDENT(noteId), {
             method: 'POST',
             isUserChange: true,
             body: JSON.stringify(body)
@@ -2024,17 +1971,6 @@ export const NotesAPI = {
         return this._apiCall(CONFIG.API.NOTES.PASTE_CHECK_TOP, {
             method: 'POST',
             body: JSON.stringify({ search_query: ModeContext.searchQuery, clientId: ModeContext.clientId }),
-        });
-    },
-
-    async pasteNoteChild(targetNoteId) {
-        const body = {
-            search_query: ModeContext.searchQuery,
-        };
-        return this._apiCall(CONFIG.API.NOTES.PASTE_CHILD(targetNoteId), {
-            method: 'POST',
-            isUserChange: true,
-            body: JSON.stringify(body),
         });
     },
 

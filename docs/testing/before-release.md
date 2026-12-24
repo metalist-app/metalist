@@ -11,7 +11,7 @@ On a slow connection, scroll down and type or paste a quoted search that finds m
 
 On a restored **test** vault, sign in with two views. Use several saved searches, nested folders and enough notes to scroll. Fold a note, scroll, and choose another search as the tree refreshes. Reload, expand a note and change the search again. Repeat while the second view polls. Both the expanded note and the next search should appear without a multi-second pause. Compare time to visible results on the first and later switches. Repeat with an edit in progress and switch back. Check the scroll position, the saved text in both views and the counts after the switch. For any request taking a second or more, match `request.busy` to `request.step` by request ID. See the [open incident](../design/hosted-search-stall.md).
 
-For the [combined arrow request](../design/hosted-search-stall.md#ordinary-arrow-clicks-and-other-actions), compare a tagged note's first expansion after reload with four more expand/collapse pairs in the same search. Time each direction from press to visible change. Check for one `toggle-view` per ordinary click and no follow-up tag, view or tree request caused by that click. The arrow and scroll position stay put. Undo once and check both views. Collapse while editing and verify the draft was saved first. Change a folder tag in the second view and check the counts after the first view catches up.
+For the [combined arrow request](../design/hosted-search-stall.md#ordinary-arrow-clicks-and-other-actions), compare a tagged note's first expansion after reload with four more expand/collapse pairs in the same search. Time each direction from press to visible change. Check for one `changes-view` per ordinary click and no follow-up tag, view or tree request caused by that click. The arrow and scroll position stay put. Undo once and check both views. Collapse while editing and verify the draft was saved first. Change a folder tag in the second view and check the counts after the first view catches up.
 
 Switch between populated searches, then paste a match and a no-match. Only existing results going to zero fade for 300 ms. Check Reduce Motion, interrupt a fade, and close the quote on a search already shown. Compare the cold and restored Performance measures described in the [incident](../design/hosted-search-stall.md). Hide the editing browser tab while the note opens, then type and switch away. Check that the editor and pencil stay. Close it and check the other view for the final text and prompt removal of the pencil.
 
@@ -605,7 +605,7 @@ Since 2026-10-22 the dialog sent a scope the server refused, so Apply showed an 
 ## Move, indent, outdent and delete in one request (2026-12-23)
 
 Each of these now sends one request where it sent two or three
-([protocol](../design/differential-view-protocol.md#a-change-and-its-view-in-one-request)).
+([protocol](../design/differential-view-protocol.md#changes-and-their-view-in-one-request)).
 Restart MetaList first: the page calls routes an older server does not have.
 
 1. Click into a root note with a note above and below it. Press ⌘↓, then ⌘↑.
@@ -640,6 +640,32 @@ Restart MetaList first: the page calls routes an older server does not have.
 5. ⌘Z after each takes the new note away.
 6. In a floating window, click into a note and press ⇧⌘Enter: the new note opens
    under it, in the window.
+
+## Every action in one request (2026-12-23)
+
+Closing a note, going to another one, undo, redo, boxes, folds, paste, tag suggestions and
+the menu commands each send one request
+([protocol](../design/differential-view-protocol.md#changes-and-their-view-in-one-request)).
+Restart MetaList first: the page calls a route an older server does not have.
+
+1. Type in a note, then click another note: the caret lands where you clicked,
+   and the first note keeps its words. Type again and press Escape: the same.
+2. Type in a note and press ⌘Z until the words are gone, then ⇧⌘Z. The words
+   come back.
+3. Type in a note, then click another note's to-do box. The box changes and the
+   words are kept.
+4. Copy a note, click into an empty note and paste: it takes the copied text and
+   stays open. Paste below a note with text: the copy opens under it.
+5. Accept one of a note's 🤖 suggestions while its text is being edited. The tag
+   appears in the tag bar and the caret stays.
+6. Make a picture bigger from its menu while its note is being edited. The caret
+   stays where it was.
+7. Type in a note, then choose Collapse All from the menu (⌘/). The note closes
+   with its words, and every note folds.
+8. Turn Wi-Fi off while typing and press Escape. The note stays open with its
+   words. Turn it on again and press Escape: the note closes.
+9. On the phone, tap an AI answer and choose Save as Note. It is at the top of
+   the list, with the search's tags.
 
 ## A reload shows the saved look at once (2026-12-23)
 

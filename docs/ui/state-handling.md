@@ -55,7 +55,7 @@ ModeContext owns the active editing pass. A note's **saved revision and saved ta
 | Event | What ModeManager does |
 | --- | --- |
 | Type, paste, dictate or edit tags | Observe the actual editor at save time. The tag input can contain unsent changes even when the text is clean. Tab and blur only normalize what is displayed. |
-| Save on idle, hide, reconnect or leave | Both save actions use `beginEditorSave`. The immutable request identifies the note, pass, revision, submitted text and tags. Idle still requires a text change. Explicit saves also send tag-only changes. |
+| Save on idle, hide, reconnect or leave | Every save uses `beginEditorSave`: alone (`actionSaveNote`, `actionSaveNoteOnIdle`) or as the first change of an action's one request (`actionSaveNoteWith`, called by `change-actions.js`; [protocol](../design/differential-view-protocol.md#changes-and-their-view-in-one-request)). The immutable request identifies the note, pass, revision, submitted text and tags. Idle still requires a text change. Explicit saves also send tag-only changes. |
 | Server accepts a save | Acknowledge only that pending request. Text or tags entered meanwhile stay in the editor for the next save. |
 | A tag command completes | Apply the returned tags and revision only to the pass that requested them and the revision the command changed. An image resize supplies a replacement copy. |
 | Save fails or conflicts | Release the pending request on success or failure. A conflict keeps its request identity until handled, superseded or the pass ends. A queued refusal cannot close a reopened note. |
@@ -674,13 +674,10 @@ async function actionSelectNote(noteId) {
 }
 
 
-// Exit edit mode (Esc / click-outside)
+// Exit edit mode (Esc / click-outside): the save and the list in one request. Edit mode ends
+// once the text is stored, or at once when there is nothing to store (change-actions.js).
 async function actionDeselectNote() {
-  const noteId = ModeContext.currentNoteId;
-  await actionSaveNote(noteId);
-  ModeContext.setEditing(false);
-  ModeContext.setCurrentNoteId(null);
-  await actionRefreshView();
+  await actionLeaveNoteAndChange({ leave: clearSelection, nextNoteId: null, listChanges: () => [] });
 }
 ```
 
@@ -725,7 +722,7 @@ Agreed 2026-11-21 (cases 1 to 8, with "Trip plan" in a window): a click in a not
 - **One editor, two places.** The editor finds notes through `editing-surface.js` (`findNoteElement`, `DOMUtils.getNoteById`): the whole page normally, the edited window's tree while a note is edited there. The list's renderer (`differential-view-service.js`) and list-only services look in `#notes-container` alone (`findListNoteElement`), so a window's copy of a note never confuses the list.
 - **The window's notes.** `GET /notes/{windowNoteId}/floating` answers the window's notes as the list draws them, folded as saved (`snapshot.build_window_state`), and `drawWindowNotes` (`floating-note-editing.js`) builds them with the list's own builder (`buildWindowNoteTree`, which leaves the list's note hashes alone), then the list's fold arrows (`collapse-affordance-service.js`) and gallery choice (`markGalleryNotesIn`). While nothing in it is edited, the window draws them in its shadow root, where no page lookup sees them. On a click, `floating-note-editing.js` asks `GET /notes/{windowNoteId}/floating/editing?editingNoteId=` for the same notes with the edited one as raw source and the notes above it open (status `outside` once the note has left the window), draws them into a `.floating-note-editing-tree` in the page, slotted into the window, and hides the read-only drawing. A fold arrow in the read-only drawing calls `collapseNote`/`expandNote`, and the gallery switch `toggleGalleryOutline`; in the edited notes the list's own handlers do. The window's event isolation lets events in that tree reach the editor.
 - **The lock.** The view still holds the edited note's lock through `/notes/view`, which carries `editingInWindow`: the server holds the note as usual but builds the list without it edited (`editingNoteId` null) and names it in `windowEditingNoteId`, which puts the pencil on the list's copy.
-- **A new note.** Outside a window its answer opens it, in one request ([protocol](../design/differential-view-protocol.md#a-change-and-its-view-in-one-request)); made while a note is edited in a window, it is made first and then switched to, as below.
+- **A new note.** Outside a window its answer opens it, in one request ([protocol](../design/differential-view-protocol.md#changes-and-their-view-in-one-request)); made while a note is edited in a window, it is made first and then switched to, as below.
 - **Switching and leaving.** `actionSwitchNotes` asks the window first (`switchesInWindow`): after a press in the window it edits the other note there, if the server finds it under the window's note; otherwise the window is left (`actionDeselectNote`, which calls `leaveEditingWindow`) and the note is edited in the list. A click on the list's copy of the edited note counts as a click on another note (`isCopyOfNoteEditedInWindow`).
 - **Following changes.** Every list refresh while a note is edited in a window asks the window to follow: it draws its notes again only when their shape (ids, parents and folds) changed, around the edited note's own element, keeping its caret (`captureEditingFocus`/`restoreEditingFocus`); text changes elsewhere wait until editing leaves the window.
 - **The caret.** `input-events.js` keeps the caret inside the window's scrolling area above the sticky tag bar (`keepCaretInWindow`); the area's `scroll-padding-bottom` does the same for the arrow keys. Tag suggestions open upward in a window. A click's caret spot is taken from the read-only drawing as a text anchor (`captureClickAnchorFor`, with `caretPositionFromPoint` looking into the windows' shadow roots), as in the list.

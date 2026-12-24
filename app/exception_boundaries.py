@@ -5,6 +5,10 @@ syntax suppressions and is consumed by runtime capture and the startup gate.
 """
 
 CAPTURE_BOUNDARIES = {
+    # Several changes in one request (note_changes.py): a page's malformed change is answered as
+    # one at its own route is, and one refused after others leaves those standing.
+    'app/api/routes/note_changes.py:_checked_change:invalid': ('ValidationError',),
+    'app/api/routes/note_changes.py:changes_view:refusal': ('InputRejected', 'HTTPException'),
     # Password Audit (docs/ui/password-audit.md): Have I Been Pwned is an outside
     # service; when it can't be reached or answers oddly, the audit says the leak check is
     # unavailable and still checks everything else.

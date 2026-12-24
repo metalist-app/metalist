@@ -106,7 +106,7 @@ function buildHarness(persist, fade) {
         captureViewportRoot: () => null, holdViewportRoot() {},
         measureVisibleRootRange: () => null,
     };
-    const uiFunctionNames = ['actionRefreshAndMaybeSelect', 'resolveVisibleRootRange', 'waitForViewRequestIdle', 'requestChangeView'];
+    const uiFunctionNames = ['actionRefreshAndMaybeSelect', 'resolveVisibleRootRange', 'waitForViewRequestIdle', 'sendChanges', 'viewAfter', 'requestChangesView'];
     const uiActions = new Function(
         ...Object.keys(uiDependencies),
         `${uiNamedConstants}\n${uiFunctionNames.map((name) => extractFunction(uiSource, name)).join('\n')}\nreturn { ${uiFunctionNames.join(', ')} };`,
@@ -237,53 +237,75 @@ test('a new view can arrive while the old empty-result fade is still playing', a
     await first;
 });
 
-// A change sent with its view (docs/design/differential-view-protocol.md, "A change and its view in
-// one request"). The view requests each harness answers, in order: a snapshot's extra fields, or an
-// error the request fails with.
+// Changes sent with their view (docs/design/differential-view-protocol.md, "Changes and their view
+// in one request"). The view requests each harness answers, in order: what changes answered, with
+// a snapshot, or an error the request fails with.
 function harnessAnswering(...answers) {
     const harness = buildHarness();
     const sent = [];
-    harness.uiDependencies.NotesAPI.fetchView = async (_noteId, _search, tabId, _range, _atEnd, _timing, _input, change) => {
-        sent.push(change);
-        // A plain view read, or the change's route.
-        if (change === null) harness.events.push(`fetch:${tabId}`);
-        else harness.events.push(`change:${change.url}`);
+    harness.uiDependencies.NotesAPI.fetchView = async (noteId, _search, tabId, range, _atEnd, _timing, _input, request) => {
+        // A plain view read, or the changes.
+        if (request === null) {
+            sent.push({ noteId, range });
+            harness.events.push(`fetch:${tabId}`);
+        } else {
+            const kinds = request.changes.map(({ kind }) => kind);
+            sent.push({ kinds, noteId, editsAnsweredNote: request.editsAnsweredNote });
+            harness.events.push(`changes:${kinds.join(',')}`);
+        }
         const answer = answers.shift();
         if (answer instanceof Error) throw answer;
         return { snapshot: harness.snapshot(), ...answer };
     };
     return { ...harness, sent };
 }
-const MOVE = Object.freeze({ url: '/move-view', fields: Object.freeze({ sibling_id: 'above' }) });
+const NOWHERE = Object.freeze({ topRootId: null, bottomRootId: null });
+const outcome = (kind, fields) => ({ kind, ...fields });
+const answered = (...outcomes) => ({ outcomes, beforeChangeRevision: 0 });
+const MOVED = answered(outcome('move', { status: 'moved' }));
+const MOVE = Object.freeze({ kind: 'move', noteId: 'moved', fields: Object.freeze({ sibling_id: 'above' }) });
+const SAVE = Object.freeze({ kind: 'save', noteId: 'left', fields: Object.freeze({}) });
+const send = (...changes) => async sendView => sendView(changes);
 
-test('a change travels in the one request that answers its list', async () => {
-    const { events, folderReads, sent, uiActions } = harnessAnswering({ status: 'moved', credited: true, beforeChangeRevision: 0 });
-    const answers = [];
+test('an action\'s changes travel in the one request that answers its list', async () => {
+    const { events, folderReads, sent, uiActions } = harnessAnswering(
+        answered(outcome('save', { revision: 2 }), outcome('move', { status: 'moved' })),
+    );
+    const told = [];
+    const telling = change => ({ ...change, answered(got) { told.push(got.kind); } });
+    let outcomes = null;
     await uiActions.actionRefreshAndMaybeSelect({
         context: 'moveNoteUp',
         async change(sendView) {
-            const answer = await sendView(MOVE);
-            answers.push(answer.status);
+            const answer = await sendView([telling(SAVE), telling(MOVE)]);
+            outcomes = answer.outcomes;
             return answer;
         },
     });
-    assert.deepEqual(sent, [MOVE]);
-    assert.deepEqual(answers, ['moved']);
-    assert.deepEqual(events, ['change:/move-view', 'apply:A']);
+    assert.deepEqual(sent, [{ kinds: ['save', 'move'], noteId: null, editsAnsweredNote: false }]);
+    assert.deepEqual(told, ['save', 'move'], 'each change hears its own answer');
+    assert.deepEqual(outcomes.map(({ kind }) => kind), ['save', 'move']);
+    assert.deepEqual(events, ['changes:save,move', 'apply:A']);
     assert.deepEqual(folderReads, ['A']);
 });
 
-test('the folder tree is read again unless the change keeps its totals and nothing else changed', async () => {
-    const sendMove = async sendView => sendView(MOVE);
-    const foldersReadAfter = async ({ keepsFolderTotals, shown, before }) => {
-        const { folderReads, shownBefore, uiActions } = harnessAnswering({ status: 'moved', credited: false, beforeChangeRevision: before });
+test('an action with nothing left to change only reads the list', async () => {
+    const { events, uiActions } = harnessAnswering({});
+    await uiActions.actionRefreshAndMaybeSelect({ context: 'deselectNote', change: send() });
+    assert.deepEqual(events, ['fetch:A', 'apply:A']);
+});
+
+test('the folder tree is read again unless the changes keep its totals and nothing else changed', async () => {
+    const foldersReadAfter = async ({ keepsFolderTotals, shown, before, kind }) => {
+        const { folderReads, shownBefore, uiActions } = harnessAnswering({ outcomes: [outcome(kind, {})], beforeChangeRevision: before });
         shownBefore.revision = shown;
-        await uiActions.actionRefreshAndMaybeSelect({ context: 'moveNoteUp', keepsFolderTotals, change: sendMove });
+        await uiActions.actionRefreshAndMaybeSelect({ context: 'moveNoteUp', keepsFolderTotals, change: send(MOVE) });
         return folderReads.length > 0;
     };
-    assert.equal(await foldersReadAfter({ keepsFolderTotals: true, shown: 7, before: 7 }), false, 'a move among siblings alone');
-    assert.equal(await foldersReadAfter({ keepsFolderTotals: true, shown: 7, before: 8 }), true, 'another change came first');
-    assert.equal(await foldersReadAfter({ keepsFolderTotals: false, shown: 7, before: 7 }), true, 'an indent may change totals');
+    assert.equal(await foldersReadAfter({ keepsFolderTotals: true, shown: 7, before: 7, kind: 'move' }), false, 'a move among siblings alone');
+    assert.equal(await foldersReadAfter({ keepsFolderTotals: true, shown: 7, before: 8, kind: 'move' }), true, 'another change came first');
+    assert.equal(await foldersReadAfter({ keepsFolderTotals: false, shown: 7, before: 7, kind: 'indent' }), true, 'an indent may change totals');
+    assert.equal(await foldersReadAfter({ keepsFolderTotals: true, shown: 7, before: 7, kind: 'save' }), true, 'saved tags may change totals');
     // An ordinary read never skips the tree, whatever it was asked to keep.
     const { events, folderReads, uiActions } = harnessAnswering({});
     await uiActions.actionRefreshAndMaybeSelect({ context: 'poll', keepsFolderTotals: true });
@@ -291,37 +313,63 @@ test('the folder tree is read again unless the change keeps its totals and nothi
     assert.deepEqual(folderReads, ['A']);
 });
 
-test('a change confirmed without its reply is never sent again: the list is read in full instead', async () => {
-    const { events, folderReads, sent, uiActions } = harnessAnswering(new ChangeAlreadyApplied('/move-view'), {});
-    const answers = [];
-    await uiActions.actionRefreshAndMaybeSelect({
-        context: 'moveNoteUp', keepsFolderTotals: true,
-        async change(sendView) {
-            const answer = await sendView(MOVE);
-            answers.push(answer);
-            return answer;
-        },
-    });
-    assert.deepEqual(answers, [{ alreadyApplied: true }]);
-    assert.deepEqual(sent, [MOVE, null]);
-    // The recovery read carries no revision from before the change, so the tree is read too.
-    assert.deepEqual(events, ['change:/move-view', 'reset:A', 'tell-other-tabs', 'fetch:A', 'apply:A']);
-    assert.deepEqual(folderReads, ['A']);
+test('changes confirmed without their view are never sent again: the list is read in full instead', async () => {
+    for (const [remembered, expected] of [
+        [null, null],
+        [{ outcomes: MOVED.outcomes }, MOVED.outcomes],
+    ]) {
+        const { events, folderReads, uiActions } = harnessAnswering(new ChangeAlreadyApplied('/changes-view', remembered), {});
+        let outcomes = 'unheard';
+        await uiActions.actionRefreshAndMaybeSelect({
+            context: 'moveNoteUp', keepsFolderTotals: true,
+            async change(sendView) {
+                const answer = await sendView([MOVE]);
+                outcomes = answer.outcomes;
+                return answer;
+            },
+        });
+        assert.deepEqual(outcomes, expected, 'what the first one answered, when the server still knows');
+        // The recovery read carries no revision from before the changes, so the tree is read too.
+        assert.deepEqual(events, ['changes:move', 'reset:A', 'tell-other-tabs', 'fetch:A', 'apply:A']);
+        assert.deepEqual(folderReads, ['A']);
+    }
 });
 
-test('a change that fails reaches its caller, and the next read still runs', async () => {
+test('changes that fail reach their caller, and the next read still runs', async () => {
     const { events, uiActions } = harnessAnswering(new Error('the server refused'), {});
     await assert.rejects(
-        uiActions.actionRefreshAndMaybeSelect({ context: 'indentNote', change: async sendView => sendView(MOVE) }),
-        /the server refused/,
+        uiActions.actionRefreshAndMaybeSelect({ context: 'indentNote', change: send(MOVE) }), /the server refused/,
     );
-    assert.deepEqual(events, ['change:/move-view', 'reset:A']);
+    assert.deepEqual(events, ['changes:move', 'reset:A']);
     await uiActions.actionRefreshAndMaybeSelect({ context: 'poll' });
     assert.deepEqual(events.slice(-2), ['fetch:A', 'apply:A']);
 });
 
-// A new note's answer opens it (selection-actions.js, actionCreateAndEditNote).
-const NEW_NOTE = Object.freeze({ url: '/new-sibling-view', fields: Object.freeze({}) });
+test('a change refused after others that stand is sent alone, to be refused as at its own route', async () => {
+    const { events, sent, uiActions } = harnessAnswering(
+        { outcomes: [outcome('save', { revision: 2 })], refusedAt: 1 }, new Error('another view edits it'),
+    );
+    const told = [];
+    await assert.rejects(uiActions.actionRefreshAndMaybeSelect({
+        context: 'moveNoteUp',
+        change: send({ ...SAVE, answered: () => told.push('saved') }, MOVE),
+    }), /another view edits it/);
+    assert.deepEqual(told, ['saved'], 'the save stands, and its editor hears so');
+    assert.deepEqual(sent.map(({ kinds }) => kinds), [['save', 'move'], ['move']]);
+    assert.deepEqual(events, ['changes:save,move', 'changes:move', 'reset:A']);
+});
+
+test('nothing to undo leaves the list, its caret and the folder tree as they are', async () => {
+    const { events, folderReads, uiActions } = harnessAnswering({ snapshot: undefined, outcomes: [outcome('undo', { status: 'noop' })] });
+    const undo = { kind: 'undo', noteId: '', fields: {} };
+    assert.equal(await uiActions.actionRefreshAndMaybeSelect({ context: 'undo', change: send(undo) }), null);
+    assert.deepEqual(events, ['changes:undo']);
+    assert.deepEqual(folderReads, []);
+});
+
+// An answer that opens, leaves or switches notes (change-actions.js, selection-actions.js).
+const NEW_NOTE = Object.freeze({ kind: 'new-sibling', noteId: 'left', fields: Object.freeze({}) });
+const MADE = answered(outcome('new-sibling', { id: 'made' }));
 
 function harnessEditing(...answers) {
     const harness = harnessAnswering(...answers);
@@ -329,10 +377,12 @@ function harnessEditing(...answers) {
     Object.assign(ModeContext, { isEditing: true, currentNoteId: 'left', editPassId: 'pass-of-left', savedEditorTags: null });
     const opening = opens => ({
         context: 'createNote',
-        change: async sendView => sendView(NEW_NOTE),
-        openAnsweredNote(noteId) {
-            events.push(`open:${noteId}`);
-            if (opens) Object.assign(ModeContext, { currentNoteId: noteId, editPassId: 'pass-of-new' });
+        editsAnsweredNote: true,
+        change: send(NEW_NOTE),
+        receiveAnswer(outcomes) {
+            if (outcomes === null) return true;
+            events.push(`open:${outcomes[0].id}`);
+            if (opens) Object.assign(ModeContext, { currentNoteId: outcomes[0].id, editPassId: 'pass-of-new' });
             return opens;
         },
     });
@@ -340,39 +390,65 @@ function harnessEditing(...answers) {
 }
 
 test('the answer that made a note opens it, then its list is drawn', async () => {
-    const { events, uiActions, ModeContext, opening } = harnessEditing({ id: 'made', credited: true, beforeChangeRevision: 0 });
+    const { events, sent, uiActions, ModeContext, opening } = harnessEditing(MADE);
     await uiActions.actionRefreshAndMaybeSelect(opening(true));
-    assert.deepEqual(events, ['change:/new-sibling-view', 'open:made', 'apply:A']);
+    assert.deepEqual(events, ['changes:new-sibling', 'open:made', 'apply:A']);
+    assert.deepEqual(sent, [{ kinds: ['new-sibling'], noteId: 'left', editsAnsweredNote: true }]);
     assert.equal(ModeContext.currentNoteId, 'made');
 });
 
+test('the list asked for is the one shown afterwards: with the note left closed, or the next one open', async () => {
+    for (const next of [null, 'next']) {
+        const { sent, uiActions } = harnessEditing(answered(outcome('save', { revision: 2 })));
+        await uiActions.actionRefreshAndMaybeSelect({
+            context: 'leave', change: send(SAVE), viewEditingNoteId: next, receiveAnswer: () => true,
+        });
+        assert.equal(sent[0].noteId, next);
+    }
+});
+
 test('a list built without text the left note still holds is not drawn, and the next is read in full', async () => {
-    const { events, uiActions, ModeContext, opening } = harnessEditing({ id: 'made', credited: true, beforeChangeRevision: 0 }, {});
+    const { events, uiActions, ModeContext, opening } = harnessEditing(MADE, {});
     assert.equal(await uiActions.actionRefreshAndMaybeSelect(opening(false)), null);
-    assert.deepEqual(events, ['change:/new-sibling-view', 'open:made', 'reset:A']);
+    assert.deepEqual(events, ['changes:new-sibling', 'open:made', 'reset:A']);
     assert.equal(ModeContext.currentNoteId, 'left');
     await uiActions.actionRefreshAndMaybeSelect({ context: 'actionSwitchNotes' });
     assert.deepEqual(events.slice(3), ['fetch:A', 'apply:A']);
 });
 
 test('a new note is not opened over an editing pass that began while its request was out', async () => {
-    const { events, uiActions, ModeContext, opening } = harnessEditing({ id: 'made', credited: true, beforeChangeRevision: 0 });
+    const { events, uiActions, ModeContext, opening } = harnessEditing(MADE);
     const options = opening(true);
     options.change = async sendView => {
-        const answer = await sendView(NEW_NOTE);
+        const answer = await sendView([NEW_NOTE]);
         // The same note, left and opened again meanwhile.
         ModeContext.editPassId = 'pass-of-left-reopened';
         return answer;
     };
     assert.equal(await uiActions.actionRefreshAndMaybeSelect(options), null);
-    assert.deepEqual(events, ['change:/new-sibling-view', 'reset:A']);
+    assert.deepEqual(events, ['changes:new-sibling', 'reset:A']);
     assert.equal(ModeContext.editPassId, 'pass-of-left-reopened');
 });
 
-test('a new note whose answer was lost shows in the list and opens nothing', async () => {
-    const { events, sent, uiActions, ModeContext, opening } = harnessEditing(new ChangeAlreadyApplied('/new-sibling-view'), {});
-    await uiActions.actionRefreshAndMaybeSelect(opening(true));
-    assert.deepEqual(sent, [NEW_NOTE, null]);
-    assert.deepEqual(events, ['change:/new-sibling-view', 'reset:A', 'tell-other-tabs', 'fetch:A', 'apply:A']);
-    assert.equal(ModeContext.currentNoteId, 'left');
+test('a new note whose answer was lost opens when the server still knows which it is', async () => {
+    const known = harnessEditing(new ChangeAlreadyApplied('/changes-view', { outcomes: MADE.outcomes }), {});
+    await known.uiActions.actionRefreshAndMaybeSelect(known.opening(true));
+    assert.deepEqual(known.sent[1], { noteId: 'made', range: NOWHERE }, 'the list is read with it open');
+    assert.deepEqual(known.events, ['changes:new-sibling', 'reset:A', 'tell-other-tabs', 'fetch:A', 'open:made', 'apply:A']);
+    assert.equal(known.ModeContext.currentNoteId, 'made');
+
+    const unknown = harnessEditing(new ChangeAlreadyApplied('/changes-view', null), {});
+    await unknown.uiActions.actionRefreshAndMaybeSelect(unknown.opening(true));
+    assert.deepEqual(unknown.events, ['changes:new-sibling', 'reset:A', 'tell-other-tabs', 'fetch:A', 'apply:A']);
+    assert.equal(unknown.ModeContext.currentNoteId, 'left', 'it shows in the list, and nothing opens');
+});
+
+test('an undo whose view was lost is shown by the list read after it, where it changed something', async () => {
+    const { sent, uiActions } = harnessEditing(new ChangeAlreadyApplied('/changes-view', {
+        outcomes: [outcome('undo', { status: 'success', endsEditing: true, shownRootId: 'far-down' })],
+    }), {});
+    await uiActions.actionRefreshAndMaybeSelect({
+        context: 'undo', change: send({ kind: 'undo', noteId: '', fields: {} }), receiveAnswer: () => true,
+    });
+    assert.deepEqual(sent[1], { noteId: null, range: { topRootId: 'far-down', bottomRootId: 'far-down' } });
 });
