@@ -153,7 +153,7 @@ def _shown(file_filter: Optional[str], *, editing_note_id: Optional[str]) -> Dic
     state = snapshot.build_view_state(
         editing_note_id=editing_note_id, find_reveal_note_id=None, search=None, sort_mode="normal",
         date_filter=None, file_filter=file_filter, client_known_note_ids=set(), previous_root_ids=[],
-        visible_top_root_id=None, visible_bottom_root_id=None, is_untagged_view=False, start_at_list_end=False, first_search=False,
+        visible_top_root_id=None, visible_bottom_root_id=None, is_untagged_view=False, start_at_list_end=False, starts_at_top=False,
     )
     # Without a search the browser pages through rootCountTotal roots: the ones shown.
     assert state.metadata["rootCountTotal"] == len(state.children_by_parent[None])

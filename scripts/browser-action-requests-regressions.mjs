@@ -105,6 +105,23 @@ async function undoOverTypingCase(page, ids) {
   assert.equal(await storedTextOf(page, ids.first), 'Action requests first typed more', 'leaving saves nothing over it');
 }
 
+// The same for tags, which leave the note's "last updated" alone: saved and undone, the note is
+// exactly as the list last had it, and its tag bar still has to follow.
+async function undoOverTagsCase(page, ids) {
+  const tagBar = `.note[data-note-id="${ids.first}"] .note-tag-bar-input`;
+  const tagsShown = () => page.$eval(tagBar, input => input.value.trim());
+  await clickInto(page, ids.first);
+  await page.click(tagBar);
+  await page.keyboard.type('undonetag');
+  await waitForAppFinished(page);
+  assert.equal(await tagsShown(), 'undonetag');
+  assert.deepEqual(await requestsOf(page, () => undoFromMenu(page)), ['changes: save, undo', FOLDERS], 'undo over an unsaved tag');
+  assert.equal(await tagsShown(), '', 'the tag bar shows the undone tags');
+  await page.keyboard.press('Escape');
+  await waitForAppFinished(page);
+  assert.equal(await storedTextOf(page, ids.first), 'Action requests first typed more', 'leaving saves no tag again');
+}
+
 async function toggleCases(page, ids) {
   await typeInto(page, ids.first, ' then');
   const box = `.note[data-note-id="${ids.todo}"] .meta-status-toggle`;
@@ -184,6 +201,7 @@ export async function checkActionRequests(page) {
     await leavingCases(page, ids);
     await undoCases(page, ids);
     await undoOverTypingCase(page, ids);
+    await undoOverTagsCase(page, ids);
     await toggleCases(page, ids);
     await dictatedWhileClosingCase(page, ids);
     await commandCases(page, ids);

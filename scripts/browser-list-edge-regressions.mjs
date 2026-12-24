@@ -139,6 +139,117 @@ async function unloadedEndsCase(page) {
   assertAtTop('up arrow, start unloaded', await pageState(page), 'Edge 1');
 }
 
+// A list started at the top opens with a first window of notes, and the rest comes as the user
+// scrolls, before the last one loaded is reached (docs/design/differential-view-protocol.md, "The
+// first window"; 2026-12-24). A list left scrolled down opens around where it was.
+const FIRST_WINDOW = 32;
+const FULL_WINDOW = 76;
+const NEAR_THE_EDGE = 12;
+
+function loadedRoots(page) {
+  return page.evaluate(() => {
+    const roots = [...document.querySelectorAll('#notes-container > .note')];
+    return {
+      count: roots.length,
+      first: roots[0].querySelector(':scope > .note-content').textContent.trim().split(':')[0],
+      scrollY: window.scrollY,
+    };
+  });
+}
+
+function runAsCommand(page, module, name, args) {
+  return page.evaluate(async (module, name, args) => {
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    const loaded = await import(`/static/js/modules/${module}`);
+    await CommandGate.runWhenFree('test.command', () => loaded[name](...args));
+  }, module, name, args);
+}
+
+const KEYBOARD_EVENTS = 'mode-manager/events/keyboard-events.js';
+
+async function choose(page, command, value) {
+  await page.evaluate(async (command, value) => {
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    await CommandPalette[command](value);
+  }, command, value);
+  await idle(page);
+}
+
+function activeTab(page) {
+  return page.evaluate(async () => {
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    return mode.activeTabId;
+  });
+}
+
+async function goToContext(page, tabId) {
+  await runAsCommand(page, KEYBOARD_EVENTS, 'switchToTabContext', [tabId, {closes: []}]);
+  await idle(page);
+}
+
+function assertFirstWindow(label, loaded) {
+  assert.deepEqual(loaded, {count: FIRST_WINDOW, first: 'Edge 1', scrollY: 0}, `${label}: opens with the first notes`);
+}
+
+// Scrolls to where the last root loaded is a few roots under the window, and says what stays put.
+async function scrollNearTheEdge(page) {
+  return page.evaluate(rootsLeft => {
+    const roots = [...document.querySelectorAll('#notes-container > .note')];
+    const lastShown = roots[roots.length - 1 - rootsLeft];
+    window.scrollTo({top: window.scrollY + lastShown.getBoundingClientRect().bottom - window.innerHeight, behavior: 'instant'});
+    return {lastLoaded: roots[roots.length - 1].dataset.noteId, watched: lastShown.dataset.noteId, bottom: lastShown.getBoundingClientRect().bottom};
+  }, NEAR_THE_EDGE);
+}
+
+async function firstWindowCase(page) {
+  await search(page, '');
+  await choose(page, 'setSortMode', 'alphabetical');
+  await choose(page, 'setSortMode', 'normal');
+  assertFirstWindow('sort order', await loadedRoots(page));
+  await reload(page);
+  assertFirstWindow('page load', await loadedRoots(page));
+
+  // More comes on its own, with the note at the window's bottom where it was.
+  const near = await scrollNearTheEdge(page);
+  await page.waitForFunction(last => {
+    const roots = document.querySelectorAll('#notes-container > .note');
+    return roots[roots.length - 1].dataset.noteId !== last;
+  }, {timeout: BAND_MOVES_WITHIN_MS}, near.lastLoaded);
+  await idle(page);
+  const after = await page.evaluate(id => document.querySelector(`#notes-container > .note[data-note-id="${id}"]`).getBoundingClientRect().bottom, near.watched);
+  assert.ok(Math.abs(after - near.bottom) <= EXACT_PX, `scrolling: the note at the window's bottom stays (${near.bottom} to ${after})`);
+  assert.ok((await loadedRoots(page)).count < FULL_WINDOW, 'scrolling: the notes below come in pieces');
+
+  // Left scrolled down, then shown again with nothing kept of it: where it was, notes on both sides.
+  const topNote = () => page.evaluate(() => {
+    const root = [...document.querySelectorAll('#notes-container > .note')].find(note => note.getBoundingClientRect().bottom > 0);
+    return {name: root.querySelector(':scope > .note-content').textContent.trim().split(':')[0], top: root.getBoundingClientRect().top};
+  });
+  const first = await activeTab(page);
+  const left = await topNote();
+  await runAsCommand(page, KEYBOARD_EVENTS, 'createBlankSearchContextFromHover', []);
+  await idle(page);
+  assertFirstWindow('new context', await loadedRoots(page));
+  const second = await activeTab(page);
+  await reload(page);
+  assertFirstWindow('page load in the new context', await loadedRoots(page));
+  await goToContext(page, first);
+  const back = await topNote();
+  assert.equal(back.name, left.name, 'a context left scrolled down opens where it was');
+  assert.ok(Math.abs(back.top - left.top) <= EXACT_PX, `a context left scrolled down opens where it was (${left.top} to ${back.top})`);
+  assert.ok((await loadedRoots(page)).count > FIRST_WINDOW, 'with the notes around it');
+
+  // The other way: a context left at its top, not shown since the page loaded.
+  await reload(page);
+  await goToContext(page, second);
+  assertFirstWindow('a context left at its top', await loadedRoots(page));
+  await runAsCommand(page, KEYBOARD_EVENTS, 'chooseFolder', ['', false]);
+  await idle(page);
+  assertFirstWindow('folder', await loadedRoots(page));
+  await runAsCommand(page, KEYBOARD_EVENTS, 'switchToTabContext', [first, {closes: [second]}]);
+  await idle(page);
+}
+
 // A request for more notes that meets a dropped connection (scrolling on a phone) does not stop
 // the list loading more: the request waits and is sent again once requests work (checked
 // 2026-12-11, after an audit asked whether the "request under way" mark could stay set; it can
@@ -330,6 +441,7 @@ export async function checkListEdges(page) {
   };
   await runThenCleanUp('list edge', async () => {
     await check('unloaded ends', () => unloadedEndsCase(page));
+    await check('first window', () => firstWindowCase(page));
     await check('failed band request', () => failedBandRequestCase(page));
     await check('loaded end', () => loadedEndCase(page));
     await check('short list', () => shortListCase(page));

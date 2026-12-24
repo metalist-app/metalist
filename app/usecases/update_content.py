@@ -7,6 +7,7 @@ from typing import Dict
 from app.usecases.base import QueryCommand
 from app.services.store import store
 from app.services.sync import generate_new_uuid
+from app.services.view_cache import view_cache
 
 from app.db.session import begin_writer, connect_reader
 from app.db.notes_sql import update_note_fields as db_update_note_fields
@@ -182,6 +183,8 @@ class CmdUpdateContent(QueryCommand):
         if changes_note and note_revision(self.note_id) != self.base_revision:
             raise NoteChangedElsewhere(self.note_id)
         apply_update_content(self.note_id, sanitized_content, self.tags, self.token)
+        if changes_note:
+            view_cache.forget_note(client_id=self.client_id, note_id=self.note_id)
 
         # Record in undo stack
         # Deferred: undo_state imports this module's apply function to replay operations.

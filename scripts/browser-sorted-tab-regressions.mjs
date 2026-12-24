@@ -422,15 +422,18 @@ async function setSortModeAndWait(page, sortMode) {
   await waitIdle(page);
 }
 
+// Among the roots a list just sorted opens with, and far enough down to stand mid-screen.
+const FROZEN_ROOT = 10;
+
 // Grow (content volume) or touch (updated) a root in the middle of the screen:
 // while editing it keeps its neighbours; after Escape it moves to the top and
 // the note that was below it stays where it was on screen.
 async function frozenWhileEditingCase(page, sortCommand, label) {
   await runPaletteCommand(page, sortCommand);
   const order = await rootOrder(page);
-  const target = order[20];
-  const before = order[19];
-  const after = order[21];
+  const target = order[FROZEN_ROOT];
+  const before = order[FROZEN_ROOT - 1];
+  const after = order[FROZEN_ROOT + 1];
   await editRoot(page, target);
   await page.evaluate(noteId => {
     const content = document.querySelector(`[data-note-id="${noteId}"] .note-content`);

@@ -77,7 +77,7 @@ def test_snapshot_reads_each_hierarchy_branch_once(monkeypatch):
         visible_top_root_id=None,
         visible_bottom_root_id=None,
         is_untagged_view=False,
-        start_at_list_end=False, first_search=False,
+        start_at_list_end=False, starts_at_top=False,
     )
 
     assert len(state.structure) == note_count
@@ -122,10 +122,16 @@ def test_band_edges_stay_put_while_viewport_moves_inside():
 
 
 def test_band_edge_moves_out_when_viewport_nears_it():
-    margin = snapshot_module.ROOT_BAND_MARGIN
-    # The bottom edge is within half the margin of the viewport, so it moves out;
-    # the top edge is still within twice the margin, so it stays.
-    assert _band(count=1000, known=range(430, 601), top=580, bottom=584, editing=None) == (430, 584 + margin)
+    step = snapshot_module._BAND_STEP_ROOTS
+    # The bottom edge is within half the margin of the viewport, so it moves out, a step at a
+    # time; the top edge is still within twice the margin, so it stays.
+    assert _band(count=1000, known=range(430, 601), top=580, bottom=584, editing=None) == (430, 600 + step)
+    # The next step ends where the margin does.
+    assert _band(count=1000, known=range(470, 600 + step + 1), top=596, bottom=600, editing=None) == (470, 600 + 2 * step)
+    # Scrolling up is the same at the other edge.
+    assert _band(count=1000, known=range(400, 571), top=416, bottom=420, editing=None) == (400 - step, 570)
+    # Near the list's end the edge stops at the last root.
+    assert _band(count=610, known=range(430, 601), top=580, bottom=584, editing=None) == (430, 609)
 
 
 def test_band_unloads_edge_left_far_behind():
@@ -181,7 +187,7 @@ def test_go_to_bottom_loads_the_band_ending_at_the_last_root():
     assert _band_at_list_end(count=0, known=(), top=None) == (0, -1)
 
 
-def test_input_search_delivers_first_roots_then_extends_without_a_gap(monkeypatch):
+def test_a_list_started_at_the_top_delivers_first_roots_then_extends_without_a_gap(monkeypatch):
     count = 100
     store = _CountingChainStore(count)
     roots = list(store._records)
@@ -196,16 +202,46 @@ def test_input_search_delivers_first_roots_then_extends_without_a_gap(monkeypatc
     args = dict(editing_note_id=None, find_reveal_note_id=None, search=None, sort_mode='normal',
                 date_filter=None, file_filter=None, previous_root_ids=[], is_untagged_view=False, start_at_list_end=False)
     first = snapshot_module.build_view_state(**args, client_known_note_ids=set(),
-        visible_top_root_id=None, visible_bottom_root_id=None, first_search=True)
-    assert first.children_by_parent[None] == roots[:16]
+        visible_top_root_id=None, visible_bottom_root_id=None, starts_at_top=True)
+    # One-line notes with nothing under them: enough to fill a tall window.
+    assert first.children_by_parent[None] == roots[:32]
     assert first.metadata['rootCountTotal'] == count
-    assert first.metadata['rootBandMargin'] == 16
+    assert first.metadata['rootBandMargin'] == 32
     assert first.structure[-1]['nextId'] is None
-    assert store.get_note_calls == 16
+    assert store.get_note_calls == 32
     more = snapshot_module.build_view_state(**args, client_known_note_ids=set(first.hash_by_id),
-        visible_top_root_id=roots[12], visible_bottom_root_id=roots[15], first_search=False)
-    assert more.children_by_parent[None] == roots[:91]
+        visible_top_root_id=roots[12], visible_bottom_root_id=roots[15], starts_at_top=False)
+    assert more.children_by_parent[None] == roots[:32 + 25]
     assert more.metadata['rootBandMargin'] == 75
+
+
+def _first_window_of_trees(monkeypatch, *, count, children_of_each, is_collapsed):
+    store = _CountingChainStore(count * (1 + children_of_each))
+    notes = list(store._records)
+    roots = notes[:count]
+    store._children = {None: roots, **{note_id: [] for note_id in notes}}
+    for index, note_id in enumerate(notes):
+        store._records[note_id].parent_id = None
+        if index >= count:
+            parent_id = roots[(index - count) // children_of_each]
+            store._records[note_id].parent_id = parent_id
+            store._children[parent_id].append(note_id)
+        else:
+            store._records[note_id].is_collapsed = is_collapsed
+    monkeypatch.setattr(snapshot_module, 'note_store', store)
+    cache = snapshot_module._SnapshotTraversalCache()
+    return snapshot_module._first_window_size(roots, cache)
+
+
+def test_a_first_window_counts_the_notes_it_draws(monkeypatch):
+    # Trees that draw several notes each: sixteen roots.
+    assert _first_window_of_trees(monkeypatch, count=100, children_of_each=2, is_collapsed=False) == 16
+    # Folded, each draws one note: twice as many roots fill the same window.
+    assert _first_window_of_trees(monkeypatch, count=100, children_of_each=2, is_collapsed=True) == 32
+    # One large tree does not stand for the roots after it.
+    assert _first_window_of_trees(monkeypatch, count=40, children_of_each=60, is_collapsed=False) == 16
+    # A short list comes whole.
+    assert _first_window_of_trees(monkeypatch, count=32, children_of_each=2, is_collapsed=False) == 32
 
 
 def test_long_expanded_search_results_send_a_smaller_first_window(monkeypatch):
@@ -223,7 +259,7 @@ def test_long_expanded_search_results_send_a_smaller_first_window(monkeypatch):
     state = snapshot_module.build_view_state(
         editing_note_id=None, find_reveal_note_id=None, search=None, sort_mode='normal',
         date_filter=None, file_filter=None, previous_root_ids=[], is_untagged_view=False, start_at_list_end=False,
-        client_known_note_ids=set(), visible_top_root_id=None, visible_bottom_root_id=None, first_search=True)
+        client_known_note_ids=set(), visible_top_root_id=None, visible_bottom_root_id=None, starts_at_top=True)
     assert state.children_by_parent[None] == roots[:3]
     assert state.metadata['rootCountTotal'] == len(roots)
     assert state.metadata['rootBandMargin'] == 3

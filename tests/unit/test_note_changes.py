@@ -20,6 +20,8 @@ from app.services.link_titles import link_title_store
 from app.services.note_store import store
 from app.services.ontology_rules_store import bootstrap_ontology_rules_store
 from app.services.vault_access import VaultReadOnly
+from app.services.view_cache import view_cache
+from app.services.view_state import ViewState
 from app.usecases.create_note import apply_insert_note
 from app.usecases.update_content import NoteChangedElsewhere, note_revision
 
@@ -200,6 +202,44 @@ def test_a_deletion_takes_the_notes_under_it_and_can_be_undone(vault) -> None:
     answer = _send(_body(_change('redo', ''), editingNoteId='first'))
     assert answer['outcomes'][0]['endsEditing'] is True
     assert vault[-1] == ('view', None, ['first', 'third'])
+
+
+def test_a_saved_note_reaches_the_next_view_though_undo_brings_it_back_unchanged(vault) -> None:
+    # Tags leave "last updated" alone, so an undone tag gives the note the very hash the page's
+    # views hold; the page's editor, though, shows the tag.
+    held = ViewState(
+        structure=[], payloads={}, locks={}, metadata={},
+        children_by_parent={None: ['first', 'second']}, hash_by_id={'first': 'hash-1', 'second': 'hash-2'},
+    )
+    for client_id, tab_id in (('client', '0'), ('client', '1'), ('other', '0')):
+        view_cache.set(client_id=client_id, tab_id=tab_id, state=held)
+    save = _change('save', 'second', content='Second', tags='typed', baseRevision=note_revision('second'), editPass='pass')
+
+    _send(_body(save, _change('undo', ''), editingNoteId='second'))
+
+    assert store.get_note('second').tags == ''
+    for tab_id in ('0', '1'):
+        shown = view_cache.get(client_id='client', tab_id=tab_id)
+        assert shown.hash_by_id == {'first': 'hash-1', 'second': ''}
+        assert shown.children_by_parent == held.children_by_parent
+    # Another window's editor holds nothing of it, and no view of it changed.
+    assert view_cache.get(client_id='other', tab_id='0').hash_by_id == held.hash_by_id
+    view_cache.clear()
+
+
+def test_an_autosave_answers_the_revisions_around_it(vault) -> None:
+    before = store.revision
+    body = {
+        'clientId': 'client', 'content': 'Second, autosaved', 'tags': '', 'baseRevision': note_revision('second'),
+        'editPass': 'pass', 'undoContext': UNDO_CONTEXT, 'viewport': {'scrollY': 0, 'scrollAnchor': None},
+    }
+
+    first = notes_route.save_note(None, 'second', body)
+    assert first['notesRevision'] == {'before': before, 'after': store.revision}
+    assert first['notesRevision']['after'] > before
+    # Sent again after its answer was lost: nothing changes.
+    again = notes_route.save_note(None, 'second', body)
+    assert again['notesRevision'] == {'before': store.revision, 'after': store.revision}
 
 
 def test_an_undo_first_saves_the_text_it_then_undoes(vault) -> None:

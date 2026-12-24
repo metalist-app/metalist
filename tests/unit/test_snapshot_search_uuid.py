@@ -73,7 +73,7 @@ def test_search_with_uuid_target_shows_the_note_as_a_root_with_its_descendants(
         visible_top_root_id=None,
         visible_bottom_root_id=None,
         is_untagged_view=False,
-        start_at_list_end=False, first_search=False,
+        start_at_list_end=False, starts_at_top=False,
     )
 
     # A search of only note ids is a reference page: the note as a root, as an embed shows it,
@@ -122,7 +122,7 @@ def test_a_note_found_by_a_stats_search_shows_its_children(monkeypatch: pytest.M
         visible_top_root_id=None,
         visible_bottom_root_id=None,
         is_untagged_view=False,
-        start_at_list_end=False, first_search=False,
+        start_at_list_end=False, starts_at_top=False,
     )
 
     redacted = {note_id: state.payloads[note_id]["flags"]["searchRedacted"] for note_id in notes}

@@ -684,6 +684,24 @@ Restart MetaList first, as above.
 5. Close the context shown. The one shown next has its own list and place.
 6. Type in a note and choose another context at once. Go back: the words are kept.
 
+## A shorter first list, and no reload after an autosave (2026-12-24)
+
+Restart MetaList first, as above.
+
+1. Choose a folder with many notes, then another sort order, then another search
+   context. Each list shows at once, at its top, and fills the window. Scroll down
+   quickly: more notes keep coming before you reach the last one.
+2. Scroll down in one context, choose another, reload, and go back. The first one is
+   where you left it.
+3. Embed one note in another. Type in the first and wait ten seconds. Nothing on the
+   page moves or flickers, and ⌘Z still takes your typing back. Press Escape: the
+   embedded copy shows the new text.
+4. With MetaList open in a second window, type in a note in the first and wait for it
+   to save. Change another note in the second window. It shows in the first within a
+   second or two, and your typing stays.
+5. Type a folder tag on a note with the folder tree shown, then press Escape. The
+   folder's count follows.
+
 ## Starting the page in two requests (2026-12-23)
 
 After the list, the page reads what the command palette, AI chat and reminders need

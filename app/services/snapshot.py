@@ -62,14 +62,21 @@ from app.utils.time_units import MS_PER_SECOND
 # between half and twice this far from the visible roots, so ordinary
 # scrolling changes nothing and unloading happens far from the viewport.
 ROOT_BAND_MARGIN = 75
-# An input search starts at the top. Keep a smaller buffer until the viewport is known.
-_FIRST_SEARCH_ROOTS = 16
+# An edge moves out by no more than this many roots at a time while the user scrolls: drawing all
+# of the margin at once held the page still for a quarter of a second, longer on a phone.
+_BAND_STEP_ROOTS = 25
+# A list started afresh at the top (a typed search, another context, a folder, a sort order, the
+# page itself) opens with this many roots; the rest comes as the user scrolls.
+_FIRST_WINDOW_ROOTS = 16
+# More of them while they draw fewer notes than this: one-line notes, 50 px apart at the least,
+# still fill a window 1,600 px tall.
+_FIRST_WINDOW_NOTES = 32
 # Keep a short list together instead of fetching a small tail on the first scroll.
-_SHORT_SEARCH_ROOTS = 32
-# A long expanded note can cover several screens. Estimate the initial window
+_SHORT_LIST_ROOTS = 32
+# A long expanded note can cover several screens. Estimate the first window
 # from source characters, keeping two more trees beyond the first for scrolling.
-_FIRST_SEARCH_MIN_ROOTS = 3
-_FIRST_SEARCH_CHARACTERS = 12_000
+_FIRST_WINDOW_MIN_ROOTS = 3
+_FIRST_WINDOW_CHARACTERS = 12_000
 # "Between half and twice": the near edge is the margin divided by this, the
 # far edge the margin times this.
 _BAND_EDGE_HOLD_FACTOR = 2
@@ -707,6 +714,9 @@ def _determine_root_band(
                 current=max(current_indices), near=min(last, bottom + margin // _BAND_EDGE_HOLD_FACTOR),
                 far=min(last, bottom + _BAND_EDGE_HOLD_FACTOR * margin), target=target_end,
             )
+            if min(current_indices) <= top and bottom <= max(current_indices):
+                start = max(start, min(current_indices) - _BAND_STEP_ROOTS)
+                end = min(end, max(current_indices) + _BAND_STEP_ROOTS)
         else:
             start, end = target_start, target_end
     elif current_indices:
@@ -1372,18 +1382,34 @@ def _new_embed_render_context(
     )
 
 
-def _first_search_size(roots: List[str], cache: _SnapshotTraversalCache) -> int:
-    limit = len(roots)
-    if limit > _SHORT_SEARCH_ROOTS:
-        limit = _FIRST_SEARCH_ROOTS
+def _shown_notes(root_id: str, cache: _SnapshotTraversalCache) -> int:
+    """How many notes a root's tree draws, counted no further than a first window needs."""
+    shown = 0
+    pending = [root_id]
+    while pending and shown < _FIRST_WINDOW_NOTES:
+        note_id = pending.pop()
+        shown += 1
+        if not cache.get_note(note_id).is_collapsed:
+            pending.extend(cache.get_children(note_id))
+    return shown
+
+
+def _first_window_size(roots: List[str], cache: _SnapshotTraversalCache) -> int:
+    """How many of the roots a list started afresh at the top opens with."""
     characters = 0
-    for count, root_id in enumerate(roots[:limit], start=1):
+    shown = 0
+    for count, root_id in enumerate(roots, start=1):
         record = cache.get_note(root_id)
         if not record.is_collapsed:
             characters += len(record.content)
-        if count >= _FIRST_SEARCH_MIN_ROOTS and characters >= _FIRST_SEARCH_CHARACTERS:
+        if count >= _FIRST_WINDOW_MIN_ROOTS and characters >= _FIRST_WINDOW_CHARACTERS:
             return count
-    return limit
+        if len(roots) <= _SHORT_LIST_ROOTS:
+            continue
+        shown += _shown_notes(root_id, cache)
+        if count >= _FIRST_WINDOW_ROOTS and shown >= _FIRST_WINDOW_NOTES:
+            return count
+    return len(roots)
 
 
 def build_view_state(
@@ -1400,7 +1426,7 @@ def build_view_state(
     visible_bottom_root_id: Optional[str],
     is_untagged_view: bool,
     start_at_list_end: bool,
-    first_search: bool,
+    starts_at_top: bool,
 ) -> ViewState:
     if not isinstance(is_untagged_view, bool):
         raise TypeError("is_untagged_view must be a bool")
@@ -1430,8 +1456,8 @@ def build_view_state(
     band_margin = ROOT_BAND_MARGIN
     # Slice before traversal so sibling links, hashes, locks and the warm view all
     # describe the same complete trees. Keep the full search totals for scrolling.
-    if first_search and editing_note_id is None and find_reveal_note_id is None:
-        size = _first_search_size(visible_root_ids_ordered, traversal_cache)
+    if starts_at_top and editing_note_id is None and find_reveal_note_id is None:
+        size = _first_window_size(visible_root_ids_ordered, traversal_cache)
         if size < len(visible_root_ids_ordered):
             visible_root_ids_ordered = visible_root_ids_ordered[:size]
             band_margin = size

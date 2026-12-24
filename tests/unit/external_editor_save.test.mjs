@@ -11,7 +11,8 @@ const {ModeContextInstance} = await import('../../app/static/js/modules/mode-man
 
 function harness(initializing = false) {
     const saves = [];
-    const during = {save: () => {}};
+    const during = {save: () => {}, inWindow: false};
+    const autosaves = [];
     const note = {innerHTML:'<p>Choas</p>', dataset:{noteTags:''}, tags:''};
     const mode = new ModeContextInstance.constructor();
     mode.setCurrentNoteId('note-1');
@@ -30,16 +31,18 @@ function harness(initializing = false) {
             saves.push([noteId, content, tags]);
             await during.save();
             revision += 1;
-            return {status:'success', revision};
+            return {status:'success', revision, notesRevision:{before:revision - 1, after:revision}};
         }, saveChange:save => ({kind:'save', noteId:save.noteId, fields:{content:save.content, tags:save.tags, baseRevision:save.revision}})},
         DOMUtils:{getNoteContentHTML:element => element.innerHTML},
         findNoteElement:() => note,
+        isEditingInWindow:() => during.inWindow,
+        recordAutosave:(notesRevision, passId) => { autosaves.push([notesRevision, passId]); },
         getTagBarValue:element => element.tags,
         setTagBarValue(element, value) { element.tags = value; element.dataset.noteTags = value; },
         sanitizeNoteHtmlForStorage:html => html.replaceAll(' data-render-only="true"', ''),
     };
     const actions = new Function(...Object.keys(dependencies), `${source}\nreturn {actionSaveNote, actionSaveNoteOnIdle, actionSaveNoteWith, editedNoteHoldsUnsavedWork, editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh};`)(...Object.values(dependencies));
-    return {note, mode, saves, during, ...actions};
+    return {note, mode, saves, during, autosaves, ...actions};
 }
 
 test('a failed save releases only its request and leaves the same draft ready to send', async () => {
@@ -52,6 +55,31 @@ test('a failed save releases only its request and leaves the same draft ready to
     await h.actionSaveNoteOnIdle('note-1');
     assert.deepEqual(h.saves[1], h.saves[0]);
     assert.equal(h.mode.isDirty, false);
+});
+
+test('only the autosave of a note edited in the list is told apart from other changes', async () => {
+    const h = harness();
+    const type = (text) => { h.note.innerHTML = text; };
+    type('<p>one</p>');
+    await h.actionSaveNote('note-1');
+    assert.deepEqual(h.autosaves, [], 'an action that saves is followed by its own view, or by the next status');
+    // Text the page has not heard of is no autosave's reason; typing is.
+    type('<p>two</p>');
+    h.mode.setCurrentContent('<p>two</p>');
+    h.mode.setDirty(true);
+    await h.actionSaveNoteOnIdle('note-1');
+    assert.deepEqual(h.autosaves, [[{before:4, after:5}, h.mode.editPassId]]);
+    // Nothing left to save, nothing to tell.
+    await h.actionSaveNoteOnIdle('note-1');
+    assert.equal(h.autosaves.length, 1);
+    // The list shows a copy of a note edited in a floating window: it follows the save.
+    h.during.inWindow = true;
+    type('<p>three</p>');
+    h.mode.setCurrentContent('<p>three</p>');
+    h.mode.setDirty(true);
+    await h.actionSaveNoteOnIdle('note-1');
+    assert.equal(h.saves.length, 3);
+    assert.equal(h.autosaves.length, 1);
 });
 
 test('a late reply cannot clear typing in a new pass on the same note', async () => {

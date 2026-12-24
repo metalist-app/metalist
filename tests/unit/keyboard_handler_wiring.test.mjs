@@ -101,7 +101,7 @@ async function changesSentSwitching(options, { cold }) {
     const naming = (what) => (tabId) => { calls.push(`${what} ${tabId}`); };
     const ModeContext = {
         isUntaggedView: false, activeTabSortMode: 'normal', isEditing: false, searchQuery: '',
-        activeTabId: 'first', tabOrder: ['first', 'second'], tabs: { second: { anchorRootId: null } },
+        activeTabId: 'first', tabOrder: ['first', 'second'], getTabOpeningRootId: () => null,
         getTabNoteHashCount: () => (cold ? 0 : 1),
         beginIgnoreScrollEvents: sync('beginIgnoreScrollEvents'),
         endIgnoreScrollEvents: sync('endIgnoreScrollEvents'),

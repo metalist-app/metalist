@@ -8,7 +8,10 @@
 // of the note being edited) held still, the contexts taken again. Nothing is highlighted or animated
 // (case 8). A change waits while the user is busy with something it would disturb: scrolling, a drag,
 // a menu, a dialog, Find, a command running, a search being typed, a reference page opening (cases 9
-// and 10). A change of this view's own is never taken again (noticeOwnContextsChange).
+// and 10). A change of this view's own is never taken again (noticeOwnContextsChange), and neither
+// is its autosave while the note stays open (recordAutosave): the editor holds that text already.
+// What it changes elsewhere on the page (a copy embedded in another note, a folder's count) comes
+// with the next view, the one that closes the note at the latest.
 import { findNoteElement, isEditingInWindow } from '../../editing-surface.js';
 import { ApplicationState } from '../../application-state.js';
 import { ErrorHandler } from '../../error-handler.js';
@@ -31,9 +34,14 @@ const WAIT_RETRY_MS = 250;
 
 const moduleState = ApplicationState.createFields('live-changes-service', {
     notesShownAt: NOT_YET_SEEN,
+    // The notes revision hasNotesChange was noticed at.
+    notesNoticedAt: NOT_YET_SEEN,
+    // This view's autosaves since its last view: the revision they reached and their editing pass.
+    autosaved: null,
     contextsSeenAt: NOT_YET_SEEN,
     locksSeenAt: NOT_YET_SEEN,
     hasNotesChange: false,
+    hasLocksChange: false,
     hasContextsChange: false,
     isApplying: false,
     retryTimer: null,
@@ -70,7 +78,32 @@ export function recordNotesShown(revision) {
     if (previous !== revision) {
         moduleState.notesShownAt = revision;
     }
+    if (moduleState.autosaved !== null) moduleState.autosaved = null;
     return previous;
+}
+
+function isOwnAutosave(revision) {
+    const { autosaved } = moduleState;
+    return autosaved !== null && autosaved.revision === revision
+        && ModeContext.isEditing && ModeContext.editPassId === autosaved.passId;
+}
+
+// The edited note's autosave, answered with the notes revision before and after it. When this view
+// had everything before it, the save is all that is new. When it had not (another view changed a
+// note meanwhile), or the save was answered twice, the next status brings a refresh as ever.
+export function recordAutosave(revision, passId) {
+    if (revision === null || typeof revision !== 'object') {
+        throw new Error('notes.save notesRevision must be { before, after }');
+    }
+    requireRevision(revision.before, 'notes.save notesRevision.before');
+    requireRevision(revision.after, 'notes.save notesRevision.after');
+    if (revision.before !== moduleState.notesShownAt && !isOwnAutosave(revision.before)) return;
+    if (revision.after === revision.before) return;
+    moduleState.autosaved = { revision: revision.after, passId };
+    // A status can name the save before its own answer arrives.
+    if (moduleState.hasNotesChange && moduleState.notesNoticedAt === revision.after && isOwnAutosave(revision.after)) {
+        moduleState.hasNotesChange = false;
+    }
 }
 
 // Every tab-state answer: the shared contexts' revision before and after that request. When this
@@ -100,6 +133,7 @@ export function noticeStatusRevisions(status) {
         if (moduleState.contextsSeenAt !== NOT_YET_SEEN) moduleState.contextsSeenAt = NOT_YET_SEEN;
         if (moduleState.locksSeenAt !== NOT_YET_SEEN) moduleState.locksSeenAt = NOT_YET_SEEN;
         if (moduleState.hasNotesChange) moduleState.hasNotesChange = false;
+        if (moduleState.hasLocksChange) moduleState.hasLocksChange = false;
         if (moduleState.hasContextsChange) moduleState.hasContextsChange = false;
         return;
     }
@@ -113,12 +147,13 @@ export function noticeStatusRevisions(status) {
         moduleState.locksSeenAt = status.edit_locks_revision;
     } else if (status.edit_locks_revision !== moduleState.locksSeenAt) {
         moduleState.locksSeenAt = status.edit_locks_revision;
-        if (!moduleState.hasNotesChange) moduleState.hasNotesChange = true;
+        if (!moduleState.hasLocksChange) moduleState.hasLocksChange = true;
     }
     // Before the first view is shown, the view about to load is the news.
     if (moduleState.notesShownAt !== NOT_YET_SEEN && status.notes_revision !== moduleState.notesShownAt
-        && !moduleState.hasNotesChange) {
-        moduleState.hasNotesChange = true;
+        && !isOwnAutosave(status.notes_revision)) {
+        if (!moduleState.hasNotesChange) moduleState.hasNotesChange = true;
+        if (moduleState.notesNoticedAt !== status.notes_revision) moduleState.notesNoticedAt = status.notes_revision;
     }
     // The first status: the contexts this view loaded are already the server's.
     if (moduleState.contextsSeenAt === NOT_YET_SEEN) {
@@ -154,7 +189,7 @@ const HELD_BY_THE_USER = ['hidden', 'dialog', 'menu', 'find', 'drag'];
  */
 export function isChangeAboutToBeShown() {
     if (moduleState.isApplying) return true;
-    if (!moduleState.hasNotesChange && !moduleState.hasContextsChange) return false;
+    if (!hasChange()) return false;
     return !HELD_BY_THE_USER.includes(reasonToWait());
 }
 
@@ -168,8 +203,12 @@ function retryLater() {
     }, WAIT_RETRY_MS);
 }
 
+function hasChange() {
+    return [moduleState.hasNotesChange, moduleState.hasLocksChange, moduleState.hasContextsChange].includes(true);
+}
+
 function applyWhenFree() {
-    if (!moduleState.hasNotesChange && !moduleState.hasContextsChange) {
+    if (!hasChange()) {
         return;
     }
     if (moduleState.isApplying) {
@@ -202,8 +241,9 @@ async function applyChanges() {
         const { adoptSharedSearchContexts } = await import('../events/keyboard-events.js');
         await adoptSharedSearchContexts();
     }
-    if (moduleState.hasNotesChange) {
-        moduleState.hasNotesChange = false;
+    if (moduleState.hasNotesChange || moduleState.hasLocksChange) {
+        if (moduleState.hasNotesChange) moduleState.hasNotesChange = false;
+        if (moduleState.hasLocksChange) moduleState.hasLocksChange = false;
         await showNotesChangedElsewhere();
     }
 }

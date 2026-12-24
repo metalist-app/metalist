@@ -463,7 +463,9 @@ export async function actionRefreshAndMaybeSelect(options) {
         // same request still need the tree refreshed.
         const keepsFolderTotals = Boolean(options.change) && options.keepsFolderTotals === true
             && Array.isArray(viewResponse.outcomes) && !viewResponse.outcomes.some(({ kind }) => kind === 'save');
-        if (!keepsFolderTotals || viewResponse.beforeChangeRevision !== previouslyShown) {
+        // Nor does loading more of the same list (infinite-scroll-service.js).
+        const showsSameNotes = options.movesBandOnly === true && snapshot.notesRevision === previouslyShown;
+        if (!showsSameNotes && (!keepsFolderTotals || viewResponse.beforeChangeRevision !== previouslyShown)) {
             void updateVirtualFolders();
         }
         updateUntaggedViewIndicator(snapshot);
@@ -718,7 +720,7 @@ function resolveVisibleRootRange(options, tabId) {
         return live;
     }
     if (ModeContext.isInitialPageLoad) {
-        const savedAnchorRootId = ModeContext.tabs[tabId].anchorRootId;
+        const savedAnchorRootId = ModeContext.getTabOpeningRootId(tabId);
         if (typeof savedAnchorRootId === 'string' && savedAnchorRootId.length > 0) {
             return { topRootId: savedAnchorRootId, bottomRootId: savedAnchorRootId };
         }

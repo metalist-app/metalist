@@ -18,6 +18,7 @@ function harness() {
     harnessCount += 1;
     const applied = [];
     const busy = { dialogs: [] };
+    const editor = { isEditing: false, passId: 'pass-1' };
     const listeners = {};
     const source = moduleSource('mode-manager/services/live-changes-service.js')
         .replace("ApplicationState.createFields('live-changes-service'", `ApplicationState.createFields('live-changes-service-test-${harnessCount}'`)
@@ -27,7 +28,12 @@ function harness() {
         ApplicationState,
         ErrorHandler: { handleApiError(error) { throw error; } },
         rethrowUnexpectedError(error) { throw error; },
-        ModeContext: { get modalStack() { return busy.dialogs; }, isEditing: false },
+        ModeContext: {
+            get modalStack() { return busy.dialogs; },
+            get isEditing() { return editor.isEditing; }, get editPassId() { return editor.passId; }, currentNoteId: 'note-1',
+        },
+        // The note is not on the page here: what stays still is the window's top.
+        findNoteElement: () => null, isEditingInWindow: () => false, HTMLElement: class {},
         CommandGate: freeGate(),
         isContextMenuOpen: () => false,
         isFindBarOpen: () => false,
@@ -44,8 +50,8 @@ function harness() {
         performance: { now: () => 1_000_000 },
     };
     const api = new Function(...Object.keys(dependencies),
-        `${source}\nreturn { recordNotesShown, noticeStatusRevisions, noticeOwnContextsChange };`)(...Object.values(dependencies));
-    return { ...api, applied, busy, listeners };
+        `${source}\nreturn { recordNotesShown, noticeStatusRevisions, noticeOwnContextsChange, recordAutosave };`)(...Object.values(dependencies));
+    return { ...api, applied, busy, editor, listeners };
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -123,4 +129,90 @@ test('a change another view made before this view\'s own is still taken', async 
     noticeStatusRevisions(status(4, 9));
     await settle();
     assert.deepEqual(applied, ['contexts']);
+});
+
+// Editing a note, everything of revision 4 shown.
+function editing() {
+    const h = harness();
+    h.recordNotesShown(4);
+    h.noticeStatusRevisions(status(4, 1));
+    h.editor.isEditing = true;
+    return h;
+}
+
+test('the autosaves of the note being edited read nothing again', async () => {
+    const h = editing();
+    h.recordAutosave({ before: 4, after: 5 }, 'pass-1');
+    h.noticeStatusRevisions(status(5, 1));
+    h.recordAutosave({ before: 5, after: 6 }, 'pass-1');
+    h.noticeStatusRevisions(status(6, 1));
+    await settle();
+    assert.deepEqual(h.applied, []);
+    // The view that closes the note says how far it is.
+    assert.equal(h.recordNotesShown(6), 4, 'the list was last drawn before the autosaves');
+    h.editor.isEditing = false;
+    h.noticeStatusRevisions(status(6, 1));
+    await settle();
+    assert.deepEqual(h.applied, []);
+});
+
+test('another view\'s change is shown, before or after an autosave', async () => {
+    const after = editing();
+    after.recordAutosave({ before: 4, after: 5 }, 'pass-1');
+    after.noticeStatusRevisions(status(6, 1));
+    await settle();
+    assert.deepEqual(after.applied, ['changed-elsewhere']);
+
+    const before = editing();
+    before.recordAutosave({ before: 5, after: 6 }, 'pass-1');
+    before.noticeStatusRevisions(status(6, 1));
+    await settle();
+    assert.deepEqual(before.applied, ['changed-elsewhere'], 'the list never had revision 5');
+});
+
+test('a status that names the autosave before its answer brings nothing', async () => {
+    const h = editing();
+    h.busy.dialogs = ['the autosave, still running'];
+    h.noticeStatusRevisions(status(5, 1));
+    h.recordAutosave({ before: 4, after: 5 }, 'pass-1');
+    h.busy.dialogs = [];
+    h.noticeStatusRevisions(status(5, 1));
+    await settle();
+    assert.deepEqual(h.applied, []);
+    // One that named a later change still does.
+    h.busy.dialogs = ['the next autosave'];
+    h.noticeStatusRevisions(status(7, 1));
+    h.recordAutosave({ before: 5, after: 6 }, 'pass-1');
+    h.busy.dialogs = [];
+    h.noticeStatusRevisions(status(7, 1));
+    await settle();
+    assert.deepEqual(h.applied, ['changed-elsewhere']);
+});
+
+test('a note another view starts to edit is marked, whatever was saved here', async () => {
+    const h = editing();
+    h.busy.dialogs = ['the autosave, still running'];
+    h.noticeStatusRevisions({ ...status(5, 1), edit_locks_revision: 1 });
+    h.recordAutosave({ before: 4, after: 5 }, 'pass-1');
+    h.busy.dialogs = [];
+    h.noticeStatusRevisions({ ...status(5, 1), edit_locks_revision: 1 });
+    await settle();
+    assert.deepEqual(h.applied, ['changed-elsewhere']);
+});
+
+test('an autosave counts only for its own editing pass, and once answered', async () => {
+    // The pass ended with no view of its own: the list has to follow.
+    const left = editing();
+    left.recordAutosave({ before: 4, after: 5 }, 'pass-1');
+    left.editor.passId = 'pass-2';
+    left.noticeStatusRevisions(status(5, 1));
+    await settle();
+    assert.deepEqual(left.applied, ['changed-elsewhere']);
+    // Answered again after its first answer was lost: it changed nothing the second time.
+    const lost = editing();
+    lost.recordAutosave({ before: 5, after: 5 }, 'pass-1');
+    lost.noticeStatusRevisions(status(5, 1));
+    await settle();
+    assert.deepEqual(lost.applied, ['changed-elsewhere']);
+    assert.throws(() => lost.recordAutosave(undefined, 'pass-1'), /before, after/);
 });

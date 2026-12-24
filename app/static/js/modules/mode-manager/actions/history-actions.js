@@ -142,7 +142,7 @@ async function stepThroughHistory(step, tellNothingToDo) {
     let result = null;
     let focusNoteId = '';
     const newContent = await actionChangeNotes({
-        savedNoteId: wasEditing && ModeContext.isDirty ? editedNoteId : NO_NOTE_SAVED,
+        savedNoteId: wasEditing ? editedNoteId : NO_NOTE_SAVED,
         listChanges: () => [{ ...NotesAPI.historyChange(step), answered(outcome) { result = outcome; } }],
         credit: NO_CREDIT,
         onApplied(outcomes) {

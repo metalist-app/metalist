@@ -441,9 +441,13 @@ def view_snapshot(payload: ViewDiffRequest) -> dict[str, object]:
         parse_search_query(normalized_search)
 
     view_id = edit_locks.request_view_id()
-    first_search = "searchInput" in payload
+    # Nothing of the list on screen, and no place in it asked for: it opens with a first window.
+    starts_at_top = (
+        tab_view_empty and not start_at_list_end and visible_top_root_id is None and visible_bottom_root_id is None
+    )
+    saves_search = "searchInput" in payload
     if "searchInput" in payload:
-        if not tab_view_empty or start_at_list_end or visible_top_root_id is not None or visible_bottom_root_id is not None:
+        if not starts_at_top:
             raise InputRejected("A new search must start at the top with a fresh view.")
         tab_state = tab_state_store.search_at_top(view_id=view_id, tab_id=tab_id, search_query=payload["searchInput"])
 
@@ -518,7 +522,7 @@ def view_snapshot(payload: ViewDiffRequest) -> dict[str, object]:
         visible_bottom_root_id=visible_bottom_root_id,
         is_untagged_view=is_untagged_view,
         start_at_list_end=start_at_list_end,
-        first_search=first_search,
+        starts_at_top=starts_at_top,
     )
     update_uuid = get_current_sync_uuid()
     # An empty view has no root entry.
@@ -569,7 +573,7 @@ def view_snapshot(payload: ViewDiffRequest) -> dict[str, object]:
     if warm_view is None:
         response_snapshot["structure"] = state.structure
         response_snapshot["notes"] = dict(state.payloads)
-        if first_search:
+        if saves_search:
             return {"snapshot": response_snapshot, "updateUUID": update_uuid, "tabState": tab_state}
         return {"snapshot": response_snapshot, "updateUUID": update_uuid}
 
@@ -1756,6 +1760,7 @@ def save_note(request: Request, note_id: str, body: SaveNoteRequest):
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
     _require_note_present(note_id, context="notes.save")
+    revision_before = note_store.revision
     cmd = CmdUpdateContent(
         note_id=note_id,
         content=content,
@@ -1767,7 +1772,9 @@ def save_note(request: Request, note_id: str, body: SaveNoteRequest):
         undo_context=body["undoContext"],
         viewport=viewport,
     )
-    return cmd.execute()
+    # The vault's revision around this save: the page knows its own autosave by it, and reads
+    # nothing again for it (live-changes-service.js).
+    return {**cmd.execute(), "notesRevision": {"before": revision_before, "after": note_store.revision}}
 
 
 @router.post("/notes/{note_id}/add-selected-text-tag")

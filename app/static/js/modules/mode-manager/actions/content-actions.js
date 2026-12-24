@@ -1,9 +1,10 @@
-import { findNoteElement } from '../../editing-surface.js';
+import { findNoteElement, isEditingInWindow } from '../../editing-surface.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { NotesAPI } from '../../api-client.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { getTagBarValue, setTagBarValue } from '../services/tag-bar-service.js';
+import { recordAutosave } from '../services/live-changes-service.js';
 import { sanitizeNoteHtmlForStorage } from '../../note-html-sanitizer.js';
 
 function getNoteElementIfPresent(noteId) {
@@ -144,7 +145,12 @@ export async function actionSaveNote(noteId) {
 
 export async function actionSaveNoteOnIdle(noteId) {
     Logger.logAction('saveNoteOnIdle', { noteId, idle: !ModeContext.isActive });
-    return saveEditor(noteId, true, SAVED_ALONE);
+    const passId = ModeContext.editPassId;
+    const response = await saveEditor(noteId, true, SAVED_ALONE);
+    // Nothing on the page is read again for it: the editor holds the text. A note edited in a
+    // floating window has a copy in the list, which follows as it follows another view's change.
+    if (response !== null && !isEditingInWindow()) recordAutosave(response.notesRevision, passId);
+    return response;
 }
 
 // The edited note's save with the changes that follow it: `sendWith(changes)` gets the save in a

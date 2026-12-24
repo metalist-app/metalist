@@ -3949,7 +3949,7 @@ export async function switchToTabContext(tabId, options) {
 
         const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
         const switchedQuery = ModeContext.searchQuery;
-        const anchor = cold ? ModeContext.tabs[tabId].anchorRootId : null;
+        const anchor = cold ? ModeContext.getTabOpeningRootId(tabId) : null;
         await actionRefreshAndMaybeSelect({
             searchStartedAt, searchKind: cold ? 'cold' : 'cached', context: perfContext,
             stillRequested: () => ModeContext.searchQuery === switchedQuery,

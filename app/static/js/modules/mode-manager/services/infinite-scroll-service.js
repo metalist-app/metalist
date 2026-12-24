@@ -6,11 +6,15 @@ import { CommandGate } from './command-gate-service.js';
 import { analyzeSearchQueryInput } from './search-syntax-service.js';
 
 const POLL_INTERVAL_MS = 800;
+// While the page scrolls the edges are looked at this often, so more notes arrive before the user
+// reaches the last one loaded (2026-12-24: the poll alone asked 0.6 to 1.5 s after the edge came near).
+const SCROLL_CHECK_MS = 100;
 
 const moduleState = ApplicationState.createFields('infinite-scroll-service', {
     tabPollState: {},
 
     pollTimer: null,
+    scrollCheckTimer: null,
 });
 
 
@@ -55,7 +59,6 @@ function getActiveTabState() {
     if (!moduleState.tabPollState[key]) {
         moduleState.tabPollState[key] = {
             pendingFetch: false,
-            lastFetchTime: 0,
         };
     }
     return moduleState.tabPollState[key];
@@ -65,28 +68,28 @@ export function startInfiniteScrollMonitor() {
     if (moduleState.pollTimer) {
         return;
     }
-    moduleState.pollTimer = setInterval(handlePoll, POLL_INTERVAL_MS);
+    moduleState.pollTimer = setInterval(checkBandEdges, POLL_INTERVAL_MS);
+    window.addEventListener('scroll', checkSoonAfterScrolling, { passive: true });
     Logger.logInit('Infinite scroll poller started');
+}
+
+function checkSoonAfterScrolling() {
+    if (moduleState.scrollCheckTimer !== null) return;
+    moduleState.scrollCheckTimer = setTimeout(async () => {
+        moduleState.scrollCheckTimer = null;
+        await checkBandEdges();
+    }, SCROLL_CHECK_MS);
 }
 
 // A reset starts a fresh polling episode; unchanged cache observations are not
 // setter requests. Replace only the changed per-context snapshot.
-function receivePollReset(resetFetchTime) {
+export function resetInfiniteScrollState() {
     const current = getActiveTabState();
     const next = { ...current, pendingFetch: false };
-    if (resetFetchTime) next.lastFetchTime = 0;
     if (!stateValuesEqual(current, next)) {
         const key = `${ModeContext.activeTabId}::${ModeContext.searchQuery}`;
         moduleState.tabPollState[key] = next;
     }
-}
-
-export function resetInfiniteScrollState() {
-    receivePollReset(true);
-}
-
-export function handleTabSwitch() {
-    receivePollReset(false);
 }
 
 // The roots in the window now, for a view request: the server builds the band around them.
@@ -133,7 +136,7 @@ function collectRootVisibility() {
     return { visible, past };
 }
 
-async function handlePoll() {
+async function checkBandEdges() {
     if (document.hidden) return;
     // A command or other background work has the turn: this round is skipped (turns.js).
     if (CommandGate.isTurnTaken()) return;
@@ -190,11 +193,6 @@ export function hasRootsBelowLoadedWindow() {
 
 async function maybeMoveBand(state, { needsRootsAbove, needsRootsBelow }) {
     if (state.pendingFetch) return;
-
-    const now = Date.now();
-    if (now - state.lastFetchTime < POLL_INTERVAL_MS) return;
-
-    state.lastFetchTime = now;
     await whileMarkedPending(state, () => moveBandOnce({ needsRootsAbove, needsRootsBelow }));
 }
 
@@ -222,7 +220,7 @@ async function moveBandOnce({ needsRootsAbove, needsRootsBelow }) {
     // would shrink content above the viewport over several frames.
     const notesBefore = ModeContext.lastUpdateUUID;
     const totalBefore = currentTotalRoots();
-    await actionRefreshAndMaybeSelect({ startedAt, context, animateNoteChanges: false });
+    await actionRefreshAndMaybeSelect({ startedAt, context, animateNoteChanges: false, movesBandOnly: true });
     // Notes changed meanwhile (deleted or added here or in another view): the band edges this
     // measured belong to the list before, so the server's answer cannot be checked against them
     // (found 2026-11-15: deleting many notes while scrolled down was a fatal error in Firefox).

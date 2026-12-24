@@ -40,6 +40,8 @@ const CURATED_APP_MODULE_SUITES = Object.freeze({
   'app/static/js/modules/mode-manager/actions/selection-actions.js': ['new-note', 'click-while-editing', 'exit-edit-scroll', 'action-requests'],
   'app/static/js/modules/mode-manager/actions/change-actions.js': ['action-requests', 'new-note', 'typing-after-move', 'leaving', 'floating-edit'],
   'app/static/js/modules/mode-manager/actions/history-actions.js': ['action-requests', 'note-paste'],
+  'app/static/js/modules/mode-manager/services/infinite-scroll-service.js': ['list-edges', 'sorted-tabs', 'scale'],
+  'app/static/js/modules/mode-manager/services/live-changes-service.js': ['live-changes', 'action-requests', 'floating-edit'],
   'app/static/js/modules/mode-manager/services/tab-state-service.js': ['context-requests', 'tab-switching', 'sorted-tabs', 'reference-views', 'folder-context'],
   'app/static/js/modules/mode-manager/events/keyboard-events.js': ['context-requests', 'tab-switching', 'reference-views', 'folder-context', 'action-requests'],
   'app/static/js/modules/command-palette/command-palette-controller.js': ['context-requests', 'sorted-tabs', 'view-commands'],

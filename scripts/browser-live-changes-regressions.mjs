@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import {runThenCleanUp} from './suite-outcome.mjs';
 import { installRequestMonitor, waitForAppFinished, whileBusy } from './browser-app-idle.mjs';
+import {clickInto, FOLDERS, requestsOf, storedTextOf} from './browser-note-requests.mjs';
 import {clickAndSelectAll} from './browser-select-field.mjs';
 import { holdFor, pollUntil } from './browser-waits.mjs';
 
@@ -173,6 +174,67 @@ async function editingCase(here, there, ids) {
   assert.equal(after.caretOffset, before.caretOffset, 'editing: the caret should stay put');
   assert.ok(after.caretText.includes('TYPED'), 'editing: the typed text should still be there');
   await here.keyboard.press('Escape');
+  await idle(here);
+}
+
+// Saves the note being edited as the pause in typing does, without the ten seconds of it.
+async function autosave(page) {
+  await page.evaluate(async () => {
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    const {ModeContextInstance: mode} = await import('/static/js/modules/mode-manager/mode-context.js');
+    const {actionSaveNoteOnIdle} = await import('/static/js/modules/mode-manager/actions/content-actions.js');
+    if (!mode.isDirty) throw new Error('an autosave needs something typed');
+    await CommandGate.runWhenFree('autosave', () => actionSaveNoteOnIdle(mode.currentNoteId));
+  });
+}
+
+// This view's own autosave reads nothing again: the editor keeps its text, caret and the browser's
+// own undo, and a copy of the note embedded in another follows when the note is left. A change made
+// there still shows meanwhile (2026-12-24; until then the list and the folder tree were read again
+// after each pause in typing).
+async function autosavedCase(here, there, ids) {
+  const edited = ids['Root 13'];
+  const holder = await here.evaluate(async edited => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const note = await NotesAPI.createNote(null, '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>Holder</p><p>![[${edited}]]</p>`, '');
+    return note.id;
+  }, edited);
+  await waitForText(here, holder, 'Root 13 paragraph 3');
+  await clickInto(here, edited);
+  // Marks the paragraph drawn now: one drawn again has no mark.
+  await here.evaluate(id => { document.querySelector(`[data-note-id="${id}"] > .note-content`).firstElementChild.dataset.drawn = 'before'; }, edited);
+  const isDrawnAgain = () => here.evaluate(id =>
+    document.querySelector(`[data-note-id="${id}"] > .note-content`).firstElementChild.dataset.drawn !== 'before', edited);
+  await here.keyboard.type(' first pause');
+  const requests = await requestsOf(here, async () => {
+    await autosave(here);
+    await holdFor(WAITS_AT_LEAST_MS, 'several status checks, none of which may read the list again');
+  });
+  assert.deepEqual(requests, [`/api2/notes/${edited}/save`], 'autosaved: nothing is read again');
+  assert.ok((await storedTextOf(here, edited)).includes('first pause'), 'autosaved: the text is stored');
+  assert.equal(await isDrawnAgain(), false, 'autosaved: the editor is left alone');
+  await here.evaluate(() => document.execCommand('undo'));
+  assert.ok(!(await textOf(here, edited)).includes('first pause'), 'autosaved: the browser can still undo the typing');
+  await here.keyboard.type(' second pause');
+  await autosave(here);
+  assert.ok(!(await textOf(here, holder)).includes('second pause'), 'autosaved: the embedded copy waits for the note to be left');
+
+  // A change made there shows, and the copy catches up with it.
+  await saveThere(there, ids['Root 10'], paragraphs('Root 10', 3) + paragraphs('Changed after an autosave', 1), '');
+  await waitForText(here, ids['Root 10'], 'Changed after an autosave');
+  assert.ok((await textOf(here, edited)).includes('second pause'), 'autosaved, then a change there: the typing stays');
+  assert.ok((await textOf(here, holder)).includes('second pause'), 'autosaved, then a change there: the copy is up to date');
+
+  await here.keyboard.type(' third pause');
+  await autosave(here);
+  assert.deepEqual(await requestsOf(here, () => here.keyboard.press('Escape')), ['/api2/notes/view', FOLDERS], 'leaving an autosaved note');
+  assert.ok((await textOf(here, holder)).includes('third pause'), 'left after an autosave: the copy is up to date');
+  await here.evaluate(async holder => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    await NotesAPI.deleteNote(holder);
+  }, holder);
+  await here.waitForFunction(id => document.querySelector(`[data-note-id="${id}"]`) === null, {timeout: SHOWS_WITHIN_MS}, holder);
   await idle(here);
 }
 
@@ -674,6 +736,7 @@ export async function checkLiveChanges(here, browser) {
     await windowTopDeletedCase(here, there, ids);
     await editingCase(here, there, ids);
     await unrecordedTypingCase(here, ids);
+    await autosavedCase(here, there, ids);
     await scrolledWhileFetchingCase(here, there, ids);
     await waitsForDialogCase(here, there, ids);
     await waitsForScrollingCase(here, there, ids);

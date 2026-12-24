@@ -226,7 +226,7 @@ def test_the_note_find_opened_shows_open_for_the_view_only(monkeypatch) -> None:
         return build_view_state(
             editing_note_id=None, find_reveal_note_id=find_reveal_note_id, search=None, sort_mode="normal", date_filter=None, file_filter=None,
             client_known_note_ids=set(), previous_root_ids=[], visible_top_root_id=None,
-            visible_bottom_root_id=None, is_untagged_view=False, start_at_list_end=False, first_search=False,
+            visible_bottom_root_id=None, is_untagged_view=False, start_at_list_end=False, starts_at_top=False,
         )
 
     folded = view(None)

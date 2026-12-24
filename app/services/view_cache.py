@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from threading import RLock
 from typing import Dict, List, Optional, Tuple
 
 from app.services.view_state import ViewState
+
+# No note has this hash, so the next view sends it.
+_NOTE_FORGOTTEN = ""
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,19 @@ class ViewCache:
         with self._lock:
             if source_key in self._views:
                 self._views[target_key] = self._views[source_key]
+
+    def forget_note(self, *, client_id: str, note_id: str) -> None:
+        """Have the next view of each of this browser window's tabs send the note again.
+
+        The window saved text its editor already shows, so no view followed. Undone, the note can
+        be back at exactly the hash these views hold, and the editor would keep the text undone.
+        """
+        if not isinstance(client_id, str) or client_id == "":
+            raise TypeError("client_id must be a non-empty string")
+        with self._lock:
+            for key, view in tuple(self._views.items()):
+                if key[0] == client_id and note_id in view.hash_by_id:
+                    self._views[key] = replace(view, hash_by_id={**view.hash_by_id, note_id: _NOTE_FORGOTTEN})
 
     def discard_tab(self, tab_id: str) -> None:
         with self._lock:

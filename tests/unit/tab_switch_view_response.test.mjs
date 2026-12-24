@@ -39,14 +39,14 @@ function buildHarness(fade) {
     const shownBefore = { revision: 0 };
     // Each read of the folder tree a view asked for, by the tab shown.
     const folderReads = [];
-    const snapshot = () => ({ diffOps: [], notes: {}, rootIds: [], rootCountTotal: 1, searchRootCountTotal: 1, rootWindowStart: 0, rootBandMargin: 75, pagesClosedAtVersion: 0, editingNoteId: null, editingNoteRevision: null });
+    const snapshot = () => ({ notesRevision: 7, diffOps: [], notes: {}, rootIds: [], rootCountTotal: 1, searchRootCountTotal: 1, rootWindowStart: 0, rootBandMargin: 75, pagesClosedAtVersion: 0, editingNoteId: null, editingNoteRevision: null });
     const ModeContext = {
         activeTabId: 'A', tabOrder: ['A', 'B'], isEditing: false, isUntaggedView: false,
         activeTabSortMode: 'normal', currentNoteId: null, isInitialPageLoad: false,
         knownRootCount: 1, noteCount: 1,
         getExecutedSearchQuery: () => '', getRootAnchorId: () => null, getLastKnownRootId: () => null,
         getVisibleRootRange: () => ({ topRootId: null, bottomRootId: null }), setRootWindow() {},
-        getTabNoteHashCount: () => 1, tabs: { A: { anchorRootId: null }, B: { anchorRootId: null } },
+        getTabNoteHashCount: () => 1, getTabOpeningRootId: () => null,
         getNoteHashPayload: () => ({}), syncNoteHashesFromSnapshot() {}, syncRootIds() {},
         getRootCountTotals: () => ({ rootCountTotal: 1, searchRootCountTotal: 1 }),
         setRootCountTotals() {}, hasNoteHash: () => false,
@@ -350,6 +350,20 @@ test('the folder tree is read again unless the changes keep its totals and nothi
     await uiActions.actionRefreshAndMaybeSelect({ context: 'poll', keepsFolderTotals: true });
     assert.deepEqual(events, ['fetch:A', 'apply:A']);
     assert.deepEqual(folderReads, ['A']);
+});
+
+test('loading more of the same list leaves the folder tree alone', async () => {
+    const foldersReadAfter = async ({ shown, movesBandOnly }) => {
+        const { folderReads, shownBefore, snapshot, uiActions } = harnessAnswering({});
+        shownBefore.revision = shown;
+        assert.equal(snapshot().notesRevision, 7);
+        await uiActions.actionRefreshAndMaybeSelect({ context: 'infinite-scroll-down', animateNoteChanges: false, movesBandOnly });
+        return folderReads.length > 0;
+    };
+    assert.equal(await foldersReadAfter({ shown: 7, movesBandOnly: true }), false, 'only more of the list');
+    // Notes changed since the last view (an autosave here, or another view): the counts may have too.
+    assert.equal(await foldersReadAfter({ shown: 6, movesBandOnly: true }), true, 'a change came with it');
+    assert.equal(await foldersReadAfter({ shown: 7, movesBandOnly: false }), true, 'any other view');
 });
 
 test('changes confirmed without their view are never sent again: the list is read in full instead', async () => {

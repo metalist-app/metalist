@@ -53,7 +53,7 @@ def _state_for(
         visible_top_root_id=None,
         visible_bottom_root_id=None,
         is_untagged_view=False,
-        start_at_list_end=False, first_search=False,
+        start_at_list_end=False, starts_at_top=False,
     )
 
 
