@@ -166,6 +166,15 @@ class SafeSession:
         return {"status": "ok", "message": "Using file database"}
 
     @classmethod
+    @contextmanager
+    def turn_to_open(cls) -> Iterator[None]:
+        """Held by code that opens the notes database itself, beside the sessions, while the
+        server runs: no session's connection is being set up meanwhile. On network storage an
+        open that met one made both wait for seconds (docs/design/hosted-search-stall.md)."""
+        with cls._schema_lock:
+            yield
+
+    @classmethod
     def invalidate_schema_bootstrap(cls) -> None:
         with cls._schema_lock:
             cls._bootstrapped_databases.clear()

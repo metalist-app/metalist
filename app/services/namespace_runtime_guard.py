@@ -14,6 +14,7 @@ import time
 from app.services import safe_log
 
 from app.db.schema import NAMESPACE_LAUNCH_PROFILE_TABLE
+from app.models.database import SafeSession
 from app.server_runtime import resolve_namespaced_database_path
 from app.server_runtime import validate_namespace
 from app.services.exception_capture import CapturedExceptionContext
@@ -31,7 +32,7 @@ class NamespaceRuntimeLegitimacy:
 
 
 def _launch_profile_row(*, database_path: object, namespace: str) -> tuple[object, ...] | None:
-    with closing(
+    with SafeSession.turn_to_open(), closing(
         sqlite3.connect(
             f"file:{database_path}?mode=ro",
             uri=True,
