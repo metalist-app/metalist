@@ -21,7 +21,7 @@ The action specifies the target state even on retry. In one transaction the serv
 runs the existing fold command, records eligible expansion activity, then builds
 the same snapshot as a view read. Alongside `snapshot` and `updateUUID` it returns
 `credited` and the notes revision immediately before the change
-(`beforeToggleRevision`). A fold alone cannot change folder totals. Only skip
+(`beforeChangeRevision`). A fold alone cannot change folder totals. Only skip
 the folder read when that revision matches the last view shown. A concurrent
 notes change or a recovery view still refreshes the tree.
 
@@ -42,6 +42,82 @@ notes change or a recovery view still refreshes the tree.
   single-note change endpoints remain available to callers that need no view.
 
 See the [latency measurements](hosted-search-stall.md#ordinary-arrow-clicks-and-other-actions).
+
+## A change and its view in one request
+
+A move, an indent, an outdent and a deletion travel the same way as an arrow
+click (built 2026-12-23): the change, its tag credit and the view after it are
+one request instead of `move → tag-interactions → view` or `delete → view`.
+
+| Route (`POST /api2/notes/{note_id}/…`) | Change, with its own fields |
+| --- | --- |
+| `move-view` | Before or after a sibling, under the same parent or a new one: `sibling_id`, `position`, `new_parent_id`. One step up or down, and a dragged note. |
+| `move-to-top-view`, `move-to-bottom-view` | To an edge of its siblings, or of the view's roots for a root: `search_query`. |
+| `indent-view` | Under the note shown above it: `visible_prev_id`. |
+| `outdent-view` | Out of its parent: `search_query`. |
+| `new-sibling-view`, `new-child-view` | Makes a note directly below this one, or under it: `search_query`. |
+| `delete-view` | Deletes the note and every note under it. No fields of its own, and no `recordInteraction`: a deleted note earns no credit. |
+
+`POST /api2/notes/new-view` makes a note at the top the same way:
+`first_visible_note_id`, `search_query`.
+
+Each takes the view request plus the undo `viewport` and, for all but a
+deletion, `recordInteraction`; the tab is the view's `tabId`. In one transaction
+the server runs the same code as the change's own route, credits the note only
+when it moved, then builds the snapshot. Alongside `snapshot` and `updateUUID`
+it answers `beforeChangeRevision` and, for all but a deletion, `status` (`moved`
+or `noop`) and `credited`. A request carrying `searchInput` is rejected before
+anything is written. A new note answers its `id` in place of `status`, and
+its view has it open for editing, whatever `editingNoteId` the request named;
+it is credited (`edit`) when it was made from a note being edited. A root move in a sorted tab and the deletion of a note
+that is gone are refused as before, with no view built.
+
+- The page sends every such change through `actionRefreshAndMaybeSelect`'s
+  `change` option (`ui-actions.js`, `requestChangeView`), so it waits its turn in
+  the view queue and its answer passes the same tab, query and editing-pass checks
+  as any view. `NotesAPI.fetchChangeView` adds the change's fields to the view
+  request, and `foldChange`, `moveChange`, `moveToEdgeChange`, `indentChange`,
+  `outdentChange` and `deleteChange` build them.
+- Where the note goes is read from the list when the key is pressed or the note
+  dropped, as before. With no sibling on that side, one step up or down sends
+  only the usual view.
+- The credit bookkeeping is `withStructuralChangeCredit`
+  (`search-interaction-service.js`): credit is asked for once per note and
+  search, and a note that did not move stays eligible.
+- A fold and a move among the same siblings change no folder totals
+  (`keepsFolderTotals`), so the folder read is skipped when
+  `beforeChangeRevision` matches the last view shown. An indent, an outdent, a
+  dragged note and a deletion may change them, and the tree is read as before.
+- A deletion is still preceded by one read, `outside-referrers`: how many other
+  notes reference the note decides whether the user is asked first
+  ([references](../ui/references.md)).
+- The page forgets the deleted note when the answer lands and before the list is
+  drawn (`deleteNoteAndRefresh`, `note-actions.js`): a view is drawn only while
+  the page's current note is the one it was asked for.
+- A lost reply is handled as for an arrow click: the same change ID confirms the
+  commit, the change is never sent again, the tab's diff base is cleared and a
+  full view is read.
+- **A new note's answer opens it** (`actionCreateAndEditNote`,
+  `selection-actions.js`). The note being left is saved first, in a request of its
+  own when it holds unsaved work, and stays the edited note until the answer
+  lands. Then, before anything is drawn, `openAnsweredNote` moves editing to the
+  new note in a new editing pass, and the answer is applied for that pass. Only
+  the pass that asked can hand over.
+- Text can reach the note being left while the request is out (dictation sends it
+  with no key press). The answer was built without it, so it is not drawn: the
+  text is saved to the note it was put in, and the new note opens as a click on it
+  would, with a view of its own.
+- A new note whose answer was lost shows in the list and opens nothing: which one
+  it is came only with that answer.
+- In a floating window the window opens its own new notes, so there the plain
+  routes are used, followed by the usual switch.
+- The plain routes (`move`, `move-to-top`, `move-to-bottom`, `indent`, `outdent`,
+  `new`, `new-sibling`, `new-child` and `DELETE /api2/notes/{note_id}`) stay for
+  callers that need no view.
+
+Not yet sent this way: undo and redo, save and close, task boxes and an embedded
+note's arrow
+([audit, row 5](hosted-search-stall.md#network-audit-2026-12-23)).
 
 ## Request Shape
 ```json

@@ -384,7 +384,9 @@ async function clearedWhileFetchingCase(here, there, ids) {
   await holdContextsReading(here);
   await there.evaluate(async () => {
     const keyboardEvents = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
-    await keyboardEvents.openSearchInNewSearchContext('livechangesother', 'live-changes-suite');
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    // In a command, as every part of the app opens one.
+    await CommandGate.runWhenFree('test.openContext', () => keyboardEvents.openSearchInNewSearchContext('livechangesother', 'live-changes-suite'));
   });
   const added = (await contextIds(there)).active;
   await here.waitForFunction(() => window.__heldReading.asked, {timeout: SHOWS_WITHIN_MS});
@@ -564,7 +566,9 @@ async function contextsCase(here, there) {
   const before = await contextIds(here);
   await there.evaluate(async () => {
     const keyboardEvents = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
-    await keyboardEvents.openSearchInNewSearchContext('livechangesnothing', 'live-changes-suite');
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    // In a command, as every part of the app opens one.
+    await CommandGate.runWhenFree('test.openContext', () => keyboardEvents.openSearchInNewSearchContext('livechangesnothing', 'live-changes-suite'));
   });
   const added = (await contextIds(there)).active;
   await here.waitForFunction(async added => {
@@ -614,7 +618,9 @@ async function askedOfADeletedContextCase(here, there) {
     const kept = (await contextIds(here)).order;
     const gone = await here.evaluate(async () => {
       const keyboardEvents = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
-      return await keyboardEvents.openSearchInNewSearchContext('livechangesaskedofgone', 'live-changes-suite');
+      const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+      // In a command, as every part of the app opens one.
+      return await CommandGate.runWhenFree('test.openContext', () => keyboardEvents.openSearchInNewSearchContext('livechangesaskedofgone', 'live-changes-suite'));
     });
     await idle(here);
     await holdContextsReading(here);

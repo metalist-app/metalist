@@ -86,11 +86,58 @@ class ViewDiffRequest(TypedDict):
     editingInWindow: bool
 
 
+# A change and the view after it in one request (docs/design/differential-view-protocol.md,
+# "A change and its view in one request"): the view request, the viewport the change's undo step
+# goes back to, and whether the change earns the note search credit.
 @with_config(ConfigDict(strict=True))
-class ToggleViewRequest(ViewDiffRequest):
+class ChangeViewRequest(ViewDiffRequest):
     viewport: Viewport
-    collapsed: bool
     recordInteraction: bool
+
+
+@with_config(ConfigDict(strict=True))
+class ToggleViewRequest(ChangeViewRequest):
+    collapsed: bool
+
+
+@with_config(ConfigDict(strict=True))
+class MoveViewRequest(ChangeViewRequest):
+    new_parent_id: Text | None
+    sibling_id: Identifier
+    position: Literal['BEFORE', 'AFTER']
+
+
+# To the top or the bottom of its siblings, or of the view's roots for a root.
+@with_config(ConfigDict(strict=True))
+class MoveToEdgeViewRequest(ChangeViewRequest):
+    search_query: Text | None
+
+
+@with_config(ConfigDict(strict=True))
+class IndentViewRequest(ChangeViewRequest):
+    visible_prev_id: Identifier
+
+
+@with_config(ConfigDict(strict=True))
+class OutdentViewRequest(ChangeViewRequest):
+    search_query: Text | None
+
+
+# A new note beside or under another, and the view with it open for editing.
+@with_config(ConfigDict(strict=True))
+class NewNoteViewRequest(ChangeViewRequest):
+    search_query: Text | None
+
+
+@with_config(ConfigDict(strict=True))
+class NewTopNoteViewRequest(NewNoteViewRequest):
+    first_visible_note_id: Text | None
+
+
+# A deletion earns no credit: the note is gone.
+@with_config(ConfigDict(strict=True))
+class DeleteViewRequest(ViewDiffRequest):
+    viewport: Viewport
 
 
 # Find in the list (docs/ui/find.md): one step from a root position of the view.

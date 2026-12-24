@@ -64,6 +64,26 @@ export function validateNoteLayoutSettings(settings) {
 }
 
 
+// The layout the saved preferences ask for: each saved setting, and the default for one never
+// changed. `preferences` holds the saved text values by key, as the server sends them and as the
+// preferences store keeps them. One reading for the page's start (auth.js, before the first
+// notes are drawn) and for the command palette.
+export function noteLayoutSettingsFromPreferences(preferences) {
+    if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) {
+        throw new Error('Note layout requires the saved preferences as a record');
+    }
+    const settings = {};
+    for (const [setting, preferenceKey] of Object.entries(NOTE_LAYOUT_PREFERENCE_KEYS)) {
+        if (Object.hasOwn(preferences, preferenceKey)) {
+            settings[setting] = preferences[preferenceKey];
+        } else {
+            settings[setting] = DEFAULT_NOTE_LAYOUT_SETTINGS[setting];
+        }
+    }
+    return validateNoteLayoutSettings(settings);
+}
+
+
 export function applyNoteLayoutSettings(bodyElement, settings) {
     if (!bodyElement || typeof bodyElement.setAttribute !== 'function') {
         throw new Error('applyNoteLayoutSettings requires a body element');

@@ -184,8 +184,10 @@ export function isViewRequestInFlight() {
     return moduleState.viewRequestInFlight;
 }
 
-async function requestToggleView(tabId, toggle, sendView) {
-    const answer = await toggle(async change => {
+// A change sent with its view (docs/design/differential-view-protocol.md, "A change and its view in
+// one request"): `sendChange(sendView)` sends it and answers what came back.
+async function requestChangeView(tabId, sendChange, sendView) {
+    const answer = await sendChange(async change => {
         const [outcome] = await Promise.allSettled([sendView(change)]);
         if (outcome.status === 'fulfilled') return outcome.value;
 
@@ -298,7 +300,7 @@ export async function actionRefreshAndMaybeSelect(options) {
             throw new Error('Invariant violation: ModeContext.isEditing is true but currentNoteId is missing');
         }
     }
-    const requestPassId = ModeContext.editPassId;
+    let requestPassId = ModeContext.editPassId;
     const requestTabId = ModeContext.activeTabId;
     const requestSearchQuery = ModeContext.getExecutedSearchQuery(requestTabId);
     if (typeof requestSearchQuery !== 'string') {
@@ -315,11 +317,11 @@ export async function actionRefreshAndMaybeSelect(options) {
         const requestStartedAt = performance.now();
         const visibleRootRange = resolveVisibleRootRange(options, requestTabId);
         const timing = Number.isFinite(options.searchStartedAt) ? { start: options.searchStartedAt } : null;
-        const load = (searchInput, toggle) => NotesAPI.fetchView(noteId, requestSearchQuery, requestTabId,
-            visibleRootRange, startAtListEnd, timing, searchInput, toggle);
+        const load = (searchInput, change) => NotesAPI.fetchView(noteId, requestSearchQuery, requestTabId,
+            visibleRootRange, startAtListEnd, timing, searchInput, change);
         let viewResponse;
-        if (options.toggle) {
-            viewResponse = await requestToggleView(requestTabId, options.toggle, change => load(null, change));
+        if (options.change) {
+            viewResponse = await requestChangeView(requestTabId, options.change, change => load(null, change));
         } else if (options.searchKind === 'input' && ModeContext.getTabNoteHashCount(requestTabId) === 0) {
             viewResponse = await fetchSearchView(requestTabId, options.searchInput, input => load(input, null));
         } else {
@@ -348,6 +350,17 @@ export async function actionRefreshAndMaybeSelect(options) {
             ModeContext.resetTabDiffCache(requestTabId, { preserveRootAnchor: false });
             return null;
         }
+        // A new note's answer opens it: from here on it is the edited note, in its own editing pass
+        // (selection-actions.js, actionCreateAndEditNote). Refused when the note being left holds
+        // text the server does not have: this view was built without it.
+        if (options.openAnsweredNote && viewResponse.id !== undefined) {
+            if (!options.openAnsweredNote(viewResponse.id)) {
+                ModeContext.resetTabDiffCache(requestTabId, { preserveRootAnchor: true });
+                return null;
+            }
+            noteId = ModeContext.currentNoteId;
+            requestPassId = ModeContext.editPassId;
+        }
         const previouslyShown = recordNotesShown(snapshot.notesRevision);
         recordEditedRootMovedElsewhere(snapshot.editedRootMovedElsewhere);
         noticeClosedReferencePages(snapshot);
@@ -368,9 +381,11 @@ export async function actionRefreshAndMaybeSelect(options) {
         updateRootSortIndicator(snapshot);
         updateDateRangeIndicator();
         updateFileFilterIndicator();
-        // A fold alone changes no folder totals. A concurrent change or a
-        // recovery snapshot still needs the tree refreshed.
-        if (!options.toggle || viewResponse.beforeToggleRevision !== previouslyShown) {
+        // A fold, or a move among the same siblings, changes no folder totals
+        // (keepsFolderTotals). A concurrent change or a recovery snapshot still
+        // needs the tree refreshed.
+        const keepsFolderTotals = Boolean(options.change) && options.keepsFolderTotals === true;
+        if (!keepsFolderTotals || viewResponse.beforeChangeRevision !== previouslyShown) {
             void updateVirtualFolders();
         }
         updateUntaggedViewIndicator(snapshot);

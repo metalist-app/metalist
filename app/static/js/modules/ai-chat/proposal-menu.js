@@ -32,7 +32,7 @@ function proposalsFormHtml() {
         <h2>AI-Proposed Tags</h2>
         <p>Tags the AI chat proposed for your notes. They are not your tags until you accept them; the robot count on a note shows how many it has.</p>
         <label>Action <select name="action"><option value="accept">Accept the proposed tags</option><option value="remove">Reject the proposed tags</option></select></label>
-        <label>Scope <select name="target"><option value="current">Current context</option><option value="vault">Entire vault</option></select></label>
+        <label>Scope <select name="target"><option value="current">Current context</option><option value="namespace">Entire vault</option></select></label>
         <label>Only this tag (leave blank for all proposed tags)<input name="tag" maxlength="256"></label>
         <p>This bulk operation clears undo/redo after successful changes.</p>
         ${actionRowHtml({

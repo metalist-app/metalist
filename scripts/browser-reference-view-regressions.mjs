@@ -392,6 +392,39 @@ async function contextRows(page) {
   });
 }
 
+// A search opened in a context of its own, in a command, as a search link opens it (mouse-events.js).
+// A status check already on its way when the command starts hears of the new context before the page
+// has the server's answer to it. That looks like another view's change: it waits for the command,
+// and the new context stays shown. Opened here without a command, as no part of the app does, the
+// change was taken beside it and the context left was shown again (GitHub, Chrome, 2026-12-23).
+async function openContextHeardOfFirst(page, query) {
+  await page.evaluate(async (query) => {
+    const {openSearchInNewSearchContext} = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    const {isChangeAboutToBeShown} = await import('/static/js/modules/mode-manager/services/live-changes-service.js');
+    const {CONFIG} = await import('/static/js/modules/config.js');
+    const realFetch = window.fetch;
+    const contextMade = Promise.withResolvers();
+    const checkOnItsWay = Promise.withResolvers();
+    window.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === CONFIG.API.AUTH.STATUS) {
+        checkOnItsWay.resolve();
+        await contextMade.promise;
+      }
+      const answer = await realFetch(input, init);
+      if (url === CONFIG.API.NOTES.TAB_STATE_NEW_TAB) {
+        contextMade.resolve();
+        while (!isChangeAboutToBeShown()) await new Promise(resolve => requestAnimationFrame(resolve));
+        window.fetch = realFetch;
+      }
+      return answer;
+    };
+    await checkOnItsWay.promise;
+    await CommandGate.runWhenFree('test.openContext', () => openSearchInNewSearchContext(query, 'test'));
+  }, query);
+}
+
 // Whether the context's row offers − (close): the only context listed never does (it offered it
 // while on a page, counting the pages' hidden tabs, and closed the page instead; 2026-11-14).
 async function rowOffersClose(page, tabId) {
@@ -623,10 +656,7 @@ async function checkContextsKeepTheirPage(page, ids) {
   assert.equal(await rowOffersClose(page, searchTabId), false, 'the only context, on a page, offers no −');
 
   // Another context, and back: the page as it was left, ▶ kept.
-  await page.evaluate(async () => {
-    const {openSearchInNewSearchContext} = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
-    await openSearchInNewSearchContext('refother', 'test');
-  });
+  await openContextHeardOfFirst(page, 'refother');
   await idle(page);
   rows = await contextRows(page);
   assert.deepEqual(rows.map(row => [row.label, row.isActive]), [[`${SEARCH} > ${SOURCE_LABEL}`, false], ['refother', true]],

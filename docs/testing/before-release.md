@@ -593,3 +593,68 @@ On a Windows computer (the maintainer's dad's, or Joe's):
 2. **When it shows again another day, click Back Up Now, then Cancel.**
 
    Expected: the card is gone while the dialog is open and back once you cancel.
+
+## AI-proposed tags for the entire vault (2026-12-23)
+
+Since 2026-10-22 the dialog sent a scope the server refused, so Apply showed an error.
+
+1. **Menu (⌘/) → "Accept or Reject AI-Proposed Tags…", set Scope to "Entire vault", press Apply.**
+
+   Expected: a card "N proposals updated across M notes." and no error dialog, also when there are no proposals.
+
+## Move, indent, outdent and delete in one request (2026-12-23)
+
+Each of these now sends one request where it sent two or three
+([protocol](../design/differential-view-protocol.md#a-change-and-its-view-in-one-request)).
+Restart MetaList first: the page calls routes an older server does not have.
+
+1. Click into a root note with a note above and below it. Press ⌘↓, then ⌘↑.
+   The note moves one place each time and stays in edit mode.
+2. Press ⌘→. The note becomes the last child of the note above it. Press ⌘←.
+   It is a root again, directly after that note.
+3. Drag a note by its handle to another place, and into another note. It lands
+   where it was dropped, and the page does not scroll.
+4. From the note's menu choose Move to Top, then Move to Bottom.
+5. ⌘Z after each takes the note back.
+6. With the folder tree shown, indent and outdent a note that has a folder
+   tag: the tree's counts are right afterwards.
+7. Click into a note that has a note under it and press ⌘⌫. Both are gone at
+   once. ⌘Z brings both back.
+8. Without editing, right-click another note and choose Delete Note: it is gone,
+   and the notes around it stay where they were. ⌘Z brings it back.
+9. Click into a note and press ⌘X with nothing selected, then paste it beside
+   another note. It moves there.
+
+## A new note in one request (2026-12-23)
+
+Restart MetaList first: the page calls routes an older server does not have.
+
+1. Click into a note, type a few words and press ⌘Enter. The new note opens
+   directly below, the typing goes into it, and the words before it are in the
+   first note.
+2. Press ⇧⌘Enter in a note: the new note opens under it. Press ⌥⌘Enter in a note
+   under another: the new note opens below that other note.
+3. Press Escape, then ⌘Enter: the new note opens at the top of the list.
+4. With a search for a tag, press ⌘Enter: the new note has the tag and stays in
+   the results.
+5. ⌘Z after each takes the new note away.
+6. In a floating window, click into a note and press ⇧⌘Enter: the new note opens
+   under it, in the window.
+
+## A reload shows the saved look at once (2026-12-23)
+
+Restart MetaList first (the server changed). On the hosted service, after it runs this version.
+
+1. Reload the page with your own theme, Note Layout & Appearance… and AI chat
+   as you keep them. Expected: the notes have their size, font, colours and place
+   from the first moment. They do not show larger and then shrink.
+2. The same with the theme Fathom, and with Top-level note size at
+   `Same as children`.
+3. The same with the AI chat shown. Expected: the notes are beside it from the
+   start, at the chat's saved width.
+4. Change the theme in one browser. Reload the vault in a second browser that
+   was already signed in. Expected: the second browser shows the new theme from
+   the start, and its command palette shows the new setting.
+
+Not fixed by this: with the folder tree shown, a reload draws the notes in the
+middle and moves them sideways when the tree arrives (network audit, row 10).

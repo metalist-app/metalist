@@ -1211,7 +1211,7 @@ export const NotesAPI = {
         return noteElement;
     },
 
-    async fetchView(noteId, searchQuery, tabId, visibleRootRange, startAtListEnd, viewTiming, searchInput, toggle) {
+    async fetchView(noteId, searchQuery, tabId, visibleRootRange, startAtListEnd, viewTiming, searchInput, change) {
         if (typeof noteId === 'undefined') {
             throw new Error('NotesAPI.fetchView requires noteId (use null when not editing)');
         }
@@ -1248,7 +1248,7 @@ export const NotesAPI = {
             editingInWindow: noteId !== null && isEditingInWindow(),
         };
 
-        if (toggle) return this.fetchToggleView(payload, toggle);
+        if (change) return this.fetchChangeView(payload, change);
 
         const savesSearch = typeof searchInput === 'string';
         if (savesSearch) payload.searchInput = searchInput;
@@ -1264,13 +1264,97 @@ export const NotesAPI = {
         return response;
     },
 
-    async fetchToggleView(payload, { noteId, collapsed, recordInteraction }) {
-        return this._apiCall(CONFIG.API.NOTES.TOGGLE_VIEW(noteId), {
+    // A change and the list after it in one request (docs/design/differential-view-protocol.md,
+    // "A change and its view in one request"): the view request with the change's own fields,
+    // sent to the change's route. foldChange, moveChange and their neighbours build `change`.
+    async fetchChangeView(payload, change) {
+        if (change === null || typeof change !== 'object' || typeof change.url !== 'string'
+            || change.fields === null || typeof change.fields !== 'object') {
+            throw new Error('NotesAPI.fetchChangeView requires a change with its url and fields');
+        }
+        return this._apiCall(change.url, {
             method: 'POST',
             isUserChange: true,
             headers: EDITOR_PAGE_HEADERS,
-            body: JSON.stringify({ ...payload, collapsed, recordInteraction }),
+            body: JSON.stringify({ ...payload, ...change.fields }),
         });
+    },
+
+    foldChange({ noteId, collapsed, recordInteraction }) {
+        return { url: CONFIG.API.NOTES.TOGGLE_VIEW(noteId), fields: { collapsed, recordInteraction } };
+    },
+
+    // Before or after a sibling, under the same parent or a new one (null: a root).
+    moveChange({ noteId, siblingId, position, newParentId, recordInteraction }) {
+        if (typeof siblingId !== 'string' || siblingId.length === 0) {
+            throw new Error('NotesAPI.moveChange requires siblingId string');
+        }
+        if (position !== 'BEFORE' && position !== 'AFTER') {
+            throw new Error('NotesAPI.moveChange position must be BEFORE or AFTER');
+        }
+        if (newParentId !== null && typeof newParentId !== 'string') {
+            throw new Error('NotesAPI.moveChange requires newParentId string or null');
+        }
+        return {
+            url: CONFIG.API.NOTES.MOVE_VIEW(noteId),
+            fields: { sibling_id: siblingId, position, new_parent_id: newParentId, recordInteraction },
+        };
+    },
+
+    // To the top ('top') or the bottom ('bottom') of its siblings, or of the view's roots for a root.
+    moveToEdgeChange({ noteId, edge, searchQuery, recordInteraction }) {
+        if (edge !== 'top' && edge !== 'bottom') {
+            throw new Error('NotesAPI.moveToEdgeChange edge must be top or bottom');
+        }
+        if (searchQuery !== null && typeof searchQuery !== 'string') {
+            throw new Error('NotesAPI.moveToEdgeChange requires searchQuery string or null');
+        }
+        const url = edge === 'top' ? CONFIG.API.NOTES.MOVE_TO_TOP_VIEW(noteId) : CONFIG.API.NOTES.MOVE_TO_BOTTOM_VIEW(noteId);
+        return { url, fields: { search_query: searchQuery, recordInteraction } };
+    },
+
+    indentChange({ noteId, visiblePrevId, recordInteraction }) {
+        if (typeof visiblePrevId !== 'string' || visiblePrevId.length === 0) {
+            throw new Error('NotesAPI.indentChange requires visiblePrevId string');
+        }
+        return { url: CONFIG.API.NOTES.INDENT_VIEW(noteId), fields: { visible_prev_id: visiblePrevId, recordInteraction } };
+    },
+
+    outdentChange({ noteId, searchQuery, recordInteraction }) {
+        if (searchQuery !== null && typeof searchQuery !== 'string') {
+            throw new Error('NotesAPI.outdentChange requires searchQuery string or null');
+        }
+        return { url: CONFIG.API.NOTES.OUTDENT_VIEW(noteId), fields: { search_query: searchQuery, recordInteraction } };
+    },
+
+    // A new note, open for editing in the view it comes with. firstVisibleNoteId '': at the true top.
+    newTopNoteChange({ firstVisibleNoteId, searchQuery, recordInteraction }) {
+        if (typeof firstVisibleNoteId !== 'string') {
+            throw new Error('NotesAPI.newTopNoteChange requires firstVisibleNoteId string');
+        }
+        return {
+            url: CONFIG.API.NOTES.NEW_TOP_VIEW,
+            fields: { first_visible_note_id: firstVisibleNoteId, search_query: searchQuery, recordInteraction },
+        };
+    },
+
+    // Beside `noteId`, directly below it ('sibling'), or under it ('child').
+    newNoteChange({ noteId, placement, searchQuery, recordInteraction }) {
+        if (typeof noteId !== 'string' || noteId.length === 0) {
+            throw new Error('NotesAPI.newNoteChange requires noteId string');
+        }
+        if (placement !== 'sibling' && placement !== 'child') {
+            throw new Error('NotesAPI.newNoteChange placement must be sibling or child');
+        }
+        const url = placement === 'sibling' ? CONFIG.API.NOTES.NEW_SIBLING_VIEW(noteId) : CONFIG.API.NOTES.NEW_CHILD_VIEW(noteId);
+        return { url, fields: { search_query: searchQuery, recordInteraction } };
+    },
+
+    deleteChange({ noteId }) {
+        if (typeof noteId !== 'string' || noteId.length === 0) {
+            throw new Error('NotesAPI.deleteChange requires noteId string');
+        }
+        return { url: CONFIG.API.NOTES.DELETE_VIEW(noteId), fields: {} };
     },
 
     // One step of find in the list (docs/ui/find.md): the notes text occurs in, from a
@@ -1505,11 +1589,16 @@ export const NotesAPI = {
         });
     },
 
-    async moveNoteUp(noteId) {
+    // Where one step up ('up') or down ('down') puts a note, read from the list as shown: past
+    // the sibling next to it, under the same parent. Null: no sibling on that side.
+    siblingStep(noteId, direction) {
+        if (direction !== 'up' && direction !== 'down') {
+            throw new Error('NotesAPI.siblingStep direction must be up or down');
+        }
         const noteElement = this.getNoteElement(noteId);
-        const prevSibling = noteElement.previousElementSibling;
-        if (!prevSibling || !prevSibling.classList.contains(CONFIG.CLASSES.NOTE)) {
-            return { status: 'noop' };
+        const sibling = direction === 'up' ? noteElement.previousElementSibling : noteElement.nextElementSibling;
+        if (!sibling || !sibling.classList.contains(CONFIG.CLASSES.NOTE)) {
+            return null;
         }
 
         const parentId = noteElement.dataset.parentId;
@@ -1517,34 +1606,23 @@ export const NotesAPI = {
         if (typeof parentId === 'string' && parentId.length > 0) {
             parentIdOrNull = parentId;
         }
+        return {
+            siblingId: DOMUtils.getNoteId(sibling),
+            position: direction === 'up' ? 'BEFORE' : 'AFTER',
+            newParentId: parentIdOrNull,
+        };
+    },
 
-        return await this.moveNote(
-            noteId,
-            DOMUtils.getNoteId(prevSibling),
-            'BEFORE',
-            parentIdOrNull
-        );
+    async moveNoteUp(noteId) {
+        const step = this.siblingStep(noteId, 'up');
+        if (step === null) return { status: 'noop' };
+        return await this.moveNote(noteId, step.siblingId, step.position, step.newParentId);
     },
 
     async moveNoteDown(noteId) {
-        const noteElement = this.getNoteElement(noteId);
-        const nextSibling = noteElement.nextElementSibling;
-        if (!nextSibling || !nextSibling.classList.contains(CONFIG.CLASSES.NOTE)) {
-            return { status: 'noop' };
-        }
-
-        const parentId = noteElement.dataset.parentId;
-        let parentIdOrNull = null;
-        if (typeof parentId === 'string' && parentId.length > 0) {
-            parentIdOrNull = parentId;
-        }
-
-        return await this.moveNote(
-            noteId,
-            DOMUtils.getNoteId(nextSibling),
-            'AFTER',
-            parentIdOrNull
-        );
+        const step = this.siblingStep(noteId, 'down');
+        if (step === null) return { status: 'noop' };
+        return await this.moveNote(noteId, step.siblingId, step.position, step.newParentId);
     },
 
     async moveNoteToTop(noteId, searchQuery) {

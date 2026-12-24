@@ -141,7 +141,18 @@ export const SUITE_REGISTRY = Object.freeze({
   'task-boxes': simpleSuite('./browser-task-box-regressions.mjs', 'checkTaskBoxes', 'task box regressions', false),
   'super-tags': simpleSuite('./browser-super-tag-regressions.mjs', 'checkSuperTags', 'super tag regressions', false),
   'ontology-search': simpleSuite('./browser-ontology-search-regressions.mjs', 'checkOntologySearch', 'ontology search regressions', false),
-  'typing-after-move': simpleSuite('./browser-typing-after-move-regressions.mjs', 'checkTypingAfterMove', 'typing after move regressions', false),
+  'typing-after-move': {
+    modules: ['./browser-typing-after-move-regressions.mjs', './browser-move-requests-regressions.mjs'],
+    isolated: false,
+    label: 'typing after move regressions',
+    async run({page}) {
+      const {checkTypingAfterMove} = await import('./browser-typing-after-move-regressions.mjs');
+      const {checkMoveRequests} = await import('./browser-move-requests-regressions.mjs');
+      await checkTypingAfterMove(page);
+      await checkMoveRequests(page);
+    },
+  },
+  'new-note': simpleSuite('./browser-new-note-requests-regressions.mjs', 'checkNewNoteRequests', 'new note regressions', false),
   'input-target': {
     ...simpleSuite('./browser-input-target-regressions.mjs', 'checkInputTarget', 'input target regressions', false),
     isolated: true,
@@ -245,7 +256,17 @@ export const SUITE_REGISTRY = Object.freeze({
       await checkMenuLook(page);
     },
   },
-  'theme-fade': simpleSuite('./browser-theme-fade-regressions.mjs', 'checkThemeFade', 'theme fade regressions', false),
+  'theme-fade': {
+    modules: ['./browser-theme-fade-regressions.mjs', './browser-saved-layout-at-reload-regressions.mjs'],
+    isolated: false,
+    label: 'theme fade regressions',
+    async run({page}) {
+      const {checkThemeFade} = await import('./browser-theme-fade-regressions.mjs');
+      const {checkSavedLayoutAtReload} = await import('./browser-saved-layout-at-reload-regressions.mjs');
+      await checkThemeFade(page);
+      await checkSavedLayoutAtReload(page);
+    },
+  },
   'skin': simpleSuite('./browser-skin-regressions.mjs', 'checkSkin', 'skin regressions', false),
   'mermaid-fold': simpleSuite('./browser-mermaid-fold-regressions.mjs', 'checkMermaidFold', 'mermaid fold regressions', false),
   'login-fade': simpleSuite('./browser-login-fade-regressions.mjs', 'checkLoginFade', 'login fade regressions', false),

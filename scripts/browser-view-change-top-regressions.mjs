@@ -48,7 +48,9 @@ function runOnPalette(page, method, argument) {
 function chooseTreeFolder(page, folder) {
   return page.evaluate(async folder => {
     const {chooseFolder} = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
-    await chooseFolder(folder, false);
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    // In a command, as a click on the folder is.
+    await CommandGate.runWhenFree('test.chooseFolder', () => chooseFolder(folder, false));
   }, folder);
 }
 

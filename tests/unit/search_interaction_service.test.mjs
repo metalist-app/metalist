@@ -23,7 +23,8 @@ const {
     primeActiveSearchInteractionState,
     withNoteInteractionCredit,
     recordNoteInteractionIfNew,
-    recordStructuralNoteInteractionIfMoved,
+    withStructuralChangeCredit,
+    withNewNoteCredit,
     resetNoteInteractionStateForTests,
 } = await import('../../app/static/js/modules/mode-manager/services/search-interaction-service.js');
 const {
@@ -93,14 +94,10 @@ test('disabled limit credits every qualifying interaction', async (t) => {
 });
 
 
-test('successful structural actions participate in the per-context note limit', async (t) => {
+test('a move sent with its view asks for credit once per note and search, and only a note that moved earns it', async (t) => {
     const originalRecordNoteInteraction = NotesAPI.recordNoteInteraction;
     const originalQuery = ModeContext._tabExecutedSearchQuery['0'];
-    const calls = [];
-    NotesAPI.recordNoteInteraction = async (noteId, interactionType) => {
-        calls.push({ noteId, interactionType });
-        return { credited: true };
-    };
+    NotesAPI.recordNoteInteraction = async () => ({ credited: true });
     ApplicationState.receiveOwnerSnapshot(ModeContext, {_tabExecutedSearchQuery: {...ModeContext._tabExecutedSearchQuery, '0': ''}});
     resetNoteInteractionStateForTests();
     receiveSearchSuggestionPreferences({windows: '[1,7,30]', showLabels: true, limitCredits: true});
@@ -110,38 +107,35 @@ test('successful structural actions participate in the per-context note limit', 
         resetNoteInteractionStateForTests();
         receiveSearchSuggestionPreferences({windows: '[1,7,30]', showLabels: true, limitCredits: true});
     });
+    // The server's answer to a combined change: the note moved or not, credited only when asked and moved.
+    const asked = [];
+    const answering = status => async recordInteraction => {
+        asked.push(recordInteraction);
+        return { status, credited: recordInteraction && status === 'moved', snapshot: {} };
+    };
 
     assert.equal(await recordNoteInteractionIfNew('brainstorm-note', 'edit'), true);
-    assert.equal(
-        await recordStructuralNoteInteractionIfMoved(
-            'brainstorm-note',
-            'outdent',
-            { status: 'moved' },
-        ),
-        false,
-    );
-    assert.equal(
-        await recordStructuralNoteInteractionIfMoved(
-            'other-note',
-            'move',
-            { status: 'moved' },
-        ),
-        true,
-    );
-    assert.equal(
-        await recordStructuralNoteInteractionIfMoved(
-            'noop-note',
-            'indent',
-            { status: 'noop' },
-        ),
-        false,
-    );
-    assert.deepEqual(calls, [
-        { noteId: 'brainstorm-note', interactionType: 'edit' },
-        { noteId: 'other-note', interactionType: 'move' },
-    ]);
-});
+    // Credited already in this search: its move is sent without asking again.
+    assert.equal((await withStructuralChangeCredit('brainstorm-note', answering('moved'))).credited, false);
+    assert.equal((await withStructuralChangeCredit('other-note', answering('moved'))).credited, true);
+    // Nothing moved: no credit, and the note can still earn it by a move that happens.
+    assert.equal((await withStructuralChangeCredit('noop-note', answering('noop'))).credited, false);
+    assert.equal((await withStructuralChangeCredit('noop-note', answering('moved'))).credited, true);
+    assert.equal((await withStructuralChangeCredit('noop-note', answering('moved'))).credited, false);
+    assert.deepEqual(asked, [false, true, true, true, false]);
 
+    await assert.rejects(
+        withStructuralChangeCredit('odd-note', async () => ({ status: 'shuffled', credited: false })),
+        /Unknown structural change status: shuffled/,
+    );
+    await assert.rejects(
+        withStructuralChangeCredit('odd-note', async () => ({ status: 'noop', credited: true })),
+        /did not move/,
+    );
+    // A change confirmed without its original reply carries no status; its credit stays reserved.
+    assert.deepEqual(await withStructuralChangeCredit('lost-note', async () => ({ alreadyApplied: true })), { alreadyApplied: true });
+    assert.equal((await withStructuralChangeCredit('lost-note', answering('moved'))).credited, false);
+});
 
 test('a new executed search starts a new engagement flow for the same note', async (t) => {
     const originalRecordNoteInteraction = NotesAPI.recordNoteInteraction;
@@ -281,4 +275,31 @@ test('confirmation without the original reply reserves credit before the recover
         assert.equal(eligible, false);
         return { credited: false };
     });
+});
+
+test('opening a new note is its edit credit in this search, counted once its id is known', async (t) => {
+    const originalRecordNoteInteraction = NotesAPI.recordNoteInteraction;
+    NotesAPI.recordNoteInteraction = async () => ({ credited: true });
+    resetNoteInteractionStateForTests();
+    receiveSearchSuggestionPreferences({windows: '[1,7,30]', showLabels: true, limitCredits: true});
+    t.after(() => {
+        NotesAPI.recordNoteInteraction = originalRecordNoteInteraction;
+        resetNoteInteractionStateForTests();
+    });
+
+    const asked = [];
+    const made = await withNewNoteCredit(async recordInteraction => {
+        asked.push(recordInteraction);
+        return { id: 'made', credited: true };
+    });
+    assert.deepEqual(asked, [true]);
+    assert.equal(made.id, 'made');
+    assert.equal(await recordNoteInteractionIfNew('made', 'edit'), false, 'already counted');
+
+    await withNewNoteCredit(async () => ({ id: 'uncounted', credited: false }));
+    assert.equal(await recordNoteInteractionIfNew('uncounted', 'edit'), true, 'not counted before');
+
+    assert.deepEqual(await withNewNoteCredit(async () => ({ alreadyApplied: true })), { alreadyApplied: true });
+    await assert.rejects(withNewNoteCredit(async () => ({ credited: true })), /requires its id/);
+    await assert.rejects(withNewNoteCredit(async () => ({ id: 'made' })), /requires its id/);
 });

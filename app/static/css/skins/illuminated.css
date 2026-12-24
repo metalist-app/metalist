@@ -3,9 +3,11 @@
 
 /* The script, shipped with MetaList so every system draws the same letters. SIL Open Font License,
    its text beside the font. Shipped unaltered: the licence reserves the name. */
+/* Relative: the font shares this file's versioned address, which the browser keeps without
+   asking again, so a reload draws the notes in it at once (docs/ui/skins.md). */
 @font-face {
     font-family: "Eagle Lake";
-    src: url("/static/fonts/eagle-lake/EagleLake-Regular.ttf") format("truetype");
+    src: url("../../fonts/eagle-lake/EagleLake-Regular.ttf") format("truetype");
     font-display: swap;
 }
 

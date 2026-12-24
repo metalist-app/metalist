@@ -12,7 +12,8 @@ import { FloatingMessages } from './floating-messages.js';
 import { CONFIG } from './config.js';
 import { buildSessionHeaders, initializeInstalledAppIdentity, initializeSessionIdentity, getRequiredTabId } from './session-auth.js';
 import { readPasswordOperationResponse } from './password-operation-response.js';
-import { clearLegacyAuthStorage, resolveStoredThemePreference } from './client-state-migration.js';
+import { clearLegacyAuthStorage } from './client-state-migration.js';
+import { applySavedLook } from './saved-look.js';
 import { consumeBooleanQueryFlag } from './location-flags.js';
 import { isRestoringOpenVault } from './restore-session-end.js';
 import {
@@ -142,7 +143,7 @@ export const Auth = {
         }
         if (this._isUpgradePending !== status.database_upgrade_pending) this._isUpgradePending = status.database_upgrade_pending;
         if (this._currentNamespace !== status.namespace) this._setCurrentNamespace(status.namespace);
-        this._applyThemePreference(status.client_preferences);
+        applySavedLook({ root: document.documentElement, body: document.body, clientPreferences: status.client_preferences });
         console.log('[Auth] Status response received');
 
         if (this.hasPassword) {
@@ -307,15 +308,6 @@ export const Auth = {
         this._currentNamespace = namespace;
         const title = this._requireElement('login-title');
         title.textContent = buildLoginTitle(namespace);
-    },
-
-    _applyThemePreference(clientPreferences) {
-        const resolvedTheme = resolveStoredThemePreference(clientPreferences);
-        if (resolvedTheme !== null) {
-            document.documentElement.setAttribute('data-theme', resolvedTheme);
-            return;
-        }
-        document.documentElement.removeAttribute('data-theme');
     },
 
     _setLoginNamespaceStatus(text, state) {

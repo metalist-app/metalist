@@ -4,7 +4,9 @@ import test from 'node:test';
 import {
     DEFAULT_NOTE_LAYOUT_SETTINGS,
     NOTE_LAYOUT_OPTIONS,
+    NOTE_LAYOUT_PREFERENCE_KEYS,
     applyNoteLayoutSettings,
+    noteLayoutSettingsFromPreferences,
     validateNoteLayoutSettings,
 } from '../../app/static/js/modules/command-palette/note-layout-preferences.js';
 
@@ -72,4 +74,28 @@ test('applyNoteLayoutSettings exposes every preset to CSS', () => {
     assert.equal(attributes.get('data-child-indentation'), 'wide');
     assert.equal(attributes.get('data-note-vertical-spacing'), 'spacious');
     assert.equal(attributes.get('data-note-corners'), 'subtle');
+});
+
+
+// The saved preferences as the server sends them: text values by key, a setting never changed absent.
+test('the layout read from saved preferences takes each saved setting and the default for the rest', () => {
+    assert.deepEqual(noteLayoutSettingsFromPreferences({}), DEFAULT_NOTE_LAYOUT_SETTINGS);
+    assert.deepEqual(
+        noteLayoutSettingsFromPreferences({
+            [NOTE_LAYOUT_PREFERENCE_KEYS.topLevelNoteSize]: 'same',
+            [NOTE_LAYOUT_PREFERENCE_KEYS.noteCorners]: 'subtle',
+            'pref.theme': 'dark',
+        }),
+        {topLevelNoteSize: 'same', childIndentation: 'standard', verticalSpacing: 'comfortable', noteCorners: 'subtle'},
+    );
+});
+
+
+test('the layout read from saved preferences refuses a value no setting has, and anything but a record', () => {
+    assert.throws(
+        () => noteLayoutSettingsFromPreferences({[NOTE_LAYOUT_PREFERENCE_KEYS.verticalSpacing]: 'huge'}),
+        /verticalSpacing/,
+    );
+    assert.throws(() => noteLayoutSettingsFromPreferences(null), /preferences/);
+    assert.throws(() => noteLayoutSettingsFromPreferences(['same']), /preferences/);
 });

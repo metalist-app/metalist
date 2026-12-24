@@ -993,6 +993,7 @@ Notes:
 - `POST /api2/notes/new`
 - `POST /api2/notes/new-sibling/{note_id}`
 - `POST /api2/notes/new-child/{note_id}`
+- `POST /api2/notes/new-view` and `POST /api2/notes/{note_id}/…-view`: a change and the view after it in one request, each running its plain route's code and checks (`docs/design/differential-view-protocol.md`)
 - `PUT /api2/notes/{note_id}/save`
 - `POST /api2/notes/{note_id}/move`
 - `POST /api2/notes/{note_id}/collapse`
