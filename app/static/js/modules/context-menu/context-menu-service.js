@@ -275,10 +275,25 @@ const moduleState = ApplicationState.createFields('context-menu-service', {
     menuElement: null,
     submenuElement: null,
     activeMenu: null,
+    menuCount: 0,
     activeSubmenuItems: [],
     activeSubmenuParent: null,
     initialized: false,
 });
+
+/** Which menu showContextMenu opened when it opened none. */
+export const NO_CONTEXT_MENU = 0;
+
+/**
+ * A submenu whose rows the server has yet to name. Its row shows like any submenu's, and opens
+ * once updateContextMenu brings the rows.
+ */
+export const SUBMENU_ON_ITS_WAY = 'on-its-way';
+
+function opensSubmenu(item) {
+    if (item.submenu === SUBMENU_ON_ITS_WAY) return true;
+    return Array.isArray(item.submenu);
+}
 
 
 // A click's detail counts the pointer's presses; a button pressed by Enter or Space has none.
@@ -326,20 +341,8 @@ function ensureSubmenuElement() {
     return element;
 }
 
-function handleMenuClick(event) {
-    if (!event) {
-        throw new Error('handleMenuClick called without event');
-    }
-    const target = event.target;
-    if (!(target instanceof Element)) {
-        return;
-    }
-
-    const button = target.closest('.context-menu-item');
-    if (!button) {
-        return;
-    }
-
+// The item a row stands for now: an open menu may have been given newer ones (updateContextMenu).
+function menuItemOf(button) {
     const menuLevel = button.dataset.menuLevel;
     if (menuLevel !== 'root' && menuLevel !== 'submenu') {
         throw new Error('Context menu item missing menu level');
@@ -358,11 +361,29 @@ function handleMenuClick(event) {
     if (!item) {
         throw new Error('Context menu item missing in active items');
     }
+    return item;
+}
+
+function handleMenuClick(event) {
+    if (!event) {
+        throw new Error('handleMenuClick called without event');
+    }
+    const target = event.target;
+    if (!(target instanceof Element)) {
+        return;
+    }
+
+    const button = target.closest('.context-menu-item');
+    if (!button) {
+        return;
+    }
+
+    const item = menuItemOf(button);
     if (!item.enabled) {
         return;
     }
-    if (Array.isArray(item.submenu)) {
-        if (menuLevel !== 'root') {
+    if (opensSubmenu(item)) {
+        if (button.dataset.menuLevel !== 'root') {
             throw new Error('Nested context submenus are not supported');
         }
         event.preventDefault();
@@ -449,7 +470,7 @@ function validateMenuItems(items, depth) {
             if (item.onSelect !== undefined) {
                 throw new Error(`Context menu submenu item ${index} cannot have onSelect`);
             }
-            validateMenuItems(item.submenu, depth + 1);
+            if (item.submenu !== SUBMENU_ON_ITS_WAY) validateMenuItems(item.submenu, depth + 1);
         } else if (typeof item.onSelect !== 'function') {
             throw new Error(`Context menu item ${index} missing onSelect handler`);
         }
@@ -540,119 +561,117 @@ function renderMenuItems(menu, items, menuLevel) {
         throw new Error('renderMenuItems requires a valid menu level');
     }
     menu.innerHTML = '';
-    items.forEach((item, index) => {
-        if (item.kind === 'explanation') {
-            // Non-interactive text: a heading and short lines (why a tag is suggested).
-            const explanation = document.createElement('div');
-            explanation.className = 'context-menu-explanation';
-            explanation.setAttribute('role', 'group');
-            explanation.setAttribute('aria-label', item.label);
-            const heading = document.createElement('div');
-            heading.className = 'context-menu-explanation-heading';
-            heading.textContent = item.label;
-            explanation.appendChild(heading);
-            item.lines.forEach((text) => {
-                const line = document.createElement('div');
-                line.className = 'context-menu-explanation-line';
-                line.textContent = text;
-                explanation.appendChild(line);
-            });
-            menu.appendChild(explanation);
-            return;
-        }
-        if (item.kind === 'info') {
-            const info = document.createElement('div');
-            info.className = 'context-menu-info';
-            info.setAttribute('role', 'group');
-            info.setAttribute('aria-label', item.label);
-            item.rows.forEach((rowData) => {
-                const row = document.createElement('div');
-                row.className = 'context-menu-info-row';
-                const label = document.createElement('span');
-                label.className = 'context-menu-info-label';
-                label.textContent = rowData.label;
-                const value = document.createElement('span');
-                value.className = 'context-menu-info-value';
-                value.textContent = rowData.value;
-                row.appendChild(label);
-                row.appendChild(value);
-                info.appendChild(row);
-            });
-            menu.appendChild(info);
-            return;
-        }
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'context-menu-item';
-        button.dataset.index = String(index);
-        button.dataset.menuLevel = menuLevel;
-        button.setAttribute('role', 'menuitem');
+    items.forEach((item, index) => menu.appendChild(createMenuRow(item, index, menuLevel)));
+}
 
-        // Items with a checked state (Show, Theme, View, Sort by) keep a column for
-        // the check mark so their labels line up.
-        if (item.checked !== undefined) {
-            const check = document.createElement('span');
-            check.className = 'context-menu-item-check';
-            check.setAttribute('aria-hidden', 'true');
-            check.textContent = item.checked ? '✓' : '';
-            button.appendChild(check);
-            button.setAttribute('role', 'menuitemcheckbox');
-            button.setAttribute('aria-checked', item.checked ? 'true' : 'false');
-        }
+function createMenuRow(item, index, menuLevel) {
+    if (item.kind === 'explanation') {
+        // Non-interactive text: a heading and short lines (why a tag is suggested).
+        const explanation = document.createElement('div');
+        explanation.className = 'context-menu-explanation';
+        explanation.setAttribute('role', 'group');
+        explanation.setAttribute('aria-label', item.label);
+        const heading = document.createElement('div');
+        heading.className = 'context-menu-explanation-heading';
+        heading.textContent = item.label;
+        explanation.appendChild(heading);
+        item.lines.forEach((text) => {
+            const line = document.createElement('div');
+            line.className = 'context-menu-explanation-line';
+            line.textContent = text;
+            explanation.appendChild(line);
+        });
+        return explanation;
+    }
+    if (item.kind === 'info') {
+        const info = document.createElement('div');
+        info.className = 'context-menu-info';
+        info.setAttribute('role', 'group');
+        info.setAttribute('aria-label', item.label);
+        item.rows.forEach((rowData) => {
+            const row = document.createElement('div');
+            row.className = 'context-menu-info-row';
+            const label = document.createElement('span');
+            label.className = 'context-menu-info-label';
+            label.textContent = rowData.label;
+            const value = document.createElement('span');
+            value.className = 'context-menu-info-value';
+            value.textContent = rowData.value;
+            row.appendChild(label);
+            row.appendChild(value);
+            info.appendChild(row);
+        });
+        return info;
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'context-menu-item';
+    button.dataset.index = String(index);
+    button.dataset.menuLevel = menuLevel;
+    button.setAttribute('role', 'menuitem');
 
-        const icon = createMenuIcon(item.icon);
-        if (icon) {
-            button.appendChild(icon);
-        }
+    // Items with a checked state (Show, Theme, View, Sort by) keep a column for
+    // the check mark so their labels line up.
+    if (item.checked !== undefined) {
+        const check = document.createElement('span');
+        check.className = 'context-menu-item-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.textContent = item.checked ? '✓' : '';
+        button.appendChild(check);
+        button.setAttribute('role', 'menuitemcheckbox');
+        button.setAttribute('aria-checked', item.checked ? 'true' : 'false');
+    }
 
-        const label = document.createElement('span');
-        label.className = 'context-menu-item-label';
-        label.textContent = item.label;
-        button.appendChild(label);
+    const icon = createMenuIcon(item.icon);
+    if (icon) {
+        button.appendChild(icon);
+    }
 
-        if (item.shortcut !== undefined) {
-            const shortcut = document.createElement('span');
-            shortcut.className = 'context-menu-item-shortcut';
-            shortcut.textContent = item.shortcut;
-            button.appendChild(shortcut);
-        }
+    const label = document.createElement('span');
+    label.className = 'context-menu-item-label';
+    label.textContent = item.label;
+    button.appendChild(label);
 
-        if (Array.isArray(item.submenu)) {
-            button.classList.add('has-submenu');
-            button.setAttribute('aria-haspopup', 'menu');
-            button.setAttribute('aria-expanded', 'false');
-            const arrow = document.createElement('span');
-            arrow.className = 'context-menu-submenu-arrow';
-            arrow.textContent = '›';
-            arrow.setAttribute('aria-hidden', 'true');
-            button.appendChild(arrow);
-        }
+    if (item.shortcut !== undefined) {
+        const shortcut = document.createElement('span');
+        shortcut.className = 'context-menu-item-shortcut';
+        shortcut.textContent = item.shortcut;
+        button.appendChild(shortcut);
+    }
 
-        if (item.separated === true) {
-            button.classList.add('is-separated');
-        }
-        if (!item.enabled) {
-            button.disabled = true;
-            button.classList.add('is-disabled');
-        }
-        if (menuLevel === 'root') {
-            button.addEventListener('mouseenter', () => {
-                if (Array.isArray(item.submenu) && item.enabled) {
-                    showSubmenuForButton(button, item.submenu, false);
-                    return;
-                }
-                hideSubmenu();
-            });
-            button.addEventListener('focus', () => {
-                if (Array.isArray(item.submenu) && item.enabled) {
-                    showSubmenuForButton(button, item.submenu, true);
-                    return;
-                }
-                hideSubmenu();
-            });
-        }
-        menu.appendChild(button);
-    });
+    if (opensSubmenu(item)) {
+        button.classList.add('has-submenu');
+        button.setAttribute('aria-haspopup', 'menu');
+        button.setAttribute('aria-expanded', 'false');
+        const arrow = document.createElement('span');
+        arrow.className = 'context-menu-submenu-arrow';
+        arrow.textContent = '›';
+        arrow.setAttribute('aria-hidden', 'true');
+        button.appendChild(arrow);
+    }
+
+    if (item.separated === true) {
+        button.classList.add('is-separated');
+    }
+    if (!item.enabled) {
+        button.disabled = true;
+        button.classList.add('is-disabled');
+    }
+    if (menuLevel === 'root') {
+        button.addEventListener('mouseenter', () => followRow(button, false));
+        button.addEventListener('focus', () => followRow(button, true));
+    }
+    return button;
+}
+
+// The pointer or the keyboard is on a row: its submenu shows, or any other row's goes.
+function followRow(button, focusFirstItem) {
+    const item = menuItemOf(button);
+    if (opensSubmenu(item) && item.enabled) {
+        showSubmenuForButton(button, item.submenu, focusFirstItem);
+        return;
+    }
+    hideSubmenu();
 }
 
 function showSubmenuForButton(parentButton, submenuItems, focusFirstItem) {
@@ -662,13 +681,16 @@ function showSubmenuForButton(parentButton, submenuItems, focusFirstItem) {
     if (typeof focusFirstItem !== 'boolean') {
         throw new Error('showSubmenuForButton requires focusFirstItem boolean');
     }
-    validateMenuItems(submenuItems, 1);
-
     hideSubmenu();
-    const submenu = ensureSubmenuElement();
-    moduleState.activeSubmenuItems = submenuItems;
     moduleState.activeSubmenuParent = parentButton;
     parentButton.classList.add('is-submenu-open');
+    if (submenuItems === SUBMENU_ON_ITS_WAY) {
+        // updateContextMenu opens it, if this is still the row the user is on.
+        return;
+    }
+    validateMenuItems(submenuItems, 1);
+    const submenu = ensureSubmenuElement();
+    moduleState.activeSubmenuItems = submenuItems;
     parentButton.setAttribute('aria-expanded', 'true');
 
     renderMenuItems(submenu, submenuItems, 'submenu');
@@ -676,12 +698,7 @@ function showSubmenuForButton(parentButton, submenuItems, focusFirstItem) {
     submenu.style.visibility = 'hidden';
     submenu.style.left = '0px';
     submenu.style.top = '0px';
-
-    const parentRect = parentButton.getBoundingClientRect();
-    const submenuRect = submenu.getBoundingClientRect();
-    const resolved = resolveSubmenuPosition(parentRect, submenuRect);
-    submenu.style.left = `${resolved.left}px`;
-    submenu.style.top = `${resolved.top}px`;
+    placeSubmenuBeside(parentButton, submenu);
     submenu.style.visibility = 'visible';
     submenu.classList.add('is-visible');
     if (focusFirstItem) {
@@ -692,6 +709,12 @@ function showSubmenuForButton(parentButton, submenuItems, focusFirstItem) {
     }
 }
 
+function placeSubmenuBeside(parentButton, submenu) {
+    const resolved = resolveSubmenuPosition(parentButton.getBoundingClientRect(), submenu.getBoundingClientRect());
+    submenu.style.left = `${resolved.left}px`;
+    submenu.style.top = `${resolved.top}px`;
+}
+
 function hideSubmenu() {
     // Pointer movement repeatedly asks to dismiss a submenu that may never have opened.
     if (moduleState.activeSubmenuParent === null) return;
@@ -700,10 +723,11 @@ function hideSubmenu() {
         moduleState.activeSubmenuParent.setAttribute('aria-expanded', 'false');
     }
     moduleState.activeSubmenuParent = null;
-    moduleState.activeSubmenuItems = [];
-    if (!moduleState.submenuElement) {
+    // Its rows may not have come yet (SUBMENU_ON_ITS_WAY): none shows.
+    if (moduleState.activeSubmenuItems.length === 0) {
         return;
     }
+    moduleState.activeSubmenuItems = [];
     moduleState.submenuElement.classList.remove('is-visible');
     moduleState.submenuElement.style.display = 'none';
     moduleState.submenuElement.style.visibility = 'hidden';
@@ -907,37 +931,124 @@ export function initContextMenuService() {
     moduleState.initialized = true;
 }
 
+// A read-only vault's menus leave out what would change it.
+function itemsOfThisVault(items) {
+    validateMenuItems(items, 0);
+    return isVaultReadOnly() ? menuItemsOfReadOnlyVault(items) : items;
+}
+
+/**
+ * Opens a menu at `position` and answers which menu it is, for updateContextMenu and
+ * closeContextMenu (NO_CONTEXT_MENU when a read-only vault leaves nothing to show).
+ *
+ * A menu never waits for the server: it opens with what the page knows, and updateContextMenu
+ * brings the rest. `roomFor` names the rows it may grow to, so near the window's bottom it opens
+ * where those fit and no row moves when they come.
+ */
 export function showContextMenu(payload) {
     if (!payload || typeof payload !== 'object') {
         throw new Error('showContextMenu requires payload object');
     }
 
     const position = payload.position;
-    validateMenuItems(payload.items, 0);
-    // A read-only vault's menus leave out what would change it; a menu of nothing but that does not open.
-    const items = isVaultReadOnly() ? menuItemsOfReadOnlyVault(payload.items) : payload.items;
+    const items = itemsOfThisVault(payload.items);
     if (items.length === 0) {
         if (typeof payload.onClose === 'function') payload.onClose();
-        return;
+        return NO_CONTEXT_MENU;
     }
 
     const menu = ensureMenuElement();
-    moduleState.activeMenu = { items, onClose: payload.onClose };
-
+    const menuId = moduleState.menuCount + 1;
+    moduleState.menuCount = menuId;
     hideSubmenu();
-    renderMenuItems(menu, items, 'root');
     menu.style.display = 'block';
     menu.style.visibility = 'hidden';
     menu.style.left = '0px';
     menu.style.top = '0px';
+    if (Object.hasOwn(payload, 'roomFor')) {
+        renderMenuItems(menu, itemsOfThisVault(payload.roomFor), 'root');
+    } else {
+        renderMenuItems(menu, items, 'root');
+    }
+    const place = resolvePosition(position, menu.getBoundingClientRect());
+    if (Object.hasOwn(payload, 'roomFor')) {
+        renderMenuItems(menu, items, 'root');
+    }
 
-    const rect = menu.getBoundingClientRect();
-    const resolved = resolvePosition(position, rect);
-
-    menu.style.left = `${resolved.left}px`;
-    menu.style.top = `${resolved.top}px`;
+    moduleState.activeMenu = { id: menuId, items, place, onClose: payload.onClose };
+    menu.style.left = `${place.left}px`;
+    menu.style.top = `${place.top}px`;
     menu.style.visibility = 'visible';
     menu.classList.add('is-visible');
+    return menuId;
+}
+
+function isShowingMenu(menuId) {
+    return moduleState.activeMenu !== null && moduleState.activeMenu.id === menuId;
+}
+
+// What a row looks like: two items that look the same can share the row on screen.
+function rowLook(item) {
+    return JSON.stringify([
+        item.kind, item.label, item.enabled, item.separated, item.icon, item.shortcut, item.checked,
+        item.lines, item.rows, opensSubmenu(item),
+    ]);
+}
+
+/**
+ * Gives an open menu the items the server's answer makes. A row that looks the same stays the same
+ * element, so a press or a hover under way is not lost. Does nothing once that menu has closed.
+ */
+export function updateContextMenu(menuId, nextItems) {
+    if (!isShowingMenu(menuId)) return;
+    const items = itemsOfThisVault(nextItems);
+    const menu = moduleState.menuElement;
+    const { items: shownItems, place: shownPlace, onClose } = moduleState.activeMenu;
+    const shownRows = new Map(shownItems.map((item, index) => [item.id, { look: rowLook(item), row: menu.children[index] }]));
+    if (shownRows.size !== shownItems.length) {
+        throw new Error('A menu that is updated requires an id of its own for each item');
+    }
+    const rows = items.map((item, index) => {
+        const shown = shownRows.get(item.id);
+        if (shown === undefined || shown.look !== rowLook(item)) {
+            return createMenuRow(item, index, 'root');
+        }
+        shown.row.dataset.index = String(index);
+        return shown.row;
+    });
+    for (const { row } of shownRows.values()) {
+        if (!rows.includes(row)) row.remove();
+    }
+    rows.forEach((row, index) => {
+        if (menu.children[index] !== row) menu.insertBefore(row, menu.children.item(index));
+    });
+
+    // It moves only if it grew past the window's edge, and then as little as shows it.
+    const place = resolvePosition({ x: shownPlace.left, y: shownPlace.top }, menu.getBoundingClientRect());
+    menu.style.left = `${place.left}px`;
+    menu.style.top = `${place.top}px`;
+    moduleState.activeMenu = { id: menuId, items, place, onClose };
+    updateSubmenu(rows);
+}
+
+function updateSubmenu(rows) {
+    const parentButton = moduleState.activeSubmenuParent;
+    if (parentButton === null) return;
+    if (!rows.includes(parentButton)) {
+        hideSubmenu();
+        return;
+    }
+    if (moduleState.activeSubmenuItems.length > 0) {
+        placeSubmenuBeside(parentButton, moduleState.submenuElement);
+        return;
+    }
+    // The user is on a row whose submenu had yet to come: it opens now, as it would have.
+    showSubmenuForButton(parentButton, menuItemOf(parentButton).submenu, document.activeElement === parentButton);
+}
+
+/** Closes that menu, unless it has closed already (another may show by now). */
+export function closeContextMenu(menuId) {
+    if (isShowingMenu(menuId)) hideContextMenu();
 }
 
 export function hideContextMenu() {

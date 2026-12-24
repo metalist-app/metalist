@@ -731,3 +731,17 @@ Restart MetaList first (the server changed). On the hosted service, after it run
 
 Not fixed by this: with the folder tree shown, a reload draws the notes in the
 middle and moves them sideways when the tree arrives (network audit, row 10).
+
+## Menus and settings don't wait for the server (2026-12-24)
+
+Reload the page first. The difference shows on the hosted service or over another slow
+connection; here, everything works as before.
+
+1. Open the command menu and choose a command. It runs at once.
+2. Change `Theme`. It changes at once.
+3. Right-click beside the notes, then point at `Notes with Files`. The menu opens at
+   once, and the submenu lists the kinds of file your notes have.
+4. Right-click a tag in the tag bar. `Edit Tag Relationships…` shows at once, and
+   **About this tag** follows below it.
+5. While editing a note, right-click its text. The menu opens at once. With an AI set
+   up, `Suggest Tags with AI` can follow a moment later the first time after a reload.

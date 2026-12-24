@@ -188,7 +188,7 @@ import {
 } from '../mode-manager/services/search-suggestion-windows-service.js';
 
 import { shouldActivateCommandPaletteRowClick } from './click-activation-service.js';
-import { persistUsageBeforeActivation } from './activation-auth-policy.js';
+import { saveUsageBesideActivation } from './activation-auth-policy.js';
 import { waitForCommandAvailability } from './backup-command-availability.js';
 import {
     COMMAND_ICONS, COMMAND_SHORTCUTS,
@@ -1473,9 +1473,8 @@ class CommandPaletteController {
         return matches;
     }
 
-    // One activation does one thing. Picking an item records the use (a server round
-    // trip) before running it, and a second activation in that time (Enter twice, a click
-    // then Enter) used to run it again, so a dialog opened twice ("already open").
+    // One activation does one thing: a second one while the first is still starting (Enter
+    // twice, a click then Enter) used to run it again, so a dialog opened twice ("already open").
     async _activateSelected() {
         if (this._isActivating) {
             return;
@@ -1505,13 +1504,10 @@ class CommandPaletteController {
         if (typeof tokenization.prefix === 'string' && tokenization.prefix.length > 0) {
             usageTokens.push(tokenization.prefix);
         }
-        const canActivate = await persistUsageBeforeActivation({
-            persistUsage: () => this._usage.recordUse(endpoint.id, usageTokens),
+        void saveUsageBesideActivation({
+            saveUsage: () => this._usage.recordUse(endpoint.id, usageTokens),
             handleAuthenticationRequired: (message) => ErrorHandler.handleAuthError(message),
         });
-        if (!canActivate) {
-            return;
-        }
 
         // An entry chosen while a command still runs (an autosave, a search started by a timer)
         // runs after it, not beside it: the user chose it on purpose, so it is not dropped
@@ -1520,16 +1516,14 @@ class CommandPaletteController {
 
         if (endpoint.kind === 'boolean') {
             const current = this._getBoolean(endpoint.persistenceKey, endpoint.defaultValue);
-            await endpoint.apply(!current);
-            this._render();
+            await this._applyAndRender(() => endpoint.apply(!current));
             return;
         }
         if (endpoint.kind === 'select') {
             const current = this._getSelectValue(endpoint);
             const next = endpoint.options.findIndex((o) => o.value === current);
             const index = next >= 0 ? (next + 1) % endpoint.options.length : 0;
-            await endpoint.apply(endpoint.options[index].value);
-            this._render();
+            await this._applyAndRender(() => endpoint.apply(endpoint.options[index].value));
             return;
         }
         if (typeof endpoint.execute === 'function') {
@@ -1562,7 +1556,15 @@ class CommandPaletteController {
         const currentIndex = endpoint.options.findIndex((o) => o.value === current);
         const baseIndex = currentIndex >= 0 ? currentIndex : 0;
         const nextIndex = ((baseIndex + direction) % endpoint.options.length + endpoint.options.length) % endpoint.options.length;
-        await endpoint.apply(endpoint.options[nextIndex].value);
+        await this._applyAndRender(() => endpoint.apply(endpoint.options[nextIndex].value));
+    }
+
+    // A setting changes on screen at once and is saved behind it, so its row shows the new value
+    // before the server answers. What the server decides (a sort order) shows once it has.
+    async _applyAndRender(apply) {
+        const applied = apply();
+        this._render();
+        await applied;
         this._render();
     }
 
@@ -1586,21 +1588,24 @@ class CommandPaletteController {
             throw new Error('applyPreference requires prefKey string');
         }
         if (typeof value === 'boolean') {
-            await this._preferences.setRaw(prefKey, value ? 'true' : 'false');
-            this._applyPreferenceEffectsFromStorage();
+            await this._showWhileSaving(this._preferences.setRaw(prefKey, value ? 'true' : 'false'));
             return;
         }
         if (typeof value === 'string') {
-            await this._preferences.setRaw(prefKey, value);
-            this._applyPreferenceEffectsFromStorage();
+            await this._showWhileSaving(this._preferences.setRaw(prefKey, value));
             return;
         }
         throw new Error('applyPreference requires boolean or string value');
     }
 
-    async resetAllPreferences() {
-        await this._preferences.clearAll();
+    // The store answers with the new value from the moment it is asked to change (preferences-store.js).
+    async _showWhileSaving(saved) {
         this._applyPreferenceEffectsFromStorage();
+        await saved;
+    }
+
+    async resetAllPreferences() {
+        await this._showWhileSaving(this._preferences.clearAll());
     }
 
     async _performSearchSuggestionHistoryReset() {
@@ -2846,6 +2851,8 @@ class CommandPaletteController {
             if (ModeContext.isEditing) {
                 await actionSaveAndExitEditingWithoutRefreshing();
             }
+            // Signed out, the save of this command's use would be refused.
+            await this._usage.whenSaved();
 
             await fetch(CONFIG.API.AUTH.LOGOUT, {
                 method: 'POST',

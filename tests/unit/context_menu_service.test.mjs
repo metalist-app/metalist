@@ -41,6 +41,20 @@ class FakeClassList {
 }
 
 
+const ROW_HEIGHT = 40;
+
+class FakeChildren extends Array {
+    // What .map() and .splice() answer is a plain array, as Array.from(element.children) is.
+    static get [Symbol.species]() {
+        return Array;
+    }
+
+    item(index) {
+        return index < this.length ? this[index] : null;
+    }
+}
+
+
 class FakeElement {
     constructor(tagName, ownerDocument) {
         this.tagName = tagName.toUpperCase();
@@ -50,7 +64,7 @@ class FakeElement {
         this._className = '';
         this.style = {};
         this.dataset = {};
-        this.children = [];
+        this.children = new FakeChildren();
         this.parentElement = null;
         this.attributes = new Map();
         this.listeners = new Map();
@@ -71,13 +85,26 @@ class FakeElement {
 
     set innerHTML(value) {
         assert.equal(value, '');
-        this.children = [];
+        this.children = new FakeChildren();
     }
 
     appendChild(child) {
+        return this.insertBefore(child, null);
+    }
+
+    insertBefore(child, next) {
+        child.remove();
         child.parentElement = this;
-        this.children.push(child);
+        if (next === null) this.children.push(child);
+        else this.children.splice(this.children.indexOf(next), 0, child);
         return child;
+    }
+
+    remove() {
+        if (this.parentElement === null) return;
+        const siblings = this.parentElement.children;
+        if (siblings.includes(this)) siblings.splice(siblings.indexOf(this), 1);
+        this.parentElement = null;
     }
 
     setAttribute(name, value) {
@@ -112,7 +139,7 @@ class FakeElement {
         if (this.classList.contains('context-menu-item')) {
             return { left: 100, right: 300, top: 100, width: 200, height: 32 };
         }
-        return { left: 100, right: 300, top: 100, width: 200, height: 240 };
+        return { left: 100, right: 300, top: 100, width: 200, height: this.children.length * ROW_HEIGHT };
     }
 
     focus() {
@@ -302,4 +329,121 @@ test('context menu renders a non-interactive explanation above its actions', asy
         hideContextMenu();
         dom.restore();
     }
+});
+
+// --- What the server answers after a menu has opened -----------------------------------------------
+
+async function openedMenu(name, body) {
+    // Its own module instance, so the menu element is created in this test's page.
+    const service = await import(`../../app/static/js/modules/context-menu/context-menu-service.js?${name}`);
+    const dom = installFakeDom();
+    const find = (id) => dom.fakeDocument.body.children.find((element) => element.id === id);
+    try {
+        await body({ ...service, dom, root: () => find('context-menu'), submenu: () => find('context-submenu') });
+    } finally {
+        service.hideContextMenu();
+        dom.restore();
+    }
+}
+
+function action(id, onSelect) {
+    return { id, label: id, enabled: true, onSelect };
+}
+
+function labels(menu) {
+    return menu.children.map((row) => row.children.find((part) => part.classList.contains('context-menu-item-label')).textContent);
+}
+
+test('rows that stay are the same elements, and each does what the newer items say', async () => {
+    await openedMenu('update', async ({ showContextMenu, updateContextMenu, root }) => {
+        const chosen = [];
+        const menu = showContextMenu({
+            items: [action('copy', () => chosen.push('copy')), action('delete', () => chosen.push('delete'))],
+            position: { x: 100, y: 100 }, onClose: null,
+        });
+        const [copy, remove] = root().children;
+        updateContextMenu(menu, [
+            action('copy', () => chosen.push('copy')), action('suggest', () => chosen.push('suggest')),
+            action('delete', () => chosen.push('delete')),
+        ]);
+        assert.deepEqual(labels(root()), ['copy', 'suggest', 'delete']);
+        assert.equal(root().children[0], copy);
+        assert.equal(root().children[2], remove, 'a press on Delete under way when the row came is not lost');
+
+        remove.closest = () => remove;
+        root().listeners.get('click')({ target: remove, preventDefault() {}, stopPropagation() {}, detail: 1 });
+        assert.deepEqual(chosen, ['delete'], 'the row moved down one still does its own thing');
+    });
+});
+
+test('what the server says about a menu that has closed, or been replaced, changes nothing', async () => {
+    await openedMenu('closed', async ({ showContextMenu, updateContextMenu, closeContextMenu, hideContextMenu, isContextMenuOpen, root }) => {
+        const first = showContextMenu({ items: [action('first', () => {})], position: { x: 1, y: 1 }, onClose: null });
+        hideContextMenu();
+        updateContextMenu(first, [action('late', () => {})]);
+        assert.equal(isContextMenuOpen(), false);
+
+        const second = showContextMenu({ items: [action('second', () => {})], position: { x: 1, y: 1 }, onClose: null });
+        updateContextMenu(first, [action('late', () => {})]);
+        closeContextMenu(first);
+        assert.deepEqual(labels(root()), ['second']);
+        closeContextMenu(second);
+        assert.equal(isContextMenuOpen(), false);
+    });
+});
+
+test('a submenu whose rows are still coming opens when they arrive, if its row is the one pointed at', async () => {
+    await openedMenu('pending', async ({ showContextMenu, updateContextMenu, SUBMENU_ON_ITS_WAY, root, submenu }) => {
+        const files = (rows) => ({ id: 'files', label: 'files', enabled: true, submenu: rows });
+        const rows = [action('images', () => {})];
+        const open = () => showContextMenu({
+            items: [files(SUBMENU_ON_ITS_WAY), action('other', () => {})], position: { x: 100, y: 100 }, onClose: null,
+        });
+
+        const pointedAt = open();
+        root().children[0].dispatch('mouseenter');
+        assert.equal(submenu(), undefined, 'nothing half-filled shows');
+        assert.equal(root().children[0].classList.contains('is-submenu-open'), true);
+        updateContextMenu(pointedAt, [files(rows), action('other', () => {})]);
+        assert.deepEqual(labels(submenu()), ['images']);
+        assert.equal(submenu().children[0].focusCount, 0, 'the pointer opened it: focus stays where it was');
+
+        const movedOn = open();
+        root().children[0].dispatch('mouseenter');
+        root().children[1].dispatch('mouseenter');
+        updateContextMenu(movedOn, [files(rows), action('other', () => {})]);
+        assert.equal(submenu().style.display, 'none', 'the pointer has gone on: it does not open');
+        root().children[0].dispatch('mouseenter');
+        assert.equal(submenu().style.display, 'block', 'and opens as any submenu when pointed at again');
+    });
+});
+
+test('with room kept for a row, a menu at the bottom of the window opens where the whole menu fits', async () => {
+    await openedMenu('room', async ({ showContextMenu, updateContextMenu, root }) => {
+        const items = [action('copy', () => {}), action('delete', () => {})];
+        const larger = [action('copy', () => {}), action('suggest', () => {}), action('delete', () => {})];
+        const menu = showContextMenu({ items, roomFor: larger, position: { x: 100, y: 780 }, onClose: null });
+        assert.deepEqual(labels(root()), ['copy', 'delete']);
+        const top = root().style.top;
+        assert.equal(Number.parseFloat(top) + 3 * ROW_HEIGHT <= window.innerHeight, true);
+        updateContextMenu(menu, larger);
+        assert.equal(root().style.top, top, 'no row above the new one moves');
+    });
+});
+
+test('a menu that grows past the bottom of the window moves up only as far as it must', async () => {
+    await openedMenu('grows', async ({ showContextMenu, updateContextMenu, root }) => {
+        const edit = action('edit', () => {});
+        const high = showContextMenu({ items: [edit], position: { x: 100, y: 100 }, onClose: null });
+        const about = { kind: 'explanation', id: 'about', label: 'About', lines: ['One note'] };
+        updateContextMenu(high, [edit, about]);
+        assert.equal(root().style.top, '100px', 'with room below, it stays');
+
+        const low = showContextMenu({ items: [edit], position: { x: 100, y: 750 }, onClose: null });
+        const topAlone = Number.parseFloat(root().style.top);
+        updateContextMenu(low, [edit, about]);
+        const lowestTop = Number.parseFloat(root().style.top);
+        assert.equal(lowestTop < topAlone, true);
+        assert.equal(topAlone - lowestTop <= ROW_HEIGHT, true, 'by no more than what was added');
+    });
 });

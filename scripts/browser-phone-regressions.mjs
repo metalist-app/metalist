@@ -47,7 +47,10 @@ async function waitQuiet(page) {
     const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
     const {isDebouncedSearchPending} = await import('/static/js/modules/mode-manager/services/search-debounce-service.js');
-    return !isDebouncedSearchPending() && !state.isLoading && !CommandGate.isBusy();
+    // The tag bar of a note just left holds the gap between two rows until it is gone: a note
+    // measured before that moves up 2px (GitHub, 2026-12-24).
+    const isTagBarClosing = document.querySelector('.note-tag-bar.is-exiting') !== null;
+    return !isDebouncedSearchPending() && !state.isLoading && !CommandGate.isBusy() && !isTagBarClosing;
   });
   await settle(page);
 }

@@ -298,7 +298,12 @@ async function privacyCase(page, ids) {
   await closeMenu(page);
   // Typed in the tag bar, not saved: the AI may no longer see the note.
   await typeInTagBar(page, PRIVATE_TAG);
-  assert(!(await openNoteMenu(page, ids.privateNote)).includes(ITEM), 'a blacklisted tag typed in the tag bar hides the item');
+  // It was there a moment ago: refused now, it is off where it is, and the next menu leaves it out.
+  await openNoteMenu(page, ids.privateNote);
+  assert.equal(await page.$eval('.context-menu.is-visible .context-menu-item:disabled .context-menu-item-label', label => label.textContent), ITEM,
+    'a blacklisted tag typed in the tag bar turns the item off at once');
+  await closeMenu(page);
+  assert(!(await openNoteMenu(page, ids.privateNote)).includes(ITEM), 'and it is hidden from then on');
   await closeMenu(page);
   await rightClickTagBarEnd(page, ids.privateNote);
   assert.equal(await page.$('.context-menu.is-visible'), null, 'hidden from the AI: nothing opens in the tag bar');

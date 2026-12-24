@@ -202,12 +202,31 @@ the order of work the maintainer approved on 2026-12-23.
 | 4 | At start the notes stay hidden until the command palette and the AI chat have loaded (`startWorkspace`, `app-start.js`). | Reload: 2.9 s, 1.4 s of it in 13 serial requests after the first view; `auth/client-state` and `ai/session` fetched twice. Hosted: 1.4 and 2.6 s. | Built 2026-12-23: two requests ([below](#starting-the-page)). Not timed on the hosted service. `codex/faster-vault-unlock` covers the hidden chat only and is not merged. A reload (already signed in) shows the notes at once, and what the palette applied from the saved preferences arrived after them: with 100 ms added, the notes were on screen at 0.63 s, the note layout and theme at 1.1 s, and the AI chat's saved width at 1.2 s, so the notes changed size, font or place. These come with the sign-in status since 2026-12-23 (`saved-look.js`), and the notes have their final look in the first frame. |
 | 5 | A change, its tag credit and the view are separate requests. | New note 3, indent 3, delete 3, move 2, outdent 2, undo and redo 2, save and close 2. Code only: another note clicked while editing up to 4; task boxes, callouts and an embedded note's arrow 3. Hosted: 257–290 ms for three against 118 ms for one. | Built 2026-12-23: one request each, the edited note's save included ([protocol](differential-view-protocol.md#changes-and-their-view-in-one-request), which also lists the few actions still sending more). A deletion is still preceded by the read that counts the notes referring to it. Checked in a real browser, not timed on Hosted. |
 | 6 | Switching searches waits for the old context's scroll to be saved; a new context makes 4 writes before its view. | About 470 ms of writes. Code only: a reference or search link makes 5–6 requests and loads one view that is replaced at once. | Built 2026-12-23: one request each, going back and View's choices included ([protocol](differential-view-protocol.md#search-contexts-and-their-view-in-one-request)). Not timed on the hosted service. |
-| 7 | Menus wait for the network. | A menu command waits for the usage-counter write (116 ms). Code only: the right-click menu waits for `notes/file-filter-kinds`, a tag's menu for its details, a setting for its write. | Open. |
+| 7 | Menus wait for the network. | A menu command waits for the usage-counter write (116 ms). Code only: the right-click menu waits for `notes/file-filter-kinds`, a tag's menu for its details, a setting for its write. Found while building: the edited note's menu waits for whether the AI may suggest tags. | Built 2026-12-24 ([below](#menus-and-settings)). Each checked in a browser with the server's answer held back (`BROWSER_TEST_SUITE=slow-answers`). Not timed on the hosted service. |
 | 8 | About 400 files on the first load after each release. | 406 files, 2.5 MB on the wire, 11.8 s to ready (5.9 s at 30 ms). Hosted: 6.5–7.9 s. | Open. |
 | 9 | The database is opened again for every request. | Hosted only (network storage). | Open. |
 | 10 | Three status requests a second when idle; `virtual-folders` after every view with the tree hidden, and again when the tree opens. | Counted in the page. | Open. With the tree shown, a reload also moves the notes sideways when the tree arrives (0.62 s, then 0.78 s with 100 ms added). |
 | 11 | More notes load only when an 800 ms check finds the edge of the band. | 619 and 1,469 ms before the request began (above). | Built 2026-12-24: also looked at 0.1 s after a scroll. Scrolling at 1,500, 4,000 and 9,000 px a second never stood at the end of the loaded notes, slowed four times included. |
 | 12 | Every picture in a loaded note downloads at full size, off-screen and collapsed notes included. | Code only. | Open. |
+
+### Menus and settings
+
+A click shows what the page knows at once, and the server's answer fills in the rest
+(2026-12-24). A row that shows already stays where it is (interaction principles 1 and 2).
+
+| What | Before the answer | After it |
+| --- | --- | --- |
+| A command chosen in the menu | It runs. The count of its use is saved beside it, one save at a time so an older count can't land last (`usage-store.js`). Signing out waits for that save, which would be refused afterwards. | Nothing changes: the counts order the menu the next time it opens. |
+| A setting | It shows on screen and in its row. | Nothing changes. |
+| Right-click beside the notes, or past the text in the search box | The whole menu. `Notes with Files` waits with its submenu, so it never lists the wrong kinds. | The submenu opens if the pointer is still on it. |
+| Right-click a tag in the tag bar or the search box | `Edit Tag Relationships…` | **About this tag** below it. |
+| Right-click the edited note | The whole menu, with `Suggest Tags with AI` if the server allowed it last time. Without the row, the menu leaves room for it at the window's bottom. | The row is added below `Add Excalidraw Diagram`, or dims where it is. The next menu starts with the new answer. |
+| Right-click past the tags in the tag bar | `Suggest Tags with AI`, if allowed last time. | It opens if allowed after all, or closes. |
+
+`showContextMenu` answers which menu it opened, and `updateContextMenu` gives that menu
+its newer items (`context-menu-service.js`). Rows that look the same stay the same
+elements, so a press that began before the answer still counts. A menu closed or
+replaced meanwhile is left alone.
 
 ### Starting the page
 

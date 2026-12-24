@@ -4,7 +4,8 @@ import test from 'node:test';
 import { FakeElement, element } from './fake_elements.mjs';
 import { readAppSource, runSlice, sliceOf } from './source_slices.mjs';
 import { buildContextMenuItems, formatMenuShortcut } from '../../app/static/js/modules/context-menu/context-menu-registry.js';
-import { isContextMenuIconSupported } from '../../app/static/js/modules/context-menu/context-menu-service.js';
+import { isContextMenuIconSupported, SUBMENU_ON_ITS_WAY } from '../../app/static/js/modules/context-menu/context-menu-service.js';
+import { FILE_KINDS_ON_THEIR_WAY } from '../../app/static/js/modules/mode-manager/services/file-filter-kinds.js';
 
 const contextMenuEvents = readAppSource('static/js/modules/mode-manager/events/context-menu-events.js');
 
@@ -299,13 +300,14 @@ function noteMenuContext(dates) {
             isEditingNote: () => false,
             buildContextMenuItems: (context) => {
                 contexts.push(context);
-                return [];
+                return [{ id: 'copy-note' }];
             },
+            showContextMenu: () => 1,
         },
         ['showNoteContextMenu'],
         {},
     );
-    showNoteContextMenu({ target: note, clientX: 0, clientY: 0 }, 'n1', null, null, null);
+    showNoteContextMenu({ target: note, clientX: 0, clientY: 0, preventDefault() {}, stopPropagation() {} }, 'n1', null, null, null);
     return contexts;
 }
 
@@ -727,7 +729,7 @@ test('the background menu fails loudly on missing state', () => {
 });
 
 // What a right-click on the background hands the menu builder: the state and the handlers.
-async function viewMenuRequest() {
+function viewMenuRequest() {
     const requests = [];
     const arrow = () => {
         const button = new FakeElement({ tag: 'button', id: '', classes: [], attributes: {}, parent: null });
@@ -735,12 +737,13 @@ async function viewMenuRequest() {
         return button;
     };
     const { showViewContextMenu } = runSlice(
-        sliceOf(contextMenuEvents, 'async function showViewContextMenu(event) {', '\nfunction handleContextMenu(event) {'),
+        sliceOf(contextMenuEvents, 'function showViewContextMenu(event) {', '\nfunction handleContextMenu(event) {'),
         {
             HTMLButtonElement: FakeElement,
             document: { getElementById: arrow, documentElement: {} },
             ModeContext: { isEditing: false, clipboardMode: null, isUntaggedView: false, activeTabSortMode: 'manual', searchQuery: '' },
-            dateRangeMenuContext: async () => ({}),
+            filterMenuContext: () => ({}),
+            openMenuWithFileKinds: (_position, buildItems) => { buildItems([]); },
             isMacPlatform: () => true,
             currentThemeChoice: () => 'light',
             findUnfillableSearchTerm: () => null,
@@ -753,12 +756,12 @@ async function viewMenuRequest() {
         ['showViewContextMenu'],
         {},
     );
-    await showViewContextMenu({ clientX: 0, clientY: 0 });
+    showViewContextMenu({ clientX: 0, clientY: 0, preventDefault() {}, stopPropagation() {} });
     return requests;
 }
 
-test('the background menu is given no setting for showing note dates', async () => {
-    const [{ context, handlers }] = await viewMenuRequest();
+test('the background menu is given no setting for showing note dates', () => {
+    const [{ context, handlers }] = viewMenuRequest();
     assert.equal(context.kind, 'view');
     assert.deepEqual(Object.keys(context).filter((name) => /timestamp/i.test(name)), []);
     assert.deepEqual(Object.keys(handlers).filter((name) => /timestamp/i.test(name)), []);
@@ -1084,6 +1087,13 @@ test('the Notes with Files menu lists the kinds it is given, in their order', ()
     ]);
     files.submenu.find((item) => item.label === 'JS Files').onSelect();
     assert.deepEqual(calls, [['onSetFileFilter', '.js']]);
+});
+
+test('until the server has named the kinds, Notes with Files shows with its submenu on its way', () => {
+    const waiting = buildContextMenuItems(buildViewContext({ fileFilterKinds: FILE_KINDS_ON_THEIR_WAY }), buildViewHandlers([]));
+    const complete = buildContextMenuItems(buildViewContext({ fileFilterKinds: ['image'] }), buildViewHandlers([]));
+    assert.equal(waiting.find((item) => item.id === 'file-filter').submenu, SUBMENU_ON_ITS_WAY);
+    assert.deepEqual(waiting.map((item) => [item.id, item.label]), complete.map((item) => [item.id, item.label]), 'the same rows');
 });
 
 test('the Notes with Files menu fails loudly without its kinds', () => {
