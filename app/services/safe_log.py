@@ -389,6 +389,10 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "snapshot.request_ignored": {},
     # A hosted vault's process found its claim taken over and exits 5 (vault_claim.py).
     "vault.claim_lost": {"generation": COUNT, "found": COUNT, "file": _choice("claim file", CLAIM_FILE_STATES)},
+    # A hosted start whose vault another process still holds, a vanished machine's lock included (vault_lock.py).
+    "vault.lock_waiting": {},
+    "vault.lock_taken": {"seconds": SECONDS},
+    "vault.lock_not_given": {"seconds": SECONDS},
     "snapshot.unfinished_deleted": {"count": COUNT},
     "snapshot.stored_files_missing": {"count": COUNT},
     # A hosted vault's own copy, sent to its owner's browser (own_copy.py)

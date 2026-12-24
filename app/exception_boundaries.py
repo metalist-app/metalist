@@ -31,6 +31,7 @@ CAPTURE_BOUNDARIES = {
     'app/db/snapshot_area.py:_finished_snapshot_in:no_manifest': ('FileNotFoundError', 'NotADirectoryError'),
     # An unfinished snapshot folder the uploader is removing at the same moment: already gone.
     'app/db/snapshot_area.py:delete_unfinished_snapshot_folders:already_gone': ('FileNotFoundError',),
+    'app/db/vault_lock.py:_wait_for_lock:refused': ('OperationalError',),
     # A picture's file damaged or gone from the disk: its size is unknown, its note still draws,
     # and the picture's own download says it can't be shown.
     'app/services/file_storage.py:read_picture_size:damaged_file': (

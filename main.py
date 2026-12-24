@@ -42,7 +42,8 @@ from app.server_runtime import resolve_vault_bind_host
 from app.server_runtime import LOOPBACK_BIND_HOST
 from app.server_runtime import resolve_test_mode
 from app.server_runtime import save_namespace_launch_profile
-from app.db.live_recovery import recover_pending_namespaces
+from app.db.live_recovery import recover_pending_namespaces, vault_databases_in
+from app.db.vault_lock import this_process_holds, wait_until_vault_is_free
 from app.encryption_audit import audit_all_namespaces
 from app.encryption_audit import EncryptionAuditReport
 from app.startup_console import make_startup_console
@@ -188,6 +189,9 @@ def _prepare_namespaces_for_startup(*, namespaces_directory: Path, repo_root: Pa
     audit the encrypted storage. A production install runs a version the release matrix
     already tested, so its restarts skip the audit (scripts/audit_encrypted_namespaces.py
     and metalist-audit-encryption still run it on demand)."""
+    # On hosted, before anything here opens the vault: a vanished machine's lock may still be on it.
+    for database_path in vault_databases_in(namespaces_directory):
+        wait_until_vault_is_free(database_path, environ=os.environ)
     recover_pending_namespaces(namespaces_directory)
     startup_environment = resolve_startup_environment(repo_root=repo_root, environ=os.environ)
     if startup_environment == DEVELOPMENT_ENVIRONMENT:
@@ -885,6 +889,9 @@ def _run_namespace_server_for_current_env(*, argv: list[str]) -> None:
     # listens anew; app.main reads it for its Host check.
     bind_host = resolve_vault_bind_host(environ=os.environ, namespace=database_runtime_config.namespace)
     os.environ[CHOSEN_BIND_HOST_ENV_NAME] = bind_host
+    if not database_runtime_config.test_mode:
+        # On hosted, before app.main starts the first thread that opens the vault (vault_lock.py).
+        this_process_holds.hold(database_runtime_config.database_path, environ=os.environ)
     main_server_config = replace(resolve_main_server_config(environ=os.environ), host=bind_host)
     from app.main import app as metalist_app
     print(

@@ -6,6 +6,7 @@ marker means startup restores the entire original set, including absent files.
 """
 
 from app.db.blob_store import resolve_file_catalog_path, resolve_legacy_file_database_path
+from app.db.durability import commits_wait_for_storage
 from app.db.vault_claim import require_claim_held
 from app.utils.byte_sizes import MIB
 from contextlib import contextmanager
@@ -58,6 +59,15 @@ def _sync_file(path: Path) -> None:
         os.fsync(handle.fileno())
 
 
+def _sync_live_file(path: Path) -> None:
+    """A live database's file, or its write-ahead log, into storage. On the hosted service every
+    commit has waited for that already, and the file must not be opened here: closing it would
+    drop the lock this process keeps on it (vault_lock.py)."""
+    if commits_wait_for_storage(environ=os.environ):
+        return
+    _sync_file(path)
+
+
 def _digest(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open('rb') as handle:
@@ -80,7 +90,6 @@ def _copy_sqlite(source: Path, target: Path) -> None:
     finally:
         destination.close()
         source_connection.close()
-    _sync_file(target)
 
 
 @contextmanager
@@ -131,6 +140,7 @@ def _recover_locked(database_path: Path) -> None:
             if entry['existed']:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 _copy_sqlite(directory / f'{index}.sqlite', target)
+                _sync_live_file(target)
             else:
                 for path in (target, Path(f'{target}-wal'), Path(f'{target}-shm')):
                     path.unlink(missing_ok=True)
@@ -154,12 +164,18 @@ def recover_pending_change(database_path: Path) -> None:
             _recover_locked(database_path)
 
 
-def recover_pending_namespaces(namespaces_directory: Path) -> None:
+def vault_databases_in(namespaces_directory: Path) -> tuple[Path, ...]:
+    """Where each vault's notes database is, or would be: a vault may not have one yet."""
     if not namespaces_directory.exists():
-        return
-    for directory in namespaces_directory.iterdir():
-        if directory.is_dir():
-            recover_pending_change(directory / f'{directory.name}.metalist.db')
+        return ()
+    return tuple(
+        directory / f'{directory.name}.metalist.db' for directory in namespaces_directory.iterdir() if directory.is_dir()
+    )
+
+
+def recover_pending_namespaces(namespaces_directory: Path) -> None:
+    for database_path in vault_databases_in(namespaces_directory):
+        recover_pending_change(database_path)
 
 
 class LiveDatabaseRecovery:
@@ -205,6 +221,7 @@ class LiveDatabaseRecovery:
                 with image.open('xb'):
                     pass
                 _copy_sqlite(target, image)
+                _sync_file(image)
                 digest = _digest(image)
             entries.append({'name': target.name, 'existed': existed, 'sha256': digest})
         with (directory / 'preparing.json').open('x') as handle:
@@ -222,7 +239,7 @@ class LiveDatabaseRecovery:
         for target in _targets(self.database_path):
             for path in (target, Path(f'{target}-wal')):
                 if path.exists():
-                    _sync_file(path)
+                    _sync_live_file(path)
         with (directory / 'committed').open('xb') as handle:
             handle.flush()
             os.fsync(handle.fileno())

@@ -295,6 +295,12 @@ exceptions = ["app.services.input_errors.InputRejected", "app.services.input_err
 reason = "Translate explicitly validated domain input/resource rejection."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/vault_lock.py"
+language = "python"
+exception = "sqlite3.OperationalError"
+reason = "another process may hold the vault: a start waits for a busy database, up to a limit, and re-raises anything else"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/db/live_recovery.py"
 language = "python"
 exception = "BaseException"

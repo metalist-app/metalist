@@ -32,6 +32,7 @@ from .db.migrations import CURRENT_DATABASE_VERSION
 from .db.version import require_database_not_newer
 from .db.upgrade_snapshot import require_snapshot_before_upgrade
 from .db.vault_claim import require_claim_held, resolve_vault_claim
+from .db.vault_lock import this_process_holds
 from .services.hosted_snapshot import delete_unfinished_snapshots_at_start, served_vault_snapshots
 from .services.own_copy import delete_work_a_stop_left
 from .services.hosted_snapshot import snapshot_at_graceful_stop, snapshot_at_start_if_vault_changed
@@ -446,6 +447,9 @@ if _setup_code is not None:
 
 file_registry_start = time.perf_counter()
 bootstrap_file_registry()
+if not SafeSession._use_memory:
+    # On hosted, a new vault's catalog exists from here on; the rest is held already (main.py).
+    this_process_holds.hold(SafeSession._db_path, environ=os.environ)
 sweep_blob_leftovers()
 _log_startup_step("file registry bootstrap", time.perf_counter() - file_registry_start)
 

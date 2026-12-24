@@ -220,6 +220,21 @@ Switch between populated searches, then paste a match and a no-match. Only exist
 
    Expected: the old process logs `vault.claim_lost` and exits 5, the control plane doesn't restart it, the change reaches the new process, and nothing the old process didn't commit before is in the vault.
 
+## A served hosted vault is locked (2026-12-24; tried on simulated network storage, not on EFS)
+
+With the hosted service, on its test environment and real EFS, before any customer's vault runs it
+([why](../design/hosted-search-stall.md#why-an-open-and-a-save-can-wait-on-each-other-and-the-index-in-memory)):
+
+1. **An hour of ordinary use** with two views: sign in, search, edit, expand and collapse.
+
+   Expected: no request over a second, and no `-shm` file beside the vault's databases while the server runs.
+2. **A machine that vanishes:** cut one off from the storage without stopping its server, then start the replacement as the control plane does.
+
+   Expected: the replacement logs `vault.lock_waiting`, then `vault.lock_taken` with the seconds, and has the last acknowledged save. Write the seconds down: that is how long EFS keeps the lock. The first machine, reached again, saves nothing and ends with 5.
+3. **A deploy, and a password change** on that vault.
+
+   Expected: the new process doesn't wait. After the password change `sqlite3 <the notes database> "select 1 from sqlite_master"` run beside the server still says "database is locked".
+
 ## Post-quantum key exchange (2026-12-03)
 
 1. **An install that can't:** on a Python 3.14 build without the required TLS group, start MetaList with a vault shared on the network.

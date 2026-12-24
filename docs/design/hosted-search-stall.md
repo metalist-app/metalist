@@ -320,9 +320,11 @@ sooner, 45 to 50 seconds a run:
 At its real pace a request met the check rarely: an estimate from these runs is one long
 wait in a few thousand requests. Never measured on EFS.
 
-### Why an open and a save can wait on each other, and what would end it
+### Why an open and a save can wait on each other, and the index in memory
 
-Found 2026-12-24, simulated. **Not built: it waits for the maintainer's yes.**
+Found and built 2026-12-24 on the maintainer's yes (`app/db/vault_lock.py`,
+`tests/unit/test_vault_lock.py`), for the hosted profile only. Everything measured here is a
+simulation. **Not yet tried on EFS: that comes before any customer's vault runs it.**
 
 - **The cause.** SQLite keeps a small index of the write-ahead log in a file beside the
   database (`-shm`), which every connection maps into memory, changes and locks. On NFS,
@@ -331,37 +333,55 @@ Found 2026-12-24, simulated. **Not built: it waits for the maintainer's yes.**
   it, the release waits until Linux next writes the change out, up to 30 seconds. The stuck
   thread stood in `nfs_iocounter_wait`, under `do_unlk`. The first of those was also recorded
   on EFS (above).
-- **So the locks built so far each close one way in:** two setups (0.38.1) and the 5-second
-  check. A save's commit and an open are another. SQLite's documentation doesn't support
+- **The locks built before each closed one way in:** two setups (0.38.1) and the 5-second
+  check. A save's commit and an open were another. SQLite's documentation doesn't support
   this file on network storage at all.
-- **What would end it: no such file.** SQLite's `unix-excl` VFS keeps the index in the
-  process's own memory and holds one lock on the database for as long as a connection is
-  open. Connections of one process still share it, so nothing else about sessions changes.
-  Only for the hosted profile: other processes can't open the database meanwhile.
+- **Now there is no such file.** A hosted start opens one connection to the notes database and
+  one to the files catalog with SQLite's `unix-excl` VFS and keeps them until the process
+  ends. They lock the database and make the index in the process's own memory. Every other
+  connection of the process shares both, however it is opened, so the sessions, the 5-second
+  check and the snapshots are unchanged.
+- **Another process can't open a served vault's databases** ("database is locked"): a second
+  server, but also a script or `sqlite3` run beside the server.
+- **A start waits for the lock** when another process still has it, a vanished machine's
+  included: up to 10 minutes, looking at the vault's claim every second, before it opens the
+  vault for anything. It logs `vault.lock_waiting`, then `vault.lock_taken` with the time, or
+  `vault.lock_not_given` and ends. Health doesn't answer while it waits.
 
-| Simulated, 0.5 ms each way | As it is | Commits take their turn | Index in memory |
-|---|---:|---:|---:|
-| One saving and three reading without pause, 40 s, two runs: collisions | 5 | 0 | 0 |
-| The same: an open, median | 68 and 74 ms | 70 and 71 ms | 11 ms |
-| The same: opens done | 758 | 3,034 | 12,372 |
-| Real server, ordinary use: a read, median | 58 ms | not run | 15 ms |
-| Real server, ordinary use: a save, median | 80 ms | not run | 24 ms |
+Two things lose the lock without an error, so the code keeps clear of them:
 
-What a scratch copy of the server did with the index in memory:
+- **Opening the database's file outside SQLite.** Unix drops all of a process's locks on a file
+  when the process closes any descriptor of it. The undo copy behind a password change did so
+  to flush the file (`live_recovery.py`); on hosted it no longer does, since every commit there
+  has waited for storage already. A trap on every file the server opened, from a start through
+  a new password and a restart, found no other.
+- **A database not in write-ahead-log mode**, as a new vault's is at first: an ordinary
+  connection then gives the lock back. The first connection puts it in that mode.
 
-- **Killed in the middle of saving, 10 times:** every acknowledged save was there after the
+| Simulated, 0.5 ms each way | Before | Index in memory |
+|---|---:|---:|
+| One saving and three reading without pause, 40 s, two runs: collisions | 5 | 0 |
+| Real server, ordinary use, side by side: a read, median | 48 ms | 29 ms |
+| Real server, ordinary use, side by side: a save, median | 71 ms | 46 ms |
+
+Having each commit take the lock that opens take also ended the collisions, but closes only that
+way in, leaves opens as slow, and could deadlock with an open that sets up the tables.
+
+With the code as built:
+
+- **Killed in the middle of saving, 7 times:** every acknowledged save was there after the
   start, and the database passed its integrity check.
-- **The storage restarted without giving the lock back, 4 times:** the server went on
-  serving and saving. In the two runs taken further, the next snapshot got a disk error, the
-  5-second check then stopped the server, it left a `graceful_stop` snapshot, and after a
-  start the last acknowledged save was there. Until that snapshot (an hour at most) the
-  server doesn't know its lock is gone; the claim file still guards against a second one.
-- **A second machine opening the same vault** was refused ("database is locked") while the
-  first was alive. It got in once the first had lost its network and its lease had lapsed
-  (10 seconds here), and found all 20 of the first one's saves.
+- **The storage restarted without giving the lock back, 3 times:** the 5-second check stopped
+  the server within 15 seconds. Started again it was up in about 4, with the last acknowledged
+  save there and the database whole.
+- **A machine that lost its network, and its replacement:** the replacement waited 10 seconds,
+  as long as this storage keeps a lost machine's locks, then started and found the last
+  acknowledged save. Its network back, the first machine saved nothing more and ended with
+  status 5 (its claim was gone). The database passed its integrity check.
+- **SQLite 3.40.1 and 3.46.1** (the hosted container's) behaved alike.
 
-**Not tried:** any of this on EFS; how long EFS keeps a vanished machine's lock (a start has to
-wait that long); the first machine coming back after the second took over.
+**Not known:** how long EFS keeps a vanished machine's lock, which is how long a replacement
+waits.
 
 ### One status check a second
 
