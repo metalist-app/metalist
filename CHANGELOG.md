@@ -2,6 +2,17 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.38.6
+
+- Undo, redo, closing a note and the other note commands each take one request instead of two or more. So does changing the search context, folder, sort order or filter. On a slower connection you see the result sooner.
+- The first time a browser opens MetaList it loads much faster over a network. The page's scripts come in two files instead of about 400. With 100 milliseconds of delay per request, a first load took 1.6 seconds instead of 8.7.
+- Menus open, commands run and settings change at once, without waiting for the server.
+- Pictures load as they come near the screen, those on screen first. A list opens with its first notes and brings more as you scroll.
+- An open page asks the server for changes once a second instead of three times, and reads the folder tree only while it shows.
+- Reloading with the folder tree shown no longer moves the notes sideways.
+- A folded stack of reminders stays folded after you change a setting and reload.
+- On hosted MetaList a save and another request could freeze each other for up to 30 seconds. The server now keeps the database's index in its own memory instead of a file on network storage, and no other program can open a vault's databases while its server runs.
+
 ## Changes in 0.38.5
 
 - Making, moving, indenting and outdenting a note each take one request instead of two or three, and deleting or cutting one takes two instead of three. On a slower connection the list shows the change sooner. A note you leave with unsaved typing is still saved first.
