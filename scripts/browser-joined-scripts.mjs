@@ -1,7 +1,7 @@
 // The page's modules come joined in two files (app/services/combined_scripts.py), so a stack
 // printed by a suite names lines of those. joinedPlaces reads the two files once and answers a
 // function that names each module and its own line in a text instead.
-const JOINED_FILES = ['combined/sign-in.js', 'combined/workspace.js'];
+export const JOINED_FILES = ['combined/sign-in.js', 'combined/workspace.js'];
 const DEFINITION = /^scripts\.define\("(?<module>[^"]+)", (?<lineBefore>\d+), /;
 const JOINED_PLACE = /(?<file>combined\/(?:sign-in|workspace)\.js):(?<line>\d+)/g;
 const VERSION = /\/static\/v\/(?<version>[0-9a-f]+)\//;
