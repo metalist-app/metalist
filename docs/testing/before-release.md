@@ -602,7 +602,7 @@ Since 2026-10-22 the dialog sent a scope the server refused, so Apply showed an 
 
    Expected: a card "N proposals updated across M notes." and no error dialog, also when there are no proposals.
 
-## Move, indent and outdent in one request (2026-12-23)
+## Move, indent, outdent and delete in one request (2026-12-23)
 
 Each of these now sends one request where it sent two or three
 ([protocol](../design/differential-view-protocol.md#a-change-and-its-view-in-one-request)).
@@ -618,6 +618,12 @@ Restart MetaList first: the page calls routes an older server does not have.
 5. ⌘Z after each takes the note back.
 6. With the folder tree shown, indent and outdent a note that has a folder
    tag: the tree's counts are right afterwards.
+7. Click into a note that has a note under it and press ⌘⌫. Both are gone at
+   once. ⌘Z brings both back.
+8. Without editing, right-click another note and choose Delete Note: it is gone,
+   and the notes around it stay where they were. ⌘Z brings it back.
+9. Click into a note and press ⌘X with nothing selected, then paste it beside
+   another note. It moves there.
 
 ## A reload shows the saved look at once (2026-12-23)
 

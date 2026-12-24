@@ -123,6 +123,12 @@ class OutdentViewRequest(ChangeViewRequest):
     search_query: Text | None
 
 
+# A deletion earns no credit: the note is gone.
+@with_config(ConfigDict(strict=True))
+class DeleteViewRequest(ViewDiffRequest):
+    viewport: Viewport
+
+
 # Find in the list (docs/ui/find.md): one step from a root position of the view.
 @with_config(ConfigDict(strict=True))
 class FindInListRequest(TypedDict):

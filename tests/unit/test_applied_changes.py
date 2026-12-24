@@ -272,3 +272,52 @@ def test_indent_outdent_and_moves_to_an_edge_each_answer_the_view_after_the_chan
     bottom = notes_route.move_to_bottom_view(None, 'third', dict(request, search_query=None, recordInteraction=False))
     assert (bottom['status'], bottom['credited']) == ('moved', False)
     assert calls[6:] == [('view', ['first', 'second', 'third'])]
+
+
+def _root_with_a_child() -> None:
+    _three_roots()
+    with begin_request_transaction():
+        apply_insert_note('child', 'second', None, None, '', content='Child', tags='', proposed_tags='')
+
+
+def test_a_deletion_and_the_view_after_it_apply_once_in_one_request(live_database, monkeypatch) -> None:
+    _root_with_a_child()
+    calls = _watch_credit_and_view(monkeypatch)
+    body = _view_request()
+    del body['recordInteraction']
+
+    def delete():
+        return notes_route.delete_view('second', body)
+
+    with pytest.raises(InputRejected, match='search'):
+        _sent_with(NEW_CHANGE, lambda: notes_route.delete_view('second', {**body, 'searchInput': 'other'}))
+    assert calls == []
+    assert _root_order() == ['first', 'second', 'third']
+
+    before = store.revision
+    answer = _sent_with(CHANGE, delete)
+    assert answer['beforeChangeRevision'] == before
+    assert answer['snapshot'] == {'tabId': '0'}
+    # The view is read after the deletion, which took the note under it too and earned no credit.
+    assert calls == [('view', ['first', 'third'])]
+    assert _note_count(live_database) == 2
+    assert _sent_with(CHANGE, delete).body == b'{"alreadyApplied":true}'
+    assert len(calls) == 1
+
+    undo_state.undo('client', token='')
+    assert _root_order() == ['first', 'second', 'third']
+    assert store.get_children('second') == ['child']
+
+
+def test_deleting_a_note_that_is_gone_is_refused_and_builds_no_view(live_database, monkeypatch) -> None:
+    _three_roots()
+    calls = _watch_credit_and_view(monkeypatch)
+    body = _view_request()
+    del body['recordInteraction']
+
+    with pytest.raises(HTTPException) as refusal:
+        _sent_with(CHANGE, lambda: notes_route.delete_view('gone', body))
+
+    assert refusal.value.status_code == 404
+    assert calls == []
+    assert _root_order() == ['first', 'second', 'third']

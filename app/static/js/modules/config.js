@@ -74,6 +74,7 @@ export const CONFIG = {
             MOVE_TO_BOTTOM_VIEW: (noteId) => `${API_NOTES_BASE}/${noteId}/move-to-bottom-view`,
             INDENT_VIEW: (noteId) => `${API_NOTES_BASE}/${noteId}/indent-view`,
             OUTDENT_VIEW: (noteId) => `${API_NOTES_BASE}/${noteId}/outdent-view`,
+            DELETE_VIEW: (noteId) => `${API_NOTES_BASE}/${noteId}/delete-view`,
             COLLAPSE: (noteId) => `${API_NOTES_BASE}/${noteId}/collapse`,
             EXPAND: (noteId) => `${API_NOTES_BASE}/${noteId}/expand`,
             SET_COLLAPSED_BULK: `${API_NOTES_BASE}/set-collapsed-bulk`,

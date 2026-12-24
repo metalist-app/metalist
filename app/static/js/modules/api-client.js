@@ -1327,6 +1327,13 @@ export const NotesAPI = {
         return { url: CONFIG.API.NOTES.OUTDENT_VIEW(noteId), fields: { search_query: searchQuery, recordInteraction } };
     },
 
+    deleteChange({ noteId }) {
+        if (typeof noteId !== 'string' || noteId.length === 0) {
+            throw new Error('NotesAPI.deleteChange requires noteId string');
+        }
+        return { url: CONFIG.API.NOTES.DELETE_VIEW(noteId), fields: {} };
+    },
+
     // One step of find in the list (docs/ui/find.md): the notes text occurs in, from a
     // root position forward or before it backward.
     async findInList({ tabId, search, isUntaggedView, text, fromRootIndex, direction }) {

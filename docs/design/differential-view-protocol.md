@@ -45,9 +45,9 @@ See the [latency measurements](hosted-search-stall.md#ordinary-arrow-clicks-and-
 
 ## A change and its view in one request
 
-A move, an indent and an outdent travel the same way as an arrow click (built
-2026-12-23): the change, its tag credit and the view after it are one request
-instead of `move → tag-interactions → view`.
+A move, an indent, an outdent and a deletion travel the same way as an arrow
+click (built 2026-12-23): the change, its tag credit and the view after it are
+one request instead of `move → tag-interactions → view` or `delete → view`.
 
 | Route (`POST /api2/notes/{note_id}/…`) | Change, with its own fields |
 | --- | --- |
@@ -55,21 +55,23 @@ instead of `move → tag-interactions → view`.
 | `move-to-top-view`, `move-to-bottom-view` | To an edge of its siblings, or of the view's roots for a root: `search_query`. |
 | `indent-view` | Under the note shown above it: `visible_prev_id`. |
 | `outdent-view` | Out of its parent: `search_query`. |
+| `delete-view` | Deletes the note and every note under it. No fields of its own, and no `recordInteraction`: a deleted note earns no credit. |
 
-Each takes the view request plus the undo `viewport` and `recordInteraction`,
-and the tab is the view's `tabId`. In one transaction the server runs the same
-code as the change's own route, credits the note only when it moved, then builds
-the snapshot. Alongside `snapshot` and `updateUUID` it answers `status`
-(`moved` or `noop`), `credited` and `beforeChangeRevision`. A request carrying
-`searchInput` is rejected before anything is written, and a root move in a
-sorted tab is refused as before, with no view built.
+Each takes the view request plus the undo `viewport` and, for all but a
+deletion, `recordInteraction`; the tab is the view's `tabId`. In one transaction
+the server runs the same code as the change's own route, credits the note only
+when it moved, then builds the snapshot. Alongside `snapshot` and `updateUUID`
+it answers `beforeChangeRevision` and, for all but a deletion, `status` (`moved`
+or `noop`) and `credited`. A request carrying `searchInput` is rejected before
+anything is written. A root move in a sorted tab and the deletion of a note
+that is gone are refused as before, with no view built.
 
 - The page sends every such change through `actionRefreshAndMaybeSelect`'s
   `change` option (`ui-actions.js`, `requestChangeView`), so it waits its turn in
   the view queue and its answer passes the same tab, query and editing-pass checks
   as any view. `NotesAPI.fetchChangeView` adds the change's fields to the view
-  request, and `foldChange`, `moveChange`, `moveToEdgeChange`, `indentChange` and
-  `outdentChange` build them.
+  request, and `foldChange`, `moveChange`, `moveToEdgeChange`, `indentChange`,
+  `outdentChange` and `deleteChange` build them.
 - Where the note goes is read from the list when the key is pressed or the note
   dropped, as before. With no sibling on that side, one step up or down sends
   only the usual view.
@@ -78,16 +80,22 @@ sorted tab is refused as before, with no view built.
   search, and a note that did not move stays eligible.
 - A fold and a move among the same siblings change no folder totals
   (`keepsFolderTotals`), so the folder read is skipped when
-  `beforeChangeRevision` matches the last view shown. An indent, an outdent and
-  a dragged note may change them, and the tree is read as before.
+  `beforeChangeRevision` matches the last view shown. An indent, an outdent, a
+  dragged note and a deletion may change them, and the tree is read as before.
+- A deletion is still preceded by one read, `outside-referrers`: how many other
+  notes reference the note decides whether the user is asked first
+  ([references](../ui/references.md)).
+- The page forgets the deleted note when the answer lands and before the list is
+  drawn (`deleteNoteAndRefresh`, `note-actions.js`): a view is drawn only while
+  the page's current note is the one it was asked for.
 - A lost reply is handled as for an arrow click: the same change ID confirms the
   commit, the change is never sent again, the tab's diff base is cleared and a
   full view is read.
-- The plain routes (`move`, `move-to-top`, `move-to-bottom`, `indent`, `outdent`)
-  stay for callers that need no view.
+- The plain routes (`move`, `move-to-top`, `move-to-bottom`, `indent`, `outdent`
+  and `DELETE /api2/notes/{note_id}`) stay for callers that need no view.
 
-Not yet sent this way: a new note, a deletion, undo and redo, save and close,
-task boxes and an embedded note's arrow
+Not yet sent this way: a new note, undo and redo, save and close, task boxes and
+an embedded note's arrow
 ([audit, row 5](hosted-search-stall.md#network-audit-2026-12-23)).
 
 ## Request Shape

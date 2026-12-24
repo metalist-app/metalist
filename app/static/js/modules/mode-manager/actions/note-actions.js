@@ -472,6 +472,23 @@ export async function getShellRun(noteId, runId) {
     return NotesAPI.getShellRun(noteId, runId);
 }
 
+// A deletion travels with the list after it in one request (docs/design/
+// differential-view-protocol.md, "A change and its view in one request"). `forgetNote` runs once
+// the note is deleted and before the list is drawn: the list is drawn only when the page's
+// current note is still the one it was asked for.
+async function deleteNoteAndRefresh(noteId, { startedAt, context, forgetNote }) {
+    await actionRefreshAndMaybeSelect({
+        startedAt,
+        context,
+        async change(sendView) {
+            const answer = await sendView(NotesAPI.deleteChange({ noteId }));
+            removeCachedHashesForDomSubtree(noteId);
+            forgetNote();
+            return answer;
+        },
+    });
+}
+
 export async function deleteNote(noteId) {
     const startedAt = performance.now();
 
@@ -504,10 +521,8 @@ export async function deleteNote(noteId) {
         ModeContext.setDirty(false);
     }
 
-    await NotesAPI.deleteNote(noteId);
-    removeCachedHashesForDomSubtree(noteId);
-
-    await actionRefreshAndMaybeSelect({ startedAt, context: 'deleteNote' });
+    // Edit mode was left above, so nothing of the note is left to forget.
+    await deleteNoteAndRefresh(noteId, { startedAt, context: 'deleteNote', forgetNote() {} });
 }
 
 export async function deleteNoteOutsideEdit(noteId) {
@@ -528,18 +543,18 @@ export async function deleteNoteOutsideEdit(noteId) {
         throw new Error(`Programming error: deleteNoteOutsideEdit called while editing note ${ModeContext.currentNoteId}`);
     }
 
-    await NotesAPI.deleteNote(noteId);
-    removeCachedHashesForDomSubtree(noteId);
-
-    if (ModeContext.currentNoteId === noteId) {
-        ModeContext.setCurrentNoteId(null);
-    }
-
-    if (ModeContext.currentContent !== null) {
-        ModeContext.setCurrentContent(null);
-    }
-
-    await actionRefreshAndMaybeSelect({ startedAt, context: 'deleteNoteOutsideEdit' });
+    await deleteNoteAndRefresh(noteId, {
+        startedAt,
+        context: 'deleteNoteOutsideEdit',
+        forgetNote() {
+            if (ModeContext.currentNoteId === noteId) {
+                ModeContext.setCurrentNoteId(null);
+            }
+            if (ModeContext.currentContent !== null) {
+                ModeContext.setCurrentContent(null);
+            }
+        },
+    });
 }
 
 export async function createNote() {

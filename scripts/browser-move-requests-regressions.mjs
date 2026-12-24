@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 
-// Moving a note sends one request: the move, its tag credit and the list after it
-// (docs/design/differential-view-protocol.md, "A change and its view in one request";
-// 2026-12-23). Before, each sent two or three, one after the other: over the network each is a
-// wait of its own, and a key pressed meanwhile is dropped. The folder tree is read again only
-// after a move that can change a folder's totals (indent, outdent).
+// Moving a note sends one request: the move, its tag credit and the list after it. So does
+// deleting one, once the notes referring to it have been counted (docs/design/
+// differential-view-protocol.md, "A change and its view in one request"; 2026-12-23). Before,
+// each sent two or three, one after the other: over the network each is a wait of its own, and
+// a key pressed meanwhile is dropped. The folder tree is read again only after a change that can
+// alter a folder's totals (indent, outdent, delete).
 
-// Every request a move could send, the old ones included.
-const WATCHED = /\/(move|move-view|move-to-top|move-to-top-view|move-to-bottom|move-to-bottom-view|indent|indent-view|outdent|outdent-view|view|tag-interactions|virtual-folders)$/;
+// Every request a move or a deletion could send, the old ones included.
+const WATCHED = /\/(move|move-view|move-to-top|move-to-top-view|move-to-bottom|move-to-bottom-view|indent|indent-view|outdent|outdent-view|delete-view|outside-referrers|view|tag-interactions|virtual-folders)$/;
 const FOLDERS = '/api2/virtual-folders';
 
 async function createNotes(page) {
@@ -45,7 +46,7 @@ async function pressShortcut(page, key, modifiers) {
   for (const modifier of [...modifiers].reverse()) await page.keyboard.up(modifier);
 }
 
-// Where the three notes are: the top-level ones in the order shown, and the moved note's parent.
+// Where the notes are: the top-level ones in the order shown, and the second one's parent.
 function placement(page, ids) {
   return page.evaluate(async ids => {
     const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
@@ -53,29 +54,49 @@ function placement(page, ids) {
     const roots = [...document.querySelectorAll('#notes-container > .note')]
       .map(note => names[note.dataset.noteId])
       .filter(name => name !== undefined);
-    const moved = document.querySelector(`.note[data-note-id="${ids.second}"]`);
+    const second = document.querySelector(`.note[data-note-id="${ids.second}"]`);
     let parent = null;
-    if (moved.dataset.parentId !== '') parent = names[moved.dataset.parentId];
+    if (second !== null && second.dataset.parentId !== '') parent = names[second.dataset.parentId];
     return {roots, parent, isEditing: ModeContextInstance.isEditing};
   }, ids);
 }
 
-// One shortcut on the note being edited: the requests it sent, and where the notes are after.
-async function move(page, ids, key, modifiers) {
+// What one action sent, and where the notes are after it.
+async function requestsOf(page, ids, act) {
   await waitForAppFinished(page);
   const requests = [];
   function observe(request) {
     const path = new URL(request.url()).pathname;
-    if (WATCHED.test(path)) requests.push(path);
+    if (request.method() === 'DELETE') requests.push(`DELETE ${path}`);
+    else if (WATCHED.test(path)) requests.push(path);
   }
   page.on('request', observe);
   try {
-    await pressShortcut(page, key, modifiers);
+    await act();
     await waitForAppFinished(page);
     return {requests, ...await placement(page, ids)};
   } finally {
     page.off('request', observe);
   }
+}
+
+// One shortcut on the note being edited.
+function move(page, ids, key, modifiers) {
+  return requestsOf(page, ids, () => pressShortcut(page, key, modifiers));
+}
+
+async function deleteFromMenu(page, noteId) {
+  const point = await page.evaluate(noteId => {
+    const content = document.querySelector(`.note[data-note-id="${noteId}"] > .note-content`);
+    content.scrollIntoView({block: 'center'});
+    const rect = content.getBoundingClientRect();
+    return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
+  }, noteId);
+  await page.mouse.click(point.x, point.y, {button: 'right'});
+  await page.waitForSelector('#context-menu.is-visible');
+  const item = await page.waitForSelector('#context-menu .context-menu-item ::-p-text(Delete Note)');
+  await item.click();
+  await page.waitForFunction(noteId => document.querySelector(`.note[data-note-id="${noteId}"]`) === null, {}, noteId);
 }
 
 async function moveCases(page, ids) {
@@ -99,17 +120,37 @@ async function moveCases(page, ids) {
   assert.equal(await page.evaluate(() => document.getElementById('fatal-error-overlay')), null);
 }
 
+// The notes stand as moveCases left them: first, third, second. No note refers to another.
+async function deleteCases(page, ids) {
+  await clickInto(page, ids.third);
+  const third = `/api2/notes/${ids.third}`;
+  assert.deepEqual(await move(page, ids, 'Backspace', ['Meta']),
+    {requests: [`${third}/outside-referrers`, `${third}/delete-view`, FOLDERS], roots: ['first', 'second'], parent: null, isEditing: false},
+    'Cmd+Backspace on the note being edited');
+
+  const first = `/api2/notes/${ids.first}`;
+  assert.deepEqual(await requestsOf(page, ids, () => deleteFromMenu(page, ids.first)),
+    {requests: [`${first}/outside-referrers`, `${first}/delete-view`, FOLDERS], roots: ['second'], parent: null, isEditing: false},
+    'Delete Note in the menu, with no note being edited');
+  assert.equal(await page.evaluate(() => document.getElementById('fatal-error-overlay')), null);
+}
+
 export async function checkMoveRequests(page) {
   const ids = await createNotes(page);
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
   await waitForAppFinished(page);
-  await runThenCleanUp('move requests', () => moveCases(page, ids), async () => {
+  await runThenCleanUp('move and delete requests', async () => {
+    await moveCases(page, ids);
+    await deleteCases(page, ids);
+  }, async () => {
     await page.keyboard.press('Escape');
     await waitForAppFinished(page);
     await page.evaluate(async ids => {
       const {NotesAPI} = await import('/static/js/modules/api-client.js');
-      for (const id of Object.values(ids)) await NotesAPI.deleteNote(id);
+      for (const id of Object.values(ids)) {
+        if (document.querySelector(`.note[data-note-id="${id}"]`) !== null) await NotesAPI.deleteNote(id);
+      }
     }, ids);
   });
 }

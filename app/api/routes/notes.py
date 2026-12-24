@@ -31,6 +31,7 @@ from app.api.note_requests import (
     MoveToEdgeViewRequest,
     IndentViewRequest,
     OutdentViewRequest,
+    DeleteViewRequest,
     FindFileSnippetRequest,
     FindInListRequest,
     UpdateTabDateFilterRequest,
@@ -2648,11 +2649,30 @@ def reset_updated_at_to_created_at_endpoint(body: ResetUpdatedAtToCreatedAtEndpo
 @router.delete("/notes/{note_id}")
 @transactional_route
 def delete_note(note_id: str, body: DeleteNoteRequest):
-    client_id = body["clientId"]
+    return _delete_note(note_id, body)
+
+
+@router.post("/notes/{note_id}/delete-view")
+@transactional_route
+def delete_view(note_id: str, body: DeleteViewRequest) -> dict[str, object]:
+    """Delete a note with everything under it, then build the originating tab's next view, in the
+    request's one transaction (docs/design/differential-view-protocol.md, "A change and its view in
+    one request")."""
+    if "searchInput" in body:
+        raise InputRejected("Deleting a note cannot change the search.")
+    before = note_store.revision
+    _delete_note(note_id, DeleteNoteRequest(
+        clientId=body["clientId"], undoContext=body["undoContext"], viewport=body["viewport"],
+    ))
+    return {**_view_snapshot(body), "beforeChangeRevision": before}
+
+
+def _delete_note(note_id: str, body: DeleteNoteRequest) -> dict[str, str]:
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.delete")
-    cmd = CmdDeleteSubtree(note_id=note_id, client_id=client_id, undo_context=body["undoContext"], viewport=viewport)
-    return cmd.execute()
+    return CmdDeleteSubtree(
+        note_id=note_id, client_id=body["clientId"], undo_context=body["undoContext"], viewport=viewport,
+    ).execute()
 
 
 @router.post("/notes/{note_id}/copy")
