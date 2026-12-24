@@ -266,10 +266,45 @@ action is not worth extra risk to the database.
   back, the next request on a kept connection ended the process with a bus error. A
   session that opens its own connection recovered from the same outage by itself.
 - **Found on the way:** the hosted snapshot schedule already keeps two connections
-  open (`SnapshotSchedule._watching`, asked every 30 seconds). In the same outage every
-  request then failed with `disk I/O error`, and the schedule's next look ended the
-  process. A 25-second network break in which the server kept the locks did no harm.
-  Simulated, never seen on the hosted service.
+  open (`SnapshotSchedule._watching`), and they matter both ways (next section).
+
+### When the network storage restarts
+
+Looked into 2026-12-24 with the real server in hosted mode, on simulated network
+storage (NFS 4.1, 1 ms there and back, no lent locks), one page reading and saving. The
+storage server was restarted and did not give the file locks back. Never seen on the
+hosted service. Nothing was changed.
+
+- **Today the server stops, and nothing acknowledged is lost.** 5 of 5 runs, within about
+  15 seconds of the restart. In 3 a request ended the process at once (a bus error,
+  exit 135 in a container). In 2 the check every 5 seconds that the vault is still there
+  (`namespace_runtime_guard.py`) got a disk error and stopped the server (exit 143); in
+  one of those, requests failed for 11 seconds first. Started again, it was up in 5 to
+  6 seconds. The database passed its integrity check every time, and the last acknowledged
+  save was there in both runs that read it back.
+- **Why:** connections in one process share SQLite's locks and its map of the write-ahead
+  log. While the schedule's two are open, every new connection gets the lost ones.
+- **Not keeping them open isn't the answer.** The server then went through the same outage
+  without stopping (3 of 3), but ordinary use got worse: with no connection open, each
+  request's close removes the write-ahead log and the next open makes it again.
+
+  | 45 seconds of ordinary use, two runs each | Read, median | Save, median | Requests waiting over 1 s |
+  |---|---:|---:|---|
+  | As it is | 58 ms | 80 ms | 2 of 577, both 15 s (one overlap, below) |
+  | No connection kept | 151 and 155 ms | 227 and 225 ms | 7 of 192, up to 30 s, where the test gave up |
+
+- **Open with the hosted service (asked 2026-12-24):** whether it starts a server again
+  that ended by itself with 135 or 143, and how soon. A person's wait depends on that.
+- **A break of 25 seconds in which the storage kept the locks** did no harm either way.
+
+**The 5-second check can cause the long waits 0.38.1 was made to end.** It opens the
+database itself, outside the lock that lets one connection be set up at a time
+(`SafeSession._schema_lock`). Run 20 times as often to see it sooner, it made 5 overlaps of
+3 to 15 seconds in three runs. Taking the same lock, it made none in three. With the check
+off, one wait of 15 seconds came in four runs, from a save committing while another request
+opened the database. The runs on EFS above overlapped saves and opens 650 times without
+one, and never included the check. At its real pace the check would meet a request rarely:
+an estimate from these runs is one long wait in a few thousand requests.
 
 ### One status check a second
 
