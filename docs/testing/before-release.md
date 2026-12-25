@@ -795,3 +795,13 @@ Restart MetaList first.
 3. Unfold a note with a photo taken with the phone held upright. It shows upright at its
    right size from the first moment.
 4. Duplicate a tab that has photos and scroll down in the copy. Its photos show too.
+
+## Passwords never shown on their way in (2026-12-25)
+
+Restart MetaList first.
+
+1. With no note open, choose **Insert Password** in the command palette. A new note appears
+   at the top as dots, not open for editing. Its eye shows the password.
+2. Open a note with some text, put the caret in it and choose **Insert Password**. The note
+   closes with dots where the caret was.
+3. Copy a password in **Generate Random Password…**, open a note and paste. The same.

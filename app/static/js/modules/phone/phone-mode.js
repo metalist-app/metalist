@@ -743,7 +743,7 @@ async function saveAnswerAsNote(messageId) {
         await actionChangeNotes({
             savedNoteId: NO_NOTE_SAVED,
             listChanges: () => [NotesAPI.newNoteWithTextChange({
-                content: answer.html, tags: answer.tags, searchQuery: searchQueryForNewNotes(),
+                content: answer.html, tags: answer.tags, firstVisibleNoteId: '', searchQuery: searchQueryForNewNotes(),
             })],
             credit: NO_CREDIT,
             onApplied: nothingMore,

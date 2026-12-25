@@ -3,6 +3,9 @@
 // (docs/future-plans/one-writer-refactoring.md, idea 6).
 
 export const PASTE = Object.freeze({
+    // A password copied from the password generator: put in the note being edited, or in a new top
+    // note, without being drawn as text (password-insert-service.js).
+    GENERATED_PASSWORD: 'generatedPassword',
     // Image files: stored as files or embedded, in the note being edited or a new top note.
     IMAGE_FILES: 'imageFiles',
     // A file's icon preview instead of image bytes: refused, with the reason shown.
@@ -45,22 +48,25 @@ function requireBooleans(facts) {
  * edited and the paste makes a new top note (clipboard-shortcut-policy-service.js).
  * `isCopiedNote`: the HTML carries MetaList's note marker. `htmlHasImage`: the HTML holds an
  * image. `hasFileReference`: the clipboard names a file. `lostTracking`: cleaning the URLs
- * changed the text. `isPlainPaste`: ⇧⌘V. `autoTaggedPassword`: the paste tagged the note as a
- * password.
+ * changed the text. `isPlainPaste`: ⇧⌘V. `isGeneratedPassword`: the text is the password copied
+ * last from the password generator.
  */
 export function decidePaste(facts) {
     const {
         isEditing, hasCurrentNote, hasEditableTarget, createsTopNote, hasImageFiles, hasFileReference,
-        hasHtml, htmlHasImage, isCopiedNote, lostTracking, isPlainPaste, autoTaggedPassword,
+        hasHtml, htmlHasImage, isCopiedNote, lostTracking, isPlainPaste, isGeneratedPassword,
     } = facts;
     requireBooleans({
         isEditing, hasCurrentNote, hasEditableTarget, createsTopNote, hasImageFiles, hasFileReference,
-        hasHtml, htmlHasImage, isCopiedNote, lostTracking, isPlainPaste, autoTaggedPassword,
+        hasHtml, htmlHasImage, isCopiedNote, lostTracking, isPlainPaste, isGeneratedPassword,
     });
     const hasActiveNote = isEditing && hasCurrentNote;
     const isInline = hasActiveNote && hasEditableTarget;
-    const isFormatChecked = !isPlainPaste && !autoTaggedPassword;
+    const isFormatChecked = !isPlainPaste;
     const takesClipboard = [isInline, createsTopNote].includes(true);
+    if (takesClipboard && isGeneratedPassword) {
+        return { steps: [PASTE.GENERATED_PASSWORD], offersFormat: false };
+    }
     if (takesClipboard && hasImageFiles) {
         return { steps: [PASTE.IMAGE_FILES], offersFormat: false };
     }

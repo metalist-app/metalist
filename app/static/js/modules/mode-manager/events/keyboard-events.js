@@ -132,10 +132,8 @@ import {
     writeRenderedNotePromiseToSystemClipboard,
     writeRenderedNoteToSystemClipboard,
 } from '../services/note-clipboard-write-service.js';
-import {
-    addPasswordTag,
-    shouldAutoTagGeneratedPasswordPaste,
-} from '../services/password-clipboard-service.js';
+import { isGeneratedPasswordCopy } from '../services/password-clipboard-service.js';
+import { pastePassword, pastePasswordAsNote } from '../services/password-insert-service.js';
 import {
     estimateDataUrlPayloadBytes,
     getEmbedTargetImageBytes,
@@ -1700,7 +1698,7 @@ function contentElementHasRenderableMedia(contentElement) {
     );
 }
 
-function isCurrentEditingNoteEmptyForPasswordAutoTag() {
+function isEditedNoteEmpty() {
     if (!ModeContext.isEditing || typeof ModeContext.currentNoteId !== 'string' || ModeContext.currentNoteId.length === 0) {
         return false;
     }
@@ -1719,34 +1717,6 @@ function isCurrentEditingNoteEmptyForPasswordAutoTag() {
         ? contentElement.textContent.replace(/\u00A0/g, ' ').trim()
         : '';
     return renderedText.length === 0;
-}
-
-function maybeApplyPasswordTagForClipboardPaste(clipboardPlainText) {
-    if (typeof clipboardPlainText !== 'string') {
-        throw new Error('maybeApplyPasswordTagForClipboardPaste requires clipboardPlainText string');
-    }
-    if (!ModeContext.isEditing || typeof ModeContext.currentNoteId !== 'string' || ModeContext.currentNoteId.length === 0) {
-        return false;
-    }
-
-    const noteElement = DOMUtils.getNoteById(ModeContext.currentNoteId);
-    const existingTags = getTagBarValue(noteElement);
-    const shouldAutoTag = shouldAutoTagGeneratedPasswordPaste({
-        clipboardPlainText,
-        existingTags,
-        noteIsEmpty: isCurrentEditingNoteEmptyForPasswordAutoTag(),
-    });
-    if (!shouldAutoTag) {
-        return false;
-    }
-
-    const nextTags = addPasswordTag(existingTags);
-    if (nextTags === existingTags) {
-        return false;
-    }
-
-    setTagBarValue(noteElement, nextTags);
-    return true;
 }
 
 function undoDetectedFormatPasteTag() {
@@ -1782,7 +1752,7 @@ function textBeforeSelection(contentElement) {
 
 // Empty apart from what the paste replaces: an empty note, or all of its text selected.
 function isNoteOtherwiseEmptyForPaste(contentElement) {
-    if (isCurrentEditingNoteEmptyForPasswordAutoTag()) {
+    if (isEditedNoteEmpty()) {
         return true;
     }
     if (contentElementHasRenderableMedia(contentElement)) {
@@ -2854,7 +2824,7 @@ async function insertTextFilesWhereDropped(event, textFiles) {
         const tagsBefore = getTagBarValue(noteElement);
         const tagsAfter = tagsAfterTextDrop({
             tags: tagsBefore, fileNames: textFiles.map((file) => file.name),
-            noteIsEmpty: isCurrentEditingNoteEmptyForPasswordAutoTag(),
+            noteIsEmpty: isEditedNoteEmpty(),
         });
         if (tagsAfter !== tagsBefore) setTagBarValue(noteElement, tagsAfter);
         insertPlainTextAtCurrentSelection(texts.join(TEXT_FILES_SEPARATOR));
@@ -3174,16 +3144,12 @@ async function pasteExternalContentIntoNewTopNote(pasteEventSnapshot, plainText,
     }
 
     if (blockRootNoteCreation('top', 'pasteExternalNewTopNote')) {
-        return {
-            inserted: false,
-            autoTaggedPasswordPaste: false,
-        };
+        return { inserted: false };
     }
     return await CommandGate.run('paste_event.external_new_top_note', async () => {
         const newNoteId = requireCreatedNoteId(await createNoteAtTop(), 'pasteExternalNewTopNote');
         focusCurrentEditableAtEnd();
-        const autoTaggedPasswordPaste = maybeApplyPasswordTagForClipboardPaste(plainText);
-        const isFormatChecked = !autoTaggedPasswordPaste && !isPlainPaste;
+        const isFormatChecked = !isPlainPaste;
         const formatTagged = isFormatChecked && insertFormatDetectedPasteIntoNewNote(pasteEventSnapshot.clipboardData);
         let guessed = null;
         if (isFormatChecked && !formatTagged) guessed = insertFormatGuessedPasteIntoNewNote(pasteEventSnapshot.clipboardData);
@@ -3197,17 +3163,12 @@ async function pasteExternalContentIntoNewTopNote(pasteEventSnapshot, plainText,
         if (!inserted) inserted = await sanitizeAndInsertExternalPaste(pasteEventSnapshot, null);
         if (inserted) {
             markCurrentNoteDirtyFromPaste('Content marked as dirty due to paste into new top note');
-        }
-        if (inserted || autoTaggedPasswordPaste) {
             await actionSaveNote(newNoteId);
         }
         if (inserted && guessed !== null && ModeContext.isEditingNote(newNoteId)) {
             offerGuessedFormat(guessed);
         }
-        return {
-            inserted,
-            autoTaggedPasswordPaste,
-        };
+        return { inserted };
     }, {
         timeoutMs: PASTE_AND_DROP_TIMEOUT_SECONDS * MS_PER_SECOND,
     });
@@ -3281,7 +3242,6 @@ function readPaste(event) {
     const activeElement = document.activeElement;
     const hasEditableTarget = Boolean(activeElement && activeElement.isContentEditable);
     const hasCurrentNote = typeof ModeContext.currentNoteId === 'string' && ModeContext.currentNoteId.length > 0;
-    const isInline = ModeContext.isEditing && hasCurrentNote && hasEditableTarget;
     const imageFiles = getImageFilesFromTransfer(event.clipboardData);
     const hasFileReference = clipboardHasFileUriReference(event.clipboardData);
     const html = event.clipboardData.getData('text/html');
@@ -3298,11 +3258,11 @@ function readPaste(event) {
         hasClipboardPayload,
         isModalOpen: Boolean(ModeContext.modalStack && ModeContext.modalStack.length > 0),
     });
-    const autoTaggedPassword = isInline && maybeApplyPasswordTagForClipboardPaste(plainText);
     return {
         event,
         html,
         plainText,
+        rawPlainText,
         imageFiles,
         facts: {
             isEditing: ModeContext.isEditing,
@@ -3316,7 +3276,7 @@ function readPaste(event) {
             isCopiedNote,
             lostTracking: plainText !== rawPlainText,
             isPlainPaste,
-            autoTaggedPassword,
+            isGeneratedPassword: isGeneratedPasswordCopy(rawPlainText),
         },
     };
 }
@@ -3324,6 +3284,7 @@ function readPaste(event) {
 // What carries out each step of a paste. Each answers whether it took the paste.
 function pasteSteps() {
     return {
+        [PASTE.GENERATED_PASSWORD]: pasteGeneratedPassword,
         [PASTE.IMAGE_FILES]: pasteImageFiles,
         [PASTE.FILE_REFERENCE_REFUSED]: refuseFileReferencePaste,
         // Dictated text whose tag phrase ("start tags") starts tags: the text before
@@ -3352,10 +3313,9 @@ function pasteSteps() {
         [PASTE.COPIED_NOTE_NEW_TOP]: pasteCopiedNoteAsNewTopNote,
         [PASTE.SANITIZED_HTML]: pasteSanitizedHtml,
         [PASTE.EXTERNAL_NEW_TOP]: pasteExternalContentAsNewTopNote,
-        [PASTE.BROWSER_DEFAULT]: ({ html, facts }) => {
+        [PASTE.BROWSER_DEFAULT]: ({ html }) => {
             Logger.logDebug('External content detected - using browser default paste', {
                 hasHtml: html.length > 0,
-                autoTaggedPasswordPaste: facts.autoTaggedPassword,
             }, Logger.LogCategory.EVENT);
             if (ModeContext.isEditing && !ModeContext.isDirty) {
                 markCurrentNoteDirtyFromPaste('Content marked as dirty due to paste');
@@ -3363,6 +3323,33 @@ function pasteSteps() {
             return true;
         },
     };
+}
+
+// The password as the clipboard has it: its characters are not a URL to clean. A paste the server
+// or the connection refuses says so as any command's does (error-overlay.js).
+function pasteGeneratedPassword({ event, rawPlainText, facts }) {
+    event.preventDefault();
+    const noteId = ModeContext.currentNoteId;
+    const range = facts.createsTopNote ? null : getSelectionRangeSnapshot();
+    void CommandGate.run('paste_event.password', async () => {
+        if (facts.createsTopNote) {
+            await pastePasswordAsNote(rawPlainText);
+        } else {
+            await pastePassword(noteId, range, rawPlainText);
+        }
+        return true;
+    }, {
+        timeoutMs: PASTE_AND_DROP_TIMEOUT_SECONDS * MS_PER_SECOND,
+    }).then((result) => {
+        if (result !== null) return;
+        ErrorHandler.showErrorBanner(
+            'Paste did not start because another command is still running.',
+            'error',
+            COMMAND_BUSY_BANNER_SECONDS * MS_PER_SECOND,
+            { closable: true },
+        );
+    });
+    return true;
 }
 
 function pasteImageFiles({ event, imageFiles, facts }) {
@@ -3531,7 +3518,6 @@ function pasteExternalContentAsNewTopNote({ event, html, plainText, facts }) {
             }
             Logger.logDebug('External content pasted into new top note', {
                 inserted: result.inserted,
-                autoTaggedPasswordPaste: result.autoTaggedPasswordPaste,
             }, Logger.LogCategory.EVENT);
         })
         .catch((error) => {

@@ -1,33 +1,12 @@
 import { ApplicationState } from '../../application-state.js';
-import {
-    normalizeTagBarInput,
-    parseTagBarSuggestionContext,
-} from './tag-syntax-service.js';
-import { splitTokens } from '../../quoted-values.js';
 
-export const PASSWORD_TAG = '@password';
-
+// The password copied last from the password generator (random-password-modal.js), so pasting it
+// is known as pasting a password: it is never drawn as text (password-insert-service.js). Kept
+// until the next one is copied or the page is loaded again: a clipboard history can offer it
+// again after something else was pasted.
 const moduleState = ApplicationState.createFields('password-clipboard-service', {
     rememberedGeneratedPassword: null,
 });
-
-function extractExplicitTags(rawTags) {
-    if (typeof rawTags !== 'string') {
-        throw new Error('extractExplicitTags requires rawTags string');
-    }
-
-    const normalizedTags = normalizeTagBarInput(rawTags);
-    if (normalizedTags.length === 0) {
-        return [];
-    }
-
-    const context = parseTagBarSuggestionContext(normalizedTags, normalizedTags.length);
-    if (context !== null) {
-        return context.explicitTags.slice();
-    }
-
-    return splitTokens(normalizedTags);
-}
 
 export function rememberGeneratedPasswordCopy(passwordText) {
     if (typeof passwordText !== 'string' || passwordText.length === 0) {
@@ -39,67 +18,10 @@ export function rememberGeneratedPasswordCopy(passwordText) {
     }
 }
 
-export function clearRememberedGeneratedPasswordCopy() {
-    if (moduleState.rememberedGeneratedPassword === null) return;
-    moduleState.rememberedGeneratedPassword = null;
-}
-
-export function clipboardMatchesRememberedGeneratedPassword(clipboardPlainText) {
+export function isGeneratedPasswordCopy(clipboardPlainText) {
     if (typeof clipboardPlainText !== 'string') {
-        throw new Error('clipboardMatchesRememberedGeneratedPassword requires clipboardPlainText string');
+        throw new Error('isGeneratedPasswordCopy requires clipboardPlainText string');
     }
-
-    if (moduleState.rememberedGeneratedPassword === null) {
-        return false;
-    }
-    if (clipboardPlainText === moduleState.rememberedGeneratedPassword) {
-        return true;
-    }
-    if (clipboardPlainText.length > 0) {
-        moduleState.rememberedGeneratedPassword = null;
-    }
-    return false;
-}
-
-export function tagBarHasPasswordTag(rawTags) {
-    return extractExplicitTags(rawTags).includes(PASSWORD_TAG);
-}
-
-export function addPasswordTag(rawTags) {
-    if (typeof rawTags !== 'string') {
-        throw new Error('addPasswordTag requires rawTags string');
-    }
-
-    const normalizedTags = normalizeTagBarInput(rawTags);
-    if (tagBarHasPasswordTag(normalizedTags)) {
-        return normalizedTags;
-    }
-    if (normalizedTags.length === 0) {
-        return PASSWORD_TAG;
-    }
-    return normalizeTagBarInput(`${normalizedTags} ${PASSWORD_TAG}`);
-}
-
-export function shouldAutoTagGeneratedPasswordPaste({
-    clipboardPlainText,
-    existingTags,
-    noteIsEmpty,
-}) {
-    if (typeof clipboardPlainText !== 'string') {
-        throw new Error('shouldAutoTagGeneratedPasswordPaste requires clipboardPlainText string');
-    }
-    if (typeof existingTags !== 'string') {
-        throw new Error('shouldAutoTagGeneratedPasswordPaste requires existingTags string');
-    }
-    if (typeof noteIsEmpty !== 'boolean') {
-        throw new Error('shouldAutoTagGeneratedPasswordPaste requires noteIsEmpty boolean');
-    }
-
-    if (!noteIsEmpty) {
-        return false;
-    }
-    if (tagBarHasPasswordTag(existingTags)) {
-        return false;
-    }
-    return clipboardMatchesRememberedGeneratedPassword(clipboardPlainText);
+    return moduleState.rememberedGeneratedPassword !== null
+        && clipboardPlainText === moduleState.rememberedGeneratedPassword;
 }

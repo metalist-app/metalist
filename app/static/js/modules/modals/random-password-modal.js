@@ -24,8 +24,8 @@ import { escapeHtml } from '../html-escape.js';
 import { showErrorDialog } from './error-dialog.js';
 
 // Help lives in tooltips, so the dialog fits without scrolling (2026-10-29).
-const COPY_HINT_DEFAULT = 'Copy to clipboard. Pasting into an empty note will add @password automatically.';
-const COPIED_HINT = 'Copied. Pasting into an empty note will add @password.';
+const COPY_HINT_DEFAULT = 'Copy to clipboard. Pasted in a note, it is hidden as dots.';
+const COPIED_HINT = 'Copied. Pasted in a note, it is hidden as dots.';
 const COPY_LABEL = 'Copy';
 const COPIED_LABEL = 'Copied';
 const MAX_PASSWORD_LENGTH = 72;

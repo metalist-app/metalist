@@ -44,7 +44,7 @@ Sources: docs/ui/controls.md, docs/ui/find.md
 - When note paste replaces an empty target, the target keeps its search-context tags and merges in copied root tags with case-insensitive dedupe.
 - A pasted copy keeps each copied note collapsed or expanded as it was when copied (the root and every child); filling an empty note gives it the copied root's state.
 - A saved whole-note paste resets the local editor history baseline so the next Undo reaches application history.
-- If the clipboard value came from `Generate Random Password…`, pasting into an empty note also adds `@password` automatically when that tag is not already present.
+- A password copied from `Generate Random Password…` is hidden as it is pasted: with no note open it becomes a new `@password` note shown as dots; in the open note it goes in as a password and the note closes.
 - See `docs/ui/paste-sanitization.md` for the full policy.
 - References are made by typing `[[` (or `![[`), Link to… or Embed…; the note copied last is the first suggestion. `⌘ + R` and `⇧ + ⌘ + R` pasted references until 2026-10-26 and now do nothing.
 - See `docs/ui/references.md` for full reference behavior.

@@ -2,6 +2,8 @@ import { AI_CHAT_COMPOSER_MAXIMUM_HEIGHT, AI_CHAT_COMPOSER_MINIMUM_HEIGHT, AI_CH
 import { openAgentMenu } from '../ai-chat/agent-menu-actions.js';
 import { addDiagramToNote } from '../excalidraw/excalidraw-actions.js';
 import { insertFormatAtCaret } from '../mode-manager/services/insert-format-service.js';
+import { PASSWORD_KIND } from '../mode-manager/services/insert-format-plan.js';
+import { addNewPasswordNote } from '../mode-manager/services/password-insert-service.js';
 import { captureActiveAgentScope } from '../ai-chat/ai-chat-panel-controller.js';
 import { showUpdateNotice } from '../app-update-service.js';
 import { BackupReminder } from '../backup-reminder-service.js';
@@ -2148,10 +2150,15 @@ class CommandPaletteController {
     }
 
     // Insert LaTeX / CSV / Mermaid Diagram at the caret (insert-format-service.js); outside
-    // edit mode in a new top note, as Link to… does.
+    // edit mode in a new top note, as Link to… does. A password's new note is not opened: it is
+    // never shown as text (password-insert-service.js).
     async insertFormat(kind) {
         if (this.isOpen()) {
             this.close();
+        }
+        if (!ModeContext.isEditing && kind === PASSWORD_KIND) {
+            await CommandGate.run('commandPalette.addPasswordNote', addNewPasswordNote);
+            return;
         }
         if (!ModeContext.isEditing) {
             if (blockRootNoteCreation('top', 'insertFormat')) {

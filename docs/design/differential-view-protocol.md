@@ -36,7 +36,7 @@ own code. The plain routes stay for callers that need no list.
 | `save` | The edited note's text and tags, always first. |
 | `collapse`, `expand`, `collapse-many`, `collapse-subtree`, `collapse-view` | Fold arrows, an edited folded note left open, the fold commands. |
 | `move`, `move-to-top`, `move-to-bottom`, `indent`, `outdent` | Moving, by key, by command or dragged. |
-| `new-top`, `new-sibling`, `new-child`, `new-with-text`, `split`, `paste-sibling`, `paste-child` | Making notes. `new-with-text`: an AI answer kept as a note on the phone, with its tags beside the search's. |
+| `new-top`, `new-sibling`, `new-child`, `new-with-text`, `split`, `paste-sibling`, `paste-child` | Making notes. `new-with-text`: a note made with its text and tags in it, and not opened: a password, and an AI answer kept as a note on the phone. Its tags go beside the search's, and one undo takes it back. |
 | `delete`, `undo`, `redo` | |
 | `toggle-todo`, `toggle-task`, `toggle-callout`, `toggle-fold`, `tag-from-text`, `unformat`, `convert-file`, `resize-image` | Changes inside a note. |
 | `accept-tag`, `reject-tag`, `propose-tags`, `open-proposals`, `resolve-proposals` | The AI's tag suggestions. |
