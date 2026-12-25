@@ -64,6 +64,18 @@ def get_cached_text(note_id: str) -> str:
     return _text_cache[note_id]
 
 
+def kept_copy_of_text(note_id: str, text: str) -> str:
+    """`text`, as the very string kept here when it is the note's text: a list built from the
+    notes then holds no second copy of it. Another text is returned as it is.
+
+    Asked beside the requests (the reference catalog's background build), so the note may be
+    deleted at any moment: one lookup, not a check and then a read."""
+    kept = _text_cache.get(note_id)
+    if kept is not None and kept == text:
+        return kept
+    return text
+
+
 def cache_note(note_id: str, decrypted_content: str) -> None:
     """Add or update note content in cache.
     

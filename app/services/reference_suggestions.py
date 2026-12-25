@@ -25,10 +25,12 @@ from typing import Callable, Dict, FrozenSet, Hashable, Iterable, List, Set, Tup
 
 from app.security.sensitive_cache import register_sensitive_cache, sensitive_caches_enabled
 from app.services.auth_cache_state import after_page_ready
+from app.services.content_cache import kept_copy_of_text
 from app.services.content_formatting import CREDENTIAL_MASK, find_global_credential_tag, text_shown_without_passwords
 from app.services.embedded_references import EMPTY_NOTE_PREVIEW, first_line_preview, sole_reference_token
 from app.services.note_store import NoteRecord, store
 from app.services.requests_in_flight import requests_in_flight
+from app.services.search_index import search_index
 from app.utils.text_utils import strip_sanitized_html
 
 # How many suggestions the list shows: enough to choose from, short enough to read at a glance.
@@ -106,10 +108,13 @@ def _entry(record: NoteRecord) -> _Entry:
     first_line = text_shown_without_passwords(first_line_preview(record.content), record.tags)
     first_line_casefold = _normalized(first_line).casefold()
     text = text_shown_without_passwords(strip_sanitized_html(record.content), record.tags)
+    # The strings the vault holds already, wherever they are the same: the notes' text is most of
+    # what a vault takes, and two more copies of it took a hosted one past its memory (2026-12-25).
+    text_casefold = search_index.kept_copy_of_casefolded_text(record.id, text.casefold())
     return _Entry(
         record=record, first_line=first_line, first_line_casefold=first_line_casefold,
-        first_line_words=frozenset(_WORD_RE.findall(first_line_casefold)), text=text,
-        text_casefold=text.casefold(), credential=_credential_of(record), edited_at=_edited_at(record),
+        first_line_words=frozenset(_WORD_RE.findall(first_line_casefold)), text=kept_copy_of_text(record.id, text),
+        text_casefold=text_casefold, credential=_credential_of(record), edited_at=_edited_at(record),
     )
 
 
