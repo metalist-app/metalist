@@ -17,7 +17,7 @@ import app.usecases.update_content as update_content_module
 from app.security.sensitive_cache import disable_and_clear_sensitive_caches, enable_sensitive_caches
 from app.models.database import SafeSession
 from app.security.encryption import clear_encryption_key, set_encryption_required
-from app.services import auth_service
+from app.services import auth_service, content_cache
 from app.services.auth_cache_state import mark_cache_ready, page_is_ready
 from app.services.content_cache import clear_cache, get_cached_text, kept_copy_of_text
 from app.services.content_formatting import CREDENTIAL_MASK
@@ -34,6 +34,8 @@ from app.services.search_index import search_index
 from app.usecases.create_note import apply_insert_note
 
 _START = datetime(2026, 10, 1, 8, 0, tzinfo=timezone.utc)
+# Time enough for a deletion nothing holds back.
+_LONGER_THAN_A_DELETION_SECONDS = 0.2
 
 
 class _Clock:
@@ -281,6 +283,26 @@ def test_text_the_vault_holds_differently_stays_the_catalogs_own(notes) -> None:
     assert kept_copy_of_text("deleted", "Gone") == "Gone"
     assert search_index.kept_copy_of_casefolded_text("masked", "router ••••") == "router ••••"
     assert search_index.kept_copy_of_casefolded_text("deleted", "gone") == "gone"
+
+
+def test_a_note_deleted_while_its_text_is_looked_up_waits_for_the_lookup(notes, monkeypatch) -> None:
+    """The catalog is built beside the requests: a deletion between finding a note and reading its
+    text would end the build with a KeyError."""
+    _note("n", ["Garden Plan"])
+    deleting = threading.Thread(target=content_cache.forget_notes, args=(["n"],))
+
+    class DeletedOnceFound(dict):
+        def __contains__(self, note_id: object) -> bool:
+            is_kept = super().__contains__(note_id)
+            if is_kept and not deleting.is_alive() and deleting.ident is None:
+                deleting.start()
+                deleting.join(_LONGER_THAN_A_DELETION_SECONDS)
+            return is_kept
+
+    monkeypatch.setattr(content_cache, "_text_cache", DeletedOnceFound({"n": "Garden Plan"}))
+    assert kept_copy_of_text("n", "Garden Plan") == "Garden Plan"
+    deleting.join()
+    assert kept_copy_of_text("n", "Gone") == "Gone"
 
 
 def test_the_copied_note_comes_first_whenever_it_matches(notes) -> None:

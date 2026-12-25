@@ -6,6 +6,7 @@ manually by the sqlite helper layer and service hooks.
 """
 
 import time
+from threading import Lock
 from typing import Callable, Dict, Iterator, Mapping, Protocol, Sequence
 
 from app.db.content_migrations_sql import is_content_migration_complete
@@ -34,6 +35,10 @@ _search_cache: Dict[str, str] = {}  # shockharness: ignore[STATE001] reason="tou
 _tag_cache: Dict[str, str] = {}  # shockharness: ignore[STATE001] reason="touched only by write requests, which run one at a time, and by the bulk apply, which holds bulk_operation_guard.lock like the requests let through beside it; filled at startup before serving and by the hydration worker under bulk_operation_guard.lock"
 _proposed_tag_cache: Dict[str, str] = {}  # shockharness: ignore[STATE001] reason="touched only by write requests, which run one at a time, and by the bulk apply, which holds bulk_operation_guard.lock like the requests let through beside it; filled at startup before serving and by the hydration worker under bulk_operation_guard.lock"
 _text_cache: Dict[str, str] = {}  # shockharness: ignore[STATE001] reason="touched only by write requests, which run one at a time, and by the bulk apply, which holds bulk_operation_guard.lock like the requests let through beside it; filled at startup before serving and by the hydration worker under bulk_operation_guard.lock"
+
+# Held while notes are forgotten and while a text is looked up beside the requests
+# (kept_copy_of_text): a note is not deleted between finding it and reading it.
+_forgetting_lock = Lock()
 
 _CACHE_TIMING_ENABLED = True
 # Startup timing is reported once per this many decrypted notes.
@@ -69,9 +74,13 @@ def kept_copy_of_text(note_id: str, text: str) -> str:
     notes then holds no second copy of it. Another text is returned as it is.
 
     Asked beside the requests (the reference catalog's background build), so the note may be
-    deleted at any moment: one lookup, not a check and then a read."""
-    kept = _text_cache.get(note_id)
-    if kept is not None and kept == text:
+    deleted, or the caches replaced, at any moment."""
+    texts = _text_cache
+    with _forgetting_lock:
+        if note_id not in texts:
+            return text
+        kept = texts[note_id]
+    if kept == text:
         return kept
     return text
 
@@ -106,11 +115,12 @@ def forget_notes(note_ids: Sequence[str]) -> None:
     Undoing the delete restores the notes through apply_restore_records, which caches
     them again as a new note is cached.
     """
-    for note_id in note_ids:
-        for cache in (_search_cache, _tag_cache, _proposed_tag_cache, _text_cache):
-            if note_id not in cache:
-                raise RuntimeError(f"Cache missing deleted note {note_id}")
-            del cache[note_id]
+    with _forgetting_lock:
+        for note_id in note_ids:
+            for cache in (_search_cache, _tag_cache, _proposed_tag_cache, _text_cache):
+                if note_id not in cache:
+                    raise RuntimeError(f"Cache missing deleted note {note_id}")
+                del cache[note_id]
 
 
 def clear_cache() -> None:
