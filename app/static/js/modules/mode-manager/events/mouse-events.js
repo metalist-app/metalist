@@ -3,7 +3,6 @@ import { isCopyOfNoteEditedInWindow, startDraggingInWindow, stopDraggingInWindow
 import { half } from '../../half.js';
 import { ApplicationState } from '../../application-state.js';
 import { rethrowUnexpectedError } from '../../expected-errors.js';
-import { TypeAhead } from '../services/type-ahead-service.js';
 import { navigateToFootnoteWithExpansion } from '../services/footnote-navigation-service.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
@@ -515,19 +514,12 @@ function handleNoteShellMouseDown(event, noteElement) {
 // The note opened for editing by a press on its shell: from another note being edited
 // (SWITCH_NOTE), which is saved first, or from none (SELECT_NOTE).
 function openNoteFromShellPress(action, noteId, enterEditOptions) {
-    // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-    // only the command that runs opens it (a click right after a mouse-down finds it busy).
-    let opening = TypeAhead.NONE;
+    // Keys typed while it opens are kept and typed into it (type-ahead-service.js).
+    const typing = { typingGoesTo: noteId };
     if (action === NOTE_SHELL_PRESS.SWITCH_NOTE) {
-        void CommandGate.run('mouse.switch_note', async () => {
-            opening = TypeAhead.begin(noteId);
-            await actionSwitchNotes(noteId, enterEditOptions);
-        }).then(() => TypeAhead.finish(opening));
+        void CommandGate.run('mouse.switch_note', () => actionSwitchNotes(noteId, enterEditOptions), typing);
     } else {
-        void CommandGate.run('mouse.select_note', async () => {
-            opening = TypeAhead.begin(noteId);
-            await actionSelectNote(noteId, enterEditOptions);
-        }).then(() => TypeAhead.finish(opening));
+        void CommandGate.run('mouse.select_note', () => actionSelectNote(noteId, enterEditOptions), typing);
     }
 
     Logger.logDebug('Mouse down in note shell - selecting note', {

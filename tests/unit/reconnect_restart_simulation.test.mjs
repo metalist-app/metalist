@@ -297,7 +297,6 @@ test('reconnect-save-service saves unsent typing when writable and exits calmly 
       actionSaveNote: async id => { savedNoteId = id; dirty = false; },
       editedNoteHoldsUnsavedWork: () => true,
       CommandGate: {...freeGate(), runWhenFree: (_name, fn) => fn()},
-      TypeAhead: {NONE: 0, begin: () => 1, finish() {}},
       actionExitEditingWithoutSavingOrRefreshing: () => { exitedWithoutSaving += 1; },
       actionRefreshAndMaybeSelect: async ({context}) => { refreshedContext = context; },
       navigator: {clipboard: {writeText: async () => {}}},

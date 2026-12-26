@@ -1,9 +1,11 @@
 import { ApplicationState } from '../../application-state.js';
+import { afterAwakeTime } from '../../awake-timer.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { CONFIG } from '../../config.js';
 import { recordCommand } from '../../problem-reports/input-recorder.js';
 import { isTurnTaken, takeTurn, turnRunning } from './turns.js';
+import { TypeAhead } from './type-ahead-service.js';
 
 const WATCHDOG_TIMEOUT_MS = 15000;
 
@@ -11,18 +13,19 @@ const moduleState = ApplicationState.createFields('command-gate-service', {
     busy: false,
     busyName: null,
     busyStartedAt: null,
-    watchdogId: null,
+    // Ends the watchdog's wait (afterAwakeTime), or null.
+    cancelWatchdog: null,
     // What asked for a list refresh outside any turn, each once (refreshesOutsideTurns).
     refreshesOutsideTurns: [],
 });
 
 
 function clearWatchdog() {
-    if (moduleState.watchdogId === null) {
+    if (moduleState.cancelWatchdog === null) {
         return;
     }
-    clearTimeout(moduleState.watchdogId);
-    moduleState.watchdogId = null;
+    moduleState.cancelWatchdog();
+    moduleState.cancelWatchdog = null;
 }
 
 function armWatchdog(timeoutMs) {
@@ -30,7 +33,8 @@ function armWatchdog(timeoutMs) {
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
         return;
     }
-    moduleState.watchdogId = setTimeout(() => {
+    // Only the time the page is awake: a tab suspended during a command is not stuck.
+    moduleState.cancelWatchdog = afterAwakeTime(timeoutMs, () => {
         if (!moduleState.busy) {
             return;
         }
@@ -41,7 +45,7 @@ function armWatchdog(timeoutMs) {
             `CommandGate watchdog: command stuck busy name=${moduleState.busyName} elapsedMs=${elapsedMs}`
             + ` turnRunning=${turnRunning()}`
         );
-    }, timeoutMs);
+    });
 }
 
 const FREE_POLL_MS = 50;
@@ -129,6 +133,9 @@ export const CommandGate = {
         return this.run(name, asyncFn);
     },
 
+    // options.typingGoesTo names the note being edited or opened: letters typed from now until the
+    // command has finished are kept and typed into it (type-ahead-service.js). The gate does it,
+    // as keys are refused from this call on and the command's own work starts only with its turn.
     run(name, asyncFn, options) {
         if (typeof name !== 'string' || name.length === 0) {
             throw new Error('CommandGate.run requires non-empty name');
@@ -161,6 +168,11 @@ export const CommandGate = {
             throw new Error(`CommandGate.run called while ModeContext.isLoading (name=${name})`);
         }
 
+        // Before anything is marked busy: a missing note id throws here, with the gate still free.
+        let typing = TypeAhead.NONE;
+        if (resolvedOptions !== null && Object.hasOwn(resolvedOptions, 'typingGoesTo')) {
+            typing = TypeAhead.begin(resolvedOptions.typingGoesTo);
+        }
         ModeContext.setLoading(true);
         if (resolvedOptions !== null && resolvedOptions.showLoadingImmediately === true) {
             document.body.classList.add(CONFIG.CLASSES.LOADING);
@@ -195,8 +207,9 @@ export const CommandGate = {
                 moduleState.busy = false;
                 moduleState.busyName = null;
                 moduleState.busyStartedAt = null;
-                        clearWatchdog();
+                clearWatchdog();
                 ModeContext.setLoading(false);
+                TypeAhead.finish(typing);
             });
     },
 };

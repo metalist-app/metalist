@@ -815,3 +815,12 @@ Restart MetaList first.
    digit and one of those symbols.
 2. Untick it. All the symbols are back and a new password appears.
 3. Close the dialog, reload the page and open it again. It is still unticked. Tick it again.
+
+## Coming back to a page that slept (2026-12-25)
+
+Reload the page first.
+
+1. On a phone, write in a note, open another app for a minute, come back and go on typing at
+   once. Every letter arrives and no "Something went wrong." card shows.
+2. On a laptop, press Command-Enter in a note and close the lid at once. Open it a minute later.
+   There is one new note, and the page works as before.

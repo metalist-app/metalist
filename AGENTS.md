@@ -64,6 +64,17 @@ Decided 2026-11-27, after an agent asked the maintainer how paying customers wou
 - Ask the maintainer only what the docs leave open, and quote the doc that leaves it open.
 - End every such message with a line naming what was read for it, for example: *Read: `deployment-profiles.md` §1–3, `wizard/import-wizard-steps.js` (folder step).* A missing or irrelevant Read line means the judgement is a guess.
 
+## Tie each TLA+ rule to production code and tests
+
+When adding or changing a model or a protocol it describes, keep a mapping alongside the spec. Update it in the same change. For each named invariant and temporal property:
+
+- State the guarantee, its assumptions and bounds, and which component owns each assumption. Mark proposed or unimplemented behavior explicitly.
+- Name the production file and function or resource that enforces the rule. For a shared protocol, identify what each side must guarantee.
+- Link the specific regression test or drill assertion that exercises the rule. Add a test against the implementation wherever feasible. If coverage is partial or missing, record the untested sequence and what would verify it.
+- Report TLC results separately from implementation test results. A passing model alone cannot establish that production code follows it.
+
+See [Model-checking the protocols](docs/future-plans/model-checking-protocols.md).
+
 ## CRITICAL: Never Work in a Git Worktree
 
 Work only in the repository's main checkout (`/Users/thomaslahore/Desktop/MetaList3`), never in a git worktree. The user tries every change in their own running MetaList, which serves the main checkout's files live; a worktree hides the change from them until it is copied or merged.

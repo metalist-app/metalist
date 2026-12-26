@@ -26,12 +26,13 @@ function harness({ isEditing, holdsUnsavedWork }) {
     };
     const saves = [];
     const departures = [];
-    const typeAhead = [];
+    const typingGoesTo = [];
     const gate = { waiting: [], names: [] };
     const CommandGate = {
         // The command starts when the gate is free: the test frees it by hand.
-        runWhenFree(name, command) {
+        runWhenFree(name, command, options) {
             gate.names.push(name);
+            typingGoesTo.push(options.typingGoesTo);
             return new Promise((resolve) => { gate.waiting.push(() => resolve(command())); });
         },
     };
@@ -39,11 +40,6 @@ function harness({ isEditing, holdsUnsavedWork }) {
         ModeContext, CommandGate, document, window,
         releaseDepartingEditor: async id => { departures.push(id); },
         Logger: { logInit() {}, logDebug() {} },
-        TypeAhead: {
-            NONE: 0,
-            begin(noteId) { typeAhead.push(['begin', noteId]); return 1; },
-            finish(opening) { typeAhead.push(['finish', opening]); },
-        },
         editedNoteHoldsUnsavedWork: (noteId) => { assert.equal(noteId, 'shopping'); return holdsUnsavedWork; },
         actionSaveNote: async (noteId) => { saves.push(noteId); },
     };
@@ -56,7 +52,7 @@ function harness({ isEditing, holdsUnsavedWork }) {
     function closeEvent() {
         return { prevented: false, returnValue: undefined, preventDefault() { this.prevented = true; } };
     }
-    return { listeners, document, ModeContext, saves, departures, typeAhead, gate, freeGate, closeEvent };
+    return { listeners, document, ModeContext, saves, departures, typingGoesTo, gate, freeGate, closeEvent };
 }
 
 test('hiding the page saves the note being edited at once', async () => {
@@ -66,7 +62,7 @@ test('hiding the page saves the note being edited at once', async () => {
     await h.freeGate();
     assert.deepEqual(h.saves, ['shopping']);
     // Letters typed on coming back while the save runs are kept, as during the autosave.
-    assert.deepEqual(h.typeAhead, [['begin', 'shopping'], ['finish', 1]]);
+    assert.deepEqual(h.typingGoesTo, ['shopping']);
 });
 
 test('showing the page again saves nothing', async () => {
@@ -126,7 +122,6 @@ test('a save that waited for a running command is skipped once the note is no lo
     h.ModeContext.isEditing = false;
     await h.freeGate();
     assert.deepEqual(h.saves, []);
-    assert.deepEqual(h.typeAhead, [['finish', 0]]);
 });
 
 // While MetaList can't reach its server the note stays open (error-handler.js): nothing is sent,

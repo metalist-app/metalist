@@ -1,6 +1,6 @@
-# Model-checking the protocols with TLA+ (future plan: don't build yet)
+# Model-checking the protocols with TLA+
 
-**Status:** Direction agreed with the maintainer 2026-10-31. Not ready to build: tools, order and timing are open. Depends on the commit and shutdown protocol (`docs/ready-to-build/commit-and-shutdown-protocol.md`).
+**Status (2026-12-25)** The [local BatchRetry pilot](../../models/README.md) covers a save and a new sibling in one request, a lost reply, a tab that sleeps for days, a competing edit and newer typing. It found one bug, fixed the same day. Its [property links](../../models/BatchRetry.links.toml) identify implementation tests and remaining gaps. The rest of the [commit and shutdown protocol](../ready-to-build/commit-and-shutdown-protocol.md), other models and CI integration remain future work.
 
 Written from a read-only look at the repo; filed 2026-10-31 (see Found when filed).
 
@@ -16,7 +16,7 @@ Use it only where a bug loses data or corrupts structure. Not for rendering, sea
 
 ## 2. Candidates and the rules each model checks
 
-1. **Commit and shutdown protocol, first, before the hosted launch:** an acknowledged change survives a kill at any step; a change ID applies at most once however often it's resent; "Saved" only for acknowledged content; a view without the lock can't write; two server processes never write one database. Model: two views, one server that can be killed and restarted, a network that drops, delays and duplicates requests.
+1. **Commit and shutdown protocol.** An acknowledged change survives a kill at any step. A batch applies at most once while its change receipt is retained. Only acknowledged content counts as saved. A view without the lock cannot write. Two processes never write one database concurrently. The larger model would include two views, one server that can be killed and restarted, and a network that drops, delays and duplicates requests.
 2. **Backups:** a snapshot's catalog and notes are a consistent pair while edits continue; pruning and `Trim Unused Files…` never delete a file a kept snapshot, undo or paste still needs; a half-written backup (`.partial`, a crash mid-upload) never looks complete; every kept backup restores without depending on a graceful stop. Not covered: encryption correctness, whether cloud storage keeps the bytes, the human restore rehearsal, which stays the real proof.
 3. **Multi-view root-note locks:** one editor per root at a time; takeover and disconnect never leave two editors or a lock nobody holds; a locked root can be moved, not deleted.
 4. **Linked-list order:** under concurrent moves, indents and deletes, every note is reachable exactly once from its parent, with no cycles and consistent `prev`/`next`. (This checks the linked list; it doesn't reopen it.)
@@ -33,11 +33,11 @@ The model can't say the Python follows it. **Hypothesis stateful testing** close
 
 ## 5. Open
 
-- TLA+/PlusCal or Quint.
+- Whether to use the pilot's TLA+ and TLC setup for other protocols.
 - Whether Hypothesis stateful tests come before, with, or after the first model.
 - CI on every change, or only when a protocol changes.
 - The order after the commit protocol.
-- Where models live in the repo.
+- The pilot lives in `models/`. Decide how to organize additional models as needed.
 
 ## 6. Found when filed (2026-10-31)
 

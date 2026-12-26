@@ -29,6 +29,9 @@ const ROOM_ABOVE_PX = 250;
 const PASSWORD = 'Connection-drop-only-password!2026';
 const LOGIN_FIELD = '#login-panel[data-revealed="true"] #login-password';
 const LOGIN_TIMEOUT_MS = 60000;
+const DAY_MS = 86400000;
+// Past the week the server remembers a change's ID for (app/services/applied_changes.py).
+const ASLEEP_MS = 8 * DAY_MS;
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -263,6 +266,68 @@ async function lostAnswerAppliesOnce(page, ids) {
   assert.equal(outcome.sent[0], outcome.sent[1], 'lost answer: sent again with the same change ID');
   assert.equal(outcome.ended, 'ChangeAlreadyApplied', 'lost answer: the server says it was applied already');
   assert.equal(outcome.added, 1, 'lost answer: one child is added, not two');
+}
+
+function shownNoteIds(page) {
+  return page.evaluate(() => [...document.querySelectorAll('#notes-container .note')].map(note => note.dataset.noteId));
+}
+
+// ⌘Enter in Shopping saves it and makes a note after it, in one request. Its answer is lost, and
+// the tab sleeps for eight days before the page would send it again: the server may have forgotten
+// the change by then, and would make a second note (2026-12-25, models/README.md). The page holds
+// it, shows a lost connection, and then the one note that was made.
+async function lostAnswerAfterDaysIsNotSentAgain(page, ids) {
+  const before = await shownNoteIds(page);
+  await editNote(page, ids.shopping, ' oats');
+  await page.evaluate(async asleepMs => {
+    const {takingRestartAsLostConnection} = await import('/static/js/modules/restarting-answer.js');
+    const pageFetch = window.fetch;
+    const now = Date.now;
+    const test = {sent: 0, isListHeld: false, restore: () => { window.fetch = pageFetch; Date.now = now; }};
+    const typed = new Promise(resolve => { test.releaseList = resolve; });
+    window.connectionDropTest = test;
+    // The proxy answers in the vault's place once the vault has made the change. Thrown here, the
+    // failure would be this script's own, which Chrome keeps from the page's error handling.
+    window.fetch = takingRestartAsLostConnection(async (resource, options) => {
+      const url = String(resource instanceof Request ? resource.url : resource);
+      if (url.endsWith('/notes/view') && test.sent > 0) {
+        test.isListHeld = true;
+        await typed;
+      }
+      if (!url.includes('/notes/changes-view')) return pageFetch(resource, options);
+      test.sent += 1;
+      const answer = await pageFetch(resource, options);
+      if (test.sent > 1) return answer;
+      if (!answer.ok) throw new Error('the first request was not applied');
+      Date.now = () => now.call(Date) + asleepMs;
+      return new Response('{"restarting": true}', {status: 503, headers: {'Content-Type': 'application/json'}});
+    }, location.href);
+  }, ASLEEP_MS);
+  await page.keyboard.down(UNDO_MODIFIER);
+  await page.keyboard.press('Enter');
+  await page.keyboard.up(UNDO_MODIFIER);
+  // Reconnected, the page reads the list and then saves the note, which waits for the list.
+  // Letters typed meanwhile are kept (command_gate_typing.test.mjs). The list request tells this
+  // moment: the "Reconnected" card can be one an earlier case left.
+  await page.waitForFunction(async () => {
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    return window.connectionDropTest.isListHeld && CommandGate.isBusy();
+  }, {timeout: CONNECTION_WAIT_MS, polling: POLL_MS});
+  assert.ok(await waitForCard(page, RECONNECTED_TEXT), 'asleep for days: the page says it is connected again');
+  await page.keyboard.type(' honey');
+  await page.evaluate(() => window.connectionDropTest.releaseList());
+  await idle(page);
+  assert.equal(await page.evaluate(() => window.connectionDropTest.sent), 1, 'asleep for days: the change is not sent again');
+  await restoreConnection(page);
+  const added = await pollUntil(async () => (await shownNoteIds(page)).filter(id => !before.includes(id)),
+    found => found.length > 0, CONNECTION_WAIT_MS);
+  assert.equal(added.length, 1, 'asleep for days: the one note that was made shows');
+  assert.ok((await editor(page, ids.shopping)).text.includes('oats honey'), 'asleep for days: the typing stays, and what was typed during the save follows it');
+  await page.keyboard.type(' jam');
+  await page.keyboard.press('Escape');
+  await idle(page);
+  assert.ok((await saved(page, ids.shopping)).includes('oats honey jam'), 'asleep for days: typing and leaving work as before');
+  await deleteFixture(page, added);
 }
 
 // The hosted service's proxy answers in the place of a vault that is stopped or starting: 503
@@ -574,6 +639,7 @@ export async function checkConnectionDrop(page, restartServer) {
     await oneEditingPassIsOneUndoStep(page, ids);
     // After the cases that check Shopping's exact text.
     await restartingAnswerIsALostConnection(page, ids);
+    await lostAnswerAfterDaysIsNotSentAgain(page, ids);
   }, async () => {
     await page.evaluate(() => {
       if (window.connectionDropTest) window.connectionDropTest.restore();

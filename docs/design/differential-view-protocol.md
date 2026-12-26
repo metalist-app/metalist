@@ -94,12 +94,16 @@ through `change-actions.js`:
   it and `beforeChangeRevision` matches the last view shown. Everything else reads
   the tree as before.
 
-**A lost answer.** A retry carries the same change ID, so nothing is applied
-twice. The server answers what the first request did (`outcomes` or
+**A lost answer.** A batch retry carries the same change ID. While the server
+retains the receipt (seven days), it skips the changes on a repeat. After
+pruning, a missing receipt cannot tell us whether the changes happened, so the
+page sends nothing again that it first sent over a day ago (`change-resend.js`).
+See the [retry model and replay experiment](../../models/README.md).
+The server answers what the first request did (`outcomes` or
 `refusedAt`) while it remembers it, and the page acts on that: a new note opens
 and takes the typing. After a server restart only `alreadyApplied` is known: the
-page then sends its save again by itself, which changes nothing and says which
-revision it reached. Either way the tab's diff base is cleared and a full view is
+page then sends its save again by itself with the original base revision. An
+unchanged note returns its revision. A conflicting edit is refused. Either way the tab's diff base is cleared and a full view is
 read. The changes are never sent again to recover a view.
 
 **Still more than one request:**
