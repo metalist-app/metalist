@@ -1,5 +1,6 @@
 import { ApplicationState } from '../application-state.js';
 import { rethrowUnexpectedError, HttpRequestError, withAuthRefusalContext } from '../expected-errors.js';
+import { isNetworkTransportError } from '../api-failure-classification-service.js';
 import { signInGeneration } from '../excalidraw/excalidraw-editor-state.js';
 import { CONFIG } from '../config.js';
 import { buildSessionHeaders } from '../session-auth.js';
@@ -15,6 +16,18 @@ export class AiApiError extends HttpRequestError {
     constructor(message) {
         super(message);
         this.name = 'AiApiError';
+    }
+}
+
+// A request that lost its connection, in words the chat shows. `cause` is the browser's own failure:
+// where no message of the chat's says it, the page treats it as any lost connection, not as a
+// defect (error-overlay.js, isLostRequest).
+export class AiUnreachableError extends AiApiError {
+    constructor(message, cause) {
+        super(message);
+        this.name = 'AiUnreachableError';
+        if (!isNetworkTransportError(cause)) throw new Error('AiUnreachableError requires the lost connection that caused it');
+        this.cause = cause;
     }
 }
 
@@ -43,7 +56,7 @@ async function fetchAi(url, options) {
             throw error;
         }
         if (error instanceof TypeError) {
-            throw new AiApiError('Could not reach the MetaList AI service');
+            throw new AiUnreachableError('Could not reach the MetaList AI service', error);
         }
         throw error;
     }

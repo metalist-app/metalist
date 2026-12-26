@@ -3,6 +3,7 @@ import { runThenCleanUp } from './suite-outcome.mjs';
 import { leaveEditorIfOpen } from './browser-leave-editor.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import { showDragGhostAndDropLine } from './browser-drag-cues.mjs';
+import { openWindowWithoutItsCheck } from './browser-floating-window.mjs';
 
 // Dragging notes inside a floating window (agreed with the maintainer 2026-11-22, cases 1 to 6;
 // docs/ui/state-handling.md, "Dragging in a floating window"). The window is on "Trip plan",
@@ -45,14 +46,6 @@ async function makeNotes(page) {
     const train = await make(tickets, 'Train');
     return {trip: trip.id, tickets, train, packing, firstItem: itemIds[0]};
   }, ITEMS);
-}
-
-async function openWindow(page, noteId) {
-  await page.evaluate(async id => {
-    const {openFloatingNote} = await import('/static/js/modules/mode-manager/services/floating-note-service.js');
-    await openFloatingNote(id);
-  }, noteId);
-  await idle(page);
 }
 
 // The window's notes as "text<parent text", in order: its shape.
@@ -213,7 +206,8 @@ export async function checkFloatingDrag(page) {
     await page.waitForSelector('[data-app-ready="true"]');
     await idle(page);
     await showDragGhostAndDropLine(page, true);
-    await openWindow(page, ids.trip);
+    // A note dropped in the window shows where it landed at once, not at the window's next check.
+    await openWindowWithoutItsCheck(page, ids.trip);
     await reorderLandsInTheWindowAndTheList(page, ids);
     await sidewaysDragsIndentAndOutdent(page, ids);
     await nothingIsDraggedOutOfTheWindow(page, ids);

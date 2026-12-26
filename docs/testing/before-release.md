@@ -832,3 +832,10 @@ Restart MetaList and reload the page first.
 1. Open MetaList at its `https://` address and import a folder that takes longer than a minute, such
    as one with a few hundred large photos, compressed. The bar moves to the end, the wizard closes and
    the notes show. No "Something went wrong." card appears.
+
+## A lost connection is never "Something went wrong"; a window shows a click at once (2026-12-26)
+
+Found by the nightly browser run, each once in five rounds, in Firefox. Checked by `floating-edit`, `floating-drag` and `ai-setup` in both browsers.
+
+1. Open a note with notes under it in a floating window and press a fold arrow in it, then drag a note to another place in it: each shows in the window at once, not up to a second later.
+2. Stop MetaList and open the AI chat: the chat says "Could not reach the MetaList AI service", and no red "Something went wrong." card shows.

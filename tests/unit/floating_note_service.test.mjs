@@ -1,4 +1,5 @@
 import { freeGate } from './gate_stand_ins.mjs';
+import { isTurnTaken, takeTurn } from '../../app/static/js/modules/mode-manager/services/turns.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
@@ -14,7 +15,7 @@ function ready(revision, text) {
 
 function harness() {
     class Element {
-        constructor() { this.style = {}; this.dataset = {}; this.isConnected = false; this.scrollTop = 0; this.draws = 0; this.html = ''; }
+        constructor() { this.style = {}; this.dataset = {}; this.isConnected = false; this.scrollTop = 0; this.draws = 0; this.html = ''; this.classList = {contains: () => false}; }
         appendChild(child) { child.isConnected = true; }
         setAttribute() {}
         focus() {}
@@ -25,19 +26,22 @@ function harness() {
     const requests = [];
     const elements = [];
     const intervals = new Set();
+    const listeners = {};
+    const folded = [];
+    const drags = [];
     let sequence = 0;
     const window = {
         innerWidth: 1000, innerHeight: 800,
-        addEventListener() {}, removeEventListener() {},
+        addEventListener(type, listener) { listeners[type] = listener; }, removeEventListener() {},
         setInterval() { const id = ++sequence; intervals.add(id); return id; },
         clearInterval(id) { intervals.delete(id); },
     };
     const dependencies = {
         ApplicationState, stateValuesEqual, constrainFloatingNoteRect, moveFloatingNoteRect,
-        window, document: {getElementById: () => new Element()}, HTMLElement: Element,
+        window, document: {getElementById: () => new Element()}, HTMLElement: Element, Element,
         crypto: {randomUUID: () => String(++sequence)},
         NotesAPI: {getFloatingNote: (noteId, revision) => new Promise((resolve, reject) => requests.push({noteId, revision, resolve, reject}))},
-        CommandGate: freeGate(),
+        CommandGate: {...freeGate(), run: takeTurn}, handleValueButtonClick: () => false,
         rethrowUnexpectedError: error => { throw error; },
         createFloatingNoteElements() {
             const entry = Object.fromEntries(['element', 'tree', 'title', 'status', 'scroll'].map(key => [key, new Element()]));
@@ -53,15 +57,69 @@ function harness() {
         editedWindowHost: () => null, recordPress() {}, editNoteInWindow: async () => {}, actionDeselectNote: async () => {},
         // The notes as the list draws them (floating-note-editing.js): here, the root's text.
         drawWindowNotes(container, structure, notes) { container.html = notes[structure[0].id].content; container.draws++; },
-        watchFoldability() {}, captureClickAnchor() {}, findNoteContentElement: () => null, collapseNote: async () => {}, expandNote: async () => {},
-        galleryElementOf() {}, galleryNoteIdOf() {}, toggleGalleryOutline: async () => {},
+        watchFoldability() {}, captureClickAnchor() {}, findNoteContentElement: () => null, collapseNote: async id => { folded.push(['collapse', id]); }, expandNote: async id => { folded.push(['expand', id]); },
+        galleryElementOf() {}, galleryNoteIdOf: () => 'gallery', toggleGalleryOutline: async id => { folded.push(['gallery', id]); },
         // No note is dragged in a window here (mouse-events.js).
-        beginMoveDragInWindow() {}, continueMoveDragInWindow() {}, finishMoveDragInWindow() {}, takeClickAfterMoveDrag: () => false,
+        beginMoveDragInWindow(event, target, floatingWindow) { drags.push(floatingWindow); }, continueMoveDragInWindow() {}, finishMoveDragInWindow() {}, takeClickAfterMoveDrag: () => false,
     };
     const build = new Function(...Object.keys(dependencies), source.replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '')
         + '\nreturn {openFloatingNote, closeFloatingNote, closeAllFloatingNotes, refreshFloatingNotes};');
-    return {service: build(...Object.values(dependencies)), requests, elements, intervals};
+    return {service: build(...Object.values(dependencies)), requests, elements, intervals, listeners, folded, drags, Element};
 }
+
+// A click in the window on the control `selector` names, with the note it is in.
+function pressInWindow(h, id, {type, selector, isCollapsed}) {
+    const note = new h.Element();
+    note.dataset.noteId = 'root';
+    note.classList = {contains: name => name === 'collapsed' && isCollapsed};
+    const control = new h.Element();
+    control.closest = asked => {
+        if (asked === selector) return control;
+        return asked === '.note[data-note-id]' ? note : null;
+    };
+    const {element, tree} = h.elements[0];
+    element.classList = {contains: name => name === 'floating-note-window'};
+    element.dataset.floatingNoteId = id;
+    h.listeners[type]({type, composedPath: () => [control, tree, element], preventDefault() {}, stopPropagation() {}});
+}
+
+// Nothing but the press runs: the window's own check, every half second, never comes here. Before,
+// that check drew the change, and it skips its round while anything runs (the nightly run, Firefox,
+// 2026-12-26: a fold arrow showed nothing 0.7 s after its click).
+for (const [name, press, asked] of [
+    ['a folded note\'s arrow', {selector: '.note-collapse-toggle', isCollapsed: true}, ['expand', 'root']],
+    ['an open note\'s arrow', {selector: '.note-collapse-toggle', isCollapsed: false}, ['collapse', 'root']],
+    ['a gallery\'s switch', {selector: '.meta-gallery-switch', isCollapsed: false}, ['gallery', 'gallery']],
+]) {
+    test(`${name} pressed in a window shows there as soon as the change is made`, async () => {
+        const h = harness();
+        const opened = h.service.openFloatingNote('root');
+        h.requests.shift().resolve(ready('a', '<p>Before</p>'));
+        pressInWindow(h, await opened, {type: 'click', ...press});
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(h.folded, [asked]);
+        assert.equal(h.requests.length, 1, 'the window asks for its notes again');
+        assert.equal(isTurnTaken(), true, 'before anything else runs');
+        h.requests.shift().resolve(ready('b', '<p>After</p>'));
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(h.elements[0].tree.html, '<p>After</p>');
+        assert.equal(isTurnTaken(), false);
+        h.service.closeAllFloatingNotes();
+    });
+}
+
+test('a drag in a window is given the way to show its move there', async () => {
+    const h = harness();
+    const opened = h.service.openFloatingNote('root');
+    h.requests.shift().resolve(ready('a', '<p>Before</p>'));
+    pressInWindow(h, await opened, {type: 'mousedown', selector: '.note-content', isCollapsed: false});
+    h.drags[0].showChange();
+    assert.equal(h.requests.length, 1, 'the window asks for its notes again');
+    h.requests.shift().resolve(ready('b', '<p>Moved</p>'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.elements[0].tree.html, '<p>Moved</p>');
+    h.service.closeAllFloatingNotes();
+});
 
 test('closing all windows discards in-flight plaintext and releases the refresh timer', async () => {
     const h = harness();

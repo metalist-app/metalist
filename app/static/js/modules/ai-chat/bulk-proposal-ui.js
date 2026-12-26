@@ -1,6 +1,6 @@
 import { ApplicationState } from '../application-state.js';
 import { rethrowUnexpectedError } from '../expected-errors.js';
-import { AiApiError } from './ai-chat-api.js';
+import { AiApiError, AiUnreachableError } from './ai-chat-api.js';
 import { createBulkElapsedClock, formatBulkElapsed } from './bulk-elapsed-clock.js';
 import {
     TAG_FOCUS_CHOICES,
@@ -86,7 +86,7 @@ export async function proposalRequest(path, payload, signal) {
         });
     } catch (error) {
             rethrowUnexpectedError(error);
-        if (error instanceof TypeError) throw new AiApiError('Could not reach the MetaList proposal service');
+        if (error instanceof TypeError) throw new AiUnreachableError('Could not reach the MetaList proposal service', error);
         throw error;
     }
     if (!response.ok) {

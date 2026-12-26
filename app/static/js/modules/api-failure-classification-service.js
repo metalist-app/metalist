@@ -13,6 +13,8 @@ export function isNetworkTransportError(error) {
     return error instanceof TypeError && [
         'Failed to fetch',
         'NetworkError when attempting to fetch resource.',
+        // Firefox, for an answer cut off after its first part had come (measured 2026-12-26).
+        'Content-Length header of network response exceeds response Body.',
         'Network request failed',
         'Load failed',
         'fetch failed',
