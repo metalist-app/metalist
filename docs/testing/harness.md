@@ -30,7 +30,7 @@ After the two gates, development startup also prints a **ShockHarness report**:
 [ShockHarness](https://github.com/evolvingstuff/ShockHarness) is a strict,
 deterministic static-analysis policy for Python and JavaScript (exception
 transparency, no implicit defaults, no magic numbers, advisory complexity). It
-is the `shockharness==0.38.0` pin in pyproject's `dev` extra (Python 3.14)
+is the `shockharness==0.39.0` pin in pyproject's `dev` extra (Python 3.14)
 and is scoped by `.shockharness.toml` at the repository root. The step is an
 assessment, not a gate: it never fails startup, whatever it finds, and the
 existing gates are unchanged. The console shows one headline (files, findings
@@ -40,7 +40,7 @@ ignored by git: a run after the first reuses every unchanged file, so only
 changed files and the cross-file work cost time); the full report is written
 to `logs/shockharness/latest.json` (ignored by git). Without
 the tool installed, or when its configuration is invalid, startup says so and
-goes on. The browser workflow separately runs the ShockHarness gate against the base commit. To run the report by hand, use
+goes on. The browser workflow separately runs the ShockHarness gate against the base commit. Since 0.39.0 it also checks every TLA+ model's link file (`rules.model_links`, [models](../../models/README.md)). To run the report by hand, use
 `.venv/bin/shockharness check . --exit-zero`.
 
 The complete command-palette endpoint registry is checked against every row in

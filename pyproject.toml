@@ -70,7 +70,7 @@ dev = [
     # 2026-12-11: a new dependency waits two weeks (docs/security/supply-chain.md).
     "pytest-xdist==3.8.0",
     # Static-analysis report at development startup (docs/testing/harness.md).
-    "shockharness==0.38.0",
+    "shockharness==0.39.0",
     # Type checking against a baseline of known errors (scripts/check_types.py).
     "mypy==2.4.0",
 ]

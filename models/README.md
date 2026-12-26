@@ -29,7 +29,14 @@ property.
 [BatchRetry.links.toml](BatchRetry.links.toml) names the production functions,
 tests, assumptions and evidence gaps for each rule. Paths start at the repository
 root. The checker validates the configuration against the property entries and
-runs TLC. We checked the referenced names separately. Test reachability and
+runs TLC. ShockHarness checks the links in every `check` and `gate` (since
+0.39.0): a name that is not in the code fails (`LINK001`), a property with neither
+a test nor a `gap`, or whose tests reach none of its code, is a warning
+(`LINK002`), and linked code that changed while its model did not is flagged for
+review (`LINK003`, only in `gate --base`).
+For a `LINK003`, read the property against the new code. If the model no longer
+describes it, change the model and run the checker again; never touch the entry
+just to clear the finding. Whether the code really enforces the rule and
 the meaning of assertions still require review.
 
 ### Implementation evidence
