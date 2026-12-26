@@ -22,6 +22,8 @@ import {
 // I. with the list loaded from far down, the new note is still shown, at the top.
 // J. in a search that leaves the new note out, a message says it was added.
 // K. while disconnected, nothing is typed in the open note.
+// L. the generator itself: passwords are drawn from the whole set until Fit most sites' rules is
+//    ticked; ticking it makes one at once by those rules, unticking gives the whole set back.
 
 const WINDOW = {width: 1100, height: 800};
 const PASSWORD_LENGTH = 16;
@@ -492,6 +494,36 @@ async function longListCase(page, made) {
   assert.deepEqual(sent, ['changes: new-with-text'], 'I. one request');
 }
 
+// The character set's lines and the password shown in the open generator.
+function readGenerator(page) {
+  return page.evaluate(() => ({
+    isTicked: document.getElementById('password-site-rules').checked,
+    symbols: document.getElementById('password-charset-input').value.split('\n').at(-1),
+    password: document.getElementById('password-result-output').value,
+  }));
+}
+
+async function siteRulesCase(page) {
+  await page.evaluate(async () => {
+    const {RandomPasswordModal} = await import('/static/js/modules/modals/random-password-modal.js');
+    await new RandomPasswordModal().open();
+  });
+  await page.waitForSelector('#password-site-rules');
+  const opened = await readGenerator(page);
+  assert.equal(opened.isTicked, false, 'L. the generator opens with no rule');
+  assert.equal(opened.password.length, PASSWORD_LENGTH, 'L. and a password made');
+  await page.click('.random-password-site-rules');
+  const fitted = await readGenerator(page);
+  assert.deepEqual([fitted.isTicked, fitted.symbols], [true, '!@#$'], 'L. ticked, the set shows the symbols most sites take');
+  assert.notEqual(fitted.password, opened.password, 'L. and a new password is made at once');
+  assert.match(fitted.password, /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!@#$])[A-Za-z0-9!@#$]{16}$/, 'L. with a character from each line');
+  await page.click('.random-password-site-rules');
+  const again = await readGenerator(page);
+  assert.deepEqual([again.isTicked, again.symbols], [false, opened.symbols], 'L. unticked, the whole set is back');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#password-site-rules', {hidden: true});
+}
+
 export async function checkPasswordEntry(page) {
   await page.setViewport(WINDOW);
   await idle(page);
@@ -510,6 +542,7 @@ export async function checkPasswordEntry(page) {
     await hiddenByTheSearchCase(page, made);
     await disconnectedCase(page, ids);
     await longListCase(page, made);
+    await siteRulesCase(page);
   }, async () => {
     await leaveEditorIfOpen(page);
     await page.evaluate(async ids => {

@@ -805,3 +805,13 @@ Restart MetaList first.
 2. Open a note with some text, put the caret in it and choose **Insert Password**. The note
    closes with dots where the caret was.
 3. Copy a password in **Generate Random Password…**, open a note and paste. The same.
+
+## Passwords that fit sites' rules (2026-12-25)
+
+Reload the page first.
+
+1. Choose **Generate Random Password…**. **Fit most sites' rules** is not ticked, and the
+   character set has all its symbols.
+2. Tick it. The symbols become `!@#$` and a new password appears. Press **Regenerate** a few
+   times: every password has a lowercase letter, a capital, a digit and one of those symbols.
+3. Untick it. All the symbols are back.

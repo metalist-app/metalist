@@ -5,6 +5,9 @@ import { BaseModal } from './base-modal.js';
 import {
     DEFAULT_PASSWORD_CHARSET,
     DEFAULT_PASSWORD_LENGTH,
+    charsetForSites,
+    charsetWithAllSymbols,
+    generatePasswordForSites,
     generateRandomPassword,
     normalizePasswordCharset,
 } from '../password-generator.js';
@@ -26,6 +29,7 @@ import { showErrorDialog } from './error-dialog.js';
 // Help lives in tooltips, so the dialog fits without scrolling (2026-10-29).
 const COPY_HINT_DEFAULT = 'Copy to clipboard. Pasted in a note, it is hidden as dots.';
 const COPIED_HINT = 'Copied. Pasted in a note, it is hidden as dots.';
+const SITE_RULES_HINT = 'At least one character from each line, no three in a row the same or in sequence (111, abc), and only the symbols !@#$.';
 const COPY_LABEL = 'Copy';
 const COPIED_LABEL = 'Copied';
 const MAX_PASSWORD_LENGTH = 72;
@@ -70,6 +74,7 @@ export class RandomPasswordModal extends BaseModal {
             wordCount: DEFAULT_PASSPHRASE_WORD_COUNT,
             length: DEFAULT_PASSWORD_LENGTH,
             charsetInput: DEFAULT_PASSWORD_CHARSET,
+            fitsSiteRules: false,
             result: '',
             copyStatus: '',
         };
@@ -178,6 +183,10 @@ export class RandomPasswordModal extends BaseModal {
                 <div class="form-group">
                     <label for="password-charset-input">Character set</label>
                     <textarea id="password-charset-input" rows="4" spellcheck="false" title="Line breaks are ignored; every other character can be used."></textarea>
+                    <label class="random-password-site-rules" title="${escapeHtml(SITE_RULES_HINT)}">
+                        <input type="checkbox" id="password-site-rules" ${state.fitsSiteRules ? 'checked' : ''}>
+                        <span>Fit most sites' rules</span>
+                    </label>
                 </div>`;
         const isCopied = state.copyStatus === COPIED_HINT;
 
@@ -355,6 +364,17 @@ ${charsetGroup}
             };
         }
 
+        const siteRules = document.getElementById('password-site-rules');
+        if (siteRules instanceof HTMLInputElement) {
+            siteRules.onchange = () => {
+                const charsetTextArea = document.getElementById('password-charset-input');
+                const swapSymbols = siteRules.checked ? charsetForSites : charsetWithAllSymbols;
+                charsetTextArea.value = swapSymbols(charsetTextArea.value);
+                this.updateModalState({ fitsSiteRules: siteRules.checked });
+                this.regeneratePassword();
+            };
+        }
+
         const regenerateButton = document.getElementById('password-regenerate-btn');
         if (regenerateButton instanceof HTMLButtonElement) {
             regenerateButton.onclick = () => this.regeneratePassword();
@@ -497,8 +517,9 @@ ${charsetGroup}
             return;
         }
 
-        const normalizedCharset = normalizePasswordCharset(charsetValue);
-        const generated = generateRandomPassword(lengthValue, normalizedCharset, null);
+        const generated = this.getModalState().fitsSiteRules
+            ? generatePasswordForSites(lengthValue, charsetValue, null)
+            : generateRandomPassword(lengthValue, normalizePasswordCharset(charsetValue), null);
         this.showGenerated(generated, { length: lengthValue, charsetInput: charsetValue });
     }
 
