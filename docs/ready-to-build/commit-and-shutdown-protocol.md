@@ -181,8 +181,8 @@ How a snapshot gets from MetaList to the hosted service's uploader. The hosted s
 
 ## 5. Tests
 
-- **Kill at random points** (SIGKILL) under scripted typing, saves, creates, moves and uploads. After restart: every acknowledged change present exactly once, nothing unacknowledged.
-- **Duplicate delivery:** replay each request 1–3 times, in and out of order; state equals one delivery.
+- **Kill at random points** (SIGKILL) under scripted typing, saves, creates, moves and uploads. After restart: every acknowledged change present exactly once, nothing unacknowledged. **Built 2026-12-26:** `scripts/kill_drill.py`, with a few kills of each profile in the unit suite (`docs/testing/harness.md`, "The kill drill"). A change killed before its answer may be there, whole: the page sends it again and it applies once.
+- **Duplicate delivery:** replay each request 1–3 times, in and out of order; state equals one delivery. **Built 2026-12-26 in the same drill:** after each kill the unanswered change is sent again, then up to three answered ones per page, in random order. An upload has no change ID and is not sent again.
 - **Host loss on the real hosted storage:** force-stop the machine mid-write (not just the process); every acknowledged change survives. This decides §2.2.
 - **Takeover mid-save:** type in view A, take over from view B. B's work is never overwritten; A shows its unsent text.
 - **Hidden-tab save:** type, then hide or close within 10 s; the save arrives, or the close was confirmed.

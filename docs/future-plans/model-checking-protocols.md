@@ -23,7 +23,7 @@ Use it only where a bug loses data or corrupts structure. Not for rendering, sea
 
 ## 3. The partner: stateful tests on the real code
 
-The model can't say the Python follows it. **Hypothesis stateful testing** closes that gap: random sequences of operations (type, save, move, kill, resend, back up, prune, restore) against the real server, shrunk to the shortest failing sequence. **The same rules** serve both; the crash tests in the commit protocol check the real disk.
+The model can't say the Python follows it. **Hypothesis stateful testing** closes that gap: random sequences of operations (type, save, move, kill, resend, back up, prune, restore) against the real server, shrunk to the shortest failing sequence. **The same rules** serve both; the crash tests in the commit protocol check the real disk. **Those crash tests exist since 2026-12-26** (`scripts/kill_drill.py`): random changes from three pages, a real server killed and restarted, and the rules in `scripts/kill_drill_model.py`. It picks its changes at random without Hypothesis, because the moment of a kill cannot be repeated and so a failure cannot be shrunk. Edit locks, backups and pruning are not in it.
 
 ## 4. Practice
 

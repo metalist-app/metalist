@@ -573,6 +573,9 @@ ModeContext = {
   (sort order); `tests/unit/refresh_in_flight.test.mjs` keeps the poll the only one that may skip.
 - The server persists the tab-state snapshot per namespace in the main SQLite DB, so
   active tab/search/scroll context survives server restarts instead of only browser reloads.
+  Nothing is stored until a tab first changes, so a new vault's first tab has the same fixed ID at
+  every start (`_FIRST_TAB_ID`, 2026-12-26): with a new one each time, a page left open over a
+  restart was refused on every request until it was reloaded.
 - Command-palette preferences and usage history now follow the same namespace-scoped model:
   the browser loads them as it starts (`GET /api2/workspace-start`), persists updates back to the
   main SQLite DB, and only keeps `sessionStorage` for per-tab ephemeral ids.

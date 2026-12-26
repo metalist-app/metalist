@@ -244,6 +244,10 @@ def _is_uuid_string(value: str) -> bool:
 
 # --- Views (multi-view editing step 2, 2026-11-14) ------------------------------------------------
 
+# The first tab of a vault whose tabs were never changed: nothing is stored until then, so its ID is
+# the same at every start. A new one each time refused every request of a page left open over a
+# restart (found 2026-12-26). Every other tab gets an ID of its own (_new_tab_id).
+_FIRST_TAB_ID = "4d657461-4c69-4374-8000-000000000001"
 # What each tab keeps for every view; its scroll (_TAB_SCROLL_KEYS) is each view's own.
 _SHARED_TAB_KEYS = ("searchQuery", "sortMode")
 # The saved state with views; saved before them, it had one place (_apply_snapshot_locked).
@@ -1265,15 +1269,14 @@ class TabStateStore:
     def _install_default_state_locked(self, *, version: int) -> None:
         if not isinstance(version, int) or version < 0:
             raise TypeError("version must be a non-negative int")
-        default_tab_id = self._new_tab_id()
-        self._tabs = {default_tab_id: _blank_shared_tab()}
-        self._tab_order = [default_tab_id]
+        self._tabs = {_FIRST_TAB_ID: _blank_shared_tab()}
+        self._tab_order = [_FIRST_TAB_ID]
         self._date_filters = {}
         self._file_filters = {}
         self._untagged_views = set()
         self._views = {}
         self._page_owners = {}
-        self._last_used_tab_id = default_tab_id
+        self._last_used_tab_id = _FIRST_TAB_ID
         self._unclaimed_place = None
         self._scroll_restarted_at_version = {}
         self._gone_tab_ids = set()

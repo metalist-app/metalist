@@ -177,6 +177,17 @@ def test_set_sort_mode_accepts_content_volume() -> None:
     assert result["tabs"][tab_id]["sortMode"] == "content-volume"
 
 
+def test_a_vault_whose_contexts_never_changed_has_the_same_first_tab_after_a_restart() -> None:
+    """Nothing is stored until a search, a scroll or a tab changes. A page open over the restart
+    names the first tab in every request: under a new ID each was refused until the page was
+    reloaded (found 2026-12-26 by scripts/kill_drill.py)."""
+    before = _bootstrapped_copy().snapshot(view_id=VIEW)
+    restarted = _bootstrapped_copy()
+
+    assert restarted.get_sort_mode(tab_id=before["activeTabId"]) == "normal"
+    assert restarted.snapshot(view_id=VIEW) == before
+
+
 def test_bootstrap_restores_persisted_tab_state() -> None:
     store = TabStateStore()
     initial = store.snapshot(view_id=VIEW)
