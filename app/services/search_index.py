@@ -2197,6 +2197,22 @@ class SearchIndex:
         elif note_int_id in self._note_text_file_ids:
             del self._note_text_file_ids[note_int_id]
 
+    def kept_copy_of_casefolded_text(self, note_id: str, text_casefold: str) -> str:
+        """`text_casefold`, as the very string this index holds when it is the note's text: a
+        list built from the notes then holds no second copy of it. Another text (the index adds
+        file names, link titles and comments), or a deleted note's, is returned as it is."""
+        with self._lock:
+            if note_id not in self._uuid_to_id:
+                return text_casefold
+            note_int_id = self._uuid_to_id[note_id]
+            indexed = self._note_text_casefold[note_int_id]
+            # With link titles added, the text without them is kept beside it.
+            if note_int_id in self._note_base_text_casefold:
+                indexed = self._note_base_text_casefold[note_int_id]
+        if indexed == text_casefold:
+            return indexed
+        return text_casefold
+
     def draft_text_term_matches(self, term: str, *, content_text: str, tags: str) -> bool:
         """_text_term_matches_locked for a note not yet written, read as upsert would index it:
         content_text is the text search sees (the visible text and the URLs links hide)."""

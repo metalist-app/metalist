@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from http import HTTPStatus
 import inspect
 import time
-import uuid
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -22,12 +21,10 @@ from pydantic import TypeAdapter, ValidationError
 
 from app.api.note_requests import (
     ChangesViewRequest,
-    CreateNoteTopRequest,
     CreditRequest,
     HistoryStepRequest,
     NewNoteWithTextRequest,
     NoteChange,
-    SaveNoteRequest,
     TagInteractionsRequest,
 )
 from app.api.routes import notes
@@ -125,17 +122,7 @@ def _redo(request: Request, body: HistoryStepRequest) -> Mapping[str, object]:
 
 
 def _new_with_text(request: Request, body: NewNoteWithTextRequest) -> Mapping[str, object]:
-    made = inspect.unwrap(notes.create_note_top)(request, CreateNoteTopRequest(
-        first_visible_note_id=None, search_query=body["search_query"], tabId=body["tabId"],
-        clientId=body["clientId"], undoContext=body["undoContext"], viewport=body["viewport"],
-    ))
-    note_id = str(made["id"])
-    tags = " ".join(part for part in (note_store.get_note(note_id).tags, body["tags"]) if part.strip() != "")
-    saved = inspect.unwrap(notes.save_note)(request, note_id, SaveNoteRequest(
-        content=body["content"], tags=tags, baseRevision=made["revision"], editPass=str(uuid.uuid4()),
-        clientId=body["clientId"], undoContext=body["undoContext"], viewport=body["viewport"],
-    ))
-    return {**made, "revision": saved["revision"]}
+    return notes.create_note_with_text(request, body, content=body["content"], tags=body["tags"])
 
 
 CREDIT = "credit"

@@ -181,7 +181,7 @@ def test_each_add_command_is_refused_at_the_limit_before_it_touches_the_vault(mo
     for module in (create_note, create_sibling, create_child, split_note):
         monkeypatch.setattr(module, "store", _Untouched())
     commands = [
-        create_note.CmdCreateNote(first_visible_note_id=None, search_query=None, **COMMAND_FIELDS),
+        create_note.CmdCreateNote(first_visible_note_id=None, search_query=None, content="", tags="", **COMMAND_FIELDS),
         create_sibling.CmdCreateSibling(reference_note_id="note-1", search_query=None, **COMMAND_FIELDS),
         create_child.CmdCreateChild(parent_note_id="note-1", search_query=None, **COMMAND_FIELDS),
         split_note.CmdSplitNote(note_id="note-1", segments=["one", "two", "three"], tags="", **COMMAND_FIELDS),

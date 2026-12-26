@@ -548,6 +548,48 @@ export async function createNoteAtTop() {
     return await createNoteWithPlacement(true);
 }
 
+// The root a new top note goes above. The first loaded note is the list's first root only when
+// the band of loaded roots starts there; otherwise '', and the server finds the true top.
+function firstVisibleRootId() {
+    const firstVisibleNote = document.querySelector('#notes-container .note');
+    return firstVisibleNote && !ModeContext.hasRootsAboveWindow() ? firstVisibleNote.dataset.noteId : '';
+}
+
+/**
+ * A new top note with its text and tags already in it, shown and not opened (a password, which is
+ * never drawn as text on its way in): the note and the list after it in one request, the list at
+ * its top. Refused where any new top note is. Answers whether it was added, and whether the view
+ * shows it: a search can leave it out, and with no caret in it nothing else keeps it in the list.
+ */
+export async function addNoteWithTextAtTop({ content, tags, context }) {
+    if (ModeContext.isEditing) throw new Error('addNoteWithTextAtTop is for when no note is being edited');
+    if (isVaultReadOnly()) {
+        ReadOnlyVault.show();
+        return { isAdded: false, isShown: false };
+    }
+    if (refuseOutsideLinkedNote('root', '', '') || blockRootNoteCreation('top', context)) {
+        return { isAdded: false, isShown: false };
+    }
+    const firstVisibleNoteId = firstVisibleRootId();
+    const isTopLoaded = !ModeContext.hasRootsAboveWindow();
+    if (!isTopLoaded) ModeContext.resetTabDiffCache(ModeContext.activeTabId, { preserveRootAnchor: false });
+    let addedNoteId = null;
+    await actionChangeNotes({
+        savedNoteId: NO_NOTE_SAVED,
+        listChanges: () => [{
+            ...NotesAPI.newNoteWithTextChange({ content, tags, firstVisibleNoteId, searchQuery: searchQueryForNewNotes() }),
+            answered(outcome) { addedNoteId = outcome.id; },
+        }],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: isTopLoaded ? { context } : { context, startAtListTop: true, scrollToTopAfterRender: true },
+    });
+    // Added, but its answer was lost: which note it is, is not known here.
+    if (addedNoteId === null) throw new ChangeAlreadyApplied(context, null);
+    if (isTopLoaded) scrollWindowToYFastAnimated(0);
+    return { isAdded: true, isShown: findNoteElement(addedNoteId) !== null };
+}
+
 // A new note directly below another ('sibling') or under it ('child'), open for editing.
 function createNoteBeside(noteId, placement, context) {
     const searchQuery = searchQueryForNewNotes();
@@ -604,13 +646,8 @@ async function createNoteWithPlacement(placeAtTop) {
         }, Logger.LogCategory.DEBUG);
         newNoteId = await createNoteBeside(currentNoteId, 'sibling', 'createNote');
     } else {
-        // The first loaded note is the list's first root only when the band of
-        // loaded roots starts there; otherwise ask the server for the true top.
-        // Editing the new note then centres the band on it.
-        const firstVisibleNote = document.querySelector('#notes-container .note');
-        const firstVisibleNoteId = firstVisibleNote && !ModeContext.hasRootsAboveWindow()
-            ? firstVisibleNote.dataset.noteId
-            : '';
+        // Editing the new note centres the band on it.
+        const firstVisibleNoteId = firstVisibleRootId();
 
         Logger.logDebug('Creating new note at top of list', {
             firstVisibleNoteId,

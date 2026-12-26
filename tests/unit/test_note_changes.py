@@ -22,6 +22,7 @@ from app.services.ontology_rules_store import bootstrap_ontology_rules_store
 from app.services.vault_access import VaultReadOnly
 from app.services.view_cache import view_cache
 from app.services.view_state import ViewState
+from app.usecases import create_note
 from app.usecases.create_note import apply_insert_note
 from app.usecases.update_content import NoteChangedElsewhere, note_revision
 
@@ -307,13 +308,51 @@ def test_a_command_with_nothing_to_do_leaves_the_list_and_undo_alone(vault, monk
 
 def test_a_new_note_with_a_text_keeps_the_tags_of_its_search(vault) -> None:
     answer = _send(_body(_change(
-        'new-with-text', '', content='<p>An answer</p>', tags='@markdown @ai', search_query='travel', tabId='0',
+        'new-with-text', '', content='<p>An answer</p>', tags='@markdown @ai', first_visible_note_id=None,
+        search_query='travel', tabId='0',
     )))
     note_id = answer['outcomes'][0]['id']
     made = store.get_note(note_id)
     assert (made.content, made.tags) == ('<p>An answer</p>', 'travel @markdown @ai')
     assert answer['outcomes'][0]['revision'] == note_revision(note_id)
     assert _roots() == [note_id, 'first', 'second', 'third']
+
+
+def test_a_new_note_with_a_text_is_one_undo_step(vault) -> None:
+    """Made empty and then saved, it took two: the first undo left an empty note behind."""
+    note_id = _send(_body(_change(
+        'new-with-text', '', content='s3cret&lt;', tags='@password', first_visible_note_id=None,
+        search_query=None, tabId='0',
+    )))['outcomes'][0]['id']
+
+    _send(_body(_change('undo', '')))
+    assert _roots() == ['first', 'second', 'third']
+
+    _send(_body(_change('redo', '')))
+    assert _roots() == [note_id, 'first', 'second', 'third']
+    assert (store.get_note(note_id).content, store.get_note(note_id).tags) == ('s3cret&lt;', '@password')
+
+
+def test_a_new_note_with_a_text_goes_above_the_first_note_shown(vault) -> None:
+    """As an empty new note does: under a search the first note shown is not the vault's first."""
+    note_id = _send(_body(_change(
+        'new-with-text', '', content='s3cret', tags='@password', first_visible_note_id='second',
+        search_query=None, tabId='0',
+    )))['outcomes'][0]['id']
+    assert _roots() == ['first', note_id, 'second', 'third']
+
+
+def test_the_tags_given_to_a_new_note_with_a_text_count_as_used(vault, monkeypatch) -> None:
+    """Those its search gave it do not: the person did not choose them for this note."""
+    counted = []
+    monkeypatch.setattr(create_note, 'record_explicit_tag_additions', lambda **kw: counted.append((kw['before_tags'], kw['after_tags'])))
+    _send(_body(_change(
+        'new-with-text', '', content='s3cret', tags='@password', first_visible_note_id=None,
+        search_query='travel', tabId='0',
+    )))
+    assert counted == [('travel', 'travel @password')]
+    _send(_body(_change('new-top', '', first_visible_note_id=None, search_query='travel', tabId='0')))
+    assert len(counted) == 1
 
 
 def test_a_request_sent_again_changes_nothing_and_says_what_the_first_one_did(vault) -> None:

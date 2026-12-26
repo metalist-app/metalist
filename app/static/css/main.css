@@ -8904,6 +8904,12 @@ html[data-theme="dark"] ::highlight(metalist-search) {
     color: #ffffff;
 }
 
+/* A password on its way into a note, until the note closes on it (password-insert-service.js). */
+::highlight(metalist-password-cover) {
+    background-color: #9e9e9e;
+    color: transparent;
+}
+
 /* Find in the list (find-in-list-service.js): every match, and the current one. */
 ::highlight(metalist-find) {
     background-color: #ffe082;
@@ -14596,7 +14602,9 @@ html[data-theme="dark"] .virtual-folder-row:hover .virtual-folder-arrow {
     border-radius: 2px 2px 0 0;
 }
 
-/* Delete Folder's "also delete its notes" box (delete-folder-modal.js). */
+/* Delete Folder's "also delete its notes" box (delete-folder-modal.js), and the password
+   generator's "Fit most sites' rules" (random-password-modal.js). */
+.modal-content .form-group .random-password-site-rules,
 .delete-folder-notes-toggle {
     display: flex;
     gap: 8px;
@@ -14605,6 +14613,7 @@ html[data-theme="dark"] .virtual-folder-row:hover .virtual-folder-arrow {
     cursor: var(--skin-cursor-pointer, pointer);
 }
 
+.modal-content .random-password-site-rules input[type="checkbox"],
 .modal-content .delete-folder-notes-toggle input[type="checkbox"] {
     width: 18px;
     height: 18px;

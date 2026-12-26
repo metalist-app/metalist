@@ -948,6 +948,10 @@ Nothing else decides it, and nothing overrides it.
   - **`@shell` never runs** (above).
   - Still to change, after launch: no certificate of MetaList's own unless asked for, and one
     public-address setting (`deployment-profiles.md` §3 item 8).
+- A generated password is 16 characters. With **Fit most sites' rules** on, as it is unless
+  turned off, it has at least one character from each line of a set of 66 and no three in a row
+  the same or in sequence (`docs/ui/command-palette.md`), and no one password is likelier than
+  about 1 in 2^93. Off, each character is drawn from the whole set of 83 (about 102 bits).
 - The random-password generator uses browser `crypto.getRandomValues()` and scores
   results locally with the official JavaScript zxcvbn build. The browser scorer is
   lazy-loaded only when the generator opens; generated passwords are not submitted

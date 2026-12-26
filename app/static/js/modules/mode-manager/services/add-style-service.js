@@ -95,10 +95,12 @@ export function scanTopLevelTagTokens(tagBarText) {
     return tokens;
 }
 
-export function chooseStyleScope(contentText, tagBarText) {
+// The wrappers no other text or tag of the note uses, the plainest first.
+export function unusedStyleScopes(contentText, tagBarText) {
     requireText(contentText, 'contentText');
     requireText(tagBarText, 'tagBarText');
 
+    const scopes = [];
     for (let depth = 1; depth <= MAX_WRAPPER_DEPTH; depth += 1) {
         for (const wrapper of WRAPPER_TYPES) {
             const openToken = wrapper.opener.repeat(depth);
@@ -114,17 +116,24 @@ export function chooseStyleScope(contentText, tagBarText) {
             if (contentUsesScope || tagBarUsesScope) {
                 continue;
             }
-            return Object.freeze({
+            scopes.push(Object.freeze({
                 opener: wrapper.opener,
                 closer: wrapper.closer,
                 depth,
                 openToken,
                 closeToken,
-            });
+            }));
         }
     }
+    return scopes;
+}
 
-    throw new Error('No unused style scope delimiter remains for this note');
+export function chooseStyleScope(contentText, tagBarText) {
+    const [scope] = unusedStyleScopes(contentText, tagBarText);
+    if (scope === undefined) {
+        throw new Error('No unused style scope delimiter remains for this note');
+    }
+    return scope;
 }
 
 export function buildStyleApplicationPlan(options) {

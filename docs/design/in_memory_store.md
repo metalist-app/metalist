@@ -20,6 +20,7 @@ Consequences accepted: memory use grows with the namespace, large encrypted name
 - `app/services/note_store.py` (`store`): canonical in-memory graph holding decrypted note content, accepted/proposed tag sources, effective inherited terms, and ordering metadata.
 - `app/services/content_cache.py`: decrypts each note, sanitizes its HTML, extracts plain text once, then publishes the completed content/accepted-tag/proposed-tag/text caches in bulk.
 - `app/services/search_index.py`: in-memory tag postings plus case-folded note text maintained from `NoteStore` mutations. Quoted-text queries directly scan the tag-filtered in-memory strings and cache results, avoiding an expensive eager trigram index during hydration.
+- `app/services/reference_suggestions.py`: the catalog behind `[[` suggestions. Its text and casefolded text are the very strings `content_cache` and `search_index` hold (`kept_copy_of_text`, `kept_copy_of_casefolded_text`), not copies: a vault's text is most of its memory. Only text shown differently (a masked password, a note with indexed file names) is the catalog's own.
 - `app/services/note_image_tags.py`: infers the search-only `@image` tag with compiled markup detection and cheap Markdown/reference presence gates, so ordinary notes do not instantiate HTML/reference parsers during hydration.
 - `app/services/snapshot.py`: builds the view snapshot used by `POST /api2/notes/view`.
 - `app/db/session.py`: provides `begin_writer()`/`connect_reader()` and enforces the post-startup SELECT guard.

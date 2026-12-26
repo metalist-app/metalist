@@ -138,11 +138,13 @@ class HistoryStepRequest(TypedDict):
 
 
 # A new note at the top with a text in it, and its tags beside those its search gives it: an
-# AI answer kept as a note on the phone.
+# AI answer kept as a note on the phone, or a new password, which is never shown being typed.
 @with_config(ConfigDict(strict=True))
 class NewNoteWithTextRequest(TypedDict):
     content: Content
     tags: Text
+    # The root it goes above, as for an empty new note; None or '': the top of the vault.
+    first_visible_note_id: Text | None
     search_query: Text | None
     tabId: Identifier
     clientId: Identifier

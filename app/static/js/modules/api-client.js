@@ -1263,13 +1263,14 @@ export const NotesAPI = {
         return this.viewChange('replace-text', { findText, replaceWith, expectedNoteCount });
     },
 
-    // A new note at the top of the list with a text in it, and its tags beside the search's own.
-    newNoteWithTextChange({ content, tags, searchQuery }) {
-        if (typeof content !== 'string' || typeof tags !== 'string') {
-            throw new Error('NotesAPI.newNoteWithTextChange requires content and tags strings');
+    // A new note with a text in it, and its tags beside the search's own. firstVisibleNoteId: the
+    // root it goes above, as for newTopNoteChange; '': at the true top.
+    newNoteWithTextChange({ content, tags, firstVisibleNoteId, searchQuery }) {
+        if (typeof content !== 'string' || typeof tags !== 'string' || typeof firstVisibleNoteId !== 'string') {
+            throw new Error('NotesAPI.newNoteWithTextChange requires content, tags and firstVisibleNoteId strings');
         }
         return this.viewChange('new-with-text', {
-            content, tags, search_query: searchQuery, tabId: ModeContext.activeTabId,
+            content, tags, first_visible_note_id: firstVisibleNoteId, search_query: searchQuery, tabId: ModeContext.activeTabId,
         });
     },
 

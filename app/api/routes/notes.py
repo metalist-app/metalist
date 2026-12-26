@@ -17,6 +17,7 @@ from app.api.note_requests import (
     CountNotesInViewRequest,
     CountReplaceTextRequest,
     CountTagNotesInViewRequest,
+    NewNoteWithTextRequest,
     PasswordAuditRequest,
     ReplacePasswordRequest,
     ReplaceTextRequest,
@@ -1704,11 +1705,20 @@ def _compute_lock_diff(previous: Dict[str, str], current: Dict[str, str]) -> Dic
 @router.post("/notes/new")
 @transactional_route
 def create_note_top(request: Request, body: CreateNoteTopRequest):
+    return create_note_with_text(request, body, content="", tags="")
+
+
+def create_note_with_text(
+    request: Request, body: CreateNoteTopRequest | NewNoteWithTextRequest, *, content: str, tags: str,
+) -> dict[str, str]:
+    """A new root note, made with its text and tags already in it: one change to undo."""
     token = _require_bearer_token(request)
     viewport = _require_viewport(body)
     cmd = CmdCreateNote(
         first_visible_note_id=body["first_visible_note_id"],
         search_query=body["search_query"],
+        content=content,
+        tags=tags,
         token=token,
         client_id=body["clientId"],
         undo_context=body["undoContext"],

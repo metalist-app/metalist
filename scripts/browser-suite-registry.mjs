@@ -216,6 +216,7 @@ export const SUITE_REGISTRY = Object.freeze({
   'delete-trim': simpleSuite('./browser-delete-trim-regressions.mjs', 'checkDeleteTrim', 'delete trim regressions', false),
   'problem-reports': simpleSuite('./browser-problem-report-regressions.mjs', 'checkProblemReports', 'problem report regressions', false),
   'password-audit': simpleSuite('./browser-password-audit-regressions.mjs', 'checkPasswordAudit', 'password audit regressions', false),
+  'password-entry': simpleSuite('./browser-password-entry-regressions.mjs', 'checkPasswordEntry', 'password entry regressions', false),
   'edge-tabs': simpleSuite('./browser-edge-tab-regressions.mjs', 'checkEdgeTabs', 'edge tab regressions', false),
   'folded-files': simpleSuite('./browser-folded-file-regressions.mjs', 'checkFoldedFiles', 'folded file regressions', false),
   'file-text-snippets': simpleSuite('./browser-file-text-snippet-regressions.mjs', 'checkFileTextSnippets', 'file text snippet regressions', false),

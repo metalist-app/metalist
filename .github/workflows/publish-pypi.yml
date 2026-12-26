@@ -272,11 +272,13 @@ jobs:
           assert len(wheels) == 1;
           subprocess.check_call([sys.executable, '-I', str(root / 'scripts/smoke_self_update.py'), str(wheels[0])])"
 
+  # On a branch too, on Linux (2026-12-24): the installed app opened in a real browser. Only main
+  # ran it, so a check left behind by a change turned main red instead of the branch.
   browser-smoke:
     env:
       BROWSER_ARGUMENTS: ${{ matrix.arguments }}
       BROWSER_ARTIFACT: ${{ matrix.artifact }}
-    if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}
+    if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
     name: Browser smoke (${{ matrix.label }})
     needs: build
     runs-on: ${{ matrix.os }}
@@ -284,19 +286,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            label: Linux Chrome and Firefox
-            arguments: --browser chrome --browser firefox
-            artifact: linux-chrome-firefox
-          - os: windows-latest
-            label: Windows Chrome and Firefox
-            arguments: --browser chrome --browser firefox
-            artifact: windows-chrome-firefox
-          - os: windows-latest
-            label: Windows Edge HTTPS
-            arguments: --https-browser edge
-            artifact: windows-edge-https
+        include: >-
+          ${{ fromJSON((github.ref == 'refs/heads/main' || inputs.scope == 'full') && '[
+          {"os":"ubuntu-latest","label":"Linux Chrome and Firefox","arguments":"--browser chrome --browser firefox","artifact":"linux-chrome-firefox"},
+          {"os":"windows-latest","label":"Windows Chrome and Firefox","arguments":"--browser chrome --browser firefox","artifact":"windows-chrome-firefox"},
+          {"os":"windows-latest","label":"Windows Edge HTTPS","arguments":"--https-browser edge","artifact":"windows-edge-https"}
+          ]' || '[
+          {"os":"ubuntu-latest","label":"Linux Chrome and Firefox","arguments":"--browser chrome --browser firefox","artifact":"linux-chrome-firefox"}
+          ]') }}
     steps:
       - name: Check out repository for browser scripts
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

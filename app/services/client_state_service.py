@@ -94,6 +94,8 @@ _ALLOWED_CLIENT_PREFERENCES = {
     # When this vault's own copy was last sent to a browser whole (own_copy.py): the clock of
     # the hosted reminder. The server sets it.
     "pref.own_copy_downloaded_at": "utc_timestamp",
+    # The password generator's Fit most sites' rules (password-site-rules.js), on unless turned off.
+    "pref.password_generator.fit_site_rules": {"true", "false"},
     # Password Audit (docs/ui/password-audit.md): below which zxcvbn score a password
     # is weak, and whether it asks Have I Been Pwned about leaks (off unless turned on).
     "pref.password_audit.weak_below": {"3", "4"},

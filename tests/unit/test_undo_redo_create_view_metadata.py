@@ -125,6 +125,8 @@ def test_create_undo_redo_preserves_timestamp_metadata_for_next_view(
     command = create_note.CmdCreateNote(
         first_visible_note_id=None,
         search_query=None,
+        content="",
+        tags="",
         token="token",
         client_id="client-1",
         undo_context="tab:main|search:|epoch:0",
