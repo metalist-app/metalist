@@ -13,6 +13,8 @@ they already have a release. Version info offers updates (see the data topic).
 - Fixed: letters typed while a note's save waited for the list to refresh, as when MetaList reconnects, could be lost.
 - Fixed: a browser tab that slept for more than a week, just after a reply from the server was lost, could make the same change twice on waking.
 - Fixed: a tab or phone that slept in the middle of a command could show "Something went wrong." on waking.
+- Fixed: after a change of your own, MetaList sometimes read the list or the search contexts a second time for nothing.
+- Fixed: on a Windows computer with its performance counters turned off, anything that took longer than a second showed an error although it had worked, and Report a Problem… failed.
 
 ## 0.38.6
 

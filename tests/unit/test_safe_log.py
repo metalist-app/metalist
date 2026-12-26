@@ -212,6 +212,24 @@ logger.complete()
     assert not {"slot_wait", "database_open", "change_lookup"} & (steps("poll") | steps("folder"))
 
 
+def test_a_slow_request_is_answered_on_a_windows_computer_with_its_counters_off(tmp_path) -> None:
+    """psutil takes swap from Windows' performance counters: with those off the reading raised
+    after the request had done its work, and the answer became an error (2026-12-26)."""
+    output = _run_real_app('''
+from app.services import request_history
+def counters_are_off():
+    raise RuntimeError("PdhAddEnglishCounterW failed. Performance counters may be disabled.")
+request_history.IS_SWAP_READ = False
+request_history.psutil.swap_memory = counters_are_off
+request_history.SLOW_REQUEST_MS = 0
+with TestClient(app, base_url="http://localhost") as client:
+    response = client.get(API_PREFIX + "/auth/status", headers=headers)
+    assert response.status_code == 200, response.text
+logger.complete()
+''', tmp_path)
+    assert any("| request.busy " in line and " swap_used_bytes=- " in line for line in output.splitlines())
+
+
 def test_every_answer_carries_its_request_id_and_static_successes_are_not_logged(tmp_path) -> None:
     output = _run_real_app('''
 def fixture_failure():

@@ -180,6 +180,82 @@ async function closingCase(page, tabs) {
   assert.equal(left.tab, tabs.first);
 }
 
+// Puts the next status check's answer before or after the answer to what `act` changes. The page asks
+// for the status every second, also just before a command starts, so either can come first. Named
+// first, the change looked like another view's; worked out before the change and answered after it,
+// the status named an older state. Both read everything again (GitHub, Firefox, 2026-12-26).
+async function withStatus(page, comes, act) {
+  await page.evaluate(async comes => {
+    const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
+    const send = window.fetch;
+    const signal = () => {
+      const made = {};
+      made.given = new Promise(resolve => { made.give = resolve; });
+      return made;
+    };
+    const [changed, statusTaken] = [signal(), signal()];
+    const test = {isAsked: false, isStatusTaken: false};
+    test.stop = () => { window.fetch = send; };
+    window.statusOrderTest = test;
+    // Given once the page has gone through the status it reads with json().
+    const tellWhenTaken = answer => {
+      const read = answer.json.bind(answer);
+      answer.json = async () => {
+        const status = await read();
+        setTimeout(() => { test.isStatusTaken = true; statusTaken.give(); });
+        return status;
+      };
+      return answer;
+    };
+    const commandFinished = async () => {
+      await changed.given;
+      while (CommandGate.isBusy()) await new Promise(resolve => requestAnimationFrame(resolve));
+    };
+    window.fetch = async (input, init) => {
+      const {pathname} = new URL(typeof input === 'string' ? input : input.url, location.href);
+      if (pathname.endsWith('/auth/status') && !test.isAsked) {
+        test.isAsked = true;
+        if (comes === 'before') {
+          await changed.given;
+          return tellWhenTaken(await send(input, init));
+        }
+        const answer = await send(input, init);
+        test.isWorkedOut = true;
+        await commandFinished();
+        return tellWhenTaken(answer);
+      }
+      if (!pathname.endsWith('/notes/changes-view') && !pathname.endsWith('/notes/contexts-view')) return send(input, init);
+      const answer = await send(input, init);
+      changed.give();
+      if (comes === 'before') await statusTaken.given;
+      return answer;
+    };
+  }, comes);
+  await page.waitForFunction(comes => {
+    const test = window.statusOrderTest;
+    return comes === 'before' ? test.isAsked : test.isWorkedOut === true;
+  }, {}, comes);
+  await act();
+  await page.waitForFunction(() => window.statusOrderTest.isStatusTaken);
+  await page.evaluate(() => window.statusOrderTest.stop());
+}
+
+async function statusOrderCases(page, ids) {
+  for (const [comes, sort] of [['before', 'alphabetical'], ['after', 'normal']]) {
+    const sent = await requestsOf(page, () => withStatus(page, comes, () => runCommand(page, 'setSortMode', sort)));
+    assert.deepEqual(sent, ['contexts: sort-mode'], `a sort order, the status answered ${comes} it`);
+    await agreedView(page, `sorted, the status answered ${comes} it`);
+  }
+  for (const comes of ['before', 'after']) {
+    await clickInto(page, ids.untagged);
+    await page.keyboard.press('End');
+    await page.keyboard.type(` ${comes}`);
+    const sent = await requestsOf(page, () => withStatus(page, comes, () => page.keyboard.press('Escape')));
+    assert.deepEqual(sent, ['changes: save'], `a note saved and left, the status answered ${comes} it`);
+    assert.ok((await storedTextOf(page, ids.untagged)).endsWith(` ${comes}`));
+  }
+}
+
 export async function checkContextRequests(page) {
   const ids = await createNotes(page);
   await page.reload();
@@ -190,6 +266,7 @@ export async function checkContextRequests(page) {
     await viewCases(page, ids);
     await folderCases(page, ids);
     await referenceCases(page, ids);
+    await statusOrderCases(page, ids);
     await closingCase(page, tabs);
     assert.equal(await page.evaluate(() => document.getElementById('fatal-error-overlay')), null);
   }, async () => {

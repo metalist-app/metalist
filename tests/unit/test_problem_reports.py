@@ -4,11 +4,12 @@ Marker words stand for the user's text: none may reach a report, and the check m
 
 import json
 import random
+import sys
 
 import pytest
 
 from app.services import problem_report_redaction, problem_report_store, request_history
-from app.services.problem_report_builder import Draft, DraftInput, DraftNote, build_report
+from app.services.problem_report_builder import Draft, DraftInput, DraftNote, _busy, build_report
 from app.services.problem_report_check import ReportRefused, check_report
 
 NOW = 2_000_000_000.0
@@ -196,6 +197,40 @@ def test_a_busy_snapshot_waits_for_the_computer_s_cpu_counters_to_move(monkeypat
 
     assert numbers.machine_cpu_percent == 50.0
     assert reads["count"] > frozen_reads
+
+
+def test_a_windows_computer_with_its_performance_counters_off_is_still_read(monkeypatch) -> None:
+    """psutil takes swap from Windows' performance counters, which a computer can have turned off.
+    The reading raised, and Report a Problem failed (GitHub's Windows machine, 2026-12-26); so did
+    a slow request that had worked (test_safe_log.py)."""
+    def counters_are_off():
+        raise RuntimeError("PdhAddEnglishCounterW failed. Performance counters may be disabled.")
+
+    monkeypatch.setattr(request_history, "IS_SWAP_READ", False)
+    monkeypatch.setattr(request_history.psutil, "swap_memory", counters_are_off)
+    reader = request_history._BusyReader()
+    reader.prime()
+
+    for numbers in (reader.read(), reader.snapshot()):
+        assert numbers.swap_used_bytes is None
+        assert numbers.machine_available_bytes > 0
+        report = {**_build(""), "machine": _busy(numbers)}
+        check_report(report, real_tags=VAULT_TAGS)
+
+
+def test_swap_is_read_everywhere_but_on_windows() -> None:
+    numbers = request_history.BUSY_READER.snapshot()
+
+    if sys.platform == "win32":
+        assert numbers.swap_used_bytes is None
+    else:
+        assert numbers.swap_used_bytes is not None and numbers.swap_used_bytes >= 0
+
+
+def test_only_swap_may_be_missing_from_the_busy_numbers() -> None:
+    report = _build("")
+    with pytest.raises(ReportRefused):
+        check_report({**report, "machine": {**report["machine"], "machineAvailableBytes": None}}, real_tags=VAULT_TAGS)
 
 
 def test_two_reports_draw_different_stand_ins() -> None:
