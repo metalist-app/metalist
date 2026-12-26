@@ -2,6 +2,15 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.39.0
+
+- **Passwords that fit most sites.** Generate Random Password… has a new checkbox, Fit most sites' rules, ticked by default. The password then has a lowercase letter, a capital, a digit and one of `!@#$`, no other symbols, and no three characters in a row that are the same or in sequence. Untick it for completely random passwords. The vault remembers your choice.
+- **A password is never readable on screen while it goes into a note.** Insert Password with no note open adds a note at the top, shown as dots and not open for editing. In an open note the password is covered as it goes in, and the note is saved and closed. Pasting a password from the generator does the same.
+- MetaList uses less memory, about 29 MB less for a vault of 5,000 notes. On hosted MetaList, Download Your Own Copy could run out of memory and leave an empty file.
+- Fixed: letters typed while a note's save waited for the list to refresh, as when MetaList reconnects, could be lost.
+- Fixed: a browser tab that slept for more than a week, just after a reply from the server was lost, could make the same change twice on waking.
+- Fixed: a tab or phone that slept in the middle of a command could show "Something went wrong." on waking.
+
 ## Changes in 0.38.6
 
 - Undo, redo, closing a note and the other note commands each take one request instead of two or more. So does changing the search context, folder, sort order or filter. On a slower connection you see the result sooner.
