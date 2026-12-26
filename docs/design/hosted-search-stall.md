@@ -380,8 +380,11 @@ With the code as built:
   status 5 (its claim was gone). The database passed its integrity check.
 - **SQLite 3.40.1 and 3.46.1** (the hosted container's) behaved alike.
 
-**Not known:** how long EFS keeps a vanished machine's lock, which is how long a replacement
-waits.
+**On EFS, a lost machine's lock** (measured by the hosted service, reported 2026-12-25, two runs on
+synthetic vaults): the replacement got the lock 80 and 86 seconds after the machine was ended, having
+waited 65 and 57 of them itself. The first new save went through after 88 and 95 seconds. Every
+acknowledged edit was there. **Not known:** a machine cut off from the storage while its server
+keeps running, and an hour of ordinary use with two views.
 
 ### One status check a second
 
