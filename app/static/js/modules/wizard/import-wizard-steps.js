@@ -1,6 +1,8 @@
 import { escapeHtml } from '../html-escape.js';
 import { formatByteSize } from '../byte-sizes.js';
 import { NotesAPI } from '../api-client.js';
+import { isNetworkTransportError } from '../api-failure-classification-service.js';
+import { ChangeAlreadyApplied } from '../expected-errors.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
 import { choiceCardsHtml } from './choice-cards.js';
 import { EXPORTED_FILE_SOURCE, exportFileChoices, FILE_KINDS } from './export-file.js';
@@ -26,6 +28,8 @@ const PERCENT = 100;
 // The import's progress, asked this often while it runs (background_work.py's IMPORT_KEY).
 const IMPORT_PROGRESS_POLL_MS = 300;
 const IMPORT_WORK_KEY = 'import';
+// Said of an import that finished while the server's answer about it was lost for good.
+const FINISHED_UNSEEN = 'Your import is finished.';
 // The split sample's notes: one new to the mode fades in, the others move to their place.
 const SAMPLE_FADE_IN_MS = 300;
 const SAMPLE_MOVE_MS = 380;
@@ -307,15 +311,19 @@ export async function runImport(wizard, progress) {
     // Waiting for a command still running: dropped, the wizard closed having imported nothing.
     await CommandGate.runWhenFree('importWizard.import', async () => {
         if (isBookmarkFile) {
-            result = await NotesAPI.importBookmarks(bookmarksRequest(wizard.choices));
+            result = await whatCameIn(NotesAPI.importBookmarks(bookmarksRequest(wizard.choices)));
         } else {
             // The bar follows the files stored, as the server counts them (the maintainer,
             // 2026-11-02: "I have no idea how long it's going to take").
             setShownElsewhere(IMPORT_WORK_KEY, true);
-            result = await importShowingProgress(wizard.choices, progress);
+            result = await whatCameIn(importShowingProgress(wizard.choices, progress));
             setShownElsewhere(IMPORT_WORK_KEY, false);
             // The PDFs' text is read next, beside the user's work: shown as it goes.
             void checkBackgroundWork();
+        }
+        if (result === null) {
+            wizard.services.announceImport(FINISHED_UNSEEN);
+            return;
         }
         if (!Number.isInteger(result.noteCount) || typeof result.sourceTag !== 'string'
             || typeof result.firstRootId !== 'string' || result.firstRootId === ''
@@ -338,10 +346,23 @@ export async function runImport(wizard, progress) {
 async function runMetalistImport(wizard, progress) {
     progress.working('Importing your notes…');
     await CommandGate.runWhenFree('importWizard.importMetalist', async () => {
-        const result = await importMetalistExport(wizard.choices);
+        const result = await whatCameIn(importMetalistExport(wizard.choices));
+        if (result === null) {
+            wizard.services.announceImport(FINISHED_UNSEEN);
+            return;
+        }
         wizard.services.announceImport(metalistFinishedMessage(result));
         await wizard.services.afterImport(result.sourceTag);
     }, { disableWatchdog: true });
+}
+
+// What an import answered; null when it finished and the server no longer knows what it answered
+// (restarted before the page could ask again).
+async function whatCameIn(importing) {
+    const [imported] = await Promise.allSettled([importing]);
+    if (imported.status === 'fulfilled') return imported.value;
+    if (imported.reason instanceof ChangeAlreadyApplied) return null;
+    throw imported.reason;
 }
 
 // Behind the wizard, what came in: there when it closes.
@@ -375,8 +396,13 @@ async function importShowingProgress(choices, progress) {
         // A failed import rejects here, and its error goes on up.
         await Promise.race([settled, new Promise((resolve) => { setTimeout(resolve, IMPORT_PROGRESS_POLL_MS); })]);
         if (isDone) break;
-        const { work } = await NotesAPI.fetchBackgroundWork();
-        const running = work.find((entry) => entry.key === IMPORT_WORK_KEY);
+        const [asked] = await Promise.allSettled([NotesAPI.fetchBackgroundWork()]);
+        if (asked.status === 'rejected') {
+            // Lost on the way: the bar waits for the next answer, and the import goes on.
+            if (isNetworkTransportError(asked.reason)) continue;
+            throw asked.reason;
+        }
+        const running = asked.value.work.find((entry) => entry.key === IMPORT_WORK_KEY);
         if (!isDone && running !== undefined && running.total > NONE) {
             progress.counted(running.done, running.total, workProgressText(running));
         }

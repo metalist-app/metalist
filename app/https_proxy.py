@@ -74,7 +74,22 @@ def make_proxy_handler(*, backend_host: str, backend_port: int, forward_headers)
                     raise ConnectionError('Incomplete request body')
                 connection.send(chunk)
                 remaining -= len(chunk)
-            return connection.getresponse()
+            return self._awaited_answer(connection, deadline=deadline)
+
+        # MetaList says nothing until its work is done, and an import works as long as its files
+        # take: given up on after a silent minute, it went on, and the page said it had failed
+        # (2026-12-26). So the answer has the request's own limit. A MetaList that stopped closes
+        # its connections, which ends the wait at once.
+        def _awaited_answer(self, connection, *, deadline: float):
+            upstream_socket = connection.sock
+            seconds_left = deadline - time.monotonic()
+            if seconds_left <= 0:
+                raise TimeoutError('Proxy request deadline exceeded')
+            upstream_socket.settimeout(seconds_left)
+            response = connection.getresponse()
+            # An answer begun arrives without such a silence.
+            upstream_socket.settimeout(IDLE_TIMEOUT_SECONDS)
+            return response
 
         def _request_upstream(self, *, headers, content_length: int, deadline: float):
             attempts = 1

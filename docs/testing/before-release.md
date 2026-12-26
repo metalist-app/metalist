@@ -824,3 +824,11 @@ Reload the page first.
    once. Every letter arrives and no "Something went wrong." card shows.
 2. On a laptop, press Command-Enter in a note and close the lid at once. Open it a minute later.
    There is one new note, and the page works as before.
+
+## A long import over HTTPS (2026-12-26)
+
+Restart MetaList and reload the page first.
+
+1. Open MetaList at its `https://` address and import a folder that takes longer than a minute, such
+   as one with a few hundred large photos, compressed. The bar moves to the end, the wizard closes and
+   the notes show. No "Something went wrong." card appears.
