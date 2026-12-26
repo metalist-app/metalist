@@ -1,6 +1,6 @@
 import { unusedStyleScopes } from './add-style-service.js';
 import { INSERT_KINDS, PASSWORD_KIND, globalTags, wrappedTags } from './insert-format-plan.js';
-import { DEFAULT_PASSWORD_CHARSET, DEFAULT_PASSWORD_LENGTH, generateRandomPassword, normalizePasswordCharset } from '../../password-generator.js';
+import { newPassword } from '../../password-generator.js';
 
 // Where a password goes in the note being edited (docs/ui/content-formatting.md, "A password in a
 // note's text"): Insert Password makes one, and one copied from the password generator is pasted.
@@ -123,12 +123,8 @@ function planPassword({ passwordWithout, tagBarText, contentText, isBlank, selec
 
 // Insert Password: a new password, as the password generator makes one by default. A region's
 // leaves out its wrapper's characters, which would end the region early.
-export function insertPasswordPlan({ tagBarText, contentText, isBlank, selection, fillRandomValues }) {
-    const passwordWithout = (open, close) => {
-        const wrapperCharacters = new Set([...open, ...close]);
-        const charset = Array.from(normalizePasswordCharset(DEFAULT_PASSWORD_CHARSET)).filter((character) => !wrapperCharacters.has(character)).join('');
-        return generateRandomPassword(DEFAULT_PASSWORD_LENGTH, charset, fillRandomValues);
-    };
+export function insertPasswordPlan({ tagBarText, contentText, isBlank, selection, fitsSiteRules, fillRandomValues }) {
+    const passwordWithout = (open, close) => newPassword({ fitsSiteRules, leftOut: new Set([...open, ...close]), fillRandomValues });
     return planPassword({ passwordWithout, tagBarText, contentText, isBlank, selection });
 }
 

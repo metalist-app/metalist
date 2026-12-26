@@ -65,6 +65,7 @@ import { BackupSettingsModal } from '../modals/backup-settings-modal.js';
 import { OntologyModal } from '../modals/ontology-modal.js';
 import { openPasswordAudit } from '../password-audit/password-audit-panel.js';
 import { RandomPasswordModal } from '../modals/random-password-modal.js';
+import { PASSWORD_SITE_RULES_PREFERENCE, PASSWORDS_FIT_SITE_RULES_USUALLY, receivePasswordSiteRules } from '../password-site-rules.js';
 import { HelpModal } from '../modals/help-modal.js';
 import { LinkTitleRetryModal } from '../modals/link-title-retry-modal.js';
 import {
@@ -851,6 +852,8 @@ class CommandPaletteController {
         }
 
         receiveDictationPhrases(this._dictationPhrases());
+
+        receivePasswordSiteRules(this._getBoolean(PASSWORD_SITE_RULES_PREFERENCE, PASSWORDS_FIT_SITE_RULES_USUALLY));
 
         receiveGalleryOutlineNotes(this._getText('pref.gallery_outline_notes', '[]'));
         receiveFoldedSearchEmbeds(this._getText('pref.folded_search_embeds', '[]'));
@@ -2932,10 +2935,14 @@ class CommandPaletteController {
 
     // Over the new vault wizard: its "Use This Password" fills the wizard's fields (onUse).
     async _openPasswordGeneratorToUse(onUse) {
+        await this._passwordGenerator().openToUse(onUse);
+    }
+
+    _passwordGenerator() {
         if (this._randomPasswordModal === null) {
-            this._randomPasswordModal = new RandomPasswordModal();
+            this._randomPasswordModal = new RandomPasswordModal((isOn) => this.applyPreference(PASSWORD_SITE_RULES_PREFERENCE, isOn));
         }
-        await this._randomPasswordModal.openToUse(onUse);
+        return this._randomPasswordModal;
     }
 
     async openRandomPasswordGenerator() {
@@ -2944,10 +2951,7 @@ class CommandPaletteController {
             return;
         }
 
-        if (this._randomPasswordModal === null) {
-            this._randomPasswordModal = new RandomPasswordModal();
-        }
-        await this._randomPasswordModal.open();
+        await this._passwordGenerator().open();
     }
 
     // Password Audit (docs/ui/password-audit.md): a movable panel; its threshold and

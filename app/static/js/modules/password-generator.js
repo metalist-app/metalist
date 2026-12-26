@@ -149,3 +149,18 @@ export function charsetForSites(charset) {
 export function charsetWithAllSymbols(charset) {
     return withLine(charset, SITE_SYMBOLS, DEFAULT_PASSWORD_CHARSET.split('\n').at(-1));
 }
+
+/** The set the generator starts with, with "Fit most sites' rules" on or off. */
+export function defaultCharset(fitsSiteRules) {
+    return fitsSiteRules ? charsetForSites(DEFAULT_PASSWORD_CHARSET) : DEFAULT_PASSWORD_CHARSET;
+}
+
+/**
+ * A password as the generator makes one by default, without the characters in `leftOut` (a
+ * region's brackets, which would end it early).
+ */
+export function newPassword({ fitsSiteRules, leftOut, fillRandomValues }) {
+    const generate = fitsSiteRules ? generatePasswordForSites : generateRandomPassword;
+    const charset = Array.from(defaultCharset(fitsSiteRules)).filter((character) => !leftOut.has(character)).join('');
+    return generate(DEFAULT_PASSWORD_LENGTH, charset, fillRandomValues);
+}

@@ -22,8 +22,8 @@ import {
 // I. with the list loaded from far down, the new note is still shown, at the top.
 // J. in a search that leaves the new note out, a message says it was added.
 // K. while disconnected, nothing is typed in the open note.
-// L. the generator itself: passwords are drawn from the whole set until Fit most sites' rules is
-//    ticked; ticking it makes one at once by those rules, unticking gives the whole set back.
+// L. the generator's Fit most sites' rules: ticked at first, and Insert Password follows it (A);
+//    unticking it makes a password from the whole set at once, and is remembered.
 
 const WINDOW = {width: 1100, height: 800};
 const PASSWORD_LENGTH = 16;
@@ -34,6 +34,8 @@ const PLAIN = 'zQ7!kV2#pX9$mT4@';
 // Every bracket MetaList wraps a region in, and what HTML would read as markup.
 const BRACKETS = 'a}<b>&amp;"\'))[[x{{';
 const COVER = 'metalist-password-cover';
+const SITE_SYMBOLS = '!@#$';
+const FITS_SITES = /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!@#$])[A-Za-z0-9!@#$]{16}$/;
 // More top-level notes than a list keeps loaded (ROOT_BAND_MARGIN in snapshot.py).
 const LONG_LIST_NOTES = 120;
 const LONG_LIST_TAG = 'passwordentrylonglist';
@@ -259,6 +261,7 @@ async function newNoteCases(page, made) {
     const put = passwordOf(state);
     assert.equal(state.passwords[0], put, `${what}: its copy button gives the password whole`);
     assert.equal(put.length, length, `${what}: a whole password, a new one as long as the generator makes it`);
+    if (passwordOf === newOne) assert.match(put, FITS_SITES, `${what}: made as the generator makes it`);
     assert.equal(state.shown, DOTS, `${what}: shown as dots`);
     assert.equal(await tagsOf(page, id), '@password');
     assert.equal(glimpsed(frames, put), null, `${what}: no part of the password in any of ${frames.length} frames`);
@@ -503,25 +506,44 @@ function readGenerator(page) {
   }));
 }
 
-async function siteRulesCase(page) {
+async function openGenerator(page) {
   await page.evaluate(async () => {
-    const {RandomPasswordModal} = await import('/static/js/modules/modals/random-password-modal.js');
-    await new RandomPasswordModal().open();
+    const {CommandPalette} = await import('/static/js/modules/command-palette/command-palette-controller.js');
+    await CommandPalette.openRandomPasswordGenerator();
   });
   await page.waitForSelector('#password-site-rules');
-  const opened = await readGenerator(page);
-  assert.equal(opened.isTicked, false, 'L. the generator opens with no rule');
-  assert.equal(opened.password.length, PASSWORD_LENGTH, 'L. and a password made');
-  await page.click('.random-password-site-rules');
-  const fitted = await readGenerator(page);
-  assert.deepEqual([fitted.isTicked, fitted.symbols], [true, '!@#$'], 'L. ticked, the set shows the symbols most sites take');
-  assert.notEqual(fitted.password, opened.password, 'L. and a new password is made at once');
-  assert.match(fitted.password, /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!@#$])[A-Za-z0-9!@#$]{16}$/, 'L. with a character from each line');
-  await page.click('.random-password-site-rules');
-  const again = await readGenerator(page);
-  assert.deepEqual([again.isTicked, again.symbols], [false, opened.symbols], 'L. unticked, the whole set is back');
+  return readGenerator(page);
+}
+
+async function closeGenerator(page) {
   await page.keyboard.press('Escape');
   await page.waitForSelector('#password-site-rules', {hidden: true});
+}
+
+async function siteRulesCase(page) {
+  const opened = await openGenerator(page);
+  assert.deepEqual([opened.isTicked, opened.symbols], [true, SITE_SYMBOLS], 'L. ticked until someone unticks it, the set showing the symbols most sites take');
+  assert.match(opened.password, FITS_SITES, 'L. and the password shown fits');
+  await page.click('.random-password-site-rules');
+  const random = await readGenerator(page);
+  assert.equal(random.isTicked, false, 'L. unticked by a click');
+  assert.ok(random.symbols.length > SITE_SYMBOLS.length, `L. the whole set is back: ${random.symbols}`);
+  assert.notEqual(random.password, opened.password, 'L. and a new password is made at once');
+  await closeGenerator(page);
+  await idle(page);
+  assert.deepEqual((await openGenerator(page)).isTicked, false, 'L. still unticked when opened again');
+  await closeGenerator(page);
+  await page.reload();
+  await page.waitForSelector('[data-app-ready="true"]');
+  await idle(page);
+  const reloaded = await openGenerator(page);
+  assert.deepEqual([reloaded.isTicked, reloaded.symbols], [false, random.symbols], 'L. and after a reload');
+  await page.click('.random-password-site-rules');
+  const ticked = await readGenerator(page);
+  assert.deepEqual([ticked.isTicked, ticked.symbols], [true, SITE_SYMBOLS], 'L. ticked again');
+  assert.match(ticked.password, FITS_SITES, 'L. with a new password that fits');
+  await closeGenerator(page);
+  await idle(page);
 }
 
 export async function checkPasswordEntry(page) {

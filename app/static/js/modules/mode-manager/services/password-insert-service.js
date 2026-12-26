@@ -1,6 +1,7 @@
 import { findNoteElement } from '../../editing-surface.js';
 import { ErrorHandler } from '../../error-handler.js';
 import { escapeHtml } from '../../html-escape.js';
+import { passwordsFitSiteRules } from '../../password-site-rules.js';
 import { MS_PER_SECOND } from '../../time-units.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { addNoteWithTextAtTop } from '../actions/note-actions.js';
@@ -83,14 +84,19 @@ async function addAsNewNote(plan, context) {
 
 const EMPTY_NOTE = Object.freeze({ tagBarText: '', contentText: '', isBlank: true, selection: Object.freeze({ start: 0, end: 0 }) });
 
+// As the password generator makes one: by its remembered checkbox, from the browser's random source.
+function howPasswordsAreMade() {
+    return { fitsSiteRules: passwordsFitSiteRules(), fillRandomValues: null };
+}
+
 /** Insert Password in the note being edited, in place of `range`. */
 export async function insertNewPassword(noteId, range) {
-    await putInEditedNote(noteId, range, (note) => insertPasswordPlan({ ...note, fillRandomValues: null }));
+    await putInEditedNote(noteId, range, (note) => insertPasswordPlan({ ...note, ...howPasswordsAreMade() }));
 }
 
 /** Insert Password with no note being edited. */
 export async function addNewPasswordNote() {
-    await addAsNewNote(insertPasswordPlan({ ...EMPTY_NOTE, fillRandomValues: null }), 'insertPassword');
+    await addAsNewNote(insertPasswordPlan({ ...EMPTY_NOTE, ...howPasswordsAreMade() }), 'insertPassword');
 }
 
 /** A password copied from the password generator, pasted in the note being edited over `range`. */

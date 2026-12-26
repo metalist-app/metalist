@@ -49,14 +49,14 @@ function paste(password, where) {
     return pastePasswordPlan({ password, tagBarText: where.tags, contentText: where.text, isBlank: where.text.trim() === '', selection: { start: where.start, end: where.end } });
 }
 
-function insert(where, fillRandomValues) {
-    return insertPasswordPlan({ tagBarText: where.tags, contentText: where.text, isBlank: where.text.trim() === '', selection: { start: where.start, end: where.end }, fillRandomValues });
+function insert(where, fitsSiteRules) {
+    return insertPasswordPlan({ tagBarText: where.tags, contentText: where.text, isBlank: where.text.trim() === '', selection: { start: where.start, end: where.end }, fitsSiteRules, fillRandomValues: null });
 }
 
 test('in an empty note the password is the note, tagged @password', () => {
     const empty = note('|', 'bank');
     assertPlan(paste('hunter2', empty), 'hunter2', ['@password']);
-    const made = insert(empty, null);
+    const made = insert(empty, true);
     assert.equal(made.text.length, PASSWORD_LENGTH);
     assert.deepEqual(made.addedTags, ['@password']);
 });
@@ -103,7 +103,7 @@ test('over an old password inside its brackets, only the password changes', () =
     const plan = paste('hunter2', where);
     assertPlan(plan, 'hunter2', []);
     assert.equal(after(plan, where).text, 'Login ((hunter2)) ok');
-    const made = insert(where, null);
+    const made = insert(where, true);
     assert.equal(made.text.length, PASSWORD_LENGTH);
     assert.deepEqual(after(made, where).passwords, [made.text]);
 });
@@ -123,7 +123,7 @@ test('nothing is typed where the password would show', () => {
     // Inside a format drawn as one piece, brackets are only text.
     for (const tag of ['@markdown', '@LaTeX', '@json', '@shell', '@mermaid', '@diff', '@chess']) {
         assert.equal(paste('hunter2', note('x [a | b] y', `[${tag}]`)), null, tag);
-        assert.equal(insert(note('x [a | b] y', `[${tag}]`), null), null, tag);
+        assert.equal(insert(note('x [a | b] y', `[${tag}]`), true), null, tag);
         assert.notEqual(paste('hunter2', note('x [a b] | y', `[${tag}]`)), null, `after ${tag}`);
     }
     // A style around it hides it as anywhere.
@@ -137,10 +137,17 @@ test('a password in brackets never closed is hidden to the end, and typed plainl
     assertPlan(paste('hunter2', where), 'hunter2', []);
 });
 
+test('an inserted password follows the generator\'s Fit most sites\' rules', () => {
+    const fits = /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!@#$])[A-Za-z0-9!@#$]{16}$/;
+    const made = (fitsSiteRules) => Array.from({ length: 200 }, () => insert(note('|', ''), fitsSiteRules).text);
+    assert.ok(made(true).every((password) => fits.test(password)));
+    assert.ok(made(false).some((password) => !fits.test(password)));
+});
+
 test('an inserted password never holds its wrapper\'s characters', () => {
-    for (let draw = 0; draw < 50; draw += 1) {
+    for (let draw = 0; draw < 100; draw += 1) {
         const where = note('x |', '{@red} [@blue]');
-        const plan = insert(where, null);
+        const plan = insert(where, draw % 2 === 0);
         assert.deepEqual(plan.addedTags, ['(@password)']);
         assert.deepEqual(after(plan, where).passwords, [plan.text.slice(1, -1)]);
         assert.ok(!/[()]/.test(plan.text.slice(1, -1)), plan.text);

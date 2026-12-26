@@ -2,11 +2,13 @@ import { parseDecimalInteger } from '../decimal-integer.js';
 import { ApplicationState } from '../application-state.js';
 import { rethrowUnexpectedError } from '../expected-errors.js';
 import { BaseModal } from './base-modal.js';
+import { passwordsFitSiteRules } from '../password-site-rules.js';
 import {
     DEFAULT_PASSWORD_CHARSET,
     DEFAULT_PASSWORD_LENGTH,
     charsetForSites,
     charsetWithAllSymbols,
+    defaultCharset,
     generatePasswordForSites,
     generateRandomPassword,
     normalizePasswordCharset,
@@ -44,8 +46,13 @@ function showCopyState(copyButton, isCopied) {
 }
 
 export class RandomPasswordModal extends BaseModal {
-    constructor() {
+    // saveSiteRules(isOn) keeps "Fit most sites' rules" in the vault's settings.
+    constructor(saveSiteRules) {
         super('randomPasswordModal', 'random-password-modal');
+        if (typeof saveSiteRules !== 'function') {
+            throw new Error('RandomPasswordModal requires saveSiteRules');
+        }
+        this._saveSiteRules = saveSiteRules;
         // Opened from a form that takes the password (the new vault wizard): its "Use This
         // Password" gives it the candidate; null when opened alone.
         this._onUse = null;
@@ -69,12 +76,13 @@ export class RandomPasswordModal extends BaseModal {
     }
 
     getInitialModalState() {
+        const fitsSiteRules = passwordsFitSiteRules();
         return {
             mode: MODE_CHARACTERS,
             wordCount: DEFAULT_PASSPHRASE_WORD_COUNT,
             length: DEFAULT_PASSWORD_LENGTH,
-            charsetInput: DEFAULT_PASSWORD_CHARSET,
-            fitsSiteRules: false,
+            charsetInput: defaultCharset(fitsSiteRules),
+            fitsSiteRules,
             result: '',
             copyStatus: '',
         };
@@ -366,12 +374,15 @@ ${charsetGroup}
 
         const siteRules = document.getElementById('password-site-rules');
         if (siteRules instanceof HTMLInputElement) {
-            siteRules.onchange = () => {
+            siteRules.onchange = async () => {
                 const charsetTextArea = document.getElementById('password-charset-input');
                 const swapSymbols = siteRules.checked ? charsetForSites : charsetWithAllSymbols;
                 charsetTextArea.value = swapSymbols(charsetTextArea.value);
-                this.updateModalState({ fitsSiteRules: siteRules.checked });
+                const isOn = siteRules.checked;
+                this.updateModalState({ fitsSiteRules: isOn });
                 this.regeneratePassword();
+                // Another window may have saved the same choice while this one was open.
+                if (isOn !== passwordsFitSiteRules()) await this._saveSiteRules(isOn);
             };
         }
 

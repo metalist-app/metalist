@@ -6,8 +6,10 @@ import {
     DEFAULT_PASSWORD_LENGTH,
     charsetForSites,
     charsetWithAllSymbols,
+    defaultCharset,
     generatePasswordForSites,
     generateRandomPassword,
+    newPassword,
     normalizePasswordCharset,
 } from '../../app/static/js/modules/password-generator.js';
 
@@ -132,6 +134,24 @@ test('without it a password is drawn from the whole set with no rule', () => {
     assert.ok(passwords.some((password) => !/[0-9]/.test(password)), 'some have no digit');
     assert.ok(passwords.some(isInARow), 'some have three in a row');
     assert.equal(new Set(passwords.join('')).size, normalizePasswordCharset(DEFAULT_PASSWORD_CHARSET).length);
+});
+
+// Insert Password and the audit's Replace…, which follow the generator's remembered checkbox.
+test('a new password fits site rules when they are on, and is completely random when they are off', () => {
+    assert.equal(defaultCharset(true), SITE_CHARSET);
+    assert.equal(defaultCharset(false), DEFAULT_PASSWORD_CHARSET);
+    const make = (fitsSiteRules) => Array.from({ length: MANY }, () => newPassword({ fitsSiteRules, leftOut: new Set(), fillRandomValues: null }));
+    assert.ok(make(true).every((password) => /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!@#$])[A-Za-z0-9!@#$]{16}$/.test(password) && !isInARow(password)));
+    const random = make(false);
+    assert.ok(random.every((password) => password.length === DEFAULT_PASSWORD_LENGTH));
+    assert.equal(new Set(random.join('')).size, normalizePasswordCharset(DEFAULT_PASSWORD_CHARSET).length);
+});
+
+test('a new password leaves out the characters it is told to, with site rules or without', () => {
+    for (const fitsSiteRules of [true, false]) {
+        const made = Array.from({ length: MANY }, () => newPassword({ fitsSiteRules, leftOut: new Set(['(', ')', '$', '7']), fillRandomValues: null }));
+        assert.ok(made.every((password) => password.length === DEFAULT_PASSWORD_LENGTH && !/[()$7]/.test(password)));
+    }
 });
 
 test('generateRandomPassword rejects invalid length', () => {

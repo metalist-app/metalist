@@ -251,6 +251,7 @@ async function liveUpdateCases(page, ids) {
   // new one where it is now.
   await page.click(`#password-audit-panel [data-audit-replace="${shopId}:region:0"]`);
   const generated = await page.$eval('#password-audit-panel .password-audit-new', element => element.textContent);
+  assert.match(generated, /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!@#$])[A-Za-z0-9!@#$]{16}$/, 'Replace… makes one as the password generator does');
   await nextUpdate(page, () => editNote(page, shopId, 'Shop login, renamed ((qwerty))', '((@password)) audit-check'));
   const followed = await page.evaluate(id => {
     const row = document.querySelector(`#password-audit-panel [data-audit-row="${id}:region:0"]`);

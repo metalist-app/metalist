@@ -73,6 +73,7 @@ const CURATED_APP_MODULE_SUITES = Object.freeze({
   'app/static/js/modules/mode-manager/services/editor-text-service.js': ['password-entry'],
   'app/static/js/modules/modals/random-password-modal.js': ['password-entry'],
   'app/static/js/modules/password-generator.js': ['password-entry', 'password-audit'],
+  'app/static/js/modules/password-site-rules.js': ['password-entry', 'password-audit'],
   'app/static/js/modules/phone/': ['phone'],
   'app/static/js/modules/problem-reports/': ['problem-reports'],
 });

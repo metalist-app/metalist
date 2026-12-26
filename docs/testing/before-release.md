@@ -808,10 +808,10 @@ Restart MetaList first.
 
 ## Passwords that fit sites' rules (2026-12-25)
 
-Reload the page first.
+Restart MetaList first.
 
-1. Choose **Generate Random Password…**. **Fit most sites' rules** is not ticked, and the
-   character set has all its symbols.
-2. Tick it. The symbols become `!@#$` and a new password appears. Press **Regenerate** a few
-   times: every password has a lowercase letter, a capital, a digit and one of those symbols.
-3. Untick it. All the symbols are back.
+1. Choose **Generate Random Password…**. **Fit most sites' rules** is ticked and the symbols are
+   `!@#$`. Press **Regenerate** a few times: every password has a lowercase letter, a capital, a
+   digit and one of those symbols.
+2. Untick it. All the symbols are back and a new password appears.
+3. Close the dialog, reload the page and open it again. It is still unticked. Tick it again.

@@ -39,7 +39,7 @@ Agreed with the maintainer 2026-11-13 ("keep track of its state when it opened a
 
 A new password in MetaList does not change it on the website. Replacing every weak one at once would leave notes holding passwords that no longer work. So replacing is one password at a time, guided:
 
-1. `Replace…` on a row generates a strong password, with the generator's defaults (`Generate Random Password…`).
+1. `Replace…` on a row generates a strong password as `Generate Random Password…` does, by its remembered **Fit most sites' rules**.
 2. Copy it, and change the password on the site.
 3. Then `Save`: the note gets the new password, and the old one goes into a new `@password` note under it, first line `Replaced YYYY-MM-DD: ((old))`, hidden like any password. Both happen as one undo step. Delete that note once the new password works. The old password goes into a note, not only into undo history, which may not survive a restart.
 

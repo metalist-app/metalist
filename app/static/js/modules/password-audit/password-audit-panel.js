@@ -8,7 +8,8 @@
 import { NotesAPI } from '../api-client.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
 import { escapeHtml } from '../html-escape.js';
-import { DEFAULT_PASSWORD_CHARSET, DEFAULT_PASSWORD_LENGTH, generateRandomPassword, normalizePasswordCharset } from '../password-generator.js';
+import { newPassword } from '../password-generator.js';
+import { passwordsFitSiteRules } from '../password-site-rules.js';
 import { openReferenceInNewTab } from '../mode-manager/events/keyboard-events.js';
 import { CommandGate } from '../mode-manager/services/command-gate-service.js';
 import { onNotesChanged } from '../notes-change-signal.js';
@@ -61,11 +62,8 @@ function setField(name, value) {
 }
 
 function newPasswordFor(row) {
-    let charset = DEFAULT_PASSWORD_CHARSET;
-    if (row.kind === 'region') {
-        charset = Array.from(normalizePasswordCharset(DEFAULT_PASSWORD_CHARSET)).filter((character) => !WRAPPER_CHARACTERS.has(character)).join('');
-    }
-    return generateRandomPassword(DEFAULT_PASSWORD_LENGTH, charset, null);
+    const leftOut = row.kind === 'region' ? WRAPPER_CHARACTERS : new Set();
+    return newPassword({ fitsSiteRules: passwordsFitSiteRules(), leftOut, fillRandomValues: null });
 }
 
 function rowKey(row) {
