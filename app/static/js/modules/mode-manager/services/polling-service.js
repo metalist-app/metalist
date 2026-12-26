@@ -11,7 +11,7 @@ import { CommandGate } from './command-gate-service.js';
 import { checkBackgroundWork, hearBackgroundWork } from './background-work-cards.js';
 import { hearAiChat } from '../../ai-chat/ai-chat-heard.js';
 import { notesMayHaveChanged } from '../../notes-change-signal.js';
-import { noticeStatusRevisions } from './live-changes-service.js';
+import { noticeStatusRevisions, ownAnswersSoFar } from './live-changes-service.js';
 import { leaveTakenOverEditing, sendEditorDeparture } from './edit-lock-service.js';
 import { askOtherTabsToCheckNow, whenAskedToCheckNow, whenEditorClosed } from '../../views-in-this-browser.js';
 import { statusCheckIntervalMs } from '../../status-check-interval.js';
@@ -182,6 +182,7 @@ function editingHeader() {
 
 async function pingAuthStatus() {
     const askedAtMs = performance.now();
+    const answersWhenAsked = ownAnswersSoFar();
     const response = await fetch(CONFIG.API.AUTH.STATUS, {
         method: 'GET',
         cache: 'no-store',
@@ -210,7 +211,7 @@ async function pingAuthStatus() {
         if (status.authenticated === true && Object.hasOwn(status.edit_lock, 'takenWhere')) {
             leaveTakenOverEditing(status.edit_lock);
         }
-        noticeStatusRevisions(status);
+        noticeStatusRevisions(status, answersWhenAsked);
         const hasReconnected = ErrorHandler.handleConnectionRestored();
         // The text typed while disconnected is sent (reconnect-save-service.js).
         if (hasReconnected && status.authenticated === true) sendUnsentTextAfterReconnecting();

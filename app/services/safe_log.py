@@ -147,6 +147,12 @@ def _render_count(value: object) -> str | None:
     return str(value)
 
 
+def _render_count_where_read(value: object) -> str | None:
+    if value is None:
+        return NONE_VALUE
+    return _render_count(value)
+
+
 def _render_flag(value: object) -> str | None:
     if value is True:
         return "true"
@@ -316,6 +322,8 @@ def _render_request_lines(value: object) -> str | None:
 MILLISECONDS = FieldKind("milliseconds", _render_milliseconds_or_seconds)
 SECONDS = FieldKind("seconds", _render_milliseconds_or_seconds)
 COUNT = FieldKind("count", _render_count)
+# "-" where the number is not read (swap on Windows, request_history.py).
+COUNT_WHERE_READ = FieldKind("count, or None where it is not read", _render_count_where_read)
 PERCENT = FieldKind("percent", _render_percent)
 FLAG = FieldKind("flag", _render_flag)
 REQUEST_ID = FieldKind("request id", _render_request_id)
@@ -353,7 +361,7 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     # only, never a program's name; docs/ready-to-build/error-reports.md section 6a).
     "request.busy": {
         **_REQUEST_FIELDS, "status": HTTP_STATUS, "duration_ms": MILLISECONDS, "waited_ms": MILLISECONDS,
-        "machine_cpu_percent": PERCENT, "machine_available_bytes": COUNT, "swap_used_bytes": COUNT,
+        "machine_cpu_percent": PERCENT, "machine_available_bytes": COUNT, "swap_used_bytes": COUNT_WHERE_READ,
         "metalist_cpu_percent": PERCENT, "metalist_memory_bytes": COUNT,
     },
     "request.active_during_stall": {**_REQUEST_FIELDS, "seconds": SECONDS, "has_query": FLAG},
