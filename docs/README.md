@@ -92,7 +92,7 @@
 - Built on MetaList's side (nothing shown as Saved is ever lost: the autosave, the save when the page is hidden, the close warning, change IDs and revisions; on the hosted service, commits that wait for storage, the snapshots for its uploader, the snapshot at a stop, and a restarting vault shown as a lost connection; the hosted service's own tests are still to run): `docs/ready-to-build/commit-and-shutdown-protocol.md`
 - [Error reports and safe logs](ready-to-build/error-reports.md) include machine readings and the wait for a turn to change the vault on slow requests (§6a). The replay generator and hosted handling remain planned.
 - Ready to do (an audit of everything that only grows, on disk and in the databases: each gets a bound, an owner that enforces it, and a test): `docs/ready-to-build/unbounded-growth-audit.md`
-- Future plan (model-checking the save, backup, lock and linked-list protocols with TLA+, with Hypothesis stateful tests on the real code): `docs/future-plans/model-checking-protocols.md`
+- [Local TLA+ pilot for a batch retried after a lost reply](../models/README.md), with code and test references for each rule. [Further modeling plans](future-plans/model-checking-protocols.md) cover backups, locks and note order.
 - Future plan (user-named styles, `@style=name`, a safe subset of CSS): `docs/future-plans/user-styles.md`
 - Being worked out, don't build yet (a bookmarklet that copies a page's title, address and selection for pasting into MetaList): `docs/future-plans/web-clipper.md`
 - Tried and rejected (dragging a note to any level by the note released on; needs a different control system): `docs/future-plans/drag-across-levels.md`

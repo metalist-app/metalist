@@ -60,6 +60,8 @@ const CURATED_APP_MODULE_SUITES = Object.freeze({
   'app/static/js/modules/mode-manager/services/polling-service.js': ['connection-drop'],
   'app/static/js/modules/mode-manager/services/reconnect-save-service.js': ['connection-drop'],
   'app/static/js/modules/restarting-answer.js': ['connection-drop'],
+  'app/static/js/modules/change-resend.js': ['connection-drop'],
+  'app/static/js/modules/mode-manager/services/type-ahead-service.js': ['connection-drop', 'input-target', 'leaving'],
   'app/static/js/modules/slow-save-notice.js': ['connection-drop'],
   'app/static/js/modules/status-check-interval.js': ['connection-drop'],
   'app/static/js/modules/lost-sign-in.js': ['connection-drop'],

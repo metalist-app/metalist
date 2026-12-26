@@ -1,3 +1,3 @@
 """Single authoritative MetaList application version."""
 
-__version__ = "0.38.6"
+__version__ = "0.39.0"

@@ -370,6 +370,36 @@ def test_a_request_sent_again_changes_nothing_and_says_what_the_first_one_did(va
     assert len(vault) == looked
 
 
+@pytest.mark.parametrize('peer', ['before_retry', 'before_fallback', 'absent'])
+def test_uncached_retry_keeps_one_sibling_and_respects_a_peer_edit(vault, peer) -> None:
+    base = note_revision('second')
+    save = _save('second', 'Draft A', base)
+    body = _body(save, _change('new-sibling', 'second', search_query=None, tabId='0'), editsAnsweredNote=True)
+    first = _send_as(body, CHANGE)
+    made = first['outcomes'][1]['id']
+    committed = note_revision('second')
+    # Lose only the volatile outcomes. The database must still have the receipt.
+    applied_changes._remembered_answers.clear()
+    if peer == 'before_retry':
+        _send(_body(_save('second', 'Peer C', committed)))
+    assert _repeated(body, CHANGE) == {'alreadyApplied': True}
+    if peer == 'before_fallback':
+        _send(_body(_save('second', 'Peer C', committed)))
+    before_fallback = note_revision('second')
+    put = {
+        **save['fields'], 'clientId': 'client', 'undoContext': UNDO_CONTEXT, 'viewport': body['viewport'],
+    }
+    if peer == 'absent':
+        assert notes_route.save_note(None, 'second', put)['revision'] == committed
+        assert store.get_note('second').content == 'Draft A'
+    else:
+        with pytest.raises(NoteChangedElsewhere):
+            notes_route.save_note(None, 'second', put)
+        assert store.get_note('second').content == 'Peer C'
+    assert note_revision('second') == before_fallback
+    assert _roots() == ['first', 'second', made, 'third']
+
+
 def test_a_refusal_of_the_first_change_fails_the_request(vault, monkeypatch) -> None:
     monkeypatch.setattr(notes_route.tab_state_store, 'get_sort_mode', lambda *, tab_id: 'created')
     move = _change('move', 'third', sibling_id='first', position='BEFORE', new_parent_id=None, tab_id='0')

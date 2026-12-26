@@ -1,0 +1,120 @@
+# Project-relative path::symbol or exact test name. Every entry describes the
+# current implementation within these bounds. Evidence is deliberately scoped.
+model = "BatchRetry"
+assumptions = [
+  "One valid save A followed by one permitted new-sibling, one editor pass, distinct texts.",
+  "At most one peer write C and one newer local draft B. No partial refusal after the save.",
+  "One lost request or reply, then one retry, unchanged vault and session. The tab may sleep once, for any time.",
+  "A request the page has sent arrives within six days or not at all (the server's seven less the page's one).",
+  "The page's clock runs at most six days slow over a sleep. The server's clock does not jump ahead by days.",
+  "Transactions serialize. Committed data survives. Only the in-memory answer may disappear.",
+]
+
+[properties.Once]
+rule = "A duplicate request creates at most one sibling."
+code = [
+  "app/static/js/modules/api-client.js::NotesAPI._apiCall",
+  "app/static/js/modules/change-resend.js::fetchChange",
+  "app/api/transactions.py::transactional_route",
+  "app/services/applied_changes.py::has_been_applied",
+  "app/api/routes/note_changes.py::changes_view",
+]
+tests = [
+  "tests/unit/test_note_changes.py::test_a_request_sent_again_changes_nothing_and_says_what_the_first_one_did",
+  "tests/unit/test_note_changes.py::test_uncached_retry_keeps_one_sibling_and_respects_a_peer_edit",
+  "scripts/browser-connection-drop-regressions.mjs::lostAnswerAppliesOnce",
+  "scripts/browser-connection-drop-regressions.mjs::lostAnswerAfterDaysIsNotSentAgain",
+  "tests/unit/change_resend.test.mjs::a tab that wakes days later does not send the change again",
+  "tests/unit/change_resend.test.mjs::the server remembers a change for days longer than the page may send it again",
+]
+faults = ["newId", "resendOld"]
+gap = "The page's age check is the guard. The server applies a batch again if something else replays it after its receipt is pruned."
+
+[properties.Paired]
+rule = "The successful batch and its change receipt commit together."
+code = [
+  "app/api/transactions.py::transactional_route",
+  "app/db/session.py::begin_request_transaction",
+  "app/services/applied_changes.py::record_applied",
+]
+tests = [
+  "tests/unit/test_applied_changes.py::test_a_change_that_failed_is_not_recorded_and_applies_when_sent_again",
+  "tests/unit/test_applied_changes.py::test_failure_after_receipt_insert_rolls_back_both_rows",
+  "tests/unit/test_note_changes.py::test_uncached_retry_keeps_one_sibling_and_respects_a_peer_edit",
+]
+faults = ["split"]
+gap = "Application rollback and cache eviction are exercised. Physical host loss during commit needs a storage drill."
+
+[properties.PeerSafe]
+rule = "A retained draft or a fallback PUT cannot overwrite peer text C."
+code = [
+  "app/static/js/modules/mode-manager/mode-context.js::receiveEditorView",
+  "app/static/js/modules/mode-manager/mode-context.js::beginEditorSave",
+  "app/static/js/modules/mode-manager/actions/content-actions.js::sendEditorSave",
+  "app/usecases/update_content.py::CmdUpdateContent.execute",
+]
+tests = [
+  "tests/unit/external_editor_save.test.mjs::retaining a draft during a peer refresh keeps the original revision for its batch",
+  "tests/unit/test_note_changes.py::test_uncached_retry_keeps_one_sibling_and_respects_a_peer_edit",
+  "scripts/browser-connection-drop-regressions.mjs::staleSaveIsRefused",
+]
+faults = ["refreshBase", "rebase"]
+gap = "Peer writes are ordered directly. Lock acquisition, lease expiry and takeover are outside this model."
+
+[properties.DraftSafe]
+rule = "Acknowledging A leaves the newer local draft B dirty."
+code = [
+  "app/static/js/modules/mode-manager/actions/content-actions.js::sendEditorSave",
+  "app/static/js/modules/mode-manager/mode-context.js::acknowledgeEditorSave",
+]
+tests = [
+  "tests/unit/external_editor_save.test.mjs::an uncached duplicate retries A alone and leaves newer B unsaved",
+]
+faults = ["clearDraft"]
+gap = "The editor test checks state with a simulated transport. It does not observe the visible status through a real host replacement."
+
+[properties.RevisionKnown]
+rule = "Successful acknowledgement uses a returned save result or the revision from repeating A alone."
+code = [
+  "app/services/applied_changes.py::already_applied_answer",
+  "app/static/js/modules/mode-manager/actions/content-actions.js::sendEditorSave",
+  "app/static/js/modules/api-client.js::NotesAPI.saveNote",
+  "app/api/routes/notes.py::save_note",
+  "app/usecases/update_content.py::CmdUpdateContent.execute",
+]
+tests = [
+  "tests/unit/external_editor_save.test.mjs::an uncached duplicate retries A alone and leaves newer B unsaved",
+  "tests/unit/test_note_changes.py::test_uncached_retry_keeps_one_sibling_and_respects_a_peer_edit",
+]
+faults = ["assume"]
+gap = "Availability of an outcome is abstracted to a boolean. The tests inspect the submitted base and returned revision."
+
+[properties.HeldUnsaved]
+rule = "A batch too old to send again is held, and its draft stays unsaved until a save of its own is answered."
+code = [
+  "app/static/js/modules/change-resend.js::isSafeToSendAgain",
+  "app/static/js/modules/error-handler.js::handleNetworkError",
+  "app/static/js/modules/mode-manager/services/reconnect-save-service.js::sendUnsentTextAfterReconnecting",
+]
+tests = [
+  "tests/unit/change_resend.test.mjs::a tab that wakes days later does not send the change again",
+  "scripts/browser-connection-drop-regressions.mjs::lostAnswerAfterDaysIsNotSentAgain",
+]
+faults = ["heldAsSaved"]
+gap = "The model ends when the batch is held. The save after reconnecting is a revision-checked PUT, exercised in the browser but not modeled."
+
+[properties.Settles]
+rule = "Eventually the batch succeeds with one sibling, reports a revision conflict or is held as too old."
+code = [
+  "app/static/js/modules/change-resend.js::fetchChange",
+  "app/static/js/modules/mode-manager/actions/content-actions.js::sendEditorSave",
+  "app/usecases/update_content.py::CmdUpdateContent.execute",
+]
+tests = [
+  "scripts/browser-connection-drop-regressions.mjs::lostRequestIsSentAgain",
+  "scripts/browser-connection-drop-regressions.mjs::lostAnswerAppliesOnce",
+  "tests/unit/test_note_changes.py::test_uncached_retry_keeps_one_sibling_and_respects_a_peer_edit",
+]
+assumptions = ["Weak fairness of Next. The retry and any fallback reach an available server and their answers arrive."]
+faults = ["abandon"]
+gap = "No deadline. Exhausted retries, a new login and resending the current draft on reconnect are separate protocols."

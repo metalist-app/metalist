@@ -7,9 +7,11 @@ import * as Logger from '../mode-logger.js';
 // command runs (keyboard-events.js), so on a slow machine or connection the first letters
 // typed after a click were lost. The plain characters typed then are kept and typed into
 // the note once it is editable, at its caret, as ordinary typing (agreed 2026-10-28).
+// The command gate calls this for a command that names its note (`typingGoesTo`,
+// command-gate-service.js): from the moment keys are refused, which is before the command starts.
 // Shortcuts and other keys pressed then are still ignored.
 
-// No note is opening; also what a command that never ran (MetaList was busy) finishes.
+// No note is opening; also what a command that names no note finishes.
 const NONE = 0;
 
 // Each opening has its own number. The application state keeps copies of objects, so an
@@ -37,8 +39,8 @@ function typesCharacter(event) {
 export const TypeAhead = {
     NONE,
 
-    // The clicked note starts opening, or the edited note saving, inside the command that
-    // does it: keep what is typed until it has. Returns this opening's number, for finish.
+    // A command that opens the clicked note or saves the edited one was accepted: keep what is
+    // typed until it has finished. Returns this opening's number, for finish.
     begin(noteId) {
         if (typeof noteId !== 'string' || noteId === '') {
             throw new Error('TypeAhead.begin requires a note id');
@@ -64,7 +66,7 @@ export const TypeAhead = {
     },
 
     // The opening's command has finished: what was typed meanwhile goes into the note, if
-    // it is the one being edited now. NONE (the command never ran) changes nothing.
+    // it is the one being edited now. NONE (the command names no note) changes nothing.
     finish(opening) {
         if (opening === NONE || moduleState.opening !== opening) {
             return;

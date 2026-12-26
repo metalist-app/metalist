@@ -293,6 +293,39 @@ test('a save sent with other changes is acknowledged by its own answer, and only
     assert.deepEqual(h.saves, [], 'not sent alone as well');
 });
 
+test('an uncached duplicate retries A alone and leaves newer B unsaved', async () => {
+    const h = harness();
+    const a = '<p>Draft A</p>';
+    const b = '<p>Draft B</p>';
+    h.note.innerHTML = a;
+    await h.actionSaveNoteWith('note-1', async ([save]) => {
+        assert.equal(save.fields.content, a);
+        h.note.innerHTML = b;
+        return {alreadyApplied:true, outcomes:null};
+    });
+    assert.deepEqual(h.saves, [['note-1', a, '']]);
+    assert.equal(h.mode.lastSavedContent, a);
+    assert.equal(h.mode.currentContent, b);
+    assert.equal(h.mode.isDirty, true);
+    await h.actionSaveNoteOnIdle('note-1');
+    assert.deepEqual(h.saves, [['note-1', a, ''], ['note-1', b, '']]);
+    assert.equal(h.mode.isDirty, false);
+});
+
+test('retaining a draft during a peer refresh keeps the original revision for its batch', async () => {
+    const h = harness();
+    h.note.innerHTML = '<p>Local draft</p>';
+    h.mode.receiveEditorView('note-1', h.mode.editPassId, 4, 'peer', false);
+    const rejected = h.actionSaveNoteWith('note-1', async ([save]) => {
+        assert.equal(save.fields.baseRevision, 3);
+        assert.equal(h.mode.savedEditorTags, '');
+        throw new Error('peer conflict');
+    });
+    await assert.rejects(rejected, /peer conflict/);
+    assert.equal(h.mode.isDirty, true);
+    assert.equal(h.mode.currentContent, '<p>Local draft</p>');
+});
+
 test('with nothing to save the other changes go alone', async () => {
     const h = harness();
     await h.actionSaveNoteWith('note-1', async saves => { assert.deepEqual(saves, []); return {outcomes:[]}; });

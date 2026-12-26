@@ -101,6 +101,27 @@ def test_a_change_that_failed_is_not_recorded_and_applies_when_sent_again(live_d
     assert _note_count(live_database) == 1
 
 
+def test_failure_after_receipt_insert_rolls_back_both_rows(live_database, monkeypatch) -> None:
+    record = applied_changes.record_applied
+
+    def interrupt_after_receipt(*, now):
+        record(now=now)
+        raise OSError('interrupted before commit')
+
+    @transactional_route
+    def create_note():
+        apply_insert_note('only', None, None, None, '', content='Draft A', tags='', proposed_tags='')
+        return {'id': 'only'}
+
+    with monkeypatch.context() as patch:
+        patch.setattr(applied_changes, 'record_applied', interrupt_after_receipt)
+        with pytest.raises(OSError, match='interrupted before commit'):
+            _sent_with(CHANGE, create_note)
+    assert _note_count(live_database) == 0
+    assert _sent_with(CHANGE, create_note) == {'id': 'only'}
+    assert _note_count(live_database) == 1
+
+
 def test_change_ids_are_forgotten_after_their_retention(live_database) -> None:
     now = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
     retention = timedelta(days=applied_changes.CHANGE_ID_RETENTION_DAYS)

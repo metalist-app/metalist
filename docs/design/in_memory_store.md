@@ -7,6 +7,8 @@
 - Keep undo/redo viable (temporary DB reads are permitted via explicit guard overrides).
 
 ## Design Rationale
+The server keeps the unlocked vault's notes, hierarchy and search indexes in memory. It opens attached files as needed and can stream just the requested byte range. For file search, it keeps metadata and compact search filters in memory, reads extracted text for possible matches and caches that text within a size limit. See [searchable file text](folder-import-and-file-previews.md).
+
 Why the whole hierarchy lives in server memory instead of being queried from SQLite:
 
 - **Search over encrypted data.** With a namespace password, note content and tags are stored encrypted, so the database cannot search or filter them. Decrypting once (at startup, or at login for protected namespaces) and searching in memory is what makes search possible at all.

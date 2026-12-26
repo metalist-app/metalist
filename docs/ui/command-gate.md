@@ -11,8 +11,8 @@ Exception:
 
 `CommandGate` responsibilities:
 - Set/clear `ModeContext.isLoading` (the only place allowed to call `ModeContext.setLoading(...)`).
-- Drop inputs while busy (no queueing/coalescing/replay).
-- Maintain a watchdog timer that throws if a command never finishes (15 s by default).
+- Drop inputs while busy (no queueing/coalescing/replay). One exception: a command that opens a note or saves the one being edited names it, `{ typingGoesTo: noteId }`, and the gate keeps the letters, digits, symbols and spaces typed until the command has finished, then types them into that note if it is the one being edited (`type-ahead-service.js`). The gate does this, not the command: keys are refused from the moment the command is accepted, but its own work starts only when background work has finished (Turns, below). Until 2026-12-25 each command started keeping letters in its own work, so letters typed while a save waited for a list refresh, one request long, were lost; reconnecting does exactly that, a refresh and then the save. Tests: `tests/unit/command_gate_typing.test.mjs` (the real gate, turns and type-ahead), and `connection-drop` in the browser.
+- Maintain a watchdog timer that throws if a command never finishes (15 s by default). It counts only the time the page is awake (`awake-timer.js`): a tab suspended during a command (a phone showing another app, a laptop asleep) wakes with every timer due, and one timer for the whole time put "Something went wrong." over a command that was fine (2026-12-25).
 
 Long commands pass options to `run`: `{ timeoutMs }` when they have a known bound (export, print, paste and drop, backup), `{ disableWatchdog: true }` when their length grows with the user's data and they show their own progress (the import wizard's import, bulk AI proposals). A whole folder import passed 15 s in 0.26.0 and the watchdog called it stuck while it ran on.
 
@@ -93,8 +93,9 @@ Pattern:
 1. Wrap the action:
    - `void CommandGate.run('some.action', async () => { ... })`
 2. Do not call `ModeContext.setLoading(true/false)` directly.
-3. If you need refresh, call `actionRefreshAndMaybeSelect(...)` inside the gate.
-4. A control of the page with its own click listener (not a note, not in a dialog): its click also reaches the page's click handler, which leaves edit mode for a click outside any note, and that leaving saves the note as a command. A command the control then asks for with `CommandGate.run` is dropped while that save runs. Such a control waits instead: `await CommandGate.whenFree()` before it looks at what is being edited, and `CommandGate.runWhenFree(...)` for its own command. The list's arrows did not (found 2026-11-26: pressed while editing, an arrow left edit mode and did not scroll whenever the save outlasted the click); the folder rows, the filter chips, the menu and the chat button were checked then and are right. `scripts/browser-click-while-editing-regressions.mjs` clicks each of them once while a save is made slow, and fails on a dropped command or unsaved typing; add a new control there.
+3. If it opens a note, or saves the edited note and leaves it open, pass `{ typingGoesTo: noteId }`.
+4. If you need refresh, call `actionRefreshAndMaybeSelect(...)` inside the gate.
+5. A control of the page with its own click listener (not a note, not in a dialog): its click also reaches the page's click handler, which leaves edit mode for a click outside any note, and that leaving saves the note as a command. A command the control then asks for with `CommandGate.run` is dropped while that save runs. Such a control waits instead: `await CommandGate.whenFree()` before it looks at what is being edited, and `CommandGate.runWhenFree(...)` for its own command. The list's arrows did not (found 2026-11-26: pressed while editing, an arrow left edit mode and did not scroll whenever the save outlasted the click); the folder rows, the filter chips, the menu and the chat button were checked then and are right. `scripts/browser-click-while-editing-regressions.mjs` clicks each of them once while a save is made slow, and fails on a dropped command or unsaved typing; add a new control there.
 
 For a live `@shell`-style interaction:
 - Manage a dedicated per-widget running state instead of `ModeContext.isLoading`.

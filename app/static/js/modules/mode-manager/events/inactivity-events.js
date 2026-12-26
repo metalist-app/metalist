@@ -3,7 +3,6 @@ import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { actionSaveNoteOnIdle } from '../actions/content-actions.js';
 import { CommandGate } from '../services/command-gate-service.js';
-import { TypeAhead } from '../services/type-ahead-service.js';
 import { prefetchEditingLinkTitles } from '../services/link-title-prefetch-service.js';
 
 const CHECK_INTERVAL = 500;
@@ -44,11 +43,7 @@ function checkAndSaveContent() {
         // Letters typed while the save runs are kept and typed in after it (agreed
         // 2026-10-31), once MetaList is no longer busy, so they count as typing.
         const noteId = ModeContext.currentNoteId;
-        let saving = TypeAhead.NONE;
-        void CommandGate.run('autosave', async () => {
-            saving = TypeAhead.begin(noteId);
-            await actionSaveNoteOnIdle(noteId);
-        }).then(() => TypeAhead.finish(saving));
+        void CommandGate.run('autosave', () => actionSaveNoteOnIdle(noteId), { typingGoesTo: noteId });
 
     }
 }
