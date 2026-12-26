@@ -23,6 +23,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
+from app import https_proxy
 from app.https_proxy import BoundedProxyServer, make_proxy_handler
 from app.api.transactions import transactional_route
 from app.api.note_requests import ViewDiffRequest, ResizeNoteImageRequest
@@ -185,6 +186,69 @@ def test_proxy_streams_binary_body_strips_hop_headers_and_preserves_head(transpo
         client.close()
 
 
+_SILENCE_LIMIT_SECONDS = 0.2
+_LONGER_THAN_THE_SILENCE_LIMIT_SECONDS = 0.8
+
+
+@pytest.fixture
+def slow_metalist():
+    """A proxy before a MetaList that says nothing until its work is done (an import)."""
+    finished = []
+
+    class Backend(BaseHTTPRequestHandler):
+        def do_POST(self):
+            Event().wait(_LONGER_THAN_THE_SILENCE_LIMIT_SECONDS)
+            finished.append(self.path)
+            self.send_response(200)
+            self.send_header('Content-Length', '8')
+            self.end_headers()
+            self.wfile.write(b'imported')
+
+        def log_message(self, *args):
+            return
+
+    backend = ThreadingHTTPServer(('127.0.0.1', 0), Backend)
+    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES)))
+    threads = [Thread(target=server.serve_forever, kwargs={'poll_interval': .01}, daemon=True) for server in (backend, proxy)]
+    for thread in threads:
+        thread.start()
+    try:
+        yield proxy, finished
+    finally:
+        for server in (proxy, backend):
+            server.shutdown()
+            server.server_close()
+        for thread in threads:
+            thread.join(2)
+
+
+def _post_an_import(proxy):
+    client = http.client.HTTPConnection('127.0.0.1', proxy.server_port, timeout=10)
+    try:
+        client.request('POST', '/api2/import/folder', headers={'Content-Length': '0'})
+        response = client.getresponse()
+        return response.status, response.read()
+    finally:
+        client.close()
+
+
+def test_an_import_that_works_longer_than_a_silent_minute_is_waited_for(slow_metalist, monkeypatch):
+    """The proxy gave up after a silent minute: the page said the import had failed while it went
+    on, and importing again brought everything in twice (2026-12-26)."""
+    monkeypatch.setattr(https_proxy, 'IDLE_TIMEOUT_SECONDS', _SILENCE_LIMIT_SECONDS)
+    proxy, finished = slow_metalist
+    assert _post_an_import(proxy) == (200, b'imported')
+    assert finished == ['/api2/import/folder']
+
+
+def test_an_answer_is_waited_for_no_longer_than_a_request_may_take(slow_metalist, monkeypatch):
+    monkeypatch.setattr(https_proxy, 'MAX_REQUEST_SECONDS', _SILENCE_LIMIT_SECONDS)
+    proxy, finished = slow_metalist
+    status, _body = _post_an_import(proxy)
+    assert status == 502
+    assert finished == []
+
+
 def test_proxy_retries_one_bodyless_get_after_upstream_reset(monkeypatch):
     connections = []
     statuses = []
@@ -192,6 +256,7 @@ def test_proxy_retries_one_bodyless_get_after_upstream_reset(monkeypatch):
     class Connection:
         def __init__(self):
             self.is_closed = False
+            self.sock = SimpleNamespace(settimeout=lambda seconds: None)
             connections.append(self)
 
         def putrequest(self, *args, **kwargs):
@@ -250,6 +315,7 @@ def test_proxy_does_not_replay_post_and_logs_sanitized_failure(monkeypatch):
     class Connection:
         def __init__(self):
             self.is_closed = False
+            self.sock = SimpleNamespace(settimeout=lambda seconds: None)
             connections.append(self)
 
         def putrequest(self, *args, **kwargs):
@@ -371,7 +437,7 @@ def test_proxy_closes_upstream_when_transfer_disconnects(monkeypatch, disconnect
             return b''
         return b'chunk'
     response = SimpleNamespace(length=10, status=200, reason='OK', headers=Message(), getheaders=lambda:[], getheader=lambda name:None, read1=read_chunk)
-    connection = SimpleNamespace(putrequest=lambda *a,**k:None, putheader=lambda *a:None, endheaders=lambda:None, getresponse=lambda:response, close=closed.set)
+    connection = SimpleNamespace(sock=SimpleNamespace(settimeout=lambda seconds: None), putrequest=lambda *a,**k:None, putheader=lambda *a:None, endheaders=lambda:None, getresponse=lambda:response, close=closed.set)
     monkeypatch.setattr(http.client, 'HTTPConnection', lambda *a,**k:connection)
     handler_type = make_proxy_handler(backend_host='127.0.0.1', backend_port=1, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES))
     handler = object.__new__(handler_type)

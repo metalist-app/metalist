@@ -32,8 +32,11 @@ METALIST_AUTO_GENERATE_TLS=0 \
 metalist --vault notes --port 8000
 ```
 
-The proxy sends `https://notes.example.com` to `http://127.0.0.1:8000`. The vault remembers its
-port, so later starts need only `--vault notes`.
+The proxy sends `https://notes.example.com` to `http://127.0.0.1:8000`. Let it wait: a large import
+can work for minutes before it answers, and nginx gives up after 60 seconds unless told otherwise
+(`proxy_read_timeout 30m;`).
+
+The vault remembers its port, so later starts need only `--vault notes`.
 
 ## Settings that matter
 

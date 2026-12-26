@@ -188,9 +188,26 @@ export async function refreshFloatingNotes() {
     if (moduleState.refreshing || CommandGate.isTurnTaken() || moduleState.order.length === 0) return;
     moduleState.refreshing = true;
     // In a turn: a command (a drag in a window, a note edited there) runs after the windows are drawn.
-    await CommandGate.runBackground('floatingNotes.refresh', () => Promise.all([...moduleState.order].map(refreshWindow))).finally(() => {
+    await CommandGate.runBackground('floatingNotes.refresh', refreshAllWindows).finally(() => {
         moduleState.refreshing = false;
     });
+}
+
+function refreshAllWindows() {
+    return Promise.all([...moduleState.order].map(refreshWindow));
+}
+
+// The windows drawn again for a change just made in one, in the turn after the command that makes
+// it. The check above comes every half second and skips its round while anything runs: a fold arrow
+// pressed in a window showed nothing for up to a second (the nightly run, Firefox, 2026-12-26).
+// Its own turn, not the command's: the page takes input again meanwhile.
+function showChangeInWindows() {
+    void CommandGate.queueBackground('floatingNotes.refresh', refreshAllWindows);
+}
+
+async function changeInWindow(change) {
+    await change();
+    showChangeInWindows();
 }
 
 function handleWindowClick(event, target, id) {
@@ -215,9 +232,9 @@ function handleWindowClick(event, target, id) {
         const folded = fold.closest('.note[data-note-id]');
         const noteId = folded.dataset.noteId;
         if (folded.classList.contains('collapsed')) {
-            void CommandGate.run('floatingNote.expand', () => expandNote(noteId));
+            void CommandGate.run('floatingNote.expand', () => changeInWindow(() => expandNote(noteId)));
         } else {
-            void CommandGate.run('floatingNote.collapse', () => collapseNote(noteId));
+            void CommandGate.run('floatingNote.collapse', () => changeInWindow(() => collapseNote(noteId)));
         }
         return;
     }
@@ -226,7 +243,7 @@ function handleWindowClick(event, target, id) {
     if (gallerySwitch !== null) {
         event.preventDefault();
         const galleryNoteId = galleryNoteIdOf(galleryElementOf(gallerySwitch));
-        void CommandGate.run('floatingNote.gallerySwitch', () => toggleGalleryOutline(galleryNoteId));
+        void CommandGate.run('floatingNote.gallerySwitch', () => changeInWindow(() => toggleGalleryOutline(galleryNoteId)));
         return;
     }
     const credential = target.closest('.meta-credential-value');
@@ -346,7 +363,9 @@ function handleWindowEvent(event) {
     } else if (event.type === 'mousedown') {
         // A press on a note of the window's drawing may start dragging it (mouse-events.js).
         if (path.includes(entry.tree)) {
-            beginMoveDragInWindow(event, target, { tree: entry.tree, scrollArea: entry.scroll });
+            beginMoveDragInWindow(event, target, {
+                tree: entry.tree, scrollArea: entry.scroll, showChange: showChangeInWindows,
+            });
         }
     } else if (event.type === 'mousemove') {
         continueMoveDragInWindow(event, target);

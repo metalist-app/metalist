@@ -8,10 +8,11 @@ applied and its ID recorded in the same transaction (transactional_route); a rep
 made elsewhere: the notes' revision has moved (live-changes-service.js). IDs are kept
 CHANGE_ID_RETENTION_DAYS, far longer than any retry, and hold no content.
 
-What several changes in one request answered (note_changes.py) is remembered in memory until the
-vault is locked, for the newest few requests only: a repeat then learns which note was made and
-which revision a save reached, so the page neither loses its place nor takes its own save for
-another view's.
+What several changes in one request answered (note_changes.py), and what an import did
+(routes/imports.py), is remembered in memory until the vault is locked, for the newest few requests
+only: a repeat then learns which note was made and which revision a save reached, so the page
+neither loses its place nor takes its own save for another view's, and an import whose connection
+dropped while it worked still says what came in.
 """
 
 from __future__ import annotations

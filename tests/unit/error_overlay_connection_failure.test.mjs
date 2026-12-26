@@ -20,6 +20,28 @@ test('expected connection failures do not become fatal error dumps', () => {
 });
 
 
+// Firefox, for an answer cut off after its first part had come (measured 2026-12-26, with and
+// without a Content-Length header; Chrome says "Failed to fetch").
+test('an answer cut off halfway is a lost connection in Firefox too', () => {
+    assert.equal(
+        shouldSuppressFatalOverlay(new TypeError('Content-Length header of network response exceeds response Body.')),
+        true,
+    );
+});
+
+
+// The AI chat words a lost request for its own messages. Opened with no connection, or left by a
+// reload as it opened, it showed the red error (the nightly run, Firefox, 2026-12-26).
+test('an AI request that lost its connection is no fatal error, one the server failed is', async (t) => {
+    const { AiApiError, AiUnreachableError } = await import('../../app/static/js/modules/ai-chat/ai-chat-api.js');
+    const lost = new AiUnreachableError('Could not reach the MetaList AI service', new TypeError('Failed to fetch'));
+    assert.equal(lost instanceof AiApiError, true, 'the chat shows it as any other AI failure');
+    assert.equal(shouldSuppressFatalOverlay(lost), true);
+    assert.equal(shouldSuppressFatalOverlay(new AiApiError('Failed to load AI chat session (500)')), false);
+    assert.throws(() => new AiUnreachableError('Could not reach', new Error('Malformed response payload')), /lost connection/);
+});
+
+
 test('unexpected client failures still reach the fatal error overlay', () => {
     assert.equal(
         shouldSuppressFatalOverlay(new Error('Malformed response payload')),

@@ -22,6 +22,7 @@ code = [
 tests = [
   "tests/unit/test_note_changes.py::test_a_request_sent_again_changes_nothing_and_says_what_the_first_one_did",
   "tests/unit/test_note_changes.py::test_uncached_retry_keeps_one_sibling_and_respects_a_peer_edit",
+  "tests/unit/test_kill_drill.py::test_nothing_the_page_was_told_is_lost_when_the_server_is_killed",
   "scripts/browser-connection-drop-regressions.mjs::lostAnswerAppliesOnce",
   "scripts/browser-connection-drop-regressions.mjs::lostAnswerAfterDaysIsNotSentAgain",
   "tests/unit/change_resend.test.mjs::a tab that wakes days later does not send the change again",
@@ -41,9 +42,10 @@ tests = [
   "tests/unit/test_applied_changes.py::test_a_change_that_failed_is_not_recorded_and_applies_when_sent_again",
   "tests/unit/test_applied_changes.py::test_failure_after_receipt_insert_rolls_back_both_rows",
   "tests/unit/test_note_changes.py::test_uncached_retry_keeps_one_sibling_and_respects_a_peer_edit",
+  "tests/unit/test_kill_drill.py::test_nothing_the_page_was_told_is_lost_when_the_server_is_killed",
 ]
 faults = ["split"]
-gap = "Application rollback and cache eviction are exercised. Physical host loss during commit needs a storage drill."
+gap = "Application rollback, cache eviction and a killed server process are exercised. Physical host loss during commit needs a storage drill."
 
 [properties.PeerSafe]
 rule = "A retained draft or a fallback PUT cannot overwrite peer text C."

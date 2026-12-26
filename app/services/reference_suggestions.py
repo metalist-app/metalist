@@ -74,7 +74,6 @@ class _Entry:
     record: NoteRecord
     first_line: str
     first_line_casefold: str
-    first_line_words: FrozenSet[str]
     # The note's text on one line, as written and casefolded.
     text: str
     text_casefold: str
@@ -104,18 +103,25 @@ def _edited_at(record: NoteRecord) -> datetime:
 
 
 def _entry(record: NoteRecord) -> _Entry:
-    # Passwords in its text as MetaList draws them: never shown, matched or quoted around.
-    first_line = text_shown_without_passwords(first_line_preview(record.content), record.tags)
-    first_line_casefold = _normalized(first_line).casefold()
-    text = text_shown_without_passwords(strip_sanitized_html(record.content), record.tags)
     # The strings the vault holds already, wherever they are the same: the notes' text is most of
     # what a vault takes, and two more copies of it took a hosted one past its memory (2026-12-25).
+    # Passwords in its text as MetaList draws them: never shown, matched or quoted around.
+    text = kept_copy_of_text(record.id, text_shown_without_passwords(strip_sanitized_html(record.content), record.tags))
     text_casefold = search_index.kept_copy_of_casefolded_text(record.id, text.casefold())
+    # A note of one line: its first line is its text.
+    first_line = _one_string(text_shown_without_passwords(first_line_preview(record.content), record.tags), text)
+    first_line_casefold = _one_string(_normalized(first_line).casefold(), text_casefold)
     return _Entry(
-        record=record, first_line=first_line, first_line_casefold=first_line_casefold,
-        first_line_words=frozenset(_WORD_RE.findall(first_line_casefold)), text=kept_copy_of_text(record.id, text),
+        record=record, first_line=first_line, first_line_casefold=first_line_casefold, text=text,
         text_casefold=text_casefold, credential=_credential_of(record), edited_at=_edited_at(record),
     )
+
+
+def _one_string(string: str, held: str) -> str:
+    """`held` where the two are equal, so `string` is not kept as a second copy of it."""
+    if string == held:
+        return held
+    return string
 
 
 def _within_one_edit(typed: str, word: str) -> bool:
@@ -171,6 +177,10 @@ class _Words:
         return [word for word in self._by_letter[typed[0]] if _word_matches(typed, word)]
 
 
+def _first_line_words(entry: _Entry) -> FrozenSet[str]:
+    return frozenset(_WORD_RE.findall(entry.first_line_casefold))
+
+
 def _text_words(entry: _Entry) -> FrozenSet[str]:
     if entry.is_password:
         return frozenset()
@@ -213,24 +223,15 @@ class _Catalog:
         self._revision = _NEVER_REFRESHED
         self._entries: Dict[str, _Entry] = {}
         self._by_recency: List[str] = []
-        # First-line word -> the notes whose first line holds it.
-        self._first_line_notes: Dict[str, Set[str]] = {}
         self._first_line_words = _Words()
         self._text_words = _Words()
 
-    def _index(self, note_id: str, entry: _Entry) -> None:
-        for word in entry.first_line_words:
-            self._first_line_notes.setdefault(word, set()).add(note_id)
-        self._first_line_words.add(entry.first_line_words)
+    def _index(self, entry: _Entry) -> None:
+        self._first_line_words.add(_first_line_words(entry))
         self._text_words.add(_text_words(entry))
 
-    def _unindex(self, note_id: str, entry: _Entry) -> None:
-        for word in entry.first_line_words:
-            notes = self._first_line_notes[word]
-            notes.discard(note_id)
-            if not notes:
-                del self._first_line_notes[word]
-        self._first_line_words.remove(entry.first_line_words)
+    def _unindex(self, entry: _Entry) -> None:
+        self._first_line_words.remove(_first_line_words(entry))
         self._text_words.remove(_text_words(entry))
 
     def clear(self) -> None:
@@ -277,9 +278,9 @@ class _Catalog:
         if note_id in entries and entries[note_id].record is record:
             return
         if note_id in entries:
-            self._unindex(note_id, entries[note_id])
+            self._unindex(entries[note_id])
         entries[note_id] = _entry(record)
-        self._index(note_id, entries[note_id])
+        self._index(entries[note_id])
 
     def _refreshed_locked(self) -> Tuple[Dict[str, _Entry], List[str]]:
         revision = store.revision
@@ -288,7 +289,7 @@ class _Catalog:
         records = store.snapshot()
         entries = dict(self._entries)
         for note_id in [note_id for note_id in entries if note_id not in records]:
-            self._unindex(note_id, entries.pop(note_id))
+            self._unindex(entries.pop(note_id))
         for note_id, record in records.items():
             self._update_entry_locked(entries, note_id, record)
         self._entries = entries
@@ -296,34 +297,26 @@ class _Catalog:
         self._revision = revision
         return self._entries, self._by_recency
 
-    def fuzzy_first_line_notes(self, typed_words: Tuple[str, ...]) -> Set[str]:
-        """The notes whose first line has, for every typed word, a word it matches fuzzily."""
-        assert typed_words, "a fuzzy search needs a typed word"
+    def fuzzy_first_line_matchers(self, typed_words: Tuple[str, ...]) -> List[_FuzzyWord]:
+        """fuzzy_text_matchers, for the notes' first lines."""
         with self._lock:
-            found = self._first_lines_matching_locked(typed_words[0])
-            for typed in typed_words[1:]:
-                if not found:
-                    break
-                found &= self._first_lines_matching_locked(typed)
-            return found
-
-    def _first_lines_matching_locked(self, typed: str) -> Set[str]:
-        matching: Set[str] = set()
-        for word in self._first_line_words.matching(typed):
-            matching |= self._first_line_notes[word]
-        return matching
+            return self._matchers(self._first_line_words, typed_words)
 
     def fuzzy_text_matchers(self, typed_words: Tuple[str, ...]) -> List[_FuzzyWord]:
         """For every typed word, what finds the words it matches fuzzily in a note's text; none at
         all when one typed word matches no word in any note."""
         with self._lock:
-            matchers = []
-            for typed in typed_words:
-                words = self._text_words.matching(typed)
-                if not words:
-                    return []
-                matchers.append(_FuzzyWord.of(typed, words))
-            return matchers
+            return self._matchers(self._text_words, typed_words)
+
+    @staticmethod
+    def _matchers(held: _Words, typed_words: Tuple[str, ...]) -> List[_FuzzyWord]:
+        matchers = []
+        for typed in typed_words:
+            words = held.matching(typed)
+            if not words:
+                return []
+            matchers.append(_FuzzyWord.of(typed, words))
+        return matchers
 
 
 _catalog = _Catalog()
@@ -547,9 +540,11 @@ def _collect_exact_first_lines(query: str, entries: Dict[str, _Entry], by_recenc
 
 def _collect_fuzzy_first_lines(typed_words: Tuple[str, ...], entries: Dict[str, _Entry], by_recency: List[str],
                                collected: _Collected) -> None:
-    fuzzy = _catalog.fuzzy_first_line_notes(typed_words)
+    matchers = _catalog.fuzzy_first_line_matchers(typed_words)
+    if not matchers:
+        return
     for entry in _searchable(entries, by_recency, collected):
-        if entry.record.id in fuzzy:
+        if all(matcher.search(entry.first_line_casefold) is not None for matcher in matchers):
             collected.add_with_passwords(entry)
 
 

@@ -43,3 +43,20 @@ test('AI session API reports a non-JSON server failure as an HTTP error', async 
         globalThis.sessionStorage = originalSessionStorage;
     }
 });
+
+
+test('an AI request that never reached the server carries the browser\'s own failure', async (t) => {
+    const originalFetch = globalThis.fetch;
+    const originalSessionStorage = globalThis.sessionStorage;
+    globalThis.sessionStorage = createSessionStorage('tab-ai-unreachable');
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+        globalThis.sessionStorage = originalSessionStorage;
+    });
+    initializeSessionIdentity();
+    const lost = new TypeError('NetworkError when attempting to fetch resource.');
+    globalThis.fetch = async () => { throw lost; };
+    const { AiApiError, AiUnreachableError, loadAiTextCounts } = await import('../../app/static/js/modules/ai-chat/ai-chat-api.js');
+    await assert.rejects(loadAiTextCounts(), (error) => error instanceof AiUnreachableError
+        && error instanceof AiApiError && error.message === 'Could not reach the MetaList AI service' && error.cause === lost);
+});

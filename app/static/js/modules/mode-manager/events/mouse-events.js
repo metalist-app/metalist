@@ -787,10 +787,12 @@ function handleMoveDragMouseDown(event) {
 // drawing (editing-surface.js). A window keeps its presses to itself, so floating-note-service.js
 // passes them on here, with the element really under the pointer (`target`: an event that
 // leaves a window's shadow root names only the window).
-// `floatingWindow`: { tree, scrollArea }, the window's drawing and its scrolling area.
+// `floatingWindow`: { tree, scrollArea, showChange }, the window's drawing, its scrolling area and
+// what draws the windows again once the command that calls it is over.
 export function beginMoveDragInWindow(event, target, floatingWindow) {
     if (!(target instanceof Element) || floatingWindow === null || typeof floatingWindow !== 'object'
-        || !(floatingWindow.tree instanceof HTMLElement) || !(floatingWindow.scrollArea instanceof HTMLElement)) {
+        || !(floatingWindow.tree instanceof HTMLElement) || !(floatingWindow.scrollArea instanceof HTMLElement)
+        || typeof floatingWindow.showChange !== 'function') {
         throw new Error('beginMoveDragInWindow requires the pressed element and the window');
     }
     stopWindowDrag();
@@ -1218,6 +1220,7 @@ function releaseWindowDrag(context, { dx, dy, distanceSq, clientY, target }) {
     // The window's drawing stays where the notes are found until the move is made.
     void CommandGate.run(`mouse.window_drag_${drop.kind}`, async () => {
         await moveDroppedNoteInWindow(context.noteId, drop);
+        context.floatingWindow.showChange();
     }).finally(stopWindowDrag);
 }
 
@@ -1230,7 +1233,7 @@ function draggedWindow() {
 
 // The move a drag in a floating window ends in. The list's own moves also keep the list's page
 // where the note landed and scroll it into view; here the page behind stays as it is, and the
-// window draws the move at its next refresh.
+// windows draw the move next (showChange).
 async function moveDroppedNoteInWindow(noteId, drop) {
     if (drop.kind === 'indent') {
         await indentNote(noteId);

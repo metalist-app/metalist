@@ -35,6 +35,9 @@ const READS_NOTES_ONLY = new Set([CONFIG.API.NOTES.VIEW, CONFIG.API.NOTES.CONTEX
 // These also change what the search contexts are. Applied once, with the answer lost, the caller
 // reads both again (tab-state-service.js).
 const ANSWERS_WITH_TAB_STATE = READS_NOTES_ONLY;
+// Imports. Asked again after the connection dropped while one worked (fetchChange), the server
+// answers what it did, as the first time (routes/imports.py).
+const ANSWERS_WHAT_CAME_IN = new Set([CONFIG.API.IMPORT.FOLDER, CONFIG.API.IMPORT.BOOKMARKS, CONFIG.API.IMPORT.METALIST]);
 
 // The same as VIEW_WIDE_CHANGE_URLS, as kinds of change in a request that makes several (note_changes.py).
 const VIEW_WIDE_CHANGE_KINDS = new Set([
@@ -356,6 +359,7 @@ export const NotesAPI = {
             if (isChange && data !== null && data.alreadyApplied === true) {
                 // The search writer can recover the missing results with a read.
                 if (ANSWERS_WITH_TAB_STATE.has(url)) return data;
+                if (ANSWERS_WHAT_CAME_IN.has(url) && typeof data.sourceTag === 'string') return data;
                 throw new ChangeAlreadyApplied(url, Array.isArray(data.outcomes) ? data : null);
             }
 

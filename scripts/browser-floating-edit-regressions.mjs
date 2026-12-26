@@ -3,6 +3,7 @@ import { runThenCleanUp } from './suite-outcome.mjs';
 import { leaveEditorIfOpen } from './browser-leave-editor.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import { holdFor } from './browser-waits.mjs';
+import { openWindowWithoutItsCheck } from './browser-floating-window.mjs';
 
 // Editing a note in a floating window (agreed with the maintainer 2026-11-21, cases 1 to 7;
 // docs/ui/state-handling.md, "Floating note windows"). The window holds "Trip plan" with
@@ -487,7 +488,8 @@ function windowPoint(page, selector) {
 }
 
 async function aGalleryShowsItsGridOnly(page, ids) {
-  await openWindow(page, ids.gallery);
+  // The switch pressed in the window shows in it at once, not at the window's next check.
+  await openWindowWithoutItsCheck(page, ids.gallery);
   const read = () => page.evaluate(id => {
     const note = document.querySelector('.floating-note-window').shadowRoot.querySelector(`.note[data-note-id="${id}"]`);
     const children = note.querySelector(':scope > .note-children');
@@ -521,7 +523,8 @@ async function foldsAreSharedWithTheList(page, ids) {
     await NotesAPI.collapseNote(id);
   }, ids.tickets);
   await idle(page);
-  await openWindow(page, ids.trip);
+  // The arrow pressed in the window shows in it at once, not at the window's next check.
+  await openWindowWithoutItsCheck(page, ids.trip);
   let notes = await windowNotes(page);
   assert.deepEqual(notes.map(note => note.id), [ids.trip, ids.tickets, ids.packing], 'a folded note shows none under it');
   assert.deepEqual(notes.find(note => note.id === ids.tickets), {id: ids.tickets, isFolded: true, hasArrow: true});

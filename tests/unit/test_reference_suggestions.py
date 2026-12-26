@@ -8,6 +8,7 @@ password it holds: it is suggested by its parent's first line, shown masked."""
 from __future__ import annotations
 
 import threading
+import tracemalloc
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -36,6 +37,8 @@ from app.usecases.create_note import apply_insert_note
 _START = datetime(2026, 10, 1, 8, 0, tzinfo=timezone.utc)
 # Time enough for a deletion nothing holds back.
 _LONGER_THAN_A_DELETION_SECONDS = 0.2
+_WORDS_IN_A_PARAGRAPH = 380
+_PARAGRAPH_NOTES = 200
 
 
 class _Clock:
@@ -263,6 +266,34 @@ def test_the_catalog_holds_no_second_copy_of_the_notes_text(notes) -> None:
         assert entries[note_id].text_casefold is indexed
     assert entries["plain"].text_casefold == "garden plan water the roses on monday"
     assert _ids("Roses") == ["plain"]
+
+
+def test_a_note_of_one_line_holds_its_text_once(notes) -> None:
+    _note("line", ["Water the Roses on Monday"])
+
+    entries, _order = _catalog.refreshed()
+
+    assert entries["line"].first_line is entries["line"].text
+    assert entries["line"].first_line_casefold is entries["line"].text_casefold
+
+
+def test_a_long_first_line_costs_the_catalog_no_more_than_a_short_one(notes) -> None:
+    """Each word of a first line was held three times over, so notes of one paragraph took more
+    than ten times their text: a hosted vault of them was killed at each opening (2026-12-26)."""
+    words = [f"word{number}" for number in range(_WORDS_IN_A_PARAGRAPH)]
+    for number in range(_PARAGRAPH_NOTES):
+        _note(f"paragraph-{number}", [" ".join(words[number:] + words[:number])])
+    text_bytes = _PARAGRAPH_NOTES * len(" ".join(words))
+
+    tracemalloc.start()
+    try:
+        _catalog.refreshed()
+        kept_bytes, _peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert kept_bytes < text_bytes / 2, f"{kept_bytes:,} bytes kept for {text_bytes:,} bytes of text"
+    assert _ids("word7")[0] == f"paragraph-{_PARAGRAPH_NOTES - 1}"
 
 
 def test_an_edited_note_leaves_no_copy_of_its_old_text_in_the_catalog(notes) -> None:
