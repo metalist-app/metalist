@@ -2,6 +2,15 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.39.1
+
+- MetaList uses much less memory for notes that are one long line: 547 MB instead of 1,899 MB for a vault of 20,000 of them. A large vault of ordinary notes uses about a sixth less. On hosted MetaList, a vault of long one-line notes could run out of memory each time it opened.
+- Pressing a fold arrow, switching a gallery's view or dragging a note in a floating window shows there at once. It could take up to a second.
+- Fixed: over HTTPS, an import that took longer than a minute showed an error although it went on and finished.
+- Fixed: an import whose connection dropped before the answer came stayed on "Importing…" for good. It now finishes and says what came in.
+- Fixed: opening the AI chat with no connection showed a red "Something went wrong." In Firefox, so did leaving the page as the chat opened, and losing the connection halfway through any answer.
+- Fixed: a page left open while MetaList restarted could be refused everything until it was reloaded, if the vault had never been searched or scrolled.
+
 ## Changes in 0.39.0
 
 - **Passwords that fit most sites.** Generate Random Password… has a new checkbox, Fit most sites' rules, ticked by default. The password then has a lowercase letter, a capital, a digit and one of `!@#$`, no other symbols, and no three characters in a row that are the same or in sequence. Untick it for completely random passwords. The vault remembers your choice.
