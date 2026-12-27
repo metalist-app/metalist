@@ -589,6 +589,7 @@
     "tab.select",
     "tagProposal.accept",
     "tagProposal.reject",
+    "timedOut.showNotesAgain",
     "untaggedViewIndicator.clear",
     "version.checkUpdate",
     "version.installUpdate",

@@ -205,6 +205,11 @@ export function clearCachedNotesDomForTab(tabId) {
     if (moduleState.tabDomCache.has(tabId)) moduleState.tabDomCache.delete(tabId);
 }
 
+/** The lists kept of the search contexts not shown: each is asked for again when it is shown. */
+export function clearCachedNotesDomForEveryTab() {
+    if (moduleState.tabDomCache.size > 0) moduleState.tabDomCache.clear();
+}
+
 export function clearActiveNotesDom() {
     stopEmptyFade();
     if (moduleState.heldList !== null) replaceHeldList(false);

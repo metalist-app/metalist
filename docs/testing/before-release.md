@@ -277,6 +277,9 @@ On an iPhone, in a note nested five or six levels deep (a journal):
 4a. **The idle timeout on that vault** (2026-12-02): open Session Idle Timeout… from the command palette.
 
    Expected: it shows 1440 minutes, not disabled. Turned off and saved, it stays off after the server restarts. On MetaList on your own computer a new vault shows it disabled.
+4b. **A session that times out** (2026-12-27, `docs/ui/state-handling.md`, "A session that ends"): set the timeout to 1 minute. Leave one tab untouched. In another, type into a note and turn Wi-Fi off before it saves. After two minutes turn Wi-Fi on. Then once more with the computer put to sleep right after typing.
+
+   Expected: the untouched tab goes to Session locked by itself. The other shows the login screen; after signing in, the text is saved, the note is still open with the caret where it was, and the other notes are back.
 5. **The limits on that vault** (10 notes, 1 MB of files): add notes until there are 8, reload; add two more, reload; press Enter for an eleventh; drop a file over 1 MB; open Storage… from the menu.
 
    Expected: at 8 notes a card says 80% of the room for notes is used, with a Storage… button, and it doesn't show again on the next reload; at 10 a card says 95%; the eleventh note and the large file are each refused in a calm card that says how much was needed and how much room is left; Storage… shows "10 of 10 notes" and the files figure. Deleting a note, editing and Undo all still work. Replace Password in Password Audit still works at 10 of 10 notes, and leaves 11.

@@ -492,7 +492,15 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   shown stay in the page, hidden, until it is accepted. They were decrypted for that
   page before the restart, and no one asked to hide them. A page signed out under the
   same run (Lock, a session timeout, Sign Out of every device) is emptied and goes to
-  Session locked as before (`Auth.forceLogout`). A backup restore re-executes the server
+  Session locked at its next status check, about a second later while it is in view
+  (`Auth.forceLogout`; since 2026-12-27 without waiting for a click). One exception: a page
+  whose session timed out while it held unsaved text keeps that one note, and the search text
+  and context names, in the tab's memory behind the login screen. Its other notes and the AI
+  chat leave the page. The text is never written to browser storage or disk, and it is saved
+  after the login. Anyone who can open developer tools in that tab can read it until then.
+  `/auth/status` says `sign_in_timed_out` only to a request that carries the timed-out
+  sign-in; the server keeps the hashes of those sign-ins in memory until it stops or
+  restores a backup. A backup restore re-executes the server
   but keeps its run (`METALIST_RUN_CONTINUED_AFTER_RESTORE`, set only for that re-exec),
   so the pages it signs out are emptied too.
 - Browser `sessionStorage` contains opaque tab/client identifiers and transition

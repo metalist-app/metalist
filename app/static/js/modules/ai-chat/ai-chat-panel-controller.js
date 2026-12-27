@@ -1629,16 +1629,30 @@ class AiChatPanelController {
         } finally {
             this._isClearingSession = false;
         }
+        this._emptyConversation();
+        this._render({ shouldScrollToBottom: true });
+        await this._refreshHistoryMeter();
+        await AgentDebugView.refreshIfOpen();
+        this._elements.input.focus();
+    }
+
+    // A timeout takes the conversation off the page with the notes (app-start.js); the first live
+    // state after the login finds another mark and loads it again. An answer still being written
+    // here keeps its messages.
+    forgetConversation() {
+        if (this._isBusy) return;
+        this._emptyConversation();
+        if (this._liveMark !== '') this._liveMark = '';
+        this._render({ shouldScrollToBottom: false });
+    }
+
+    _emptyConversation() {
         if (this._expandedThinkingMessageIds.size > 0) this._expandedThinkingMessageIds.clear();
         if (this._expandedReferenceMessageIds.size > 0) this._expandedReferenceMessageIds.clear();
         if (this._messages.length > 0) this._messages = [];
         if (this._summaries.length > 0) this._summaries = [];
         if (this._expandedSummaryIds.size > 0) this._expandedSummaryIds.clear();
         if (this._refusedTurns.length > 0) this._refusedTurns = [];
-        this._render({ shouldScrollToBottom: true });
-        await this._refreshHistoryMeter();
-        await AgentDebugView.refreshIfOpen();
-        this._elements.input.focus();
     }
 
     // The line under the header (ai-chat-text-sent.js): how much text this chat has sent and

@@ -94,6 +94,22 @@ export function closeAllFloatingNotes() {
     for (const id of [...moduleState.order]) closeFloatingNote(id);
 }
 
+// A timeout takes the notes off the page (timed-out-page-service.js): every window closes but the
+// one a note is edited in, which draws its other notes again once editing leaves it.
+export function closeFloatingNotesNotEdited() {
+    const edited = editedWindowHost();
+    for (const id of [...moduleState.order]) {
+        const entry = moduleState.windows[id];
+        if (entry.element !== edited) {
+            closeFloatingNote(id);
+            continue;
+        }
+        entry.tree.replaceChildren();
+        if (entry.revision !== '') entry.revision = '';
+        if (entry.markup !== '') entry.markup = '';
+    }
+}
+
 function fitWindows() {
     for (const entry of Object.values(moduleState.windows)) {
         setRect(entry, constrainFloatingNoteRect(entry.rect, viewport()));

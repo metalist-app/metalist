@@ -479,6 +479,7 @@ def _reset_runtime_state_after_restore() -> bool:
     search_history_store.reset()
     clear_all_locks()
     token_service.revoke_all_tokens()
+    token_service.forget_timed_out()
     clear_encryption_key()
     clear_cache()
     note_store.reset()
@@ -963,10 +964,17 @@ def auth_status(
         status = _view_status(asking_view_id, edit_lock, authenticated=token is not None)
         if token is not None and "x-metalist-editing" in request.headers:
             status.update(_beside_the_notes(asking_view_id))
+    # Why a page is signed out: timed out, it keeps its unsaved text for the login (auth.js).
+    status["sign_in_timed_out"] = token is None and _has_timed_out(request)
     if db is not None:
         with measuring(RequestStep.STATUS_SETTINGS):
             status.update(_full_status_fields(db, token))
     return status
+
+
+def _has_timed_out(request: Request) -> bool:
+    sent_token = get_request_auth_token(request)
+    return sent_token is not None and token_service.has_timed_out(sent_token)
 
 
 def _view_status(asking_view_id: str, edit_lock: dict[str, object], *, authenticated: bool) -> dict[str, object]:

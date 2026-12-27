@@ -224,7 +224,7 @@ test('overlapping connectivity checks clear user activity once', async () => {
         CommandGate: freeGate(),
         Logger: { logDebug() {}, logError() {} },
         ErrorHandler: { handleConnectionRestored() {}, handleApiError() {} },
-        Auth: { isSigningBackIn: false, hasLostSignInToRestart: () => false, noteSignedInServerRun() {} },
+        Auth: { isSigningBackIn: false, hasLostSignInToRestart: () => false, noteSignedInServerRun() {}, forceLogout() {} },
         buildSessionHeaders: () => ({}), EDITOR_PAGE_HEADERS: { 'X-Metalist-Page': 'test-page' },
         noticeStatusRevisions() {},
         ownAnswersSoFar: () => 0,

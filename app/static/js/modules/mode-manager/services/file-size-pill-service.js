@@ -55,7 +55,10 @@ function placeTotals() {
 function keepTotalsPlaced(notesContainer) {
     if (moduleState.marginObserver === null) {
         // In the next frame: moving the totals changes the layout this observer is reporting.
-        const observer = new ResizeObserver(() => requestAnimationFrame(placeTotals));
+        // A page that locks is emptied first (auth.js), which is a change of size too.
+        const observer = new ResizeObserver(() => requestAnimationFrame(() => {
+            if (notesContainer.isConnected) placeTotals();
+        }));
         observer.observe(document.documentElement);
         observer.observe(notesContainer);
         moduleState.marginObserver = observer;

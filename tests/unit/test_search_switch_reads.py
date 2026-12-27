@@ -135,7 +135,7 @@ def test_only_signed_in_revision_polls_skip_database_open(vault, monkeypatch):
         full = client.get("/auth/status", headers=signed).json()
         assert opened == ["open"]
         keys = {"authenticated", "server_run_id", "vault_access", "link_title_revision", "first_page_revision",
-                "notes_revision", "search_contexts_revision", "edit_locks_revision", "edit_lock"}
+                "notes_revision", "search_contexts_revision", "edit_locks_revision", "edit_lock", "sign_in_timed_out"}
         # The poll alone carries what an open view follows beside the notes; the login page's check doesn't.
         assert set(poll.json()) - keys == {"background_work", "ai_chat"}
         assert set(full) & {"background_work", "ai_chat"} == set()
