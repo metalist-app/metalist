@@ -16,6 +16,8 @@ import {pollUntil} from './browser-waits.mjs';
 // 3. "inWindow", the same for a note edited in a floating window.
 // 4. "outdated", whose note was changed elsewhere before its login: the change stays, and the text
 //    waits on the "Not saved" card.
+// 5. "asleep", whose computer slept before the autosave: waking after the timeout, the save itself
+//    is the first request refused. The text is kept and saved in the same way.
 
 const PASSWORD = 'Session-timeout-only-password!2026';
 const TAG = 'sessiontimeoutfixture';
@@ -23,6 +25,8 @@ const LOGIN_FIELD = '#login-panel[data-revealed="true"] #login-password';
 const LOGIN_TIMEOUT_MS = 60000;
 const CHECK_WAIT_MS = 12000;
 const POLL_MS = 50;
+// The autosave, 10 s after the typing, and the check that follows it.
+const AUTOSAVE_WAIT_MS = 30000;
 // The one-minute timeout, and the status check that finds it on a slow machine.
 const TIMES_OUT_WITHIN_MS = 90000;
 const NOT_SAVED_TEXT = 'Not saved: changed elsewhere';
@@ -98,6 +102,33 @@ async function cutConnection(page) {
   });
 }
 
+// Answers as the server does once this page's sign-in has timed out, the save being the first request
+// to hear it: the order of a computer that slept before the autosave. The login goes to the server.
+async function timeOutAtTheNextSave(page) {
+  await page.evaluate(() => {
+    const pageFetch = window.fetch;
+    const test = {hasRefusedSave: false, restore: () => { window.fetch = pageFetch; }};
+    window.sessionTimeoutTest = test;
+    const refused = () => new Response(JSON.stringify({detail: 'Authentication required'}),
+      {status: 401, headers: {'Content-Type': 'application/json'}});
+    window.fetch = async (resource, options) => {
+      const url = new URL(resource instanceof Request ? resource.url : String(resource), location.href);
+      if (url.pathname.endsWith('/auth/login')) test.restore();
+      if (url.origin !== location.origin || url.pathname.endsWith('/auth/login')) return pageFetch(resource, options);
+      if (url.pathname.endsWith('/auth/status')) {
+        const answer = await pageFetch(resource, options);
+        if (!test.hasRefusedSave) return answer;
+        return Response.json({...await answer.json(), authenticated: false, has_password: true, sign_in_timed_out: true});
+      }
+      if (test.hasRefusedSave) return refused();
+      if (options?.method !== 'PUT' && options?.method !== 'POST' && options?.method !== 'PATCH') return pageFetch(resource, options);
+      if (!url.pathname.includes('/notes/')) return pageFetch(resource, options);
+      test.hasRefusedSave = true;
+      return refused();
+    };
+  });
+}
+
 async function restoreConnection(page) {
   await page.evaluate(() => window.sessionTimeoutTest.restore());
 }
@@ -105,6 +136,10 @@ async function restoreConnection(page) {
 // Clicks the end of the note's text, in the list or in a floating window, and types there once the
 // connection is gone, so that the server has none of it.
 async function typeWithoutConnection(page, noteId, inWindow, typed) {
+  await typeAfter(page, {noteId, inWindow, typed, prepare: cutConnection});
+}
+
+async function typeAfter(page, {noteId, inWindow, typed, prepare}) {
   const point = await page.evaluate(({noteId, inWindow}) => {
     const root = inWindow ? document.querySelector('.floating-note-window').shadowRoot : document.getElementById('notes-container');
     const paragraph = root.querySelector(`.note[data-note-id="${noteId}"] > .note-content p`);
@@ -123,7 +158,7 @@ async function typeWithoutConnection(page, noteId, inWindow, typed) {
     getSelection().selectAllChildren(document.activeElement.querySelector('p'));
     getSelection().collapseToEnd();
   });
-  await cutConnection(page);
+  await prepare(page);
   await page.keyboard.type(typed);
 }
 
@@ -182,8 +217,12 @@ async function waitUntilSent(page) {
 async function comesBackSignedOut(page, story, held, typed) {
   await page.bringToFront();
   await restoreConnection(page);
+  await showsOnlyTheUnsavedNote(page, story, held, typed);
+}
+
+async function showsOnlyTheUnsavedNote(page, story, held, typed) {
   await page.waitForFunction(field => location.pathname === '/locked' || document.querySelector(field)?.checkVisibility() === true,
-    {timeout: CHECK_WAIT_MS, polling: POLL_MS}, LOGIN_FIELD);
+    {timeout: AUTOSAVE_WAIT_MS, polling: POLL_MS}, LOGIN_FIELD);
   assert.equal(new URL(page.url()).pathname, '/', `${story}: the page stays, with the login screen over it`);
   assert.equal(await page.evaluate(() => document.getElementById('main-app').checkVisibility()), false, `${story}: no note shows`);
   assert.deepEqual(await notesHeld(page), held, `${story}: only the note with unsaved text stays in the page`);
@@ -219,6 +258,21 @@ async function windowTypingIsSavedByTheLogin(page, ids, before, notesBefore) {
   assert.deepEqual(await attention(page), before, 'in a window: the note is still edited there, with its caret');
 }
 
+async function sleptBeforeTheAutosave(page, ids) {
+  await typeAfter(page, {noteId: ids.shopping, inWindow: false, typed: ' bags', prepare: timeOutAtTheNextSave});
+  const before = await attention(page);
+  await showsOnlyTheUnsavedNote(page, 'asleep', ['Shopping bags'], ' bags');
+  await logIn(page);
+  await untilReady(page);
+  await waitUntilSent(page);
+  assert.equal(await savedText(page, ids.shopping), 'Shopping bags', 'asleep: the login saves the text');
+  assert.deepEqual(await attention(page), before, 'asleep: the note is still edited, where it was, with its caret');
+  const notes = await pollUntil(() => notesHeld(page), held => held.includes('Reading list'), CHECK_WAIT_MS);
+  assert.ok(notes.includes('Reading list') && notes.includes('Train'), 'asleep: the notes are back');
+  await page.keyboard.press('Escape');
+  await waitForAppFinished(page);
+}
+
 async function outdatedTextIsRefused(page, ids) {
   await logIn(page);
   await untilReady(page);
@@ -229,7 +283,7 @@ async function outdatedTextIsRefused(page, ids) {
   assert.ok(cards.some(({text, action}) => text === NOT_SAVED_TEXT && action === 'Copy'), `outdated: "${NOT_SAVED_TEXT}" offers the text`);
   await waitForAppFinished(page);
   assert.equal(await savedText(page, ids.shopping), CHANGED_ELSEWHERE, 'outdated: what was saved elsewhere stays');
-  const notes = await pollUntil(() => notesHeld(page), held => held.includes('Trip plan'), CHECK_WAIT_MS);
+  const notes = await pollUntil(() => notesHeld(page), held => held.includes('Trip plan') && held.includes(CHANGED_ELSEWHERE), CHECK_WAIT_MS);
   assert.ok(notes.includes(CHANGED_ELSEWHERE) && notes.includes('Trip plan'), 'outdated: the notes show as saved');
 }
 
@@ -244,8 +298,12 @@ export async function checkSessionTimeout(reading, browser) {
     await setIdleTimeout(reading, 1);
     for (let count = 0; count < 3; count += 1) tabs.push(await openTab(browser, address));
     const [typing, inWindow, outdated] = tabs;
+    await outdated.bringToFront();
+    await sleptBeforeTheAutosave(outdated, ids);
     await typing.bringToFront();
-    const typingNotes = (await notesHeld(typing)).map(text => (text === 'Tickets' ? 'Tickets to Lisbon' : text)).sort();
+    // The other tab's change arrives with the status check.
+    const typingShows = await pollUntil(() => notesHeld(typing), held => held.includes('Shopping bags'), CHECK_WAIT_MS);
+    const typingNotes = typingShows.map(text => (text === 'Tickets' ? 'Tickets to Lisbon' : text)).sort();
     await typeWithoutConnection(typing, ids.tickets, false, ' to Lisbon');
     const typingBefore = await attention(typing);
     await inWindow.bringToFront();
@@ -265,7 +323,7 @@ export async function checkSessionTimeout(reading, browser) {
     await readingLocksByItself(reading);
 
     // Every tab meets the timeout before the first login gives the browser a sign-in again.
-    await comesBackSignedOut(outdated, 'outdated', ['Shopping for Friday'], ' for Friday');
+    await comesBackSignedOut(outdated, 'outdated', ['Shopping bags for Friday'], ' for Friday');
     // The window's own read-only drawing is empty until editing leaves it, as the list's copy is.
     await comesBackSignedOut(inWindow, 'in a window', ['Roses and thorns'], ' and thorns');
     await typingIsSavedByTheLogin(typing, ids, typingBefore, typingNotes);
