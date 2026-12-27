@@ -72,6 +72,36 @@ test('an import whose first answer never came says what came in', async (t) => {
     assert.deepEqual(shown, ['imported-26-12']);
 });
 
+// The hosted service's proxy gives up on a silent request after 15 minutes (2026-12-27).
+test('an import a proxy gave up on ends as usual, with no error shown', async (t) => {
+    withPage(t);
+    const { runImport } = await import('../../app/static/js/modules/wizard/import-wizard-steps.js');
+    const { initializeSessionIdentity } = await import('../../app/static/js/modules/session-auth.js');
+    const { ErrorHandler } = await import('../../app/static/js/modules/error-handler.js');
+    initializeSessionIdentity();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const errors = [];
+    t.mock.method(ErrorHandler, 'handleHttpError', (message) => { errors.push(message); });
+    const changeIds = [];
+    t.mock.method(globalThis, 'fetch', async (_url, request) => {
+        changeIds.push(request.headers['X-Metalist-Change-Id']);
+        if (changeIds.length === 1) return new Response('<h1>504 Gateway Time-out</h1>', { status: 504 });
+        return Response.json({ ...CAME_IN, alreadyApplied: true });
+    });
+    const said = [];
+    const shown = [];
+    const wizard = wizardFor({ source: 'exported-file', fileKind: 'bookmarks', bookmarksText: '<DL></DL>', prefixText: 'Trips', isDrop: false }, said, shown);
+
+    const outcome = await settled(t, runImport(wizard, { working() {}, counted() {} }));
+
+    assert.equal(outcome.status, 'fulfilled', outcome.reason?.stack);
+    assert.equal(changeIds.length, 2);
+    assert.equal(changeIds[0], changeIds[1], 'one import, asked about twice');
+    assert.deepEqual(errors, []);
+    assert.deepEqual(said, ['Imported 3 notes into Trips.']);
+    assert.deepEqual(shown, ['imported-26-12']);
+});
+
 test('an import the server no longer knows the answer of is said to be finished', async (t) => {
     withPage(t);
     const { runImport } = await import('../../app/static/js/modules/wizard/import-wizard-steps.js');

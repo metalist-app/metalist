@@ -10,8 +10,12 @@ from app.services import safe_log
 
 CHUNK_BYTES = 64 * 1024
 MAX_CONNECTIONS = 32
+# How long a transfer may stand still. One that keeps moving takes as long as it takes: with a limit
+# on the whole request, a download of the person's own copy stopped after 30 minutes however steadily
+# it went (2026-12-27).
 IDLE_TIMEOUT_SECONDS = 60
-MAX_REQUEST_SECONDS = 30 * 60
+# How long MetaList may work before it answers, once it has the whole request.
+MAX_ANSWER_WAIT_SECONDS = 30 * 60
 HOP_HEADERS = frozenset({'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
                          'te', 'trailer', 'trailers', 'transfer-encoding', 'upgrade'})
 RETRYABLE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
@@ -67,34 +71,37 @@ def make_proxy_handler(*, backend_host: str, backend_port: int, forward_headers)
             connection.endheaders()
             remaining = content_length
             while remaining:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError('Proxy request deadline exceeded')
                 chunk = self.rfile.read(min(CHUNK_BYTES, remaining))
                 if not chunk:
                     raise ConnectionError('Incomplete request body')
                 connection.send(chunk)
                 remaining -= len(chunk)
+            if content_length:
+                # The wait for the answer starts when the body has arrived.
+                deadline = time.monotonic() + MAX_ANSWER_WAIT_SECONDS
             return self._awaited_answer(connection, deadline=deadline)
 
         # MetaList says nothing until its work is done, and an import works as long as its files
         # take: given up on after a silent minute, it went on, and the page said it had failed
-        # (2026-12-26). So the answer has the request's own limit. A MetaList that stopped closes
-        # its connections, which ends the wait at once.
+        # (2026-12-26). So the answer has a limit of its own. A MetaList that stopped closes its
+        # connections, which ends the wait at once.
         def _awaited_answer(self, connection, *, deadline: float):
             upstream_socket = connection.sock
             seconds_left = deadline - time.monotonic()
             if seconds_left <= 0:
-                raise TimeoutError('Proxy request deadline exceeded')
+                raise TimeoutError('Proxy answer deadline exceeded')
             upstream_socket.settimeout(seconds_left)
             response = connection.getresponse()
             # An answer begun arrives without such a silence.
             upstream_socket.settimeout(IDLE_TIMEOUT_SECONDS)
             return response
 
-        def _request_upstream(self, *, headers, content_length: int, deadline: float):
+        def _request_upstream(self, *, headers, content_length: int):
             attempts = 1
             if self.command in RETRYABLE_METHODS and content_length == 0:
                 attempts = RETRYABLE_REQUEST_ATTEMPTS
+            # The tries of a bodyless request share one wait.
+            deadline = time.monotonic() + MAX_ANSWER_WAIT_SECONDS
             for attempt in range(attempts):
                 connection = http.client.HTTPConnection(
                     backend_host, backend_port, timeout=IDLE_TIMEOUT_SECONDS,
@@ -107,7 +114,7 @@ def make_proxy_handler(*, backend_host: str, backend_port: int, forward_headers)
                 # lint: allow-PY001 rationale="retry once, then re-raise the expected upstream transport failure"
                 except (OSError, http.client.HTTPException):
                     connection.close()
-                    if attempt + 1 == attempts:
+                    if attempt + 1 == attempts or time.monotonic() >= deadline:
                         raise
                     continue
                 return connection, response
@@ -137,12 +144,10 @@ def make_proxy_handler(*, backend_host: str, backend_port: int, forward_headers)
             self.wfile.flush()
             return has_body
 
-        # The body, chunked, within the deadline.
-        def _relay_response_body(self, response, *, has_body: bool, deadline: float) -> None:
+        # The body, chunked, for as long as it keeps moving.
+        def _relay_response_body(self, response, *, has_body: bool) -> None:
             if has_body:
                 while True:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError('Proxy response deadline exceeded')
                     chunk = response.read1(CHUNK_BYTES)
                     if not chunk:
                         if response.length is not None and response.length != 0:
@@ -180,12 +185,9 @@ def make_proxy_handler(*, backend_host: str, backend_port: int, forward_headers)
             headers = forward_headers(incoming_headers=self.headers.items(), client_ip=self.client_address[0])
             headers = {key: value for key, value in headers.items() if key.casefold() not in connection_tokens | HOP_HEADERS}
             headers['Connection'] = 'close'
-            deadline = time.monotonic() + MAX_REQUEST_SECONDS
             # lint: allow-PY001 rationale="translate the final external upstream transport failure into a sanitized gateway response"
             try:
-                connection, response = self._request_upstream(
-                    headers=headers, content_length=remaining, deadline=deadline,
-                )
+                connection, response = self._request_upstream(headers=headers, content_length=remaining)
             # lint: allow-PY001 rationale="return a sanitized gateway error after retrying an expected upstream transport failure"
             except (OSError, http.client.HTTPException) as error:
                 self.close_connection = True
@@ -208,7 +210,7 @@ def make_proxy_handler(*, backend_host: str, backend_port: int, forward_headers)
                 return
             # lint: allow-PY001 rationale="terminate a disconnected or failed external HTTP transport once the response has started"
             try:
-                self._relay_response_body(response, has_body=has_body, deadline=deadline)
+                self._relay_response_body(response, has_body=has_body)
             # lint: allow-PY001 rationale="terminate a disconnected or failed external HTTP transport; the response has started, so only a sanitized log line is possible"
             except (OSError, http.client.HTTPException) as error:
                 self.close_connection = True

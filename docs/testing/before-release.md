@@ -15,6 +15,10 @@ For the [combined arrow request](../design/hosted-search-stall.md#ordinary-arrow
 
 Switch between populated searches, then paste a match and a no-match. Only existing results going to zero fade for 300 ms. Check Reduce Motion, interrupt a fade, and close the quote on a search already shown. Compare the cold and restored Performance measures described in the [incident](../design/hosted-search-stall.md). Hide the editing browser tab while the note opens, then type and switch away. Check that the editor and pencil stay. Close it and check the other view for the final text and prompt removal of the pencil.
 
+## Transfers longer than half an hour
+
+Over HTTPS on a slow connection, or with the browser's network throttled, download a copy of a vault (or a stored file) large enough to take over 30 minutes. Expected: it arrives whole, and the copy restores. On the hosted service, import a folder that takes over 15 minutes. Expected: the wizard stays on "Importing…" with no error, then says what came in, once.
+
 ## Saves that survive a bad connection (steps 1 and 2, checkpoint 6777a905)
 
 `docs/ui/state-handling.md`, "A lost connection or a server restart".

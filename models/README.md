@@ -73,7 +73,8 @@ It never needs to create a second sibling.
 
 The server keeps a receipt for seven days (`CHANGE_ID_RETENTION_DAYS`). The page
 sends a change again only within one day of its first request
-(`isSafeToSendAgain` in `change-resend.js`). The six days between them cover a
+(`isSafeToSendAgain` in `change-resend.js`, for `fetchChange` and for `fetchImport`,
+which also asks again when a proxy gave up waiting). The six days between them cover a
 page's clock that runs slow over a sleep and a request the browser has already
 sent but not yet delivered. A page's clock set back past the first request counts
 as too old.
