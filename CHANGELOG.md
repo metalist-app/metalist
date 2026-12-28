@@ -2,6 +2,17 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.39.3
+
+- Fixed: Trim Unused Files…, or deleting a folder or a view's notes, could delete a file you had just attached whose note was not saved yet. Such a file is now kept, for up to a day, also when MetaList restarts in between.
+- Fixed: if deleting a folder's or a view's notes failed partway, the notes could stay without their files.
+- Fixed: a backup of a vault that another MetaList was running could miss a file deleted there at that moment, or hold a note without its file.
+- Fixed: a file brought back by restoring a backup could be deleted again if its earlier deletion was still waiting.
+- Fixed: when a note is taken over from another view, that view gets its full five seconds to save, and only one of the two can change the note. Two views waiting for the same note no longer hold each other up. A view is told to stop editing only for the note it lost.
+- Fixed: ⌘Z after an import, or after another view's bulk change, could show an error or undo the wrong thing. Both now clear Undo in every view.
+- Moving a note in a list that is out of date is refused with a message instead of an error.
+- On hosted MetaList, a storage problem no longer closes the vault, stops the hourly snapshots or signs you out. A change caught in one is sent again and saved once. A server that has been replaced no longer says a change is saved.
+
 ## Changes in 0.39.2
 
 - A page whose session has ended goes to Session locked by itself. Its notes used to stay on screen until someone clicked. This applies after the idle timeout, and after a Lock or Sign Out in another tab or on another device.
