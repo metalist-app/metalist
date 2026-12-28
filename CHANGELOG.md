@@ -2,6 +2,14 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.39.2
+
+- A page whose session has ended goes to Session locked by itself. Its notes used to stay on screen until someone clicked. This applies after the idle timeout, and after a Lock or Sign Out in another tab or on another device.
+- Text you hadn't saved is kept when the session times out, for example when you typed without a connection or the computer went to sleep right after. The login screen covers the page and your other notes leave it. After you log in, the text is saved and the notes come back. If the note was changed elsewhere meanwhile, that change stays and your text is offered with a Copy button. The text is only in that tab until you log in, so closing the tab loses it.
+- Fixed: a download over HTTPS that took longer than 30 minutes was cut off.
+- Fixed: an import that took longer than a proxy in front of MetaList would wait showed as failed although it went on and finished.
+- Fixed: the list could show a note as blank while it was edited in a floating window.
+
 ## Changes in 0.39.1
 
 - MetaList uses much less memory for notes that are one long line: 547 MB instead of 1,899 MB for a vault of 20,000 of them. A large vault of ordinary notes uses about a sixth less. On hosted MetaList, a vault of long one-line notes could run out of memory each time it opened.

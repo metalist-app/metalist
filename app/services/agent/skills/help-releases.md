@@ -5,6 +5,14 @@ What changed in each MetaList version, newest first, from its changelog
 Compare with installed_version from the help lookup to tell the user whether
 they already have a release. Version info offers updates (see the data topic).
 
+## 0.39.2
+
+- A page whose session has ended goes to Session locked by itself. Its notes used to stay on screen until someone clicked. This applies after the idle timeout, and after a Lock or Sign Out in another tab or on another device.
+- Text you hadn't saved is kept when the session times out, for example when you typed without a connection or the computer went to sleep right after. The login screen covers the page and your other notes leave it. After you log in, the text is saved and the notes come back. If the note was changed elsewhere meanwhile, that change stays and your text is offered with a Copy button. The text is only in that tab until you log in, so closing the tab loses it.
+- Fixed: a download over HTTPS that took longer than 30 minutes was cut off.
+- Fixed: an import that took longer than a proxy in front of MetaList would wait showed as failed although it went on and finished.
+- Fixed: the list could show a note as blank while it was edited in a floating window.
+
 ## 0.39.1
 
 - MetaList uses much less memory for notes that are one long line: 547 MB instead of 1,899 MB for a vault of 20,000 of them. A large vault of ordinary notes uses about a sixth less. On hosted MetaList, a vault of long one-line notes could run out of memory each time it opened.
@@ -230,20 +238,5 @@ they already have a release. Version info offers updates (see the data topic).
 - A problem report's reading of how busy the computer was no longer shows 0% CPU on a Mac.
 - The AI chat knows what changed in every release, the oldest included.
 - After too many wrong passwords, the login page on Windows no longer says to wait 301 seconds instead of 300.
-
-## 0.28.0
-
-- **Report a Problem.** In the command palette, Report a Problem… saves a report of the last 10 minutes, with a sentence or two of your own, so you can send it to whoever helps you. The red error offers Export Report… too, and Export Problem Reports… saves the last 20. A report holds what you clicked and typed and how busy the computer was, never your words: note text becomes `xxxx`, each tag a made-up name, and MetaList refuses to save a report with anything else in it.
-- **The AI conversation is kept.** A restart, an update, logging out or locking keeps it; only Clear Chat ends it. In a vault with a password it is encrypted like the notes.
-- **Add or Remove Tag (Current View)…** in the command palette and the view's right-click menu adds a tag to the notes the search finds, or removes one from every note shown, as one undo step.
-- **Insert ▸ Password** types a new password into a note, drawn as dots with an eye and click to copy; exports, prints and the AI never see it.
-- **Fathom,** a new look under Theme: a code editor's deep blue-grey, in your system's monospace font.
-- **⌥⌘Enter** (Ctrl+Alt+Enter on Windows and Linux) adds a note one level out, below the current note's whole branch.
-- Changes made while another is still saving wait their turn instead of failing. Deleting a folder's notes, or a view's, shows the trim reminder at once.
-- Imports no longer take the search's tags, and a folder import's kinds open again to list their files. A red error now shows above any open dialog.
-- MetaList renews its own HTTPS certificate before it expires, so phones and other computers keep connecting.
-- Logs hold no note text, tags or searches, and stay small; the old encrypted log files are deleted. Backups made before an update include attachments.
-- A vault saved by a newer MetaList is refused before anything is written to it.
-- Vaults are upgraded (database version 19) when first unlocked, or at startup without a password, after a backup: an older MetaList cannot open them afterwards.
 
 Older versions are in the releases-2 help topic.
