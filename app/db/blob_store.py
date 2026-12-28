@@ -8,7 +8,8 @@ bytes as they are. A blob's key, real size and checksum are its seal, kept in th
 
 A blob nothing needs is retired. A blob still being read or backed up is pinned, and goes when the
 last pin is released: Windows refuses to delete an open file, and a backup must find every blob
-its catalog snapshot names.
+its catalog snapshot names. Pins are this process's own. While another process copies the vault
+(copying_lock.py) nothing is deleted: what should have gone is a leftover for the sweep below.
 
 On the hosted service a blob also stays while a finished snapshot in the snapshot area names it
 (snapshot_area.py): the service's uploader has not taken it yet. Once the uploader has removed
@@ -33,6 +34,7 @@ from threading import RLock
 import time
 from typing import IO, BinaryIO
 
+from app.db.copying_lock import deleting_unless_copied, held_while_copying
 from app.db.snapshot_area import stored_file_names_snapshots_need
 from app.security.crypto_sizes import AES_256_KEY_BYTES, GCM_TAG_BYTES
 from app.security.streaming_blob import StreamingBlobReader, StreamingBlobWriter
@@ -157,8 +159,9 @@ class _BlobPins:
         with self.lock:
             self._counts.update(paths)
 
-    def unpin(self, paths: Iterable[Path]) -> None:
+    def unpin(self, paths: Iterable[Path], *, lock_folder: Path) -> None:
         with self.lock:
+            to_delete = []
             for path in paths:
                 assert self._counts[path] > 0, f"unpinned a blob that was not pinned: {path.name}"
                 self._counts[path] -= 1
@@ -166,14 +169,31 @@ class _BlobPins:
                     del self._counts[path]
                     if path in self._retired:
                         self._retired.remove(path)
-                        self._delete_unless_a_snapshot_needs_it(path)
+                        to_delete.append(path)
+            self._delete(to_delete, lock_folder=lock_folder)
 
-    def retire(self, paths: Iterable[Path]) -> None:
+    def retire(self, paths: Iterable[Path], *, lock_folder: Path) -> None:
         with self.lock:
+            to_delete = []
             for path in paths:
                 if self._counts[path] > 0:
                     self._retired.add(path)
                 else:
+                    to_delete.append(path)
+            self._delete(to_delete, lock_folder=lock_folder)
+
+    def is_wanted_again(self, path: Path) -> bool:
+        """Whether the file is there to be named again (a restore): it no longer goes with its last pin."""
+        with self.lock:
+            self._retired.discard(path)
+            return path.exists()
+
+    def _delete(self, paths: list[Path], *, lock_folder: Path) -> None:
+        if not paths:
+            return
+        with deleting_unless_copied(lock_folder) as may_delete:
+            if may_delete:
+                for path in paths:
                     self._delete_unless_a_snapshot_needs_it(path)
 
     @staticmethod
@@ -190,7 +210,10 @@ _pins = _BlobPins()
 
 
 def blob_store_for_database(note_database_path: Path) -> "BlobStore":
-    return BlobStore(resolve_files_directory(note_database_path) / BLOBS_DIRECTORY_NAME)
+    # In the vault's own folder, which is always there: a backup of a vault without files adds no folder.
+    return BlobStore(
+        resolve_files_directory(note_database_path) / BLOBS_DIRECTORY_NAME, copying_lock_folder=note_database_path.parent,
+    )
 
 
 class BlobWriter:
@@ -258,8 +281,9 @@ class BlobWriter:
 class BlobStore:
     """The blobs of one vault: `<vault>/files/blobs/ab/abcd….mlb`."""
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, *, copying_lock_folder: Path) -> None:
         self.directory = directory.resolve()
+        self._copying_lock_folder = copying_lock_folder.resolve()
 
     @property
     def lifecycle_lock(self) -> RLock:
@@ -370,7 +394,7 @@ class BlobStore:
         if digest.hexdigest() != sha256:
             temporary_path.unlink()
             raise BlobSealError(f"Backup holds different bytes for blob {blob_id}")
-        if final_path.exists():
+        if _pins.is_wanted_again(final_path):
             temporary_path.unlink()
             with final_path.open("rb") as existing:
                 existing_digest = hashlib.file_digest(existing, "sha256").hexdigest()
@@ -399,7 +423,13 @@ class BlobStore:
         _pins.pin(self.path_of(blob_id) for blob_id in blob_ids)
 
     def unpin(self, blob_ids: Collection[str]) -> None:
-        _pins.unpin(self.path_of(blob_id) for blob_id in blob_ids)
+        _pins.unpin([self.path_of(blob_id) for blob_id in blob_ids], lock_folder=self._copying_lock_folder)
+
+    @contextmanager
+    def held_while_copying(self) -> Iterator[None]:
+        """No process deletes a blob of this vault meanwhile."""
+        with held_while_copying(self._copying_lock_folder):
+            yield
 
     @contextmanager
     def pinned(self, blob_ids: Collection[str]) -> Iterator[None]:
@@ -411,7 +441,7 @@ class BlobStore:
 
     def retire(self, blob_ids: Collection[str]) -> None:
         """Delete blobs the committed catalog no longer names, each once nothing is reading it."""
-        _pins.retire(self.path_of(blob_id) for blob_id in blob_ids)
+        _pins.retire([self.path_of(blob_id) for blob_id in blob_ids], lock_folder=self._copying_lock_folder)
 
     def sweep(self, *, referenced_blob_ids: Collection[str], grace_seconds: int) -> int:
         """Delete what no catalog row names and is older than the grace period: a crash's
@@ -423,7 +453,9 @@ class BlobStore:
         referenced_names = {f"{blob_id}{BLOB_FILE_SUFFIX}" for blob_id in referenced_blob_ids}
         referenced_names |= stored_file_names_snapshots_need(environ=os.environ)
         removed_count = 0
-        with _pins.lock:
+        with _pins.lock, deleting_unless_copied(self._copying_lock_folder) as may_delete:
+            if not may_delete:
+                return 0
             for path in sorted(self.directory.glob(f"*/*{BLOB_FILE_SUFFIX}*")):
                 if path.name in referenced_names or path.stat().st_mtime > oldest_kept:
                     continue

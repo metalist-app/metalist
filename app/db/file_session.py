@@ -17,7 +17,7 @@ from app.services import safe_log
 from app.db.blob_store import BlobStore, blob_store_for_database, resolve_file_catalog_path
 from app.db.file_schema import initialize_file_schema
 from app.models.database import SafeSession
-from app.db.vault_claim import require_claim_held
+from app.db.vault_claim import require_claim_held_to_commit
 
 _FILE_MEMORY_URI = "file:metalist_files_memory?mode=memory&cache=shared"
 _ROLLBACK_STACK_FRAME_LIMIT = 50
@@ -31,7 +31,8 @@ def _memory_blobs_directory() -> tempfile.TemporaryDirectory:
 
 def live_blob_store() -> BlobStore:
     if SafeSession._use_memory:  # type: ignore[attr-defined]
-        return BlobStore(Path(_memory_blobs_directory().name))
+        folder = Path(_memory_blobs_directory().name)
+        return BlobStore(folder, copying_lock_folder=folder)
     return blob_store_for_database(SafeSession._db_path)  # type: ignore[attr-defined]
 
 
@@ -109,9 +110,13 @@ class FileSession:
 
     def commit(self) -> None:
         # A write is committed only while this process holds the vault's claim (vault_claim.py).
-        if self._connection.in_transaction and not SafeSession._use_memory:  # type: ignore[attr-defined]
-            require_claim_held(SafeSession._db_path.parent)  # type: ignore[attr-defined]
+        is_write = self._connection.in_transaction and not SafeSession._use_memory  # type: ignore[attr-defined]
+        if is_write:
+            require_claim_held_to_commit(SafeSession._db_path.parent)  # type: ignore[attr-defined]
         self._connection.commit()
+        if is_write:
+            # And said to be saved only if it held it all along.
+            require_claim_held_to_commit(SafeSession._db_path.parent)  # type: ignore[attr-defined]
 
     def rollback(self) -> None:
         self._connection.rollback()

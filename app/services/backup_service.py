@@ -3,7 +3,7 @@ from __future__ import annotations
 from app.utils.byte_sizes import MIB
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -303,6 +303,46 @@ def _copy_database(source_path: Path, target_path: Path) -> None:
     finally:
         target_connection.close()
         source_connection.close()
+
+
+def _data_version(connection: sqlite3.Connection) -> int:
+    """SQLite's number for a database as this connection sees it: another one after any change."""
+    return int(connection.execute("PRAGMA data_version").fetchone()[0])
+
+
+def _start_reading(connection: sqlite3.Connection) -> None:
+    """From here to its end, the connection sees the database as it is now."""
+    connection.execute("BEGIN")
+    connection.execute("SELECT count(*) FROM sqlite_master").fetchone()
+
+
+def _copy_databases_of_one_moment(copies: Sequence[tuple[Path, Path]]) -> None:
+    """Each source copied to its target, all as they are at one moment, also while another
+    process changes them (models/FileCleanup.tla, CopyAgrees). Reading starts in one after the
+    other; when none changed until the last one had started, that is one moment. Otherwise it
+    starts again: only starting has to fall between two changes, not the copying."""
+    with ExitStack() as closers:
+        readers: list[sqlite3.Connection] = []
+        watchers: list[sqlite3.Connection] = []
+        for source_path, _ in copies:
+            for connections in (readers, watchers):
+                connection = sqlite3.connect(str(source_path), isolation_level=None, check_same_thread=False)
+                closers.callback(connection.close)
+                connections.append(connection)
+        for reader in readers:
+            reader.execute("PRAGMA wal_checkpoint(FULL)")
+        while True:
+            before = [_data_version(watcher) for watcher in watchers]
+            for reader in readers:
+                _start_reading(reader)
+            if [_data_version(watcher) for watcher in watchers] == before:
+                break
+            for reader in readers:
+                reader.execute("ROLLBACK")
+        for reader, (_, target_path) in zip(readers, copies, strict=True):
+            with closing(sqlite3.connect(str(target_path), check_same_thread=False)) as target_connection:
+                reader.backup(target_connection)
+                target_connection.commit()
 
 
 def _copy_immutable_database_source(source_path: Path, target_path: Path) -> None:
@@ -832,9 +872,10 @@ def _snapshot_databases(database_path: Path, directory: Path) -> tuple[list[tupl
     store = blob_store_for_database(database_path)
     with store.lifecycle_lock:
         entries: list[tuple[str, str, Path]] = []
-        for database_role, source_path in _collect_existing_database_sources(database_path):
+        sources = _collect_existing_database_sources(database_path)
+        _copy_databases_of_one_moment([(source_path, directory / source_path.name) for _, source_path in sources])
+        for database_role, source_path in sources:
             snapshot_path = directory / source_path.name
-            _copy_database(source_path, snapshot_path)
             archive_name = snapshot_path.name
             if database_role == _DATABASE_ROLE_CATALOG:
                 archive_name = _CATALOG_ARCHIVE_NAME
@@ -866,24 +907,28 @@ def _create_archive_backup_for_paths(database_path: Path, backup_directory: Path
         with tempfile.TemporaryDirectory(prefix="metalist-backup-") as temp_directory:
             temp_directory_path = Path(temp_directory)
             store = blob_store_for_database(database_path)
-            snapshot_entries, blob_ids = _snapshot_databases(database_path, temp_directory_path)
+            blob_ids: list[str] = []
             try:
-                # Pinned, so none of those still there can go before they are written. One that is
-                # gone already is left out and named (the maintainer's company, 2026-12-03: one lost
-                # file must not stop every backup or block updates).
-                absent = set(store.absent(blob_ids))
-                _write_archive(
-                    backup_path=backup_path, namespace=namespace, now_utc=now_utc,
-                    temp_directory_path=temp_directory_path, backup_directory=backup_directory,
-                    archive_entries=[
-                        *snapshot_entries,
-                        *(
-                            (_DATABASE_ROLE_BLOB, _blob_archive_name(store, blob_id), store.path_of(blob_id))
-                            for blob_id in blob_ids if blob_id not in absent
-                        ),
-                    ],
-                    missing_files=tuple(_blob_archive_name(store, blob_id) for blob_id in blob_ids if blob_id in absent),
-                )
+                # Another MetaList may serve this vault: it deletes no stored file meanwhile. Held
+                # before the catalog is copied, and given back before the pins, which then delete.
+                with store.held_while_copying():
+                    snapshot_entries, blob_ids = _snapshot_databases(database_path, temp_directory_path)
+                    # Pinned, so none of those still there can go before they are written. One that is
+                    # gone already is left out and named (the maintainer's company, 2026-12-03: one lost
+                    # file must not stop every backup or block updates).
+                    absent = set(store.absent(blob_ids))
+                    _write_archive(
+                        backup_path=backup_path, namespace=namespace, now_utc=now_utc,
+                        temp_directory_path=temp_directory_path, backup_directory=backup_directory,
+                        archive_entries=[
+                            *snapshot_entries,
+                            *(
+                                (_DATABASE_ROLE_BLOB, _blob_archive_name(store, blob_id), store.path_of(blob_id))
+                                for blob_id in blob_ids if blob_id not in absent
+                            ),
+                        ],
+                        missing_files=tuple(_blob_archive_name(store, blob_id) for blob_id in blob_ids if blob_id in absent),
+                    )
             finally:
                 store.unpin(blob_ids)
             if absent:

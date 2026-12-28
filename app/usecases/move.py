@@ -4,11 +4,28 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 from app.usecases.base import QueryCommand
+from app.services.input_errors import InputRejected
 from app.services.store import store
 from app.services.sync import generate_new_uuid
 
 from app.db.session import begin_writer
 from app.db.notes_sql import update_links_preserving_updated_at as db_update_links_preserving_updated_at
+
+
+def require_place_as_shown(is_as_shown: bool) -> None:
+    """A move names the notes around it as the page showed them. Another view may have moved or
+    deleted them since: the move is refused, and the page reads the list again."""
+    if not is_as_shown:
+        raise InputRejected("The notes there were just changed in another view. Try again.")
+
+
+def _is_inside(note_id: Optional[str], ancestor_id: str) -> bool:
+    """Whether the note is the other one or somewhere under it."""
+    while note_id is not None:
+        if note_id == ancestor_id:
+            return True
+        note_id = store.get(note_id).parent_id
+    return False
 
 
 def _neighbors(note_id: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
@@ -64,7 +81,7 @@ class CmdMove(QueryCommand):
         destination_parent = sibling.parent_id
         if self.new_parent_id is not None:
             destination_parent = self.new_parent_id
-        assert sibling.parent_id == destination_parent
+        require_place_as_shown(sibling.parent_id == destination_parent and not _is_inside(destination_parent, self.note_id))
         if position == 'BEFORE':
             prev_id, next_id = sibling.prev_id, sibling.id
         else:

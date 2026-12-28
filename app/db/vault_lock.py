@@ -18,6 +18,12 @@ Two rules keep the lock:
   process's locks on a file when the process closes any descriptor of it (live_recovery.py).
 
 A machine that vanished leaves its lock until the storage gives up on it, so a start waits for it.
+
+The lock is on the database's file. A save writes to the log beside it, which no lock covers: a
+save that hung in its commit while its machine was cut off reached the log 15 seconds after the
+next process had the vault (the hosted service, 2026-12-27). Written over the next one's saves, it
+would lose them at that one's next crash. So a start first puts a copy of each log in its place,
+and a process it replaced holds only the file that is no longer there.
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ from collections.abc import Mapping
 from contextlib import closing
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import threading
 import time
@@ -108,14 +115,40 @@ def _wait_for_lock(path: Path, *, vault_folder: Path) -> sqlite3.Connection:
             safe_log.log_event("WARNING", "vault.lock_waiting")
 
 
+def _sync(path: Path, *, flags: int) -> None:
+    descriptor = os.open(path, flags)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _put_log_in_a_new_file(path: Path, *, vault_folder: Path) -> None:
+    """The database's log, byte for byte, in a file no other process has open. Copied, not moved
+    into the database: SQLite then reads the new file and checks each save in it, so a save that
+    lands in the old one meanwhile is there whole or not at all. An empty log is replaced too."""
+    log_path = path.with_name(f"{path.name}-wal")
+    # Listed: a storage that fails must not read as a log that is not there.
+    if log_path.name not in os.listdir(log_path.parent):
+        return
+    new_path = path.with_name(f"{path.name}-wal.new")
+    shutil.copy(log_path, new_path)
+    _sync(new_path, flags=os.O_RDWR)
+    # Replaced itself meanwhile, this process must not take the next one's log away.
+    require_claim_held(vault_folder)
+    os.replace(new_path, log_path)
+    _sync(log_path.parent, flags=os.O_RDONLY)
+
+
 def wait_until_vault_is_free(database_path: Path, *, environ: Mapping[str, str]) -> None:
-    """Before a hosted start opens its vault for anything: until no other process holds it.
-    Changes nothing in the vault, which may be a newer MetaList's."""
+    """Before a hosted start opens its vault for anything: until no other process holds it, and
+    then out of reach of one that comes back. Nothing the vault holds changes, which may be a
+    newer MetaList's."""
     if not locks_served_vault(environ=environ):
         return
     for path in _databases_of(database_path):
         with closing(_wait_for_lock(path, vault_folder=database_path.parent)):
-            pass
+            _put_log_in_a_new_file(path, vault_folder=database_path.parent)
 
 
 class HeldDatabases:

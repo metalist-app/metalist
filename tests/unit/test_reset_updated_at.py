@@ -85,7 +85,7 @@ def test_reset_updated_at_updates_changed_notes_in_current_search_root_subtrees(
     captured: dict[str, object] = {}
     monkeypatch.setattr(
         reset_module,
-        "reset_undo_stack",
+        "reset_undo_after_bulk_change",
         lambda client_id, undo_context: captured.update(client_id=client_id, undo_context=undo_context),
     )
     monkeypatch.setattr(reset_module, "generate_new_uuid", lambda: "uuid-reset-updated")
@@ -127,7 +127,7 @@ def test_reset_updated_at_noops_when_all_context_roots_already_match(
     changed_ids = _install_db_fakes(monkeypatch)
 
     called = {"undo": False}
-    monkeypatch.setattr(reset_module, "reset_undo_stack", lambda *args, **kwargs: called.update(undo=True))
+    monkeypatch.setattr(reset_module, "reset_undo_after_bulk_change", lambda *args, **kwargs: called.update(undo=True))
 
     result = CmdResetUpdatedAtToCreatedAt(
         search_query=None,

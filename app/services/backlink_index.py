@@ -27,20 +27,26 @@ class BacklinkIndex:
         self._incoming.clear()
         self._inline_image_note_ids.clear()
 
-    def upsert(self, note_id: str, content: str, tags: str) -> None:
+    def upsert(self, note_id: str, content: str, tags: str) -> frozenset[str]:
+        """Index the note's text. Answers the ids it names more often than before."""
         assert isinstance(note_id, str) and note_id
         tokens = [token for token in collect_active_reference_tokens(content) if token.note_id != note_id]
         counts = dict(Counter(token.note_id for token in tokens))
+        before: Counter[str] = Counter()
+        if note_id in self._outgoing:
+            before.update(self._outgoing[note_id])
+        added = frozenset(target_id for target_id, count in counts.items() if count > before[target_id])
         self.remove(note_id)
         if _INLINE_IMAGE_RE.search(content) is not None:
             self._inline_image_note_ids.add(note_id)
         if not counts:
-            return
+            return added
         self._outgoing[note_id] = counts
         for target_id, count in counts.items():
             if target_id not in self._incoming:
                 self._incoming[target_id] = {}
             self._incoming[target_id][note_id] = count
+        return added
 
     def remove(self, note_id: str) -> None:
         self._inline_image_note_ids.discard(note_id)

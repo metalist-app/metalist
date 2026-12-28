@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Annotated
 import json
 import secrets
+import sqlite3
 from app.api.upload_limits import UploadLimitMiddleware
 from app.services.requests_in_flight import RequestsInFlightMiddleware, interpreter_switch_seconds
 from app.presentation.templates import get_templates
@@ -31,7 +32,8 @@ from .db.schema import initialize_schema
 from .db.migrations import CURRENT_DATABASE_VERSION
 from .db.version import require_database_not_newer
 from .db.upgrade_snapshot import require_snapshot_before_upgrade
-from .db.vault_claim import require_claim_held, resolve_vault_claim
+from .db.storage_errors import is_storage_away
+from .db.vault_claim import ClaimWatch, require_claim_held, resolve_vault_claim
 from .db.vault_lock import this_process_holds
 from .services.hosted_snapshot import delete_unfinished_snapshots_at_start, served_vault_snapshots
 from .services.own_copy import delete_work_a_stop_left
@@ -46,7 +48,7 @@ from .services.content_cache import populate_cache_from_db
 from .process_memory import release_freed_memory
 from .services.backup_service import back_up_before_passwordless_upgrade
 from .services.backup_service import trim_safety_backups_once_vault_is_current
-from .services.file_storage import bootstrap_file_registry, sweep_blob_leftovers
+from .services.file_storage import bootstrap_file_registry, sweep_blob_leftovers, wait_for_uploads_from_before_the_start
 from .services.auth import AuthService
 from .services.note_store import store as note_store
 from app.services import auth_cache_state
@@ -116,6 +118,7 @@ from app.config import API_PREFIX, TEST_MODE, V1_API_PREFIX
 from app.services.agent.scripted_inference import scripted_ai_script_path
 from app.services.native_folder_picker import answered_file_pick, answered_folder_pick
 from app.deployment_profile import (
+    HOSTED_DEPLOYMENT,
     backup_reminder_default, deployment_profile, derives_keys_in_the_browser, refuse_test_mode_when_hosted,
     sets_first_password_at_sign_in,
 )
@@ -359,6 +362,23 @@ async def handle_unexpected_server_error(request: Request, exc: Exception):
         headers=headers,
     )
 
+async def handle_storage_error(request: Request, exc: Exception):
+    """Hosted only: the vault's storage failed the request. The page takes this answer as no
+    answer (restarting-answer.js): it keeps the change and sends it again with its change id, and
+    by now the vault has been read again (request_recovery.py). Any other error stays what it is."""
+    if not is_storage_away(exc):
+        raise exc
+    safe_log.log_event(
+        "ERROR", "vault.storage_failed", error_type=type(exc).__name__, frames=safe_log.safe_code_frames(exc.__traceback__),
+    )
+    return JSONResponse(status_code=HTTPStatus.SERVICE_UNAVAILABLE, content={"restarting": True}, headers={"Cache-Control": "no-store"})
+
+
+if deployment_profile() == HOSTED_DEPLOYMENT:
+    app.add_exception_handler(sqlite3.OperationalError, handle_storage_error)
+    app.add_exception_handler(OSError, handle_storage_error)
+
+
 _startup_timing_enabled = True
 
 
@@ -451,6 +471,7 @@ if not SafeSession._use_memory:
     # On hosted, a new vault's catalog exists from here on; the rest is held already (main.py).
     this_process_holds.hold(SafeSession._db_path, environ=os.environ)
 sweep_blob_leftovers()
+wait_for_uploads_from_before_the_start()
 _log_startup_step("file registry bootstrap", time.perf_counter() - file_registry_start)
 
 
@@ -1072,6 +1093,16 @@ async def drop_fetches_waiting_their_turn():
 
 
 @app.on_event("startup")
+async def start_claim_watch():
+    """On hosted: a process that was replaced ends within half a minute, also when nobody uses it."""
+    if SafeSession._use_memory:
+        return
+    app.state.claim_watch = ClaimWatch.of_vault(SafeSession._db_path.parent)
+    if app.state.claim_watch is not None:
+        app.state.claim_watch.start()
+
+
+@app.on_event("startup")
 async def start_hosted_snapshots():
     if SafeSession._use_memory:
         return
@@ -1091,6 +1122,9 @@ async def take_the_last_hosted_snapshot():
     await run_in_threadpool(
         partial(snapshot_at_graceful_stop, database_path=SafeSession._db_path, environ=os.environ, now=datetime.now(timezone.utc)),
     )
+    # Until here a replaced process still finds out, and publishes no snapshot.
+    if app.state.claim_watch is not None:
+        app.state.claim_watch.stop()
 
 
 @app.exception_handler(ClipboardCapacityError)

@@ -248,6 +248,73 @@ def test_the_wait_changes_no_file_of_a_vault_whose_server_was_killed(vault: Path
     assert {path.name: path.read_bytes() for path in vault.parent.iterdir() if path.is_file()} == before
 
 
+def _names(database_path: Path) -> list[str]:
+    with closing(sqlite3.connect(database_path)) as connection:
+        return [row[0] for row in connection.execute("SELECT name FROM saved ORDER BY rowid")]
+
+
+# One process's saves, each a commit, and then it is gone without closing anything.
+_SAVE_AND_DIE = """
+import os, sqlite3, sys
+connection = sqlite3.connect(f"file:{sys.argv[1]}?mode=rw&vfs=unix-excl", uri=True)
+connection.execute("CREATE TABLE IF NOT EXISTS saved (name TEXT)")
+for name in sys.argv[2:]:
+    connection.execute("INSERT INTO saved VALUES (?)", (name,))
+    connection.commit()
+os._exit(0)
+"""
+
+
+def _save_and_die(database_path: Path, *names: str) -> None:
+    subprocess.run([sys.executable, "-c", _SAVE_AND_DIE, str(database_path), *names], check=True, timeout=60)
+
+
+@pytest.mark.parametrize("which", ["notes", "files"])
+def test_a_replaced_process_that_finishes_a_save_late_harms_no_save_of_the_next(vault: Path, which: str) -> None:
+    # The hosted service, 2026-12-27: a save hung in its commit while the storage was cut off, and
+    # reached the log 15 seconds after the next process had the vault's lock.
+    database_path = {"notes": vault, "files": resolve_file_catalog_path(vault)}[which]
+    log_path = Path(f"{database_path}-wal")
+    _save_and_die(database_path, "before the cut")
+    whole = log_path.stat().st_size
+    _save_and_die(database_path, "late")
+    with log_path.open("r+b") as held_by_the_replaced:
+        held_by_the_replaced.seek(whole)
+        late_save = held_by_the_replaced.read()
+        assert late_save != b""
+        held_by_the_replaced.truncate(whole)
+
+        wait_until_vault_is_free(vault, environ=os.environ)
+        saves = [f"save {number}" for number in range(5)]
+        _save_and_die(database_path, *saves)
+        held_by_the_replaced.seek(whole)
+        held_by_the_replaced.write(late_save)
+    assert _names(database_path) == ["before the cut", *saves]
+
+
+def test_a_start_replaced_while_it_makes_the_new_log_leaves_the_next_ones_alone(
+    vault: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _save_and_die(vault, "kept")
+    copy_log = vault_lock.shutil.copy
+
+    def replaced_meanwhile(source: Path, target: Path) -> None:
+        copy_log(source, target)
+        (vault.parent / CLAIM_FILE_NAME).write_text("2\n", encoding="ascii")
+
+    def leave(status: int) -> None:
+        raise SystemExit(status)
+
+    log = Path(f"{vault}-wal")
+    before = log.stat().st_ino
+    monkeypatch.setattr(vault_lock.shutil, "copy", replaced_meanwhile)
+    monkeypatch.setattr("app.db.vault_claim._leave", leave)
+    with pytest.raises(SystemExit) as left:
+        wait_until_vault_is_free(vault, environ=os.environ)
+    assert left.value.code == EXIT_CLAIM_LOST
+    assert log.stat().st_ino == before
+
+
 def test_a_vault_with_no_database_yet_has_nothing_to_wait_for(vault: Path) -> None:
     new_vault = vault.parent / "new.metalist.db"
     resolve_file_catalog_path(vault).unlink()

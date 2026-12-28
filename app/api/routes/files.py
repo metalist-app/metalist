@@ -101,7 +101,7 @@ async def upload_file_endpoint(request: Request):
         require_room_for_files([declared_bytes])
     with full_disk_is_rejected(), open_file_upload(token=token) as upload:
         file_part, _fields = await receive_upload(request, open_sink=lambda _part, _sent: upload)
-        record = await run_in_threadpool(upload.finish, original_filename=file_part.filename, mime_type=file_part.content_type)
+        record = await run_in_threadpool(upload.finish_for_a_page, original_filename=file_part.filename, mime_type=file_part.content_type)
     return UploadedFileResponse(
         file_id=record.id,
         reference_token=f"![[{record.id}]]",

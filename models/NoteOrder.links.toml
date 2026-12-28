@@ -1,0 +1,56 @@
+# Project-relative path::symbol or exact test name. Every entry describes the
+# current implementation within these bounds. Evidence is deliberately scoped.
+model = "NoteOrder"
+assumptions = [
+  "Four notes, each with a link to its parent, the note before and the note after. One undo step.",
+  "Changes run one at a time (the one writer) and commit whole or not at all.",
+  "A request names its neighbors from a list that may be old: any note at all, in the model.",
+]
+
+[properties.Reachable]
+rule = "Every note stays under a root: no note is lost and none ends up inside itself."
+code = [
+  "app/usecases/move.py::CmdMove.execute",
+  "app/usecases/move.py::apply_move",
+  "app/usecases/indent.py::CmdIndent.execute",
+  "app/usecases/delete_subtree.py::apply_delete_subtree",
+  "app/services/note_store.py::NoteStore.move_note",
+]
+tests = [
+  "tests/unit/test_note_order_simulation.py::test_no_order_of_moves_and_deletions_loses_a_note",
+  "tests/unit/test_note_order_simulation.py::test_a_drag_next_to_a_note_that_went_under_the_dragged_one_is_refused",
+  "tests/unit/test_note_order_simulation.py::test_an_indent_under_a_note_moved_or_deleted_elsewhere_is_refused",
+]
+faults = ["intoItself", "leaveChildren"]
+gap = "Sorting the whole list, prioritizing a tag and imports write many links at once. They are not modeled and have tests of their own."
+
+[properties.OneLine]
+rule = "The notes under one parent form one line: each note's neighbors name it back, in memory and in the database."
+code = [
+  "app/usecases/move.py::apply_move",
+  "app/usecases/delete_subtree.py::apply_delete_subtree",
+  "app/services/undo_state.py::undo",
+  "app/services/undo_state.py::reset_undo_after_bulk_change",
+  "app/services/undo_state.py::empty_undo_after_import",
+]
+tests = [
+  "tests/unit/test_note_order_simulation.py::test_no_order_of_moves_and_deletions_loses_a_note",
+  "tests/unit/test_undo_after_bulk_changes.py::test_another_views_bulk_change_empties_this_views_undo",
+  "tests/unit/test_undo_after_bulk_changes.py::test_undo_after_an_import_leaves_the_list_as_it_is",
+]
+faults = ["oneSided", "keepOtherUndo"]
+gap = "The simulation plays undo after single changes and a bulk deletion. Undo after a sort or an import has one test each."
+
+[properties.LandsWhereAsked]
+rule = "A moved note lands beside the note it was dropped at, or the move is refused and nothing changes."
+code = [
+  "app/usecases/move.py::CmdMove.execute",
+  "app/usecases/move.py::require_place_as_shown",
+  "app/usecases/indent.py::CmdIndent.execute",
+]
+tests = [
+  "tests/unit/test_note_order_simulation.py::test_no_order_of_moves_and_deletions_loses_a_note",
+  "tests/unit/test_note_order_simulation.py::test_an_indented_note_lands_after_the_notes_already_there",
+]
+faults = ["atTheEnd"]
+gap = "Where a drop lands on screen when a search hides notes in between is tested in the browser suites, not here."

@@ -139,6 +139,24 @@ exception = "app.services.input_errors.InputRejected"
 reason = "the simulation plays stale requests, which the tab store may calmly refuse; a refusal is recorded as no answer and every other exception fails the run"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "tests/unit/test_edit_locks_simulation.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "the simulation asks the lock whether a view may write; its calm refusal is the answer no, and every other exception fails the run"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "tests/unit/test_file_cleanup_simulation.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "the simulation makes a request fail at its end on purpose, so its changes are undone; a refusal it did not ask for fails the run"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "tests/unit/test_note_order_simulation.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "the simulation plays moves from an outdated list, which may be calmly refused; a refusal is recorded as no answer and every other exception fails the run"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/api/transactions.py"
 language = "python"
 exception = "app.services.input_errors.InputRejected"
@@ -299,6 +317,30 @@ path = "app/api/routes/remote_images.py"
 language = "python"
 exceptions = ["app.services.input_errors.InputRejected", "app.services.input_errors.ResourceNotFound"]
 reason = "Translate explicitly validated domain input/resource rejection."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/vault_claim.py"
+language = "python"
+exceptions = ["FileNotFoundError", "OSError"]
+reason = "The claim file is on the hosted service's network storage: a file that is not there is an answer, and an error is none, so the file is read again, up to a limit"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/copying_lock.py"
+language = "python"
+exceptions = ["BlockingIOError", "PermissionError"]
+reason = "The system answers a lock another process holds with an error: whoever copies waits for it, whoever would delete a stored file leaves it to the next start"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/request_recovery.py"
+language = "python"
+exceptions = ["OSError", "sqlite3.OperationalError"]
+reason = "After a change the hosted service's storage failed, the vault is read again once that storage answers, up to a limit; an error that is not the storage's is raised again"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/hosted_snapshot.py"
+language = "python"
+exceptions = ["OSError", "sqlite3.OperationalError"]
+reason = "Snapshots are written to the hosted service's storage: a pass the storage failed is logged, reported by the health answer and tried again later; an error that is not the storage's is raised again"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/db/vault_lock.py"

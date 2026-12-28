@@ -5,8 +5,8 @@
 // reconnecting…" shows, a change is sent again with its change ID, and the text typed
 // meanwhile is sent once the vault answers (docs/ready-to-build/commit-and-shutdown-protocol.md
 // §2.3; the maintainer, 2026-12-02; docs/ui/state-handling.md, "A lost connection or a server
-// restart"). MetaList's own server never sends this answer, so nothing changes where no proxy
-// does. Any other 502 or 503 stays the error it is.
+// restart"). MetaList's own server gives it for one thing, on the hosted service only: a request its
+// storage failed (app/main.py, handle_storage_error). Any other 502 or 503 stays the error it is.
 import { HTTP_STATUS } from './http-status.js';
 
 const JSON_TYPE = 'application/json';

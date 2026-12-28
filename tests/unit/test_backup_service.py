@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
 import tarfile
 import tempfile
 from contextlib import closing
@@ -863,6 +866,96 @@ def test_a_blob_dropped_during_a_backup_stays_until_it_is_written(tmp_path: Path
     assert not store.contains(stored["report"].blob_id)
     with tarfile.open(archive, "r:gz") as handle:
         assert f"files/blobs/{stored['report'].blob_id[:2]}/{stored['report'].blob_id}.mlb" in handle.getnames()
+
+
+# What the MetaList serving a vault does while another one backs it up: a stored file goes.
+_DELETE_ELSEWHERE = """
+import sys
+from pathlib import Path
+from app.db.blob_store import blob_store_for_database
+store = blob_store_for_database(Path(sys.argv[1]))
+if sys.argv[3] == "retire":
+    store.retire([sys.argv[2]])
+else:
+    store.sweep(referenced_blob_ids=[], grace_seconds=0)
+"""
+
+
+def _in_another_process(database_path: Path, blob_id: str, how: str) -> None:
+    subprocess.run(
+        [sys.executable, "-c", _DELETE_ELSEWHERE, str(database_path), blob_id, how],
+        cwd=Path(__file__).resolve().parents[2], check=True, timeout=60,
+    )
+
+
+@pytest.mark.parametrize("how", ["retire", "sweep"])
+def test_a_file_another_metalist_deletes_during_a_backup_is_in_it(tmp_path: Path, monkeypatch, how: str) -> None:
+    # 2026-12-27: pins are one process's own, so the backup was short of the file.
+    database_path, stored = _vault_with_catalog(tmp_path, {"report": b"report bytes"})
+    store = blob_store_for_database(database_path)
+    blob_id = stored["report"].blob_id
+    copy_databases = backup_service_module._snapshot_databases
+
+    def copy_then_delete(*args: object) -> object:
+        copied = copy_databases(*args)
+        _in_another_process(database_path, blob_id, how)
+        return copied
+
+    monkeypatch.setattr(backup_service_module, "_snapshot_databases", copy_then_delete)
+    archive = _archive_of(database_path, tmp_path)
+    with tarfile.open(archive, "r:gz") as handle:
+        assert f"files/blobs/{blob_id[:2]}/{blob_id}.mlb" in handle.getnames()
+        assert "missing_files" not in json.load(handle.extractfile("manifest.json"))
+    # Afterwards it can go, also from there.
+    assert store.contains(blob_id)
+    _in_another_process(database_path, blob_id, how)
+    assert not store.contains(blob_id)
+
+
+def test_a_backup_copies_both_databases_as_of_one_moment(tmp_path: Path, monkeypatch) -> None:
+    # Another MetaList deletes a note and its file just as reading has started in one of them.
+    database_path, stored = _vault_with_catalog(tmp_path, {"report": b"report bytes"})
+    with closing(sqlite3.connect(database_path)) as notes:
+        notes.execute("CREATE TABLE named (file_id TEXT)")
+        notes.execute("INSERT INTO named VALUES ('report')")
+        notes.commit()
+    start_reading = backup_service_module._start_reading
+    started: list[bool] = []
+
+    def start_then_change(connection: sqlite3.Connection) -> None:
+        start_reading(connection)
+        started.append(True)
+        if len(started) == 1:
+            for path, change in (
+                (database_path, "DELETE FROM named"), (resolve_file_catalog_path(database_path), "DELETE FROM files"),
+            ):
+                with closing(sqlite3.connect(path)) as other:
+                    other.execute(change)
+                    other.commit()
+
+    monkeypatch.setattr(backup_service_module, "_start_reading", start_then_change)
+    folder = tmp_path / "copies"
+    folder.mkdir()
+    entries, blob_ids = backup_service_module._snapshot_databases(database_path, folder)
+    blob_store_for_database(database_path).unpin(blob_ids)
+    counts = []
+    for (_, _, path), table in zip(entries, ("named", "files"), strict=True):
+        with closing(sqlite3.connect(path)) as copy:
+            counts.append(copy.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+    assert counts == [0, 0], "the note and its file, or neither"
+    assert len(started) == 4, "it started again once"
+
+
+def test_a_file_restored_while_its_deletion_waits_stays(tmp_path: Path) -> None:
+    # Deleted while it is being sent, then restored from a backup: the end of the sending took it.
+    database_path, stored = _vault_with_catalog(tmp_path, {"report": b"report bytes"})
+    store = blob_store_for_database(database_path)
+    blob_id = stored["report"].blob_id
+    content = store.path_of(blob_id).read_bytes()
+    with store.pinned([blob_id]):
+        store.retire([blob_id])
+        store.install_stored(blob_id, io.BytesIO(content), sha256=hashlib.sha256(content).hexdigest())
+    assert store.contains(blob_id)
 
 
 @pytest.mark.parametrize(

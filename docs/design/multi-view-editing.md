@@ -57,6 +57,7 @@ Written without running the code. Every code reference below came from reading i
 - **Marker:** a root locked elsewhere shows a small marker on that note only, for example "Editing on your phone." It names where (desktop, phone, another tab). Nothing else on the page freezes or moves.
 - **Takeover: one click, no button** (maintainer, 2026-11-15; first built as a second tap on a **Take Over** button). Clicking a root locked elsewhere takes it over: whoever clicks it wants it. The other view saves its typing and leaves edit mode (anything it couldn't save is shown there for copying, never lost), then the click does what it would have done: a click in the text edits there; a click on the fold arrow, a checkbox and so on makes that change, and neither view edits the root afterwards.
 - A forgotten open edit (a tab left in edit mode overnight) is still connected and keeps its lock; a click takes it over.
+- **During a take-over** (rules made exact 2026-12-27, checked by a [model](../../models/README.md) and `tests/unit/test_edit_locks_simulation.py`): only the outgoing view may save, for up to 5 seconds, whatever the waiting view or a third one does. A third view waits its turn. A waiting view that goes away, or stops asking for 2 seconds, leaves the note with its editor. A view is told to stop only for the note it lost, and not once it has it back.
 
 ## 4. Collapse is shared
 
@@ -220,6 +221,8 @@ Principles 1, 2 and 5 (`docs/ui/interaction-principles.md`). Each case gets a br
 ### Undo across views (decided 2026-11-14)
 - **Each view's undo history builds from its own edits; any change to the notes from another view empties it,** whatever note it touched, as switching search contexts does today. Counted: edits, adding, moving, deleting, collapsing or expanding (collapse is saved on the note). Not counted: MetaList's own background work (a link's title, a file's text) and anything done in this view, its AI actions included. Undo or Redo then changes nothing and a floating message says why: "Nothing to undo: notes were changed on another device."
 - Why: undo put back a step's "before" state blindly, so after another device's change it would overwrite that change, or stop with a red error on a move. MetaList is not for collaborators; editing on two devices at once is the exception (the maintainer), so losing undo then is fine. Built with step 1, since it costs nothing there.
+- **A bulk change or an import empties it too** (2026-12-27): the other views' undo after a bulk deletion, a sort or Collapse All, and every view's after an import. Before, ⌘Z then stopped on an internal error.
+- **A move from an outdated list is refused** (2026-12-27): a drag or indent beside a note another view moved or deleted says "The notes there were just changed in another view. Try again."
 
 ### Not in the note, proposed
 - **Idle timeout:** each sign-in times out on its own (as each token does today), so one idle device signs out without touching the others.

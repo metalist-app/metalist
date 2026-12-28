@@ -117,7 +117,7 @@ def test_alphabetize_ascending_reorders_only_visible_roots_and_clears_undo(
     captured: dict[str, object] = {}
     monkeypatch.setattr(
         alphabetize_module,
-        "reset_undo_stack",
+        "reset_undo_after_bulk_change",
         lambda client_id, undo_context: captured.update(
             client_id=client_id,
             undo_context=undo_context,
@@ -173,7 +173,7 @@ def test_alphabetize_descending_reorders_current_search_context(
             matched_note_ids=None,
         ),
     )
-    monkeypatch.setattr(alphabetize_module, "reset_undo_stack", lambda *args, **kwargs: None)
+    monkeypatch.setattr(alphabetize_module, "reset_undo_after_bulk_change", lambda *args, **kwargs: None)
     monkeypatch.setattr(alphabetize_module, "generate_new_uuid", lambda: "uuid-alpha-desc")
 
     result = CmdAlphabetizeRootNotes(
@@ -207,7 +207,7 @@ def test_alphabetize_noops_when_already_ordered(monkeypatch: pytest.MonkeyPatch)
     called = {"recorded": False}
     monkeypatch.setattr(
         alphabetize_module,
-        "reset_undo_stack",
+        "reset_undo_after_bulk_change",
         lambda *args, **kwargs: called.update(recorded=True),
     )
 
@@ -236,7 +236,7 @@ def test_alphabetize_noops_with_fewer_than_two_visible_roots(
     called = {"recorded": False}
     monkeypatch.setattr(
         alphabetize_module,
-        "reset_undo_stack",
+        "reset_undo_after_bulk_change",
         lambda *args, **kwargs: called.update(recorded=True),
     )
 

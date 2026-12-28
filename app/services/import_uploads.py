@@ -196,7 +196,7 @@ class IncomingFile:
 @contextmanager
 def receive_file(upload_id: str) -> Iterator[IncomingFile]:
     """A file on its way into the holding folder. One that doesn't arrive whole leaves nothing."""
-    store = BlobStore(_upload_folder(upload_id))
+    store = BlobStore(_upload_folder(upload_id), copying_lock_folder=_upload_folder(upload_id))
     with store.writer(is_encrypted=True) as writer:
         incoming = IncomingFile(upload_id=upload_id, writer=writer)
         yield incoming
@@ -208,7 +208,7 @@ class HeldFolder:
 
     def __init__(self, upload_id: str) -> None:
         self._upload_id = upload_id
-        self._store = BlobStore(_upload_folder(upload_id))
+        self._store = BlobStore(_upload_folder(upload_id), copying_lock_folder=_upload_folder(upload_id))
         self._files = _held.files(upload_id)
 
     @property

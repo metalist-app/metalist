@@ -940,6 +940,21 @@ def reset_undo_stack(client_id: str, undo_context: str) -> None:
     ctx.last_undo_context = undo_context
 
 
+def reset_undo_after_bulk_change(client_id: str, undo_context: str) -> None:
+    """A change with no undo of its own (sorting the list, deleting a view's notes): undo ends
+    here for the changing view, and for every other view as after any change of its notes."""
+    _ctx_for_change(client_id)
+    reset_undo_stack(client_id, undo_context)
+
+
+def empty_undo_after_import() -> None:
+    """An import has no undo. An earlier step's no longer fits either: the notes that came in took
+    the end of the list, or an old note's place."""
+    for ctx in _clients.values():
+        ctx.history.clear()
+        ctx.redo.clear()
+
+
 def undo(client_id: str, token: str) -> Optional[Dict[str, object]]:
     ctx = _ctx(client_id)
     if not ctx.history:

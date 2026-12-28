@@ -2521,6 +2521,7 @@ def delete_note(note_id: str, body: DeleteNoteRequest):
 @works_in_read_only_vault
 def copy_note_endpoint(request: Request, note_id: str, body: CopyNoteEndpointRequest):
     token = _require_bearer_token(request)
+    _require_note_present(note_id, context="notes.copy")
     result = CmdCopyNote(note_id=note_id, client_id=body["clientId"]).execute()
     remember_copied_note(note_id=note_id, token=token)
     return result
@@ -2531,6 +2532,7 @@ def copy_note_endpoint(request: Request, note_id: str, body: CopyNoteEndpointReq
 def paste_sibling_endpoint(request: Request, target_note_id: str, body: PasteSiblingEndpointRequest):
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
+    _require_note_present(target_note_id, context="notes.paste-sibling")
     search_query = body["search_query"]
     cmd = CmdPasteSibling(
         target_note_id=target_note_id,
@@ -2557,6 +2559,7 @@ def paste_check_top_endpoint(body: PasteAtTopCheckRequest) -> Dict[str, str]:
 def paste_child_endpoint(request: Request, target_note_id: str, body: PasteChildEndpointRequest):
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
+    _require_note_present(target_note_id, context="notes.paste-child")
     search_query = body["search_query"]
     cmd = CmdPasteChild(
         target_note_id=target_note_id,
