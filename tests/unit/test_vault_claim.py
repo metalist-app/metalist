@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import closing
+import errno
 from pathlib import Path
 import sqlite3
+import threading
 
 import pytest
 
@@ -15,9 +18,13 @@ from app.db.live_recovery import LiveDatabaseRecovery
 from app.db.vault_claim import (
     CLAIM_FILE_NAME,
     CLAIM_GENERATION_VARIABLE_NAME,
+    CLAIM_WAIT_LIMIT_SECONDS,
     EXIT_CLAIM_LOST,
+    EXIT_CLAIM_NOT_READ,
+    ClaimWatch,
     VaultClaim,
     require_claim_held,
+    require_claim_held_to_commit,
     resolve_vault_claim,
 )
 from app.deployment_profile import DEPLOYMENT_VARIABLE_NAME, HOSTED_DEPLOYMENT, SELF_HOSTED_DEPLOYMENT
@@ -203,3 +210,158 @@ def test_the_start_checks_the_claim_before_it_opens_the_vault() -> None:
     ):
         source = source_path.read_text(encoding="utf-8")
         assert source.index("require_claim_held(") < source.index(opening), source_path.name
+
+
+# --- The storage answers with an error (2026-12-27): that says nothing about the claim ---
+
+
+class Storage:
+    """The claim file's storage, away while is_away: a read fails, and Python's exists() says no.
+    Each wait between two reads runs the next of `meanwhile`."""
+
+    def __init__(self) -> None:
+        self.is_away = True
+        self.now = 1000.0
+        self.meanwhile: list[Callable[[], None]] = []
+
+    def back(self) -> None:
+        self.is_away = False
+
+    def pause(self, seconds: float) -> None:
+        self.now += seconds
+        if self.meanwhile:
+            self.meanwhile.pop(0)()
+
+
+@pytest.fixture
+def storage(monkeypatch: pytest.MonkeyPatch) -> Storage:
+    state = Storage()
+    read_text, exists = Path.read_text, Path.exists
+
+    def read(path: Path, *args: object, **kwargs: object) -> str:
+        if state.is_away and path.name == CLAIM_FILE_NAME:
+            raise OSError(errno.EIO, "Input/output error")
+        return read_text(path, *args, **kwargs)
+
+    def is_there(path: Path, **kwargs: object) -> bool:
+        return not (state.is_away and path.name == CLAIM_FILE_NAME) and exists(path, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    monkeypatch.setattr(Path, "exists", is_there)
+    monkeypatch.setattr(vault_claim, "_pause", state.pause)
+    monkeypatch.setattr(vault_claim, "_now", lambda: state.now)
+    return state
+
+
+def _events(exits: list) -> list[str]:
+    for _level, event, fields in exits:
+        safe_log.render_event(event, fields)
+    return [event for _level, event, _fields in exits]
+
+
+def test_a_save_waits_while_the_storage_is_away_and_is_committed_once_it_is_back(
+    notes: Path, exits: list, storage: Storage,
+) -> None:
+    storage.meanwhile = [lambda: None, storage.back]
+    session = SafeSession()
+    session.execute("INSERT INTO replaced_check VALUES (?)", ("typed meanwhile",))
+    session.commit()
+    session.close()
+    assert _said(notes) == ["typed meanwhile"]
+    assert _events(exits) == ["vault.claim_unreadable", "vault.claim_read_again"]
+
+
+def test_a_file_waits_for_the_storage_too(notes: Path, exits: list, storage: Storage) -> None:
+    storage.meanwhile = [storage.back]
+    session = FileSession()
+    session.connection().execute("CREATE TABLE IF NOT EXISTS replaced_check (said TEXT)")
+    session.connection().execute("INSERT INTO replaced_check VALUES ('after')")
+    session.commit()
+    session.close()
+    assert _events(exits) == ["vault.claim_unreadable", "vault.claim_read_again"]
+
+
+def test_a_process_replaced_while_the_storage_was_away_commits_nothing(
+    notes: Path, hosted: Path, exits: list, storage: Storage,
+) -> None:
+    _claim(hosted, f"{THE_NEXT}\n")
+    storage.meanwhile = [storage.back]
+    session = SafeSession()
+    session.execute("INSERT INTO replaced_check VALUES (?)", ("too late",))
+    with pytest.raises(ClaimLost) as stopped:
+        session.commit()
+    session.close()
+    assert stopped.value.status == EXIT_CLAIM_LOST
+    assert _said(notes) == []
+
+
+def test_storage_away_for_too_long_ends_the_process_with_a_status_that_is_started_again(
+    notes: Path, exits: list, storage: Storage,
+) -> None:
+    began = storage.now
+    session = SafeSession()
+    session.execute("INSERT INTO replaced_check VALUES (?)", ("never answered",))
+    with pytest.raises(ClaimLost) as stopped:
+        session.commit()
+    session.close()
+    assert stopped.value.status == EXIT_CLAIM_NOT_READ != EXIT_CLAIM_LOST
+    assert storage.now - began == CLAIM_WAIT_LIMIT_SECONDS
+    assert _said(notes) == []
+    assert _events(exits) == ["vault.claim_unreadable", "vault.claim_not_read"]
+
+
+def test_a_start_that_cannot_read_the_claim_fails_and_has_not_lost_it(hosted: Path, exits: list, storage: Storage) -> None:
+    with pytest.raises(OSError, match="Input/output error"):
+        require_claim_held(hosted)
+    assert exits == []
+
+
+def test_off_the_hosted_service_a_save_reads_no_claim(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, storage: Storage) -> None:
+    monkeypatch.delenv(DEPLOYMENT_VARIABLE_NAME, raising=False)
+    monkeypatch.delenv(CLAIM_GENERATION_VARIABLE_NAME, raising=False)
+    require_claim_held_to_commit(tmp_path)
+    assert storage.now == 1000.0
+    assert ClaimWatch.of_vault(tmp_path) is None
+
+
+# --- A process nobody uses finds out too (the hosted service, 2026-12-27) ---
+
+
+def test_an_idle_process_that_was_replaced_exits_at_the_next_look(hosted: Path, exits: list) -> None:
+    watch = ClaimWatch.of_vault(hosted)
+    assert watch is not None
+    watch.look()
+    assert exits == []
+    _claim(hosted, f"{THE_NEXT}\n")
+    with pytest.raises(ClaimLost) as stopped:
+        watch.look()
+    assert stopped.value.status == EXIT_CLAIM_LOST
+    assert exits == [("ERROR", "vault.claim_lost", {"generation": THIS_PROCESS, "found": THE_NEXT, "file": "another"})]
+
+
+def test_an_idle_process_goes_on_until_the_file_names_another(hosted: Path, exits: list, storage: Storage) -> None:
+    watch = ClaimWatch.of_vault(hosted)
+    assert watch is not None
+    watch.look()  # the storage answers with an error
+    storage.back()
+    (hosted / CLAIM_FILE_NAME).unlink()
+    watch.look()
+    _claim(hosted, "garbage\n")
+    watch.look()
+    assert exits == []
+    _claim(hosted, f"{THE_NEXT}\n")
+    with pytest.raises(ClaimLost):
+        watch.look()
+
+
+def test_the_watch_looks_by_itself_from_the_start_to_the_stop(hosted: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(vault_claim, "CLAIM_WATCH_INTERVAL_SECONDS", 0.0)
+    watch = ClaimWatch.of_vault(hosted)
+    assert watch is not None
+    looked = threading.Event()
+    monkeypatch.setattr(watch, "look", looked.set)
+    watch.start()
+    assert looked.wait(timeout=30)
+    watch.stop()
+    watch._thread.join(timeout=30)
+    assert not watch._thread.is_alive()

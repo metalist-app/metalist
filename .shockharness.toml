@@ -319,6 +319,12 @@ exceptions = ["app.services.input_errors.InputRejected", "app.services.input_err
 reason = "Translate explicitly validated domain input/resource rejection."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/vault_claim.py"
+language = "python"
+exceptions = ["FileNotFoundError", "OSError"]
+reason = "The claim file is on the hosted service's network storage: a file that is not there is an answer, and an error is none, so the file is read again, up to a limit"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/db/vault_lock.py"
 language = "python"
 exception = "sqlite3.OperationalError"

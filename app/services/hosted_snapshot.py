@@ -43,7 +43,7 @@ import sqlite3
 import threading
 import time
 
-from app.db.vault_claim import require_claim_held
+from app.db.vault_claim import is_claim_file_readable, require_claim_held
 from app.db.blob_store import BlobStore, blob_store_for_database, resolve_file_catalog_path
 from app.db.files_sql import fetch_all_blob_ids
 from app.db.live_recovery import recover_pending_change
@@ -495,12 +495,16 @@ class ServedVaultSnapshots:
 
     def __init__(self, *, database_path: Path, directory: Path) -> None:
         self._schedule = SnapshotSchedule(database_path=database_path, directory=directory, started=time.monotonic())
+        self._vault_folder = database_path.resolve().parent
         self._stopping = threading.Event()
         self._thread = threading.Thread(target=self._run, name="metalist-hosted-snapshots", daemon=True)
 
     def _run(self) -> None:
         while not self._stopping.wait(SCHEDULE_INTERVAL_SECONDS):
-            self._schedule.look(now=datetime.now(timezone.utc), clock=time.monotonic())
+            # While the vault's storage answers with errors there is nothing to copy: the schedule
+            # goes on at a later pass instead of ending on the first one.
+            if is_claim_file_readable(self._vault_folder):
+                self._schedule.look(now=datetime.now(timezone.utc), clock=time.monotonic())
 
     def start(self) -> None:
         self._thread.start()

@@ -31,7 +31,7 @@ from .db.schema import initialize_schema
 from .db.migrations import CURRENT_DATABASE_VERSION
 from .db.version import require_database_not_newer
 from .db.upgrade_snapshot import require_snapshot_before_upgrade
-from .db.vault_claim import require_claim_held, resolve_vault_claim
+from .db.vault_claim import ClaimWatch, require_claim_held, resolve_vault_claim
 from .db.vault_lock import this_process_holds
 from .services.hosted_snapshot import delete_unfinished_snapshots_at_start, served_vault_snapshots
 from .services.own_copy import delete_work_a_stop_left
@@ -1072,6 +1072,16 @@ async def drop_fetches_waiting_their_turn():
 
 
 @app.on_event("startup")
+async def start_claim_watch():
+    """On hosted: a process that was replaced ends within half a minute, also when nobody uses it."""
+    if SafeSession._use_memory:
+        return
+    app.state.claim_watch = ClaimWatch.of_vault(SafeSession._db_path.parent)
+    if app.state.claim_watch is not None:
+        app.state.claim_watch.start()
+
+
+@app.on_event("startup")
 async def start_hosted_snapshots():
     if SafeSession._use_memory:
         return
@@ -1091,6 +1101,9 @@ async def take_the_last_hosted_snapshot():
     await run_in_threadpool(
         partial(snapshot_at_graceful_stop, database_path=SafeSession._db_path, environ=os.environ, now=datetime.now(timezone.utc)),
     )
+    # Until here a replaced process still finds out, and publishes no snapshot.
+    if app.state.claim_watch is not None:
+        app.state.claim_watch.stop()
 
 
 @app.exception_handler(ClipboardCapacityError)

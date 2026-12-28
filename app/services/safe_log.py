@@ -398,6 +398,10 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     # A hosted vault's process found its claim taken over and exits 5 (vault_claim.py).
     "vault.claim_lost": {"generation": COUNT, "found": COUNT, "file": _choice("claim file", CLAIM_FILE_STATES)},
     # A hosted start whose vault another process still holds, a vanished machine's lock included (vault_lock.py).
+    # The storage gave an error instead of the claim file: a save waits and reads it again.
+    "vault.claim_unreadable": {"error_type": ERROR_TYPE},
+    "vault.claim_read_again": {"seconds": SECONDS},
+    "vault.claim_not_read": {"seconds": SECONDS},
     "vault.lock_waiting": {},
     "vault.lock_taken": {"seconds": SECONDS},
     "vault.lock_not_given": {"seconds": SECONDS},

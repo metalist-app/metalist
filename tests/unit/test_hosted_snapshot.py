@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from datetime import datetime, timezone
+import errno
 import hashlib
 import json
 import os
@@ -810,6 +811,38 @@ def test_a_schedule_that_ended_on_an_error_says_failed(tmp_path: Path, monkeypat
 
     assert served.hourly_state() == "failed"
     served.stop()
+
+
+def test_the_schedule_outlives_a_storage_that_is_away(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 2026-12-27: the first pass that met an error ended the schedule until a restart.
+    database_path, _ = _vault(tmp_path, {})
+    monkeypatch.setattr(hosted_snapshot, "SCHEDULE_INTERVAL_SECONDS", 0.0)
+    read_text = Path.read_text
+    reads: list[bool] = []
+
+    def read(path: Path, *args: object, **kwargs: object) -> str:
+        if path.name == CLAIM_FILE_NAME:
+            reads.append(True)
+            if len(reads) <= 3:
+                raise OSError(errno.EIO, "Input/output error")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    served = served_vault_snapshots(database_path=database_path, environ=_hosted(_area(tmp_path)))
+    assert served is not None
+    looked_after = []
+    looked = threading.Event()
+
+    def look(*, now: datetime, clock: float) -> None:
+        looked_after.append(len(reads))
+        looked.set()
+
+    monkeypatch.setattr(served._schedule, "look", look)
+    served.start()
+    assert looked.wait(timeout=30)
+    assert served.hourly_state() == "running"
+    served.stop()
+    assert looked_after[0] == 4, "no pass while the storage gave errors"
 
 
 def test_a_hosted_stop_waits_a_bounded_time_for_the_requests_running(tmp_path: Path) -> None:
