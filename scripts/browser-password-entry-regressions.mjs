@@ -448,7 +448,13 @@ async function disconnectedCase(page, ids) {
   await page.evaluate(() => {
     const pageFetch = window.fetch;
     window.restoreConnection = () => { window.fetch = pageFetch; };
-    window.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    // The status check alone finds the server gone. The scroll's own save, up to a second after the
+    // note came into view, still goes through: failed too, it was an error on the page (GitHub, 2026-12-27).
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname.endsWith('/auth/status')) throw new TypeError('Failed to fetch');
+      return pageFetch(input, init);
+    };
   });
   await connection(page, false);
   await watchFrames(page);
