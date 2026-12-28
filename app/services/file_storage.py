@@ -39,7 +39,9 @@ from app.db.files_sql import (
     fetch_first_page_versions,
     fetch_file_preview,
     fetch_file,
+    fetch_when_files_changed,
     insert_file,
+    mark_file_given_out,
     replace_file_content_fields,
     update_file_name_fields,
     update_file_preview_storage_fields,
@@ -240,6 +242,16 @@ def bootstrap_file_registry() -> set[str]:
     return file_ids
 
 
+def wait_for_uploads_from_before_the_start() -> None:
+    """At a start, needing no key: the files given to pages lately may be in text not saved yet."""
+    now = datetime.now(timezone.utc)
+    with connect_file_reader() as connection:
+        changed_at = fetch_when_files_changed(connection)
+    waiting_uploads.given_before_the_start({
+        file_id: (now - moment).total_seconds() for file_id, moment in changed_at.items()
+    })
+
+
 def sweep_blob_leftovers() -> int:
     """Delete what a crash left in the blob folder. Needs no key, so it can run before unlock."""
     with connect_file_reader() as connection:
@@ -314,6 +326,7 @@ class FileUpload:
         self._encryption_service = encryption_service
         self._token = token
         self._size_bytes = 0
+        self._was_stored_already = False
 
     def write(self, content: bytes) -> None:
         self._writer.write(content)
@@ -336,6 +349,7 @@ class FileUpload:
             encryption_service=self._encryption_service,
         )
         if stored_id is not None:
+            self._was_stored_already = True
             return get_file_reference_record(stored_id, self._token)
         # Every new file is listed here, so this holds the vault's limit of files whatever brought
         # the file (storage_limits.py). Refused before it is sealed: nothing of it remains.
@@ -348,6 +362,10 @@ class FileUpload:
     def finish_for_a_page(self, *, original_filename: str, mime_type: str) -> FileReferenceRecord:
         """Finish an upload a page puts in text it has not saved yet: kept until it has."""
         record = self.finish(original_filename=original_filename, mime_type=mime_type)
+        if self._was_stored_already:
+            # A new file's row says so by itself: after a restart, a page may still need it.
+            with begin_file_writer() as connection:
+                mark_file_given_out(connection, record.id, updated_at=datetime.now(timezone.utc))
         waiting_uploads.given_to_a_page(record.id)
         return record
 

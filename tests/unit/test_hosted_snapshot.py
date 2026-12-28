@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import sys
 import threading
+import time
 
 import pytest
 
@@ -57,6 +58,7 @@ from app.services.hosted_snapshot import (
     HOSTED_DRAIN_SECONDS,
     HOURLY,
     ON_REQUEST,
+    ServedVaultSnapshots,
     SnapshotSchedule,
     StartsLookedAt,
     delete_unfinished_snapshots_at_start,
@@ -843,6 +845,65 @@ def test_the_schedule_outlives_a_storage_that_is_away(tmp_path: Path, monkeypatc
     assert served.hourly_state() == "running"
     served.stop()
     assert looked_after[0] == 4, "no pass while the storage gave errors"
+
+
+def _served(tmp_path: Path, area: Path) -> tuple[Path, ServedVaultSnapshots, float]:
+    """A served vault with a change to copy, and the time by its clock when an hour has passed."""
+    database_path, _ = _vault(tmp_path, {})
+    served = served_vault_snapshots(database_path=database_path, environ=_hosted(area))
+    assert served is not None
+    _write_note(database_path, "a change")
+    # Played by hand below, without its thread: as a stop leaves it, not as one that ended by itself.
+    served._stopping.set()
+    return database_path, served, time.monotonic() + AN_HOUR + 1
+
+
+def test_a_snapshot_that_fails_halfway_is_taken_later(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 2026-12-27: the error ended the schedule, and no snapshot was taken until a restart.
+    area = _area(tmp_path)
+    _, served, clock = _served(tmp_path, area)
+    publish = hosted_snapshot._publish_manifest
+
+    def storage_goes_away(folder: Path, manifest: dict[str, object]) -> None:
+        raise OSError(errno.EIO, "Input/output error")
+
+    # After both databases were copied: the change must still count as not in any snapshot.
+    monkeypatch.setattr(hosted_snapshot, "_publish_manifest", storage_goes_away)
+    served.look(now=NOON, clock=clock)
+    assert served.hourly_state() == "failed"
+    monkeypatch.setattr(hosted_snapshot, "_publish_manifest", publish)
+    served.look(now=NOON, clock=clock + 59)
+    assert finished_snapshots(area) == (), "not before a minute has passed"
+    served.look(now=NOON, clock=clock + 60)
+    assert [snapshot.reason for snapshot in finished_snapshots(area)] == ["hourly"]
+    assert served.hourly_state() == "running"
+
+
+def test_the_waits_between_failed_snapshots_grow_to_an_hour(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, served, clock = _served(tmp_path, _area(tmp_path))
+    tries: list[float] = []
+
+    def fails(*, now: datetime, clock: float) -> None:
+        tries.append(clock)
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(hosted_snapshot, "plain_sqlite_code", lambda error: sqlite3.SQLITE_IOERR)
+    monkeypatch.setattr(served._schedule, "look", fails)
+    for minute in range(5 * 60):
+        served.look(now=NOON, clock=clock + 60 * minute)
+    waits = [round((later - earlier) / 60) for earlier, later in zip(tries, tries[1:])]
+    assert waits == [1, 2, 4, 8, 16, 32, 60, 60, 60]
+
+
+def test_an_error_that_is_not_the_storages_still_ends_the_schedule(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, served, clock = _served(tmp_path, _area(tmp_path))
+
+    def broken(*, now: datetime, clock: float) -> None:
+        sqlite3.connect(":memory:").execute("SELECT * FROM no_such")
+
+    monkeypatch.setattr(served._schedule, "look", broken)
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        served.look(now=NOON, clock=clock)
 
 
 def test_a_hosted_stop_waits_a_bounded_time_for_the_requests_running(tmp_path: Path) -> None:

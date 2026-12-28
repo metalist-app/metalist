@@ -58,8 +58,10 @@ from app.db.snapshot_area import (
     snapshot_directory,
     waiting_request_ids,
 )
+from app.db.storage_errors import plain_sqlite_code
 from app.services import safe_log
 from app.services.bulk_operation import bulk_operation_guard
+from app.services.exception_capture import CapturedExceptionContext
 from app.version import __version__
 
 HOURLY = "hourly"
@@ -430,6 +432,7 @@ class SnapshotSchedule:
             for path in (database_path.resolve(), resolve_file_catalog_path(database_path.resolve()))
         )
         self._seen_at_last_snapshot = self._data_versions()
+        self._seen_when_copied = self._seen_at_last_snapshot
         self._request_names_reported: set[str] = set()
         self.is_hourly_stopped = False
 
@@ -439,7 +442,7 @@ class SnapshotSchedule:
     def _remember_databases_as_copied(self) -> None:
         # Read after the copy, which moves the number itself (it empties the write-ahead log),
         # and before another change can land.
-        self._seen_at_last_snapshot = self._data_versions()
+        self._seen_when_copied = self._data_versions()
 
     def look(self, *, now: datetime, clock: float) -> None:
         self._report_request_names_that_are_no_id()
@@ -448,10 +451,10 @@ class SnapshotSchedule:
         self._note_whether_hourly_stopped()
         if clock - self._hour_began < _SECONDS_IN_AN_HOUR:
             return
+        if not self.is_hourly_stopped and self._data_versions() != self._seen_at_last_snapshot:
+            self._take(reason=HOURLY, request_id=None, now=now)
+        # Only now: one that failed is still due at the next look.
         self._hour_began = clock
-        if self.is_hourly_stopped or self._data_versions() == self._seen_at_last_snapshot:
-            return
-        self._take(reason=HOURLY, request_id=None, now=now)
 
     def _take(self, *, reason: str, request_id: str | None, now: datetime) -> None:
         began = time.perf_counter()
@@ -459,6 +462,7 @@ class SnapshotSchedule:
             database_path=self._database_path, directory=self._directory, reason=reason, request_id=request_id, now=now,
             is_serving=True, once_copied=self._remember_databases_as_copied,
         )
+        self._seen_at_last_snapshot = self._seen_when_copied
         safe_log.log_event("INFO", "snapshot.taken", reason=reason, seconds=time.perf_counter() - began)
 
     def _note_whether_hourly_stopped(self) -> None:
@@ -488,6 +492,18 @@ HOURLY_RUNNING = "running"
 HOURLY_STOPPED = "stopped"
 HOURLY_FAILED = "failed"
 
+# After a failed pass the next waits a minute, then twice as long each time, up to an hour: a try
+# can leave an unfinished folder, which only a start removes (snapshot_area.py).
+_FIRST_WAIT_AFTER_A_FAILURE_SECONDS = 60
+_LONGEST_WAIT_AFTER_A_FAILURE_SECONDS = 3_600
+
+
+def _is_worth_another_try(error: BaseException) -> bool:
+    """What the storage says (away, full, busy) can pass; a statement SQLite can't run stays wrong."""
+    if isinstance(error, sqlite3.OperationalError):
+        return plain_sqlite_code(error) != sqlite3.SQLITE_ERROR
+    return isinstance(error, OSError)
+
 
 class ServedVaultSnapshots:
     """The schedule of the vault this process serves, on a thread of its own, from the server's
@@ -497,22 +513,46 @@ class ServedVaultSnapshots:
         self._schedule = SnapshotSchedule(database_path=database_path, directory=directory, started=time.monotonic())
         self._vault_folder = database_path.resolve().parent
         self._stopping = threading.Event()
+        # 0 while the last pass went well.
+        self._wait_after_failure = 0
+        self._next_try_at = time.monotonic()
         self._thread = threading.Thread(target=self._run, name="metalist-hosted-snapshots", daemon=True)
 
     def _run(self) -> None:
         while not self._stopping.wait(SCHEDULE_INTERVAL_SECONDS):
-            # While the vault's storage answers with errors there is nothing to copy: the schedule
-            # goes on at a later pass instead of ending on the first one.
-            if is_claim_file_readable(self._vault_folder):
-                self._schedule.look(now=datetime.now(timezone.utc), clock=time.monotonic())
+            self.look(now=datetime.now(timezone.utc), clock=time.monotonic())
+
+    def look(self, *, now: datetime, clock: float) -> None:
+        """One pass. An error from the storage does not end the schedule (2026-12-27): the pass is
+        tried again later, and the health answer says `failed` until one goes well."""
+        # While the vault's storage answers with errors there is nothing to copy.
+        if clock < self._next_try_at or not is_claim_file_readable(self._vault_folder):
+            return
+        storage_failed = CapturedExceptionContext(
+            OSError, sqlite3.OperationalError, boundary="app/services/hosted_snapshot.py:look:storage_failed",
+        )
+        with storage_failed:
+            self._schedule.look(now=now, clock=clock)
+        error = storage_failed.captured_exception
+        if error is None:
+            self._wait_after_failure = 0
+            return
+        if not _is_worth_another_try(error):
+            raise error
+        self._wait_after_failure = min(
+            max(self._wait_after_failure + self._wait_after_failure, _FIRST_WAIT_AFTER_A_FAILURE_SECONDS), _LONGEST_WAIT_AFTER_A_FAILURE_SECONDS,
+        )
+        self._next_try_at = clock + self._wait_after_failure
+        safe_log.log_event("ERROR", "snapshot.failed", error_type=type(error).__name__, again_in=self._wait_after_failure)
 
     def start(self) -> None:
         self._thread.start()
 
     def hourly_state(self) -> str:
         """For the health answer: whether hourly snapshots are taken, have stopped because the
-        uploader is behind, or the schedule itself has ended on an error (which the log holds)."""
-        if not self._thread.is_alive() and not self._stopping.is_set():
+        uploader is behind, or the last pass failed (which the log holds)."""
+        has_ended = not self._thread.is_alive() and not self._stopping.is_set()
+        if has_ended or self._wait_after_failure > 0:
             return HOURLY_FAILED
         if self._schedule.is_hourly_stopped:
             return HOURLY_STOPPED

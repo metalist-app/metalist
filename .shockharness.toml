@@ -325,6 +325,24 @@ exceptions = ["FileNotFoundError", "OSError"]
 reason = "The claim file is on the hosted service's network storage: a file that is not there is an answer, and an error is none, so the file is read again, up to a limit"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/copying_lock.py"
+language = "python"
+exceptions = ["BlockingIOError", "PermissionError"]
+reason = "The system answers a lock another process holds with an error: whoever copies waits for it, whoever would delete a stored file leaves it to the next start"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/request_recovery.py"
+language = "python"
+exceptions = ["OSError", "sqlite3.OperationalError"]
+reason = "After a change the hosted service's storage failed, the vault is read again once that storage answers, up to a limit; an error that is not the storage's is raised again"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/hosted_snapshot.py"
+language = "python"
+exceptions = ["OSError", "sqlite3.OperationalError"]
+reason = "Snapshots are written to the hosted service's storage: a pass the storage failed is logged, reported by the health answer and tried again later; an error that is not the storage's is raised again"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/db/vault_lock.py"
 language = "python"
 exception = "sqlite3.OperationalError"

@@ -3,8 +3,8 @@
 model = "FileCleanup"
 assumptions = [
   "One stored file, one backup or owner's copy and one hosted snapshot at a time. One view with unsaved text.",
-  "One MetaList process serves the vault: its one writer, its pins and its memory (bulk_operation.py, blob_store.py, vault_lock.py).",
-  "Text naming an upload is saved within a day (WAIT_SECONDS), and no such text waits when the server stops.",
+  "One MetaList process serves the vault: its one writer, its pins and its memory (bulk_operation.py, blob_store.py, vault_lock.py). Another may back it up meanwhile (copying_lock.py).",
+  "Text naming an upload is saved within a day (WAIT_SECONDS), also across a restart.",
   "SQLite commits each database whole or not at all. Bytes written and synced survive. The uploader removes a snapshot only once it has its files.",
 ]
 
@@ -59,6 +59,8 @@ code = [
   "app/services/waiting_uploads.py::WaitingUploads.given_to_a_page",
   "app/services/waiting_uploads.py::WaitingUploads.named_by_a_note",
   "app/services/file_storage.py::FileUpload.finish_for_a_page",
+  "app/services/waiting_uploads.py::WaitingUploads.given_before_the_start",
+  "app/services/file_storage.py::wait_for_uploads_from_before_the_start",
   "app/services/unused_files.py::files_still_needed",
   "app/api/routes/files.py::upload_file_endpoint",
 ]
@@ -68,41 +70,49 @@ tests = [
   "tests/unit/test_file_cleanup_simulation.py::test_one_view_saving_the_file_does_not_end_the_wait_of_another",
   "tests/unit/test_file_cleanup_simulation.py::test_a_save_that_fails_leaves_the_file_waiting",
   "tests/unit/test_file_cleanup_simulation.py::test_an_upload_nobody_saved_is_unused_after_a_day",
+  "tests/unit/test_file_cleanup_simulation.py::test_an_upload_survives_a_restart_before_its_text_is_saved",
+  "tests/unit/test_file_cleanup_simulation.py::test_an_old_file_given_out_again_survives_a_restart_too",
+  "tests/unit/test_file_cleanup_simulation.py::test_after_a_restart_an_upload_nobody_saved_is_unused_a_day_after_it_came",
 ]
-faults = ["uploadUnprotected", "sameUnprotected"]
-outside_bounds = ["stopWithDraft"]
-gap = "Kept in memory: after a restart, a Trim or bulk deletion before the text is saved can still take the file. Two views given the same file are tested, not modeled."
+faults = ["uploadUnprotected", "sameUnprotected", "stopForgets"]
+gap = "Two views given the same file are tested, not modeled. After a restart, a file given out in the day before it is not trimmed until that day is over, also when nothing needs it."
 
 [properties.CopyAgrees]
 rule = "A backup's notes and catalog are of one moment: every file its notes name is in its catalog."
 code = [
   "app/services/backup_service.py::copy_vault_for_archive",
   "app/services/backup_service.py::create_timestamped_backup_for_paths",
+  "app/services/backup_service.py::_copy_databases_of_one_moment",
   "app/services/bulk_operation.py::BulkOperationGuard.holding_the_one_writer",
   "app/api/transactions.py::transactional_route",
 ]
 tests = [
   "tests/unit/test_own_copy.py::test_the_databases_are_copied_between_two_changes",
+  "tests/unit/test_backup_service.py::test_a_backup_copies_both_databases_as_of_one_moment",
   "tests/unit/test_file_cleanup_simulation.py::test_no_order_of_uploads_and_cleanups_loses_a_file",
 ]
-faults = ["copyUnlocked"]
-gap = "A MetaList that backs up a vault another MetaList process serves does not hold that one's writer. A Trim or bulk deletion there within the seconds of copying can leave the backup's notes naming a file it lacks."
+faults = ["copyUnlocked", "copyTorn"]
+gap = "A copy made by another process is one step here. That SQLite's data_version changes with every change to a database is SQLite's promise, tested for one change."
 
 [properties.KeptCopyIsWhole]
 rule = "A backup has its name only once it is whole, with every file its catalog names, also those deleted meanwhile."
 code = [
   "app/db/blob_store.py::BlobStore.pinned",
   "app/db/blob_store.py::BlobStore.retire",
+  "app/db/copying_lock.py::held_while_copying",
+  "app/db/copying_lock.py::deleting_unless_copied",
   "app/services/backup_service.py::create_timestamped_backup_for_paths",
   "app/services/backup_service.py::unpin_vault_copied_for_archive",
 ]
 tests = [
   "tests/unit/test_backup_service.py::test_a_blob_dropped_during_a_backup_stays_until_it_is_written",
+  "tests/unit/test_backup_service.py::test_a_file_another_metalist_deletes_during_a_backup_is_in_it",
+  "tests/unit/test_backup_service.py::test_a_file_restored_while_its_deletion_waits_stays",
   "tests/unit/test_backup_partial_archives.py::test_a_failure_mid_write_leaves_no_backup_and_the_next_backup_cleans_up",
   "tests/unit/test_file_cleanup_simulation.py::test_no_order_of_uploads_and_cleanups_loses_a_file",
 ]
-faults = ["ignorePin", "publishEarly"]
-gap = "Pins are the process's own, so the other-process case of CopyAgrees applies here too. A file already lost from the disk is left out and named in the manifest."
+faults = ["ignorePin", "ignoreHold", "publishEarly"]
+gap = "An older MetaList that still runs beside this one does not ask for the lock. A file already lost from the disk is left out and named in the manifest."
 
 [properties.SnapshotKeepsFile]
 rule = "On the hosted service, a finished snapshot's files stay until the uploader has removed the snapshot."

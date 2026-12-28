@@ -4,12 +4,18 @@ An upload answers a page with a file, new or already stored, and the page puts i
 server has not seen. Until that view saves a note naming it, only the page knows the file is
 needed: Trim Unused Files, the trim reminder and a bulk deletion leave it alone.
 
-Kept in memory only, by view: two views may each be given the same file. A page that never saves
+Kept in memory, by view: two views may each be given the same file. A page that never saves
 it (the text was thrown away, the tab closed) says nothing, so the wait ends by itself after
-WAIT_SECONDS; a restart ends it too. The file is then unused like any other."""
+WAIT_SECONDS. The file is then unused like any other.
+
+A restart forgets which views were given what, while their pages keep their text. So a start waits
+for every file the catalog says was given out within WAIT_SECONDS before it, saved or not
+(file_storage.wait_for_uploads_from_before_the_start), and no save ends that: another page may
+still have the same file in its text."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from threading import RLock
 from time import monotonic
 
@@ -18,6 +24,8 @@ from app.services.edit_locks import edit_locks
 
 # A day: far longer than text stays unsaved, and soon enough for a file nobody kept.
 WAIT_SECONDS = 24 * 60 * 60
+# In a view's place, for a file given out before this start. No view has this id.
+_BEFORE_THE_START = "before the start"
 
 
 class WaitingUploads:
@@ -31,6 +39,14 @@ class WaitingUploads:
         assert isinstance(file_id, str) and file_id, "an upload has an id"
         with self._lock:
             self._until[(edit_locks.request_view_id(), file_id)] = monotonic() + WAIT_SECONDS
+
+    def given_before_the_start(self, seconds_ago_by_file_id: Mapping[str, float]) -> None:
+        """Files some page was given that long before this start: each waits for what is left."""
+        now = monotonic()
+        with self._lock:
+            for file_id, seconds_ago in seconds_ago_by_file_id.items():
+                # A clock set back since says less than nothing: as if given just now.
+                self._until[(_BEFORE_THE_START, file_id)] = now + WAIT_SECONDS - max(seconds_ago, 0)
 
     def named_by_a_note(self, file_ids: frozenset[str]) -> None:
         """The asking view's change put these into a note. Once it is committed they wait no more;

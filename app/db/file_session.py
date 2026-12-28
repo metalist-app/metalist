@@ -31,7 +31,8 @@ def _memory_blobs_directory() -> tempfile.TemporaryDirectory:
 
 def live_blob_store() -> BlobStore:
     if SafeSession._use_memory:  # type: ignore[attr-defined]
-        return BlobStore(Path(_memory_blobs_directory().name))
+        folder = Path(_memory_blobs_directory().name)
+        return BlobStore(folder, copying_lock_folder=folder)
     return blob_store_for_database(SafeSession._db_path)  # type: ignore[attr-defined]
 
 

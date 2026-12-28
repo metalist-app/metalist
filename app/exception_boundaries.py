@@ -32,10 +32,16 @@ CAPTURE_BOUNDARIES = {
     # An unfinished snapshot folder the uploader is removing at the same moment: already gone.
     'app/db/snapshot_area.py:delete_unfinished_snapshot_folders:already_gone': ('FileNotFoundError',),
     'app/db/vault_lock.py:_wait_for_lock:refused': ('OperationalError',),
+    # Another MetaList holds the lock on a vault's stored files: how the system says "taken".
+    'app/db/copying_lock.py:_is_taken:refused': ('BlockingIOError', 'PermissionError'),
     # A hosted vault's claim file: not there is an answer; an error from the storage is none, and
     # the file is read again (vault_claim.py).
     'app/db/vault_claim.py:_read_claim_file:missing': ('FileNotFoundError',),
     'app/db/vault_claim.py:_try_to_read_claim_file:storage_away': ('OSError',),
+    # A hosted snapshot the storage failed is tried again later; the schedule goes on (hosted_snapshot.py).
+    'app/services/hosted_snapshot.py:look:storage_failed': ('OSError', 'OperationalError'),
+    # After a change the hosted service's storage failed, the vault is read again once it answers.
+    'app/services/request_recovery.py:_reload_once_the_storage_answers:storage_away': ('OSError', 'OperationalError'),
     # A picture's file damaged or gone from the disk: its size is unknown, its note still draws,
     # and the picture's own download says it can't be shown.
     'app/services/file_storage.py:read_picture_size:damaged_file': (

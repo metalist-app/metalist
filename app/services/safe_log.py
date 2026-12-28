@@ -395,12 +395,17 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "snapshot.hourly_stopped": {"waiting": COUNT},
     "snapshot.hourly_resumed": {"waiting": COUNT},
     "snapshot.request_ignored": {},
+    "snapshot.failed": {"error_type": ERROR_TYPE, "again_in": SECONDS},
     # A hosted vault's process found its claim taken over and exits 5 (vault_claim.py).
     "vault.claim_lost": {"generation": COUNT, "found": COUNT, "file": _choice("claim file", CLAIM_FILE_STATES)},
     # A hosted start whose vault another process still holds, a vanished machine's lock included (vault_lock.py).
     # The storage gave an error instead of the claim file: a save waits and reads it again.
     "vault.claim_unreadable": {"error_type": ERROR_TYPE},
     "vault.claim_read_again": {"seconds": SECONDS},
+    # The storage failed a change, or the reading of the vault after it (request_recovery.py, main.py).
+    "vault.storage_failed": {"error_type": ERROR_TYPE, "frames": CODE_FRAMES},
+    "vault.reload_failed": {"error_type": ERROR_TYPE, "seconds": SECONDS},
+    "vault.reload_given_up": {"error_type": ERROR_TYPE, "seconds": SECONDS},
     "vault.claim_not_read": {"seconds": SECONDS},
     "vault.lock_waiting": {},
     "vault.lock_taken": {"seconds": SECONDS},

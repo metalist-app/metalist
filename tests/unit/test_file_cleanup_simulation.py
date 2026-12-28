@@ -19,7 +19,7 @@ test before fixing it."""
 from __future__ import annotations
 
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -37,7 +37,7 @@ import pytest
 
 import app.api.routes.files as files_route
 from app.db.blob_store import blob_store_for_database
-from app.db.file_session import connect_file_reader
+from app.db.file_session import begin_file_writer, connect_file_reader
 from app.db.files_sql import fetch_all_blob_ids, fetch_blob_ids_of_files
 from app.db.session import begin_request_transaction
 from app.db.snapshot_area import SNAPSHOT_DIRECTORY_VARIABLE_NAME, stored_file_names_listed
@@ -335,10 +335,9 @@ class FileCleanupSimulation(RuleBasedStateMachine):
 
     # --- Stops --------------------------------------------------------------------------------
 
-    @precondition(lambda self: not self.drafts)
     @rule()
     def stop_and_start(self) -> None:
-        """Memory goes. Text still unsaved then is outside these rules (models/FileCleanup.links.toml)."""
+        """Memory goes. A page keeps its text, and saves it later."""
         for directory, copied in self.downloads:
             backup_service.unpin_vault_copied_for_archive(database_path=self.database_path, copied=copied)
             shutil.rmtree(directory)
@@ -347,6 +346,7 @@ class FileCleanupSimulation(RuleBasedStateMachine):
         file_storage.bootstrap_file_registry()
         store.load_from_db(None, prefetched_rows=populate_cache_from_db(self.session, saved_searches=tab_state_store))
         file_storage.sweep_blob_leftovers()
+        file_storage.wait_for_uploads_from_before_the_start()
         with connect_file_reader() as connection:
             named = set(fetch_all_blob_ids(connection))
         named |= {Path(name).stem for name in stored_file_names_listed(self.area)}
@@ -469,6 +469,34 @@ def test_a_bulk_deletion_takes_a_file_uploaded_and_saved_just_before(played: Fil
     played._save(MAC, fails=False)
     played._delete_in_bulk(MAC, played._note(0), fails=False)
     assert file_registry.list_ids() == set()
+
+
+def test_an_upload_survives_a_restart_before_its_text_is_saved(played: FileCleanupSimulation) -> None:
+    # 2026-12-27: what waits was in memory only, so a trim after a restart took the file.
+    played.attach_a_file(MAC, PHOTO)
+    played.stop_and_start()
+    played.trim()
+    assert played.drafts[MAC] in file_registry.list_ids()
+
+
+def test_an_old_file_given_out_again_survives_a_restart_too(played: FileCleanupSimulation) -> None:
+    played.attach_a_file(MAC, PHOTO)
+    played._save(MAC, fails=False)
+    with begin_file_writer() as connection:
+        connection.execute("UPDATE files SET updated_at = '2020-01-01T00:00:00+00:00'")
+    played.attach_a_file(PHONE, PHOTO)
+    played.stop_and_start()
+    played._delete_in_bulk(MAC, played._note(0), fails=False)
+    assert played.drafts[PHONE] in file_registry.list_ids()
+
+
+def test_after_a_restart_an_upload_nobody_saved_is_unused_a_day_after_it_came(played: FileCleanupSimulation) -> None:
+    played.attach_a_file(MAC, PHOTO)
+    with begin_file_writer() as connection:
+        connection.execute("UPDATE files SET updated_at = ?", ((datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),))
+    played.drafts.clear()
+    played.stop_and_start()
+    assert files_route.unused_files().count == 1
 
 
 def test_an_upload_nobody_saved_is_unused_after_a_day(played: FileCleanupSimulation, monkeypatch: pytest.MonkeyPatch) -> None:

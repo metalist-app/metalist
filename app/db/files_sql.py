@@ -121,6 +121,18 @@ def fetch_all_file_metadata(connection: sqlite3.Connection):
     return [_deserialize_row(row) for row in connection.execute(f"SELECT * FROM {FILES_TABLE} ORDER BY created_at ASC")]
 
 
+def fetch_when_files_changed(connection: sqlite3.Connection) -> dict[str, datetime]:
+    """When each file was stored, given out again or changed, by id."""
+    rows = connection.execute(f"SELECT id, updated_at FROM {FILES_TABLE}").fetchall()
+    return {str(row["id"]): datetime.fromisoformat(row["updated_at"]) for row in rows}
+
+
+def mark_file_given_out(connection: sqlite3.Connection, file_id: str, *, updated_at: datetime) -> None:
+    connection.execute(
+        f"UPDATE {FILES_TABLE} SET updated_at = ? WHERE id = ?", (_serialize_datetime(updated_at), file_id),
+    )
+
+
 def fetch_blob_ids_of_files(connection: sqlite3.Connection, file_ids: list[str]) -> list[str]:
     """Each of these files' own content blob, as many as are still present."""
     placeholders = ",".join("?" for _ in file_ids)

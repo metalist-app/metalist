@@ -16,7 +16,7 @@ _ONE_PERCENT_DIVISOR = 100
 
 @pytest.fixture
 def store(tmp_path: Path) -> BlobStore:
-    return BlobStore(tmp_path / "blobs")
+    return BlobStore(tmp_path / "blobs", copying_lock_folder=tmp_path)
 
 
 @pytest.mark.parametrize("is_encrypted", [True, False])

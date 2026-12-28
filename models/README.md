@@ -6,7 +6,7 @@ tries every order of its steps, within the bounds its links file states.
 | Model | Question | States (distinct) | Rules, faults |
 | --- | --- | --- | --- |
 | [BatchRetry](BatchRetry.tla) | What if the server saves the note but the reply never arrives? | 214 (99) | 7, 9 |
-| [FileCleanup](FileCleanup.tla) | Can a cleanup delete a file that a note, ⌘Z, a paste, unsaved text, a backup or a snapshot needs? | 5,046 (973) | 8, 11 |
+| [FileCleanup](FileCleanup.tla) | Can a cleanup delete a file that a note, ⌘Z, a paste, unsaved text, a backup or a snapshot needs? | 9,140 (1,508) | 8, 14 |
 | [EditLocks](EditLocks.tla) | Can two views edit one note, or a take-over cut the other one's saving short? | 3,006,997 (209,694) | 3, 6 |
 | [EditLocksWaits](EditLocksWaits.tla) | Does waiting for a note end, and is every lock let go? (EditLocks with one root.) | 18,205 (1,472) | 2, 2 |
 | [NoteOrder](NoteOrder.tla) | Can a move, deletion or undo lose a note or make a loop? | 365,081 (11,161) | 3, 5 |
@@ -44,10 +44,14 @@ All fixed the same day. Each has a test that failed on the code before.
 
 No order of steps lost a note: the note order itself was sound.
 
-Known gaps are in each links file. The two that matter most: a MetaList that backs up a
-vault another MetaList process serves does not hold that one's writer or its files
-(FileCleanup `CopyAgrees`), and what waits to be saved is remembered in memory only, so a
-restart forgets it (`UnsavedKeepsFile`).
+Two gaps the models left open were closed the same evening, and are in FileCleanup now:
+
+| What could happen | What prevents it |
+| --- | --- |
+| After a restart, Trim Unused Files could take a file whose text was still unsaved in a page. | A start waits a day for every file given out in the day before it (`stopForgets`). |
+| A backup of a vault another MetaList was running could be short of a file deleted there meanwhile, or hold a note without its file. | A lock beside the vault keeps its files during the copy, and both databases are read as of one moment (`ignoreHold`, `copyTorn`). |
+
+What is still outside each model is in its links file.
 
 ## BatchRetry: the server saves the note but the reply never arrives
 
