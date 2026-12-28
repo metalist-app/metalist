@@ -122,6 +122,17 @@ function pictures(page) {
 
 const placesOf = (shown, names) => Object.fromEntries(shown.map(({noteId, place}) => [names.get(noteId), place]));
 
+// The test makes its notes past the page, as another view does: the page shows them with its next
+// status check, and keeps the note at the window's top where it is (docs/ui/interaction-principles.md).
+// Gone to the top before the last of them came, the page was moved down again by those above, and
+// its place was never saved as the top (GitHub, Firefox, 2026-12-28). A new note goes to the top of
+// the list, so once the newest shows with its picture, every earlier change does.
+async function waitUntilNotesShow(page, made) {
+  const newest = made.at(-1).noteId;
+  await page.waitForSelector(`#notes-container .note[data-note-id="${newest}"] .note-file-image-embed`);
+  await waitForAppFinished(page);
+}
+
 // The page saves its place about once a second, and a reload returns to the saved one.
 async function goToTopAndSaveIt(page) {
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -134,6 +145,7 @@ async function goToTopAndSaveIt(page) {
     return !(mode.activeTabId in tabs) || tabs[mode.activeTabId].scrollY === 0;
   });
   await waitForAppFinished(page);
+  assert.equal(await page.evaluate(() => window.scrollY), 0, 'the page is still at its top');
 }
 
 async function reloadAndHoldDownloads(page) {
@@ -265,6 +277,7 @@ export async function checkPictureLoading(page) {
   const names = new Map(made.map(({name, noteId}) => [noteId, name]));
   const held = await holdDownloads(page);
   await runThenCleanUp('picture loading', async () => {
+    await waitUntilNotesShow(page, made);
     await goToTopAndSaveIt(page);
     await reloadHoldingDownloads(page);
     await onlyNearPicturesAreFetched(page, made);
