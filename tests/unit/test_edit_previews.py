@@ -154,8 +154,10 @@ def test_finding_formulas_lists_them_in_order_without_drawing_them() -> None:
 
 def test_http_route_answers_with_the_preview(tmp_path: Path) -> None:
     script = '''
+import sys
 from fastapi.testclient import TestClient
 from app.main import app
+sys.modules["app.main"].start_namespace_runtime_guard = lambda **_kwargs: False  # its vault isn't registered, so the 5-second check would end a slow run
 from app.config import API_PREFIX
 from app.services.edit_previews import CARET_MARK
 from app.security.rendered_html import sanitize_rendered_html
