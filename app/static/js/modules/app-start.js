@@ -22,15 +22,24 @@ import { queueMermaidDiagramRendering } from './mode-manager/services/mermaid-re
 // Loaded with the workspace: it sets window.ErrorHandler for the code that reads it there.
 import { ErrorHandler } from './error-handler.js';
 import { leaveEditingInReadOnlyVault, sendUnsentTextAfterReconnecting } from './mode-manager/services/reconnect-save-service.js';
+import { keepOnlyUnsavedNote, showNotesAgain } from './mode-manager/services/timed-out-page-service.js';
 
 export { clearConnectionWarningForLogin } from './error-handler.js';
 export { closeAllFloatingNotes } from './mode-manager/services/floating-note-service.js';
 
-// Signed back in after a server restart (auth.js): editing resumes and the note
-// being edited sends the text the server lacks.
+// The session timed out (auth.js). True when the note being edited holds unsaved text: the page then
+// keeps that note alone, for the login; false when there is nothing to keep and the page locks.
+export async function keepOnlyUnsavedText() {
+    if (!await keepOnlyUnsavedNote()) return false;
+    AiChatPanel.forgetConversation();
+    return true;
+}
+
+// Signed back in after a server restart or a timeout (auth.js): editing resumes, the note being
+// edited sends the text the server lacks, and the notes a timeout took off the page show again.
 export function resumeAfterSigningBackIn() {
     ErrorHandler.handleConnectionRestored();
-    sendUnsentTextAfterReconnecting();
+    void sendUnsentTextAfterReconnecting().then(showNotesAgain);
     // The restarted vault may take changes again, or no longer (read-only-vault.js).
     void ReadOnlyVault.followVaultAccess();
     // A restart may bring new code (an update): loaded once the text above is saved.

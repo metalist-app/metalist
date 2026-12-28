@@ -16,6 +16,7 @@ import { leaveTakenOverEditing, sendEditorDeparture } from './edit-lock-service.
 import { askOtherTabsToCheckNow, whenAskedToCheckNow, whenEditorClosed } from '../../views-in-this-browser.js';
 import { statusCheckIntervalMs } from '../../status-check-interval.js';
 import { sendUnsentTextAfterReconnecting } from './reconnect-save-service.js';
+import { showNotesAgain } from './timed-out-page-service.js';
 import { noteVaultAccess } from '../../deployment-profile.js';
 import { ReadOnlyVault } from '../../read-only-vault.js';
 
@@ -206,18 +207,26 @@ async function pingAuthStatus() {
         handleLinkTitleRevision(status);
         handleFirstPageRevision(status);
         handleNotesRevision(status);
+        // The sign-in ended (a timeout, a Lock or Sign Out elsewhere): no notes stay on screen
+        // until a click finds it out (2026-12-27).
+        if (status.authenticated !== true) {
+            Auth.forceLogout('The session has ended');
+            return;
+        }
         // Give the departing editor its turn to save before this same poll's
         // changed lock revision can refresh the list as read-only.
-        if (status.authenticated === true && Object.hasOwn(status.edit_lock, 'takenWhere')) {
+        if (Object.hasOwn(status.edit_lock, 'takenWhere')) {
             leaveTakenOverEditing(status.edit_lock);
         }
         noticeStatusRevisions(status, answersWhenAsked);
         const hasReconnected = ErrorHandler.handleConnectionRestored();
         // The text typed while disconnected is sent (reconnect-save-service.js).
-        if (hasReconnected && status.authenticated === true) sendUnsentTextAfterReconnecting();
+        if (hasReconnected) void sendUnsentTextAfterReconnecting();
+        // Notes a timeout took off the page and the login could not bring back yet.
+        void showNotesAgain();
         // The card and the reminders follow the vault's access (read-only-vault.js).
-        if (status.authenticated === true) await ReadOnlyVault.followVaultAccess();
-        if (status.authenticated === true) await hearWhatGoesOnBeside(status, askedAtMs);
+        await ReadOnlyVault.followVaultAccess();
+        await hearWhatGoesOnBeside(status, askedAtMs);
         return;
     }
 

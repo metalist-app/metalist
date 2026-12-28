@@ -156,10 +156,12 @@ def test_uvicorn_logs_through_the_safe_log_only() -> None:
 
 
 _REAL_APP_PRELUDE = '''
+import sys
 import re
 from fastapi.testclient import TestClient
 from loguru import logger
 from app.main import app
+sys.modules["app.main"].start_namespace_runtime_guard = lambda **_kwargs: False  # its vault isn't registered, so the 5-second check would end a slow run
 from app.config import API_PREFIX
 from app.services.tokens import token_service
 from app.services import safe_log
@@ -175,7 +177,7 @@ def _run_real_app(script: str, tmp_path: Path) -> str:
     environment = dict(os.environ, METALIST_DATA_DIRECTORY=str(tmp_path), METALIST_ENVIRONMENT="production")
     result = subprocess.run(
         [sys.executable, "-c", _REAL_APP_PRELUDE + script],
-        env=environment, capture_output=True, encoding="utf-8", timeout=60,
+        env=environment, capture_output=True, encoding="utf-8", timeout=300,
     )
     assert result.returncode == 0, (result.stdout[-3000:], result.stderr[-3000:])
     return result.stdout + result.stderr

@@ -26,7 +26,9 @@ On the `hosted` profile only; off it the routes refuse and the menu has neither 
   - **A download cut off has no manifest,** so it can never be taken for a whole copy.
   - **What is still before the first byte:** the two databases' copies, made while no change runs. That grows with the notes, not with the files.
   - **Tried in a throwaway hosted vault** holding 723 MB of files: the first byte came 0.1 s after the link was asked for, the archive in 22 s; it passed the restore's checks (every member's size and checksum against the manifest), and restored into a personal MetaList it opened with the vault's password, the three files at the sizes uploaded.
-  - **Not measured:** a vault with a very large notes database, and the service's real storage.
+  - **A download that keeps moving has no time limit (2026-12-27).** MetaList's HTTPS listener ended any request after 30 minutes, about 2 GB at 10 Mbit/s, and left an archive nothing can restore. Now only one that stands still for a minute ends. Tried on a hosted vault with the limit set to 3 s: before, 19 of 80 MiB arrived and the archive was unreadable; after, all 80 MiB in 17 s with the manifest last.
+  - **Measured by the hosted service (its statement of 2026-12-27, MetaList 0.39.1, its test environment, over the internet):** a 64.5 MiB copy took 6 s, its first byte after 1.6 to 1.7 s, at about 14 MiB/s; making the archive sets the pace. Straight after an import it took 18 s.
+  - **Not measured:** a vault with a very large notes database.
   - **The hosted service's other answers (2026-12-03):** its proxy passes the ticket link through with its query string and never caches, buffers or recompresses it, sets no size or time limit on it, and never logs that path's query string; its load balancer's access logs stay off; the work folder in the vault's folder is fine on its storage.
 - **Not tried:** a real browser saving the file (the link was fetched directly), a vault of several gigabytes, and the service's real proxy. Steps: `docs/testing/before-release.md`, "The hosted profile".
 

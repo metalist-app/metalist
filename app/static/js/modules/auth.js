@@ -28,7 +28,7 @@ import { personActivity } from './person-activity.js';
 import { escapeHtml } from './html-escape.js';
 import { beginStartupTiming, enterStartupStage, finishStartupTiming } from './startup-timing.js';
 import { advanceSignInGeneration, setLoginOverPage, setPageFoundSignedOut } from './excalidraw/excalidraw-editor-state.js';
-import { NO_RUN_KNOWN, hasLostSignInToRestart } from './lost-sign-in.js';
+import { NO_RUN_KNOWN, hasLostSignInToRestart, hasSignInTimedOut } from './lost-sign-in.js';
 
 // Matches the 350 ms slide in main.css (.login-view-leaving).
 const LOGIN_SLIDE_MS = 350;
@@ -69,7 +69,8 @@ export const Auth = {
     _loginFadeCount: 0,
     // The server's run this page signed in under (GET /auth/status, server_run_id); null before.
     _signedInServerRunId: NO_RUN_KNOWN,
-    // The login screen shows over the page after a server restart (signBackInAfterRestart).
+    // The login screen shows over the page: after a server restart (signBackInAfterRestart), or
+    // after a timeout that found unsaved text (_settlesSignedOutPage).
     _isSigningBackIn: false,
     // Where the page stood when the login screen came over it: the scroll position and the caret.
     _pageBeforeSigningBackIn: null,
@@ -217,19 +218,23 @@ export const Auth = {
      * stands, and the note being edited keeps its text, sent once signed in (saves that survive a
      * bad connection, case 4; docs/ui/state-handling.md). Without a password at once; with one,
      * the login screen shows over the page, which stays as it is underneath. A Lock or a timeout
-     * still sends the page to Session locked (forceLogout).
+     * sends the page to Session locked (forceLogout).
      */
     async signBackInAfterRestart(status) {
         if (!this.hasLostSignInToRestart(status)) {
             throw new Error('Auth.signBackInAfterRestart requires a sign-in lost to a restart');
         }
+        console.log('[Auth] The server restarted; signing back in');
+        await this._signBackIn(status);
+    },
+
+    async _signBackIn(status) {
         if (this._isSigningBackIn) {
             throw new Error('The page is already signing back in');
         }
         if (this._app === null) {
             throw new Error('Signing back in requires the running workspace');
         }
-        console.log('[Auth] The server restarted; signing back in');
         this._isSigningBackIn = true;
         setPageFoundSignedOut(true);
         if (status.has_password !== true) {
@@ -251,7 +256,7 @@ export const Auth = {
         this._showLoginScreen();
     },
 
-    // Signed back in after a restart: the page shows again as it was, and the text is sent.
+    // Signed back in: the page shows again where it was, and the text is sent.
     _returnToThePage() {
         const before = this._pageBeforeSigningBackIn;
         if (before === null) {
@@ -1109,7 +1114,7 @@ export const Auth = {
         }
         setPageFoundSignedOut(true);
         if (this._isSigningBackIn) {
-            console.log('[Auth] Not signed in while signing back in after a restart');
+            console.log('[Auth] Not signed in while signing back in');
             return;
         }
         if (this._forcingLogout) {
@@ -1120,30 +1125,43 @@ export const Auth = {
             this._lockPage(message);
             return;
         }
-        void this._lockUnlessServerRestarted(message);
+        void this._lockUnlessSettled(message);
     },
 
-    // A request found this page signed out. Lost to a server restart, the page signs back in
-    // instead of locking. A server that can't be reached fails this check as a lost connection,
-    // which the status check shows, and handles once the server answers.
-    async _lockUnlessServerRestarted(message) {
+    async _lockUnlessSettled(message) {
+        const isSettled = await this._settlesSignedOutPage().finally(() => {
+            this._forcingLogout = false;
+        });
+        if (!isSettled) this._lockPage(message);
+    },
+
+    // A request found this page signed out: true when the page stays, false when it locks. Lost
+    // to a server restart, the sign-in is taken up again. Timed out with unsaved text, the page
+    // keeps that text alone, behind the login screen, and sends it after the login
+    // (docs/ui/state-handling.md). A server that can't be reached fails this check as a lost
+    // connection, which the status check shows, and handles once the server answers.
+    async _settlesSignedOutPage() {
         const runWhenAsked = this._signedInServerRunId;
-        const response = await fetch(CONFIG.API.AUTH.STATUS, { headers: { 'X-Metalist-Tab-Id': getRequiredTabId() } })
-            .finally(() => {
-                this._forcingLogout = false;
-            });
-        if (!response.ok) {
-            this._lockPage(message);
-            return;
-        }
+        const response = await fetch(CONFIG.API.AUTH.STATUS, { headers: { 'X-Metalist-Tab-Id': getRequiredTabId() } });
+        if (!response.ok) return false;
         const status = await response.json();
         // The status check found the restart first and signed or is signing the page back in.
-        if (this._isSigningBackIn || this._signedInServerRunId !== runWhenAsked) return;
-        if (!this.hasLostSignInToRestart(status)) {
-            this._lockPage(message);
-            return;
+        const isSignedInAnew = () => this._isSigningBackIn || this._signedInServerRunId !== runWhenAsked;
+        if (isSignedInAnew()) return true;
+        // Another tab of this browser signed in between the refusal and this check.
+        if (status.authenticated === true) {
+            setPageFoundSignedOut(false);
+            return true;
         }
-        await this.signBackInAfterRestart(status);
+        if (this.hasLostSignInToRestart(status)) {
+            await this.signBackInAfterRestart(status);
+            return true;
+        }
+        if (this._app === null || !hasSignInTimedOut(status) || !await this._app.keepOnlyUnsavedText()) return false;
+        if (isSignedInAnew()) return true;
+        console.log('[Auth] The session timed out with unsaved text; keeping it for the login');
+        await this._signBackIn(status);
+        return true;
     },
 
     _lockPage(message) {

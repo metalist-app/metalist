@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-import {CHANGE_ID_HEADER, fetchChange} from '../../app/static/js/modules/change-resend.js';
+import {CHANGE_ID_HEADER, fetchChange, fetchImport} from '../../app/static/js/modules/change-resend.js';
 
 // A change whose answer is lost is sent again with its change ID, and the server applies an ID
 // once for as long as it remembers it (app/services/applied_changes.py). A suspended tab can wake
@@ -13,6 +13,8 @@ const HOUR_MS = 3600 * SECOND_MS;
 const DAY_MS = 24 * HOUR_MS;
 const START_MS = Date.UTC(2026, 11, 25, 12);
 const URL_NEW_CHILD = '/api2/notes/note-1/new-child/';
+const URL_IMPORT = '/api2/import/folder';
+const MINUTE_MS = 60 * SECOND_MS;
 const CHANGE = {method: 'POST', headers: {[CHANGE_ID_HEADER]: 'change-1'}, body: '{}'};
 // The editor's save: checked by the revision it was based on, not by an ID.
 const SAVE = {method: 'PUT', headers: {}, body: '{"baseRevision":3}'};
@@ -28,6 +30,14 @@ async function settle() {
 
 // Sends `init` with a clock the test moves. Each answer is one of `answers`, in order.
 function sending(t, init, answers) {
+    return sendingWith(t, answers, () => fetchChange(URL_NEW_CHILD, init));
+}
+
+function importing(t, answers) {
+    return sendingWith(t, answers, () => fetchImport(URL_IMPORT, CHANGE));
+}
+
+function sendingWith(t, answers, send) {
     t.mock.timers.enable({apis: ['setTimeout', 'Date'], now: START_MS});
     const sent = [];
     const waiting = [...answers];
@@ -36,7 +46,7 @@ function sending(t, init, answers) {
         assert.ok(waiting.length > 0, 'sent more often than the test answers');
         return waiting.shift()();
     });
-    const ended = Promise.allSettled([fetchChange(URL_NEW_CHILD, init)]).then(([outcome]) => outcome);
+    const ended = Promise.allSettled([send()]).then(([outcome]) => outcome);
     return {sent, ended, clock: t.mock.timers};
 }
 
@@ -144,6 +154,89 @@ test('a request the caller cancelled is not sent again', async (t) => {
     const cancelled = () => { throw new DOMException('cancelled', 'AbortError'); };
     const {sent, ended} = sending(t, CHANGE, [cancelled]);
     assert.equal((await ended).reason.name, 'AbortError');
+    assert.equal(sent.length, 1);
+});
+
+// An import works for as long as its files take, silently, and a proxy on the way gives up first:
+// the hosted service's after 15 minutes (504), MetaList's own HTTPS address after 30 (502). The
+// import goes on. The page said it had failed, and importing again brought everything in twice
+// (2026-12-27).
+function givesUp(status) {
+    return () => new Response('', {status});
+}
+
+// An answer that comes only when the test says so, after the time it moves the clock by.
+function heldFor(clockOf, ms, answer) {
+    return async () => {
+        await Promise.resolve();
+        clockOf().setTime(Date.now() + ms);
+        return answer();
+    };
+}
+
+for (const status of [502, 504]) {
+    test(`an import a proxy gave up on (${status}) is asked about again with its change ID`, async (t) => {
+        const {sent, ended, clock} = importing(t, [givesUp(status), answers]);
+        await settle();
+        assert.equal(sent.length, 1);
+        clock.tick(SECOND_MS);
+        assert.equal((await ended).value.status, 200);
+        assert.deepEqual(sent.map(({id}) => id), ['change-1', 'change-1']);
+    });
+}
+
+test('an import of hours is asked about for as long as each wait is a long one', async (t) => {
+    const clockOf = () => t.mock.timers;
+    const cutOffs = Array.from({length: 12}, () => heldFor(clockOf, 15 * MINUTE_MS, givesUp(504)));
+    const {sent, ended, clock} = importing(t, [...cutOffs, answers]);
+    for (let asked = 0; asked < cutOffs.length; asked += 1) {
+        await settle();
+        clock.tick(SECOND_MS);
+    }
+    assert.equal((await ended).value.status, 200);
+    assert.equal(sent.length, 13);
+});
+
+test('a connection that drops after each long wait is asked over again too', async (t) => {
+    const clockOf = () => t.mock.timers;
+    const cutOffs = Array.from({length: 6}, () => heldFor(clockOf, 5 * MINUTE_MS, losesAnswer));
+    const {sent, ended, clock} = importing(t, [...cutOffs, answers]);
+    for (let asked = 0; asked < cutOffs.length; asked += 1) {
+        await settle();
+        clock.tick(SECOND_MS);
+    }
+    assert.equal((await ended).value.status, 200);
+    assert.equal(sent.length, 7);
+});
+
+test('a proxy that gives up at once four times over is an error: no server is at work', async (t) => {
+    const {sent, ended, clock} = importing(t, Array.from({length: 4}, () => givesUp(504)));
+    for (const pauseSeconds of [1, 2, 5]) {
+        await settle();
+        clock.tick(pauseSeconds * SECOND_MS);
+    }
+    assert.equal((await ended).value.status, 504);
+    assert.equal(sent.length, 4);
+});
+
+test('an import is asked about for a day at most', async (t) => {
+    const clockOf = () => t.mock.timers;
+    const {sent, ended, clock} = importing(t, [heldFor(clockOf, DAY_MS, givesUp(504)), answers]);
+    await settle();
+    clock.tick(SECOND_MS);
+    assert.equal((await ended).value.status, 504);
+    assert.equal(sent.length, 1);
+});
+
+test('an import the server refused or failed is not sent again', async (t) => {
+    const {sent, ended} = importing(t, [givesUp(500)]);
+    assert.equal((await ended).value.status, 500);
+    assert.equal(sent.length, 1);
+});
+
+test('a change that is no import takes a proxy\'s answer as the error it is', async (t) => {
+    const {sent, ended} = sending(t, CHANGE, [givesUp(504)]);
+    assert.equal((await ended).value.status, 504);
     assert.equal(sent.length, 1);
 });
 

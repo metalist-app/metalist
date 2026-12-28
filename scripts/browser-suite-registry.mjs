@@ -85,6 +85,15 @@ export const SUITE_REGISTRY = Object.freeze({
       await checkConnectionDrop(page, restartServer);
     },
   },
+  'session-timeout': {
+    modules: ['./browser-session-timeout-regressions.mjs'],
+    isolated: true,
+    label: 'session timeout regressions',
+    async run({page, browser}) {
+      const {checkSessionTimeout} = await import('./browser-session-timeout-regressions.mjs');
+      await checkSessionTimeout(page, browser);
+    },
+  },
   'list-edges': simpleSuite('./browser-list-edge-regressions.mjs', 'checkListEdges', 'list edge regressions', false),
   'sorted-tabs': simpleSuite('./browser-sorted-tab-regressions.mjs', 'checkSortedTabs', 'sorted tab regressions', false),
   'search-delivery': simpleSuite('./browser-search-delivery.mjs', 'checkSearchDelivery', 'search delivery regressions', true),

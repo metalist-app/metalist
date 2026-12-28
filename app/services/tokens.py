@@ -49,9 +49,13 @@ class TokenService:
         self.tokens: Dict[str, Dict[str, Any]] = {}
         # This server process's run: its sign-ins end with it. A view whose sign-in the server no
         # longer knows tells by it whether the server restarted (the view signs back in and keeps
-        # its unsent text) or the sign-in was ended, by a Lock or a timeout (Session locked).
+        # its unsent text) or the sign-in was ended, by a Lock or a timeout (_timed_out below).
         # Unchanged by reset(), which ends sign-ins without a restart.
         self.run_id = secrets.token_hex(_RUN_ID_RANDOM_BYTES)
+        # The sign-ins the idle timeout ended, by token hash: a page that comes back signed out
+        # hears that nobody ended its sign-in, and keeps the text it could not save for the login
+        # (auth.js). Forgotten by a restore, over whose notes no earlier text may be sent.
+        self._timed_out: set[str] = set()
 
     def _hash_token(self, token: str) -> str:
         """Hash a token for storage.
@@ -67,6 +71,21 @@ class TokenService:
     @_synchronized
     def reset(self) -> None:
         self.tokens.clear()
+        self._timed_out.clear()
+
+    def _end_timed_out(self, token_hash: str) -> None:
+        del self.tokens[token_hash]
+        self._timed_out.add(token_hash)
+
+    @_synchronized
+    def has_timed_out(self, token: str) -> bool:
+        """Whether the idle timeout ended this sign-in (not a Lock, a restore or a restart)."""
+        return not self.verify_token(token) and self._hash_token(token) in self._timed_out
+
+    @_synchronized
+    def forget_timed_out(self) -> None:
+        """A restore replaced the notes: text typed before it is not kept for a later login."""
+        self._timed_out.clear()
 
     @_synchronized
     def continue_run_after_restore(self, *, environ: Mapping[str, str]) -> None:
@@ -143,8 +162,7 @@ class TokenService:
         # Check if expired
         expires_at = token_info["expires_at"]
         if expires_at is not None and datetime.now(timezone.utc) > expires_at:
-            # Remove expired token
-            del self.tokens[token_hash]
+            self._end_timed_out(token_hash)
             return False
 
         return True
@@ -242,7 +260,7 @@ class TokenService:
                 expired.append(token_hash)
 
         for token_hash in expired:
-            del self.tokens[token_hash]
+            self._end_timed_out(token_hash)
 
         return len(expired)
 

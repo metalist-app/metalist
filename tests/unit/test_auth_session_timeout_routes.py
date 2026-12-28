@@ -168,6 +168,34 @@ def test_auth_status_names_the_server_run_which_ending_sign_ins_keeps(monkeypatc
     assert TokenService().run_id != before["server_run_id"]
 
 
+# A page signed out by the idle timeout keeps its unsaved text for the login; one signed out by a
+# Lock, a Sign Out or a restore goes to Session locked without it (auth.js).
+def test_auth_status_says_whether_the_sign_in_timed_out(monkeypatch) -> None:
+    monkeypatch.setattr(auth_route, "AuthService", lambda db: SimpleNamespace(get_settings=lambda: None))
+    monkeypatch.setattr(auth_route.auth_cache_state, "cache_refresh_needed", lambda: False)
+    monkeypatch.setattr(auth_route, "load_client_preferences", lambda *, token: {})
+    tokens = TokenService()
+    monkeypatch.setattr(auth_route, "token_service", tokens)
+
+    def timed_out(sent: str) -> object:
+        request = _status_request()
+        request.scope["headers"].append((b"authorization", f"Bearer {sent}".encode()))
+        database = _FakeDb(auth_route.CURRENT_DATABASE_VERSION)
+        return auth_route.auth_status(request=request, db=database, token=None)["sign_in_timed_out"]
+
+    idle = tokens.create_token("idle", dek=None)
+    ended = tokens.create_token("ended", dek=None)
+    tokens.revoke_token(ended)
+    info = tokens.tokens[tokens._hash_token(idle)]
+    info["expires_at"] = info["created_at"]
+
+    assert timed_out(idle) is True
+    assert timed_out(ended) is False
+    without_a_sign_in = auth_route.auth_status(
+        request=_status_request(), db=_FakeDb(auth_route.CURRENT_DATABASE_VERSION), token=None)
+    assert without_a_sign_in["sign_in_timed_out"] is False
+
+
 # A page open across a restart hears whether the vault takes changes from its status check: the
 # hosted service restarts a vault when its account's state changes (hosted-account-states.md §3.1).
 def test_auth_status_says_whether_the_vault_takes_changes(monkeypatch) -> None:

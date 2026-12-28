@@ -3,7 +3,7 @@ import { localDateText, twoDigits, utcOffsetText } from './local-date-text.js';
 import { HTTP_STATUS } from './http-status.js';
 import { ChangeAlreadyApplied, NoteChangedElsewhereError, FileEditSessionExpiredError, FileRevisionConflictError, HttpRequestError, NoteLockedElsewhereError, ServerInputRejectedError, rethrowUnexpectedError, withAuthRefusalContext } from './expected-errors.js';
 import { signInGeneration } from './excalidraw/excalidraw-editor-state.js';
-import { CHANGE_ID_HEADER, fetchChange } from './change-resend.js';
+import { CHANGE_ID_HEADER, fetchChange, fetchImport } from './change-resend.js';
 import { CONFIG } from './config.js';
 import { DOMUtils } from './dom-utils.js';
 import { ModeContextInstance as ModeContext } from './mode-manager/mode-context.js';
@@ -35,7 +35,7 @@ const READS_NOTES_ONLY = new Set([CONFIG.API.NOTES.VIEW, CONFIG.API.NOTES.CONTEX
 // These also change what the search contexts are. Applied once, with the answer lost, the caller
 // reads both again (tab-state-service.js).
 const ANSWERS_WITH_TAB_STATE = READS_NOTES_ONLY;
-// Imports. Asked again after the connection dropped while one worked (fetchChange), the server
+// Imports. Asked again after the connection dropped or a proxy gave up while one worked (fetchImport), the server
 // answers what it did, as the first time (routes/imports.py).
 const ANSWERS_WHAT_CAME_IN = new Set([CONFIG.API.IMPORT.FOLDER, CONFIG.API.IMPORT.BOOKMARKS, CONFIG.API.IMPORT.METALIST]);
 
@@ -232,6 +232,10 @@ export function captureUndoContext() {
     return `tab:${tabId}|search:${searchQuery}|epoch:${epoch}`;
 }
 
+function sendChange(url, init) {
+    return ANSWERS_WHAT_CAME_IN.has(url) ? fetchImport(url, init) : fetchChange(url, init);
+}
+
 export const NotesAPI = {
 
     async _apiCall(url, options) {
@@ -313,7 +317,7 @@ export const NotesAPI = {
             };
             const startedGeneration = signInGeneration();
             if (options.viewTiming) options.viewTiming.fetchStart = performance.now();
-            const response = isChange ? await fetchChange(url, init) : await fetch(url, init);
+            const response = isChange ? await sendChange(url, init) : await fetch(url, init);
             if (options.viewTiming) options.viewTiming.headers = performance.now();
 
             if (response.status === HTTP_STATUS.BAD_REQUEST && response.headers.get('content-type')?.includes('application/json')) {

@@ -492,7 +492,15 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   shown stay in the page, hidden, until it is accepted. They were decrypted for that
   page before the restart, and no one asked to hide them. A page signed out under the
   same run (Lock, a session timeout, Sign Out of every device) is emptied and goes to
-  Session locked as before (`Auth.forceLogout`). A backup restore re-executes the server
+  Session locked at its next status check, about a second later while it is in view
+  (`Auth.forceLogout`; since 2026-12-27 without waiting for a click). One exception: a page
+  whose session timed out while it held unsaved text keeps that one note, and the search text
+  and context names, in the tab's memory behind the login screen. Its other notes and the AI
+  chat leave the page. The text is never written to browser storage or disk, and it is saved
+  after the login. Anyone who can open developer tools in that tab can read it until then.
+  `/auth/status` says `sign_in_timed_out` only to a request that carries the timed-out
+  sign-in; the server keeps the hashes of those sign-ins in memory until it stops or
+  restores a backup. A backup restore re-executes the server
   but keeps its run (`METALIST_RUN_CONTINUED_AFTER_RESTORE`, set only for that re-exec),
   so the pages it signs out are emptied too.
 - Browser `sessionStorage` contains opaque tab/client identifiers and transition
@@ -1045,7 +1053,7 @@ Notes:
 
 ### Request bounds and lock ownership
 
-The HTTPS transport retains separate listeners and sends response headers and body chunks immediately. Browser HTTP/1.1 connections remain reusable across module and API requests; explicit client closure and failed transfers close the connection. Its pending accept queue holds 32 connections, matching the maximum 32 active workers. It uses 64 KiB chunks, a 60-second socket idle timeout, and a 30-minute total request deadline checked between transfers. Disconnects close the upstream connection when observed during a read/write or by timeout. Chunked incoming bodies are explicitly rejected with 501; ambiguous Content-Length/Transfer-Encoding and duplicated Host headers return 400. Hop-by-hop headers are stripped in both directions, including fields nominated by Connection. Forwarded peer headers are replaced with the actual client address.
+The HTTPS transport retains separate listeners and sends response headers and body chunks immediately. Browser HTTP/1.1 connections remain reusable across module and API requests; explicit client closure and failed transfers close the connection. Its pending accept queue holds 32 connections, matching the maximum 32 active workers. It uses 64 KiB chunks, a 60-second socket idle timeout, and waits at most 30 minutes for MetaList's answer once the whole request has arrived. An upload or a download that keeps moving has no time limit (since 2026-12-27; a 30-minute limit on the whole request used to cut long ones off), so a client that sends slowly can hold one of the 32 workers. It could before too, by asking again. Disconnects close the upstream connection when observed during a read/write or by timeout. Chunked incoming bodies are explicitly rejected with 501; ambiguous Content-Length/Transfer-Encoding and duplicated Host headers return 400. Hop-by-hop headers are stripped in both directions, including fields nominated by Connection. Forwarded peer headers are replaced with the actual client address.
 
 Strict required note request contracts and client preference/usage validation run before route mutations. Invalid external bodies return sanitized 422 without their input values; stale note IDs return 404. Host/Origin validation precedes URL parsing by other middleware. Internal invariant failures still propagate. The obsolete v1 API returns 410 instead of terminating the server.
 
