@@ -11,7 +11,8 @@ A process whose number the file no longer names has been replaced. It may still 
 a host the control plane can't reach, or paused and resumed. So MetaList reads the file afresh:
 
 - at start, before the vault is opened;
-- before every commit that writes the notes database or the files catalog;
+- before every commit that writes the notes database or the files catalog, and again after it,
+  before anybody hears that the change is saved;
 - before a recoverable change copies the vault for its journal (live_recovery.py), and before a
   snapshot is taken or published (hosted_snapshot.py).
 
@@ -29,8 +30,10 @@ it read as a file that is not there, and ended the process for good). A start fa
 save waits and reads again (require_claim_held_to_commit), and the watch looks again later.
 
 What this can't do: a process paused between its read and its commit still commits once it
-resumes. That window is closed by the control plane, which starts the new process only after
-the old one is stopped or its host confirmed gone.
+resumes. Its commit then goes to a log file the new process no longer uses (vault_lock.py), and
+the read after it ends the process with no answer, so the page sends the change to the new one
+(2026-12-28). The control plane still starts the new process only after the old one is stopped
+or its host confirmed gone: a start paused just as it puts its own log in place is not caught.
 
 Off the hosted service a vault's process is its owner's own: the variable is refused there, and
 nothing is read.
@@ -166,9 +169,10 @@ def require_claim_held(vault_folder: Path) -> None:
 
 
 def require_claim_held_to_commit(vault_folder: Path) -> None:
-    """As require_claim_held, for a change about to be committed: while the storage answers with
-    errors it waits, as it would on a storage that does not answer. Failing the change instead would
-    have the vault read again from that same storage (request_recovery.py), and end every sign-in."""
+    """As require_claim_held, for a change about to be committed, or just committed and about to be
+    called saved: while the storage answers with errors it waits, as it would on a storage that does
+    not answer. Failing the change instead would have the vault read again from that same storage
+    (request_recovery.py)."""
     claim = resolve_vault_claim(environ=os.environ)
     if claim is None:
         return

@@ -224,6 +224,8 @@ Over HTTPS on a slow connection, or with the browser's network throttled, downlo
 
    Expected: the old process logs `vault.claim_lost` and exits 5, the control plane doesn't restart it, the change reaches the new process, and nothing the old process didn't commit before is in the vault.
 
+   Then the same with the old process cut off from its storage during a save, and given it back once the new process serves (`metalist-hosted` did this on 2026-12-27 with 0.39.1). Expected: the old process answers nothing for that save and exits 5, and every save the new process confirmed is there after it is killed and started again.
+
    Then the same with no page open and nothing changed. Expected: the old process logs `vault.claim_lost` and exits 5 within 30 seconds, and the new one serves right after.
 
 ## A served hosted vault is locked (2026-12-24; tried on simulated network storage, not on EFS)

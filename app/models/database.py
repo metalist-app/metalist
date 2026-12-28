@@ -206,11 +206,16 @@ class SafeSession:
 
     def commit(self) -> None:
         # A write is committed only while this process holds the vault's claim (vault_claim.py).
-        if self._connection.in_transaction and not type(self)._use_memory:
+        is_write = self._connection.in_transaction and not type(self)._use_memory
+        if is_write:
             with measuring(RequestStep.CLAIM_CHECK):
                 require_claim_held_to_commit(type(self)._db_path.parent)
         with measuring(RequestStep.DATABASE_COMMIT):
             self._connection.commit()
+        if is_write:
+            # And said to be saved only if it held it all along.
+            with measuring(RequestStep.CLAIM_CHECK):
+                require_claim_held_to_commit(type(self)._db_path.parent)
 
     def rollback(self) -> None:
         self._connection.rollback()

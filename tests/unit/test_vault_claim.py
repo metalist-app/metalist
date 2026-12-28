@@ -175,6 +175,36 @@ def test_a_replaced_process_commits_nothing_more(notes: Path, hosted: Path, exit
     assert _said(notes) == ["before the next process started"]
 
 
+class ReplacedDuringTheCommit:
+    """A session's connection whose commit hangs until the next process has the vault."""
+
+    def __init__(self, connection: sqlite3.Connection, vault_folder: Path) -> None:
+        self._connection = connection
+        self._vault_folder = vault_folder
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._connection, name)
+
+    def commit(self) -> None:
+        self._connection.commit()
+        _claim(self._vault_folder, f"{THE_NEXT}\n")
+
+
+@pytest.mark.parametrize("session_type", [SafeSession, FileSession])
+def test_a_process_replaced_during_its_commit_does_not_say_it_saved(
+    notes: Path, hosted: Path, exits: list, session_type: type[SafeSession] | type[FileSession],
+) -> None:
+    # The hosted service, 2026-12-27: the commit succeeded on a storage that came back, and the
+    # replaced process answered 200 for a change the next one might never have seen.
+    session = session_type()
+    session.connection().execute("CREATE TABLE IF NOT EXISTS replaced_check (said TEXT)")
+    session.connection().execute("INSERT INTO replaced_check VALUES ('during')")
+    session._connection = ReplacedDuringTheCommit(session._connection, hosted)
+    with pytest.raises(ClaimLost):
+        session.commit()
+    session.close()
+
+
 def test_a_read_with_nothing_to_commit_does_not_read_the_claim(notes: Path, hosted: Path, exits: list) -> None:
     (hosted / CLAIM_FILE_NAME).unlink()
     session = SafeSession()

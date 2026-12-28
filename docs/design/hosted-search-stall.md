@@ -343,6 +343,9 @@ simulation. **Not yet tried on EFS: that comes before any customer's vault runs 
   check and the snapshots are unchanged.
 - **Another process can't open a served vault's databases** ("database is locked"): a second
   server, but also a script or `sqlite3` run beside the server.
+- **A start puts the write-ahead log in a new file** once it has the lock (2026-12-28), since the
+  lock is not on the log: a process it replaced can finish a save late, and holds only the old file
+  ([the protocol](../ready-to-build/commit-and-shutdown-protocol.md), section 2.2).
 - **A start waits for the lock** when another process still has it, a vanished machine's
   included: up to 10 minutes, looking at the vault's claim every second, before it opens the
   vault for anything. It logs `vault.lock_waiting`, then `vault.lock_taken` with the time, or
