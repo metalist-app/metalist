@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import errno
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -889,8 +890,10 @@ def test_the_waits_between_failed_snapshots_grow_to_an_hour(tmp_path: Path, monk
 
     monkeypatch.setattr(hosted_snapshot, "plain_sqlite_code", lambda error: sqlite3.SQLITE_IOERR)
     monkeypatch.setattr(served._schedule, "look", fails)
+    # Whole seconds: with a fraction, rounding can put a look just before the moment it is meant for.
+    began = math.ceil(clock)
     for minute in range(5 * 60):
-        served.look(now=NOON, clock=clock + 60 * minute)
+        served.look(now=NOON, clock=float(began + 60 * minute))
     waits = [round((later - earlier) / 60) for earlier, later in zip(tries, tries[1:])]
     assert waits == [1, 2, 4, 8, 16, 32, 60, 60, 60]
 
