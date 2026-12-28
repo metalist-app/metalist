@@ -11,6 +11,8 @@ A view says what it edits in each status check (every 2 seconds while shown, abo
 while hidden) and each view request; its lock lasts while it is heard from and lapses
 LEASE_SECONDS after. Take Over hands a root to another view: the holder may still save for
 HANDOVER_SECONDS (it is told at its next check and saves its typing), then the new view edits.
+Until then the new view can change nothing there, and a third view waits for its turn.
+models/EditLocks.tla checks these rules in every order; its links file names what keeps each.
 
 A search being typed locks its search context's search the same way (case 10), for
 SEARCH_LOCK_SECONDS after the last change or until the box is left.
@@ -34,6 +36,7 @@ from app.db.session import note_change_refused
 from app.services.input_errors import InputRejected
 
 NO_VIEW = ""
+NO_ROOT = ""
 EDITOR_PAGE_HEADER = "x-metalist-page"
 EDITOR_SAVE_HEADER = "x-metalist-editor-save"
 # A lock outlasts about three missed checks of a hidden tab (browsers slow its timers to once a minute).
@@ -43,6 +46,9 @@ HANDOVER_SECONDS = 5
 # Told it was taken over this close to the end of its handover, a view keeps its typing for copying
 # rather than save it too late.
 SAVE_MARGIN_SECONDS = 1
+# A view taking a root over asks again several times a second. The root is kept for it this much
+# longer than the handover; one that stopped asking has given up.
+COLLECT_SECONDS = 2
 SEARCH_LOCK_SECONDS = 5
 
 IN_ANOTHER_TAB = "in another tab"
@@ -82,10 +88,13 @@ class _Lock:
     # Taken over: the view it was taken from, which may save until the handover ends.
     handing_over_from: str
     handover_until: float
+    # Taken over and not started in yet: kept for the view waiting to start until then. 0 once it may.
+    kept_until: float
 
 
 @dataclass(frozen=True)
 class _TakenFrom:
+    root_id: str
     # Where the root went, and whether it was taken for a change there (a fold, a tick) rather
     # than to edit it: the view it was taken from says "Editing ended" then, not "moved".
     where: str
@@ -165,6 +174,11 @@ def root_of(note_id: str) -> str:
     return current.id
 
 
+def _held_by(view_id: str) -> _Lock:
+    """A root this view edits, taken from nobody."""
+    return _Lock(view_id=view_id, handing_over_from=NO_VIEW, handover_until=0.0, kept_until=0.0)
+
+
 class EditLocks:
     def __init__(self) -> None:
         self._lock = RLock()
@@ -176,7 +190,7 @@ class EditLocks:
         self._searches: Dict[str, _SearchLock] = {}
         # The AI message box: the view typing a question, and its text, shown in the others.
         self._composer: Optional[_ComposerLock] = None
-        # Views whose root was taken over, with where it went: told once, at their next check.
+        # Views whose root was taken over, with which and where it went: told once, at their next check.
         self._taken_from: Dict[str, _TakenFrom] = {}
         # Roots another view moved while they were edited: kept in place on the editor's screen.
         self._moved_elsewhere: set[str] = set()
@@ -240,14 +254,32 @@ class EditLocks:
         return None
 
     def _release_root_locked(self, root_id: str) -> None:
-        holder_id = self._roots[root_id].view_id
-        del self._roots[root_id]
+        released = self._roots[root_id]
         self._moved_elsewhere.discard(root_id)
-        self._count_own_change_locked(holder_id)
+        if released.handing_over_from != NO_VIEW and monotonic() < released.handover_until:
+            # Let go before the outgoing view did: that one still edits it, and nobody else wants it.
+            self._roots[root_id] = _held_by(released.handing_over_from)
+            self._forget_loss_locked(released.handing_over_from, root_id)
+            self._revision += 1
+            return
+        del self._roots[root_id]
+        self._count_own_change_locked(released.view_id)
 
     def _take_free_root_locked(self, root_id: str, view_id: str) -> None:
-        self._roots[root_id] = _Lock(view_id=view_id, handing_over_from=NO_VIEW, handover_until=0.0)
+        self._roots[root_id] = _held_by(view_id)
+        self._forget_loss_locked(view_id, root_id)
         self._count_own_change_locked(view_id)
+
+    def _forget_loss_locked(self, view_id: str, root_id: str) -> None:
+        """A view that has a root again is not told that it lost it."""
+        if view_id in self._taken_from and self._taken_from[view_id].root_id == root_id:
+            del self._taken_from[view_id]
+
+    def _end_handover_locked(self, view_id: str, *, still_edited: str) -> None:
+        """This view has left the roots taken over from it, but for the one it still edits."""
+        for root_id, lock in self._roots.items():
+            if lock.handing_over_from == view_id and root_id != still_edited:
+                lock.handing_over_from = NO_VIEW
 
     def _count_own_change_locked(self, view_id: str) -> None:
         """A change to this view's own lock and nobody else's: news for every other view."""
@@ -295,6 +327,7 @@ class EditLocks:
                 return
             self._retire_page_locked(view_id, page_id)
             del self._pages[view_id]
+            self._end_handover_locked(view_id, still_edited=NO_ROOT)
             for root in [key for key, lock in self._roots.items() if lock.view_id == view_id]:
                 self._release_root_locked(root)
 
@@ -317,44 +350,61 @@ class EditLocks:
             now = monotonic()
             if not self._accept_page_locked(view_id, page_id):
                 return {}
-            held = [root_id for root_id, lock in self._roots.items() if lock.view_id == view_id]
-            if view_id in self._taken_from and not tells_taken:
+            edited_root = NO_ROOT
+            if note_id != "" and _tree().has_note(note_id):
+                edited_root = root_of(note_id)
+            told = self._loss_to_tell_locked(view_id, edited_root, now, tells_taken=tells_taken)
+            if edited_root != NO_ROOT and view_id in self._taken_from:
+                # Not told yet: the outgoing editor owns its draft until its status check tells it.
                 return {}
-            if view_id in self._taken_from:
-                taken_from = self._taken_from.pop(view_id)
-                told = {"takenWhere": taken_from.where, "isForChange": taken_from.is_for_change}
-                for root_id, taken in self._roots.items():
-                    if taken.handing_over_from == view_id:
-                        may_save = now + SAVE_MARGIN_SECONDS < taken.handover_until
-                        return {"rootId": root_id, "maySave": may_save, **told}
-                return {"rootId": "", "maySave": False, **told}
-            # Taken over from this view, which has now left that root: the handover is done.
-            for root_id, handed_over in self._roots.items():
-                if handed_over.handing_over_from == view_id and (note_id == "" or root_of(note_id) != root_id):
-                    handed_over.handing_over_from = NO_VIEW
-            if note_id == "" or not _tree().has_note(note_id):
-                for root_id in held:
-                    self._release_root_locked(root_id)
-                return {}
-            root_id = root_of(note_id)
-            lock = self._live_lock_locked(root_id, now)
-            if lock is not None and lock.view_id != view_id:
-                # The poll that delivered the takeover may also start a refresh.
-                # The outgoing editor still owns its draft until it saves and leaves.
-                if lock.handing_over_from == view_id and now < lock.handover_until:
-                    return {}
-                return {"rootId": root_id, "lockedWhere": self._where_locked(view_id, lock.view_id)}
-            for other in held:
-                if other != root_id:
-                    self._release_root_locked(other)
+            if edited_root != NO_ROOT and told:
+                return told
+            # Any other root taken over from this view it has now left: that handover is done.
+            self._end_handover_locked(view_id, still_edited=edited_root)
+            self._let_go_locked(view_id, now, still_edited=edited_root)
+            if edited_root == NO_ROOT:
+                return told
+            lock = self._live_lock_locked(edited_root, now)
             if lock is None:
-                self._take_free_root_locked(root_id, view_id)
+                self._take_free_root_locked(edited_root, view_id)
+                return {}
+            # The poll that delivered the takeover may also start a refresh.
+            # The outgoing editor still owns its draft until it saves and leaves.
+            if lock.view_id == view_id or (lock.handing_over_from == view_id and now < lock.handover_until):
+                return {}
+            return {"rootId": edited_root, "lockedWhere": self._where_locked(view_id, lock.view_id)}
+
+    def _loss_to_tell_locked(self, view_id: str, edited_root: str, now: float, *, tells_taken: bool) -> Dict[str, object]:
+        """What a view is told, once, about a root taken over from it; {} for nothing."""
+        if view_id not in self._taken_from:
             return {}
+        loss = self._taken_from[view_id]
+        if edited_root not in (NO_ROOT, loss.root_id):
+            # It went on to another root by itself: that one was not taken.
+            del self._taken_from[view_id]
+            return {}
+        if not tells_taken:
+            return {}
+        del self._taken_from[view_id]
+        told: Dict[str, object] = {"rootId": NO_ROOT, "maySave": False, "takenWhere": loss.where, "isForChange": loss.is_for_change}
+        if loss.root_id in self._roots and self._roots[loss.root_id].handing_over_from == view_id:
+            may_save = now + SAVE_MARGIN_SECONDS < self._roots[loss.root_id].handover_until
+            told.update({"rootId": loss.root_id, "maySave": may_save})
+        return told
+
+    def _let_go_locked(self, view_id: str, now: float, *, still_edited: str) -> None:
+        """The roots this view held and does not edit. One it waits to start in is no such root: its
+        page says it edits nothing yet, and letting go would end the outgoing view's time to save."""
+        for root_id, lock in list(self._roots.items()):
+            if lock.view_id == view_id and root_id != still_edited and now >= lock.kept_until:
+                self._release_root_locked(root_id)
 
     def take_over(self, *, view_id: str, note_id: str, is_for_change: bool) -> bool:
         """Take the root of note_id for this view, to edit it or (is_for_change) to make a change
         there. True once the view it was taken from has let it go (saved and left, or its handover
-        time passed)."""
+        time passed). Asked again until then. While one view waits for the root, a second one asking
+        waits for its turn: two that took it from each other would both wait for good, and would
+        end the time the outgoing view was promised."""
         with self._lock:
             now = monotonic()
             root_id = root_of(note_id)
@@ -363,17 +413,25 @@ class EditLocks:
                 self._take_free_root_locked(root_id, view_id)
                 return True
             if lock.view_id != view_id:
+                if now < lock.kept_until:
+                    return False
                 where = self._where_locked(lock.view_id, view_id)
-                self._taken_from[lock.view_id] = _TakenFrom(where=where, is_for_change=is_for_change)
+                self._taken_from[lock.view_id] = _TakenFrom(root_id=root_id, where=where, is_for_change=is_for_change)
+                handover_until = now + HANDOVER_SECONDS
                 self._roots[root_id] = _Lock(
-                    view_id=view_id, handing_over_from=lock.view_id, handover_until=now + HANDOVER_SECONDS,
+                    view_id=view_id, handing_over_from=lock.view_id, handover_until=handover_until,
+                    kept_until=handover_until + COLLECT_SECONDS,
                 )
+                self._forget_loss_locked(view_id, root_id)
                 self._moved_elsewhere.discard(root_id)
                 self._revision += 1
                 return False
             if lock.handing_over_from != NO_VIEW and now >= lock.handover_until:
                 lock.handing_over_from = NO_VIEW
-            return lock.handing_over_from == NO_VIEW
+            if lock.handing_over_from != NO_VIEW:
+                return False
+            lock.kept_until = 0.0
+            return True
 
     def locked_roots_for(self, *, view_id: str) -> Dict[str, str]:
         """The roots other views edit, with where, as this view shows them."""
@@ -412,12 +470,16 @@ class EditLocks:
 
     def _require_root_writable_locked(self, root_id: str, view_id: str, now: float) -> None:
         lock = self._live_lock_locked(root_id, now)
-        if lock is None or lock.view_id == view_id:
+        if lock is None:
             return
-        if lock.handing_over_from == view_id and now < lock.handover_until:
+        # While it is handed over, the view it is taken from saves, and the new one waits.
+        editor = lock.view_id
+        if lock.handing_over_from != NO_VIEW and now < lock.handover_until:
+            editor = lock.handing_over_from
+        if editor == view_id:
             return
         note_change_refused()
-        raise NoteLockedElsewhere(root_id=root_id, where=self._where_locked(view_id, lock.view_id))
+        raise NoteLockedElsewhere(root_id=root_id, where=self._where_locked(view_id, editor))
 
     def require_writable(self, *, note_id: str) -> None:
         """A change to this note's text, tags, collapse state, or its place under its parent."""
@@ -557,6 +619,8 @@ class EditLocks:
             self._forget_views_locked(set(self._views))
 
     def _forget_views_locked(self, gone: set[str]) -> None:
+        for view_id in gone:
+            self._end_handover_locked(view_id, still_edited=NO_ROOT)
         for root_id in [root_id for root_id, lock in self._roots.items() if lock.view_id in gone]:
             self._release_root_locked(root_id)
         for tab_id in [tab_id for tab_id, lock in self._searches.items() if lock.view_id in gone]:

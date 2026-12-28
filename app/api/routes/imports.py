@@ -33,6 +33,7 @@ from app.services.logseq_import.page_notes import is_graph_page
 from app.services.reference_suggestions import build_catalog_in_background
 from app.services.tab_state import tab_state_store
 from app.services.disk_space import full_disk_is_rejected, require_room_for_files
+from app.services.undo_state import empty_undo_after_import
 from app.upload_limits import MAX_IN_MEMORY_FILE_BYTES
 from app.usecases.import_again import (
     NEVER_IMPORTED, changed_since_day, is_changed_since, last_imported_at, nothing_changed_since,
@@ -364,6 +365,7 @@ def _finished_import(result: dict[str, object]) -> dict[str, object]:
     # The longer an import works, the likelier its connection drops meanwhile. The page asks again
     # (change-resend.js) and gets this answer; nothing is imported a second time.
     applied_changes.remember_answer(result)
+    empty_undo_after_import()
     # The imported notes join the `[[` catalog now, not at the first `[[`.
     build_catalog_in_background()
     return result

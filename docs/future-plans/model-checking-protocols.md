@@ -1,6 +1,6 @@
 # Model-checking the protocols with TLA+
 
-**Status (2026-12-25)** The [local BatchRetry pilot](../../models/README.md) covers a save and a new sibling in one request, a lost reply, a tab that sleeps for days, a competing edit and newer typing. It found one bug, fixed the same day. Its [property links](../../models/BatchRetry.links.toml) identify implementation tests and remaining gaps. The rest of the [commit and shutdown protocol](../ready-to-build/commit-and-shutdown-protocol.md), other models and CI integration remain future work.
+**Status (2026-12-27)** Candidates 2, 3 and 4 below are built: [models/README.md](../../models/README.md) has file cleanup beside backups, edit locks with take-over, and note order, each with links to the code and a random-order test of the real code (§3). They found eight problems, all fixed. Of candidate 1, the [BatchRetry pilot](../../models/README.md#batchretry-the-server-saves-the-note-but-the-reply-never-arrives) (2026-12-25) covers a save and a new sibling in one request. **Still open:** the rest of the [commit and shutdown protocol](../ready-to-build/commit-and-shutdown-protocol.md) (a kill at any step, two processes on one database), pruning of old backups, and running TLC on GitHub.
 
 Written from a read-only look at the repo; filed 2026-10-31 (see Found when filed).
 
@@ -33,11 +33,8 @@ The model can't say the Python follows it. **Hypothesis stateful testing** close
 
 ## 5. Open
 
-- Whether to use the pilot's TLA+ and TLC setup for other protocols.
-- Whether Hypothesis stateful tests come before, with, or after the first model.
-- CI on every change, or only when a protocol changes.
-- The order after the commit protocol.
-- The pilot lives in `models/`. Decide how to organize additional models as needed.
+- CI on every change, or only when a protocol changes. All models take about 40 seconds and need Java.
+- Whether to model the rest of the commit protocol, which `scripts/kill_drill.py` already tests against a real server.
 
 ## 6. Found when filed (2026-10-31)
 

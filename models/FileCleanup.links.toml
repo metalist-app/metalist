@@ -1,0 +1,135 @@
+# Project-relative path::symbol or exact test name. Every entry describes the
+# current implementation within these bounds. Evidence is deliberately scoped.
+model = "FileCleanup"
+assumptions = [
+  "One stored file, one backup or owner's copy and one hosted snapshot at a time. One view with unsaved text.",
+  "One MetaList process serves the vault: its one writer, its pins and its memory (bulk_operation.py, blob_store.py, vault_lock.py).",
+  "Text naming an upload is saved within a day (WAIT_SECONDS), and no such text waits when the server stops.",
+  "SQLite commits each database whole or not at all. Bytes written and synced survive. The uploader removes a snapshot only once it has its files.",
+]
+
+[properties.ListedIsWhole]
+rule = "A file in the catalog has its contents on disk, also after a stop at any moment."
+code = [
+  "app/services/file_storage.py::FileUpload.finish",
+  "app/services/file_storage.py::sweep_blob_leftovers",
+  "app/db/blob_store.py::BlobWriter.finish",
+  "app/db/blob_store.py::BlobStore.sweep",
+]
+tests = [
+  "tests/unit/test_blob_store.py::test_the_sweep_removes_only_old_files_no_row_names",
+  "tests/unit/test_blob_store.py::test_a_write_not_finished_is_not_a_blob_yet",
+  "tests/unit/test_file_cleanup_simulation.py::test_no_order_of_uploads_and_cleanups_loses_a_file",
+]
+faults = ["sweepFresh"]
+gap = "The sweep tells a fresh file by its age (an hour) and runs at a start. No test runs it beside an upload in progress."
+
+[properties.NoteKeepsFile]
+rule = "A saved note's files are there, also when a bulk deletion fails or the server stops during it."
+code = [
+  "app/services/files_of_deleted_notes.py::delete_files_of_deleted_notes",
+  "app/db/session.py::after_request_commit",
+  "app/services/unused_files.py::trim",
+  "app/services/file_storage.py::unused_file_ids",
+]
+tests = [
+  "tests/unit/test_file_cleanup_simulation.py::test_a_bulk_deletion_that_fails_keeps_the_files",
+  "tests/unit/test_file_cleanup_simulation.py::test_no_order_of_uploads_and_cleanups_loses_a_file",
+  "tests/unit/test_file_storage.py::test_trim_unused_files_deletes_only_unreferenced_rows",
+]
+faults = ["filesFirst"]
+gap = "The failure is raised at the end of the request. A process killed between the two commits is not tested: the order makes it leave an unused file, which Trim removes."
+
+[properties.UndoKeepsFile]
+rule = "A file that undo, redo or a copied note names is there when it is put back."
+code = [
+  "app/services/unused_files.py::files_still_needed",
+  "app/services/unused_files.py::files_still_needed_once_cleared",
+]
+tests = [
+  "tests/unit/test_trim_keeps_undo_and_paste_files.py::test_a_deleted_notes_file_survives_trim_for_undo",
+  "tests/unit/test_file_cleanup_simulation.py::test_no_order_of_uploads_and_cleanups_loses_a_file",
+]
+faults = ["forgetUndo"]
+gap = "A note copied to the computer's own clipboard and pasted after a restart is outside: MetaList no longer knows of it."
+
+[properties.UnsavedKeepsFile]
+rule = "A file given to a page is there until the page has saved the text naming it."
+code = [
+  "app/services/waiting_uploads.py::WaitingUploads.given_to_a_page",
+  "app/services/waiting_uploads.py::WaitingUploads.named_by_a_note",
+  "app/services/file_storage.py::FileUpload.finish_for_a_page",
+  "app/services/unused_files.py::files_still_needed",
+  "app/api/routes/files.py::upload_file_endpoint",
+]
+tests = [
+  "tests/unit/test_file_cleanup_simulation.py::test_a_trim_leaves_an_upload_whose_text_is_not_saved_yet",
+  "tests/unit/test_file_cleanup_simulation.py::test_a_stored_file_given_out_again_outlives_the_note_that_had_it",
+  "tests/unit/test_file_cleanup_simulation.py::test_one_view_saving_the_file_does_not_end_the_wait_of_another",
+  "tests/unit/test_file_cleanup_simulation.py::test_a_save_that_fails_leaves_the_file_waiting",
+  "tests/unit/test_file_cleanup_simulation.py::test_an_upload_nobody_saved_is_unused_after_a_day",
+]
+faults = ["uploadUnprotected", "sameUnprotected"]
+outside_bounds = ["stopWithDraft"]
+gap = "Kept in memory: after a restart, a Trim or bulk deletion before the text is saved can still take the file. Two views given the same file are tested, not modeled."
+
+[properties.CopyAgrees]
+rule = "A backup's notes and catalog are of one moment: every file its notes name is in its catalog."
+code = [
+  "app/services/backup_service.py::copy_vault_for_archive",
+  "app/services/backup_service.py::create_timestamped_backup_for_paths",
+  "app/services/bulk_operation.py::BulkOperationGuard.holding_the_one_writer",
+  "app/api/transactions.py::transactional_route",
+]
+tests = [
+  "tests/unit/test_own_copy.py::test_the_databases_are_copied_between_two_changes",
+  "tests/unit/test_file_cleanup_simulation.py::test_no_order_of_uploads_and_cleanups_loses_a_file",
+]
+faults = ["copyUnlocked"]
+gap = "A MetaList that backs up a vault another MetaList process serves does not hold that one's writer. A Trim or bulk deletion there within the seconds of copying can leave the backup's notes naming a file it lacks."
+
+[properties.KeptCopyIsWhole]
+rule = "A backup has its name only once it is whole, with every file its catalog names, also those deleted meanwhile."
+code = [
+  "app/db/blob_store.py::BlobStore.pinned",
+  "app/db/blob_store.py::BlobStore.retire",
+  "app/services/backup_service.py::create_timestamped_backup_for_paths",
+  "app/services/backup_service.py::unpin_vault_copied_for_archive",
+]
+tests = [
+  "tests/unit/test_backup_service.py::test_a_blob_dropped_during_a_backup_stays_until_it_is_written",
+  "tests/unit/test_backup_partial_archives.py::test_a_failure_mid_write_leaves_no_backup_and_the_next_backup_cleans_up",
+  "tests/unit/test_file_cleanup_simulation.py::test_no_order_of_uploads_and_cleanups_loses_a_file",
+]
+faults = ["ignorePin", "publishEarly"]
+gap = "Pins are the process's own, so the other-process case of CopyAgrees applies here too. A file already lost from the disk is left out and named in the manifest."
+
+[properties.SnapshotKeepsFile]
+rule = "On the hosted service, a finished snapshot's files stay until the uploader has removed the snapshot."
+code = [
+  "app/db/snapshot_area.py::stored_file_names_snapshots_need",
+  "app/services/hosted_snapshot.py::take_snapshot",
+  "app/db/blob_store.py::BlobStore.sweep",
+]
+tests = [
+  "tests/unit/test_hosted_snapshot.py::test_a_stored_file_a_finished_snapshot_names_outlives_its_retiring",
+  "tests/unit/test_hosted_snapshot.py::test_a_stored_file_retired_while_its_snapshot_is_written_stays",
+  "tests/unit/test_file_cleanup_simulation.py::test_no_order_of_uploads_and_cleanups_loses_a_file",
+]
+faults = ["forgetSnapshot"]
+gap = "The uploader is another project's program. That it removes a snapshot only after storing its files is assumed here."
+
+[properties.SpaceComesBack]
+rule = "Contents that no catalog row, copy or snapshot names are deleted in the end."
+code = [
+  "app/db/blob_store.py::BlobStore.retire",
+  "app/services/file_storage.py::sweep_blob_leftovers",
+]
+tests = [
+  "tests/unit/test_blob_store.py::test_the_sweep_removes_only_old_files_no_row_names",
+  "tests/unit/test_blob_store.py::test_the_sweep_removes_an_old_half_written_file",
+  "tests/unit/test_file_cleanup_simulation.py::test_no_order_of_uploads_and_cleanups_loses_a_file",
+]
+assumptions = ["MetaList is started again some day, over an hour after a stop left the bytes. Copies end."]
+faults = ["neverSweep"]
+gap = "Files still in the catalog that no note uses are not covered: a person runs Trim Unused Files."

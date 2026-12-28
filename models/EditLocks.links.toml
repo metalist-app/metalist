@@ -1,0 +1,54 @@
+# Project-relative path::symbol or exact test name. Every entry describes the
+# current implementation within these bounds. Evidence is deliberately scoped.
+model = "EditLocks"
+assumptions = [
+  "Three views and two root notes. EditLocksWaits checks with one root that waiting ends.",
+  "One server process holds the locks in memory. A restart (every lock gone, saves still checked by revision) is outside.",
+  "A page asks to take over, waits for ready, then edits. It says what it edits at each status check (edit-lock-service.js, polling-service.js).",
+  "Time is order only: the 5 seconds to save and the lease end at some moment, not after a count.",
+]
+
+[properties.OneEditor]
+rule = "At most one view may save in a root note and everything under it."
+code = [
+  "app/services/edit_locks.py::EditLocks.require_writable",
+  "app/services/edit_locks.py::EditLocks.take_over",
+  "app/services/edit_locks.py::EditLocks.sync_editing",
+]
+tests = [
+  "tests/unit/test_edit_locks.py::test_a_waiting_view_changes_nothing_until_the_other_has_left",
+  "tests/unit/test_edit_locks_simulation.py::test_no_order_of_clicks_and_checks_breaks_a_rule",
+  "scripts/browser-edit-locks-regressions.mjs::clickTakesOverCase",
+]
+faults = ["startEarly"]
+gap = "A page that slept past its lease still shows its editor. Its save is refused or checked by revision, which BatchRetry covers, not this model."
+
+[properties.PromisedTime]
+rule = "A view whose note is taken over keeps the promised time to save, whatever the waiting view and others do."
+code = [
+  "app/services/edit_locks.py::EditLocks.take_over",
+  "app/services/edit_locks.py::EditLocks._let_go_locked",
+  "app/services/edit_locks.py::EditLocks._release_root_locked",
+]
+tests = [
+  "tests/unit/test_edit_locks.py::test_a_waiting_views_status_check_does_not_cut_the_handover_short",
+  "tests/unit/test_edit_locks.py::test_two_views_waiting_for_one_note_are_let_in_one_after_the_other",
+  "tests/unit/test_edit_locks.py::test_a_view_that_goes_away_while_it_waits_leaves_the_note_with_its_editor",
+  "tests/unit/test_edit_locks_simulation.py::test_no_order_of_clicks_and_checks_breaks_a_rule",
+]
+faults = ["waitingLetsGo", "takeFromWaiting", "dropOutgoing"]
+gap = "A save that takes longer than the 5 seconds to arrive is refused. Its text stays on that page."
+
+[properties.StopsOnlyWhenTaken]
+rule = "A page is told to stop editing only for the note it lost, and only while another view has it."
+code = [
+  "app/services/edit_locks.py::EditLocks._loss_to_tell_locked",
+  "app/services/edit_locks.py::EditLocks._forget_loss_locked",
+]
+tests = [
+  "tests/unit/test_edit_locks.py::test_a_view_that_took_its_note_back_goes_on_editing",
+  "tests/unit/test_edit_locks.py::test_a_view_that_went_on_to_another_note_keeps_editing_that_one",
+  "tests/unit/test_edit_locks_simulation.py::test_no_order_of_clicks_and_checks_breaks_a_rule",
+]
+faults = ["staleNotice", "wrongRoot"]
+gap = "What the page does once told (saves, leaves, says where the note went) is tested in the browser for a click and for the fold arrow only."

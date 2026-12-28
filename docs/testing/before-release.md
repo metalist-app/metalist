@@ -846,3 +846,10 @@ Found by the nightly browser run, each once in five rounds, in Firefox. Checked 
 
 1. Open a note with notes under it in a floating window and press a fold arrow in it, then drag a note to another place in it: each shows in the window at once, not up to a second later.
 2. Stop MetaList and open the AI chat: the chat says "Could not reach the MetaList AI service", and no red "Something went wrong." card shows.
+
+## Two views on one note, and Undo after an import (2026-12-27)
+
+Restart MetaList and reload every page first. Checked by the unit tests and the `edit-locks` and `delete-trim` browser suites.
+
+1. Type in a note on the computer and tap the same note on the phone at once. The computer's last words are saved, it says where editing went, and the phone can type within a few seconds.
+2. Move the last note up, import a small bookmarks file and press Command-Z. Nothing in the list changes, and no "Something went wrong." card shows.

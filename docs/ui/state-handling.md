@@ -661,7 +661,7 @@ History contains supported saved mutations, not every operation that writes stat
 
 ### Bulk Operations Are Outside Ordinary Undo/Redo
 
-Context-wide/global bulk operations are history boundaries, not ordinary undoable actions. Existing examples include root prioritization, root alphabetization, and timestamp repair. An atomic transaction guarantees all-or-nothing application; it does not imply an undo entry.
+Context-wide/global bulk operations are history boundaries, not ordinary undoable actions. Existing examples include root prioritization, root alphabetization, timestamp repair, and imports. A bulk operation that changed something also empties every other view's history (`reset_undo_after_bulk_change`, `empty_undo_after_import` in `app/services/undo_state.py`). An atomic transaction guarantees all-or-nothing application; it does not imply an undo entry.
 
 This distinction concerns operation scope, not simply the number of records touched: an existing local action such as split, paste, or subtree deletion can retain its supported undo behavior. A bulk pass across potentially thousands of offscreen notes does not have a meaningful ordinary current-view Undo presentation.
 

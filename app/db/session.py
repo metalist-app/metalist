@@ -126,6 +126,17 @@ def after_recoverable_commit(callback: Callable[[], None]) -> None:
     state.commit_callbacks.append(callback)
 
 
+def after_request_commit(callback: Callable[[], None]) -> None:
+    """Run callback once the request's changes are committed, before any other change can run; at
+    once outside a request. A request that fails never runs it. For what another database or the
+    disk must not do before the notes are safely changed."""
+    state = _request_transaction_state.get()
+    if state is None:
+        callback()
+        return
+    state.commit_callbacks.append(callback)
+
+
 def current_request_state():
     return _request_transaction_state.get()
 

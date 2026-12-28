@@ -9,7 +9,7 @@ from app.services.search_index import search_index
 from app.services.search_query import SearchClause, parse_search_query
 from app.services.store import store
 from app.services.sync import generate_new_uuid
-from app.services.undo_state import reset_undo_stack
+from app.services.undo_state import reset_undo_after_bulk_change
 from app.usecases.base import QueryCommand
 from app.usecases.collapse import apply_set_collapse_bulk, is_shown_collapsed
 
@@ -144,7 +144,6 @@ def _set_collapse_state(
     client_id: str,
     undo_context: str,
 ) -> int:
-    reset_undo_stack(client_id, undo_context)
     note_ids_to_update: List[str] = []
     for note_id in note_ids:
         before = is_shown_collapsed(note_id)
@@ -154,6 +153,7 @@ def _set_collapse_state(
 
     if note_ids_to_update:
         apply_set_collapse_bulk(note_ids_to_update, bool(collapsed))
+        reset_undo_after_bulk_change(client_id, undo_context)
 
     for note_id in note_ids_to_update:
         after = is_shown_collapsed(note_id)

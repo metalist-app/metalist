@@ -14,7 +14,7 @@ from app.services.input_errors import InputRejected
 from app.services.snapshot import ResolvedViewScope
 from app.services.store import store
 from app.services.sync import generate_new_uuid
-from app.services.undo_state import reset_undo_stack
+from app.services.undo_state import reset_undo_after_bulk_change
 from app.usecases.base import QueryCommand
 from app.usecases.delete_subtree import apply_delete_subtree
 
@@ -89,7 +89,7 @@ class CmdDeleteNotesInView(QueryCommand):
         files = files_of_notes_to_delete(deletion.top_note_ids, client_id=self.client_id)
         for note_id in deletion.top_note_ids:
             apply_delete_subtree(note_id)
-        reset_undo_stack(self.client_id, self.undo_context)
+        reset_undo_after_bulk_change(self.client_id, self.undo_context)
         deleted_file_count = delete_files_of_deleted_notes(files)
         return {
             "status": "success", "deletedCount": deletion.note_count, "deletedFileCount": deleted_file_count,

@@ -139,6 +139,24 @@ exception = "app.services.input_errors.InputRejected"
 reason = "the simulation plays stale requests, which the tab store may calmly refuse; a refusal is recorded as no answer and every other exception fails the run"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "tests/unit/test_edit_locks_simulation.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "the simulation asks the lock whether a view may write; its calm refusal is the answer no, and every other exception fails the run"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "tests/unit/test_file_cleanup_simulation.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "the simulation makes a request fail at its end on purpose, so its changes are undone; a refusal it did not ask for fails the run"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "tests/unit/test_note_order_simulation.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "the simulation plays moves from an outdated list, which may be calmly refused; a refusal is recorded as no answer and every other exception fails the run"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/api/transactions.py"
 language = "python"
 exception = "app.services.input_errors.InputRejected"

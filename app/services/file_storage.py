@@ -74,6 +74,7 @@ from app.services.input_errors import InputRejected
 from app.services.pdf_first_pages import DrawnPage, FirstPageStorage, NO_PICTURE_MIME_TYPE, pdf_first_pages
 from app.services.note_store import store as note_store
 from app.services.storage_limits import require_room_for_file_bytes
+from app.services.waiting_uploads import waiting_uploads
 from app.utils.file_names import MAX_FILE_NAME_CHARACTERS, replace_unsafe_filename_characters, split_extension
 
 _ALLOWED_THUMBNAIL_KINDS = {"pdf", "image", "audio", "video", "text", "archive", "excalidraw", "other"}
@@ -343,6 +344,12 @@ class FileUpload:
         return _list_new_file(
             title=title, mime_type=mime_type, size_bytes=self._size_bytes, sealed=sealed, encryption_service=self._encryption_service,
         )
+
+    def finish_for_a_page(self, *, original_filename: str, mime_type: str) -> FileReferenceRecord:
+        """Finish an upload a page puts in text it has not saved yet: kept until it has."""
+        record = self.finish(original_filename=original_filename, mime_type=mime_type)
+        waiting_uploads.given_to_a_page(record.id)
+        return record
 
 
 def _stored_file_with_same_contents(

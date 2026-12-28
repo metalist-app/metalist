@@ -109,7 +109,7 @@ def test_prioritize_front_reorders_global_roots_and_clears_undo(
     captured: dict[str, object] = {}
     monkeypatch.setattr(
         prioritize_module,
-        "reset_undo_stack",
+        "reset_undo_after_bulk_change",
         lambda client_id, undo_context: captured.update(
             client_id=client_id,
             undo_context=undo_context,
@@ -162,7 +162,7 @@ def test_prioritize_back_keeps_match_and_non_match_order_stable(
         "query_note_ids",
         lambda query: {"root-b", "root-d"} if query == "foo" else set(),
     )
-    monkeypatch.setattr(prioritize_module, "reset_undo_stack", lambda *args, **kwargs: None)
+    monkeypatch.setattr(prioritize_module, "reset_undo_after_bulk_change", lambda *args, **kwargs: None)
     monkeypatch.setattr(prioritize_module, "generate_new_uuid", lambda: "uuid-prioritize-back")
 
     result = CmdPrioritize(
@@ -196,7 +196,7 @@ def test_prioritize_noops_when_no_global_roots_match(monkeypatch: pytest.MonkeyP
     called = {"recorded": False}
     monkeypatch.setattr(
         prioritize_module,
-        "reset_undo_stack",
+        "reset_undo_after_bulk_change",
         lambda *args, **kwargs: called.update(recorded=True),
     )
 
@@ -240,7 +240,7 @@ def test_prioritize_noops_when_order_is_already_prioritized(
     called = {"recorded": False}
     monkeypatch.setattr(
         prioritize_module,
-        "reset_undo_stack",
+        "reset_undo_after_bulk_change",
         lambda *args, **kwargs: called.update(recorded=True),
     )
 
