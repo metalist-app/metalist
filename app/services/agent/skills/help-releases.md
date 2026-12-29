@@ -5,6 +5,12 @@ What changed in each MetaList version, newest first, from its changelog
 Compare with installed_version from the help lookup to tell the user whether
 they already have a release. Version info offers updates (see the data topic).
 
+## 0.39.4
+
+- Fixed: on a phone, the search bar had a dark box inside it in the dark theme and in the skins. It is now one field in every theme.
+- Fixed: a search that isn't valid gets its red outline in the dark theme and the skins too.
+- On hosted MetaList, a server whose storage took its locks away stops within seconds, so another can take over. It could keep trying for up to 5 minutes.
+
 ## 0.39.3
 
 - Fixed: Trim Unused Files…, or deleting a folder or a view's notes, could delete a file you had just attached whose note was not saved yet. Such a file is now kept, for up to a day, also when MetaList restarts in between.
@@ -241,13 +247,5 @@ they already have a release. Version info offers updates (see the data topic).
 ## 0.28.2
 
 - Fixed: 0.28.1 showed a red error on every load, "ResizeObserver loop completed with undelivered notifications." That is the browser noting a layout it finished on the next frame, not an error; it no longer shows.
-
-## 0.28.1
-
-- **The login page is quicker,** most of all on another computer over Wi-Fi: it loads only its own few files, and the rest of MetaList downloads while you pick a vault and type your password. Once a browser trusts MetaList's certificate it also keeps MetaList's files between visits, until an update changes them.
-- A red error on the login page offers Export Report… too; that report is kept nowhere.
-- A problem report's reading of how busy the computer was no longer shows 0% CPU on a Mac.
-- The AI chat knows what changed in every release, the oldest included.
-- After too many wrong passwords, the login page on Windows no longer says to wait 301 seconds instead of 300.
 
 Older versions are in the releases-2 help topic.
