@@ -44,6 +44,8 @@ html[data-skin="phosphor"][data-theme] {
     --app-control-surface: var(--phosphor-line);
     --search-shell-surface: var(--phosphor-glass);
     --search-shell-ink: var(--phosphor-ink);
+    --search-field-surface: var(--phosphor-screen);
+    --search-field-ink: var(--phosphor-ink);
     --search-shell-warning: var(--phosphor-red);
     --note-tag-muted: var(--phosphor-dim);
     --embed-tint-1: var(--phosphor-raised);
@@ -167,9 +169,7 @@ html[data-skin="phosphor"] .meta-blue {
     color: #6cb8ff;
 }
 
-/* The search box, in the same monospace, on the screen's colour. */
+/* The search box, in the same monospace. */
 html[data-skin="phosphor"] #search-input {
     font-family: var(--phosphor-font);
-    background: var(--phosphor-screen);
-    color: var(--phosphor-ink);
 }

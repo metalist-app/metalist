@@ -79,6 +79,9 @@ html[data-skin="vellum"][data-theme] {
     --app-control-surface: var(--vellum-sheet);
     --search-shell-surface: var(--vellum-page);
     --search-shell-ink: var(--vellum-ink);
+    --search-field-surface: var(--vellum-page);
+    --search-field-ink: var(--vellum-ink);
+    --search-field-border: var(--vellum-edge);
     --search-shell-warning: var(--vellum-red);
     --note-tag-muted: var(--vellum-muted);
     --embed-tint-1: var(--vellum-sheet);
@@ -190,9 +193,4 @@ html[data-skin="vellum"] .meta-green {
 
 html[data-skin="vellum"] .meta-blue {
     color: #2a5688;
-}
-
-html[data-skin="vellum"] #search-input {
-    background: var(--vellum-page);
-    color: var(--vellum-ink);
 }

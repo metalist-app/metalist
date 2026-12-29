@@ -20,7 +20,7 @@ from app.db.storage_errors import is_storage_away
 from app.deployment_profile import DEPLOYMENT_VARIABLE_NAME, HOSTED_DEPLOYMENT
 from app.db.vault_claim import CLAIM_FILE_NAME, CLAIM_GENERATION_VARIABLE_NAME, CLAIM_WAIT_LIMIT_SECONDS, EXIT_CLAIM_NOT_READ
 from app.models.database import SafeSession
-from app.services import request_recovery
+from app.services import request_recovery, storage_watch
 from app.services.maintenance_mode import maintenance_service
 
 
@@ -99,6 +99,8 @@ def test_after_the_limit_the_process_ends_to_be_started_again(hosted: Path, monk
         raise _sqlite_error(sqlite3.SQLITE_IOERR)
 
     monkeypatch.setattr(request_recovery, "reload_runtime_from_database", reload)
+    # The claim file reads before each try and not after it: a storage that comes and goes.
+    monkeypatch.setattr(storage_watch, "is_claim_file_readable", lambda _folder: False)
     monkeypatch.setattr(request_recovery, "_now", lambda: clock[0])
     monkeypatch.setattr(request_recovery, "_pause", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
     monkeypatch.setattr(request_recovery, "os", SimpleNamespace(environ=request_recovery.os.environ, _exit=leave))
@@ -106,6 +108,21 @@ def test_after_the_limit_the_process_ends_to_be_started_again(hosted: Path, monk
         request_recovery._reload_once_the_storage_answers(was_loaded=False, dek=None)
     assert ended.value.args == (EXIT_CLAIM_NOT_READ,)
     assert clock[0] == CLAIM_WAIT_LIMIT_SECONDS
+
+
+def test_a_database_that_fails_while_the_storage_answers_ends_the_process_at_once(
+    hosted: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Up to 5 minutes before 2026-12-29, though the lock the storage took is never given back.
+    def leave(status: int) -> None:
+        raise Exited(status)
+
+    happened = _reloads(monkeypatch, [_sqlite_error(sqlite3.SQLITE_IOERR_READ) for _ in range(9)])
+    monkeypatch.setattr(storage_watch, "_leave", leave)
+    with pytest.raises(Exited) as ended:
+        request_recovery._reload_once_the_storage_answers(was_loaded=False, dek=None)
+    assert ended.value.args == (EXIT_CLAIM_NOT_READ,)
+    assert happened == ["failed", "waited", "failed", "waited", "failed"]
 
 
 def test_an_error_that_is_not_the_storages_is_not_waited_for(hosted: Path, monkeypatch: pytest.MonkeyPatch) -> None:

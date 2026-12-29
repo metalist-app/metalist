@@ -407,6 +407,9 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "vault.reload_failed": {"error_type": ERROR_TYPE, "seconds": SECONDS},
     "vault.reload_given_up": {"error_type": ERROR_TYPE, "seconds": SECONDS},
     "vault.claim_not_read": {"seconds": SECONDS},
+    # After a storage error: the databases take a save again, or never will in this process, which ends (storage_watch.py).
+    "vault.storage_answers": {"seconds": SECONDS},
+    "vault.lock_lost": {"error_type": ERROR_TYPE, "seconds": SECONDS},
     "vault.lock_waiting": {},
     "vault.lock_taken": {"seconds": SECONDS},
     "vault.lock_not_given": {"seconds": SECONDS},

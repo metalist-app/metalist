@@ -2,6 +2,12 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.39.4
+
+- Fixed: on a phone, the search bar had a dark box inside it in the dark theme and in the skins. It is now one field in every theme.
+- Fixed: a search that isn't valid gets its red outline in the dark theme and the skins too.
+- On hosted MetaList, a server whose storage took its locks away stops within seconds, so another can take over. It could keep trying for up to 5 minutes.
+
 ## Changes in 0.39.3
 
 - Fixed: Trim Unused Files…, or deleting a folder or a view's notes, could delete a file you had just attached whose note was not saved yet. Such a file is now kept, for up to a day, also when MetaList restarts in between.

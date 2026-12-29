@@ -44,6 +44,11 @@ html[data-skin="illuminated"] {
     --text-color: var(--skin-ink);
     --search-shell-surface: #2a2f63;
     --search-shell-ink: #f7efd2;
+    --search-field-surface: var(--skin-vellum-light);
+    --search-field-ink: var(--skin-ink);
+    --search-field-border: var(--skin-gold);
+    --search-field-focus-border: var(--skin-gold);
+    --search-field-focus-ring: rgba(185, 143, 47, 0.55);
     /* The parchment stays put with the frame while the notes scroll over it. */
     background: var(--skin-vellum) url("/static/img/skins/illuminated/parchment.webp") center / cover no-repeat fixed;
 }
@@ -388,17 +393,9 @@ html[data-skin="illuminated"] .controls .tab-hover-zone {
 }
 
 html[data-skin="illuminated"] .controls .search-input {
-    background-color: var(--skin-vellum-light);
-    border-color: var(--skin-gold);
     border-radius: 2px;
-    color: var(--skin-ink);
     font-family: var(--skin-script);
     font-size: 16px;
-}
-
-html[data-skin="illuminated"] .controls .search-input:focus {
-    border-color: var(--skin-gold);
-    box-shadow: 0 0 0 2px rgba(185, 143, 47, 0.55);
 }
 
 html[data-skin="illuminated"] .search-input-empty-icon {

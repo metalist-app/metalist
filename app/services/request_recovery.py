@@ -34,6 +34,7 @@ from app.services.maintenance_mode import maintenance_service
 from app.services.tokens import token_service
 from app.security.sensitive_cache import disable_and_clear_sensitive_caches
 from app.services.runtime_generation import invalidate_runtime_work
+from app.services.storage_watch import DatabaseFailures
 
 
 def register_runtime_recovery() -> None:
@@ -102,11 +103,14 @@ def _reload_once_the_storage_answers(*, was_loaded: bool, dek: bytes | None) -> 
     change its storage failed had the vault read again from that same storage at once, and the
     failure of that ended every sign-in until a restart nobody would make. Everything else waits
     meanwhile, as it does while the storage hangs. After CLAIM_WAIT_LIMIT_SECONDS the process exits
-    with 1, to be started again: every change it answered is saved."""
+    with 1, to be started again: every change it answered is saved. A storage that answers while the
+    database keeps failing took this process's lock away, and it exits within seconds
+    (storage_watch.py)."""
     if resolve_deployment_profile(environ=os.environ) != HOSTED_DEPLOYMENT or SafeSession._use_memory:
         reload_runtime_from_database(was_loaded=was_loaded, dek=dek)
         return
     began = _now()
+    failures = DatabaseFailures(vault_folder=SafeSession._db_path.parent)
     while True:
         # Reads the claim file until the storage answers. A process replaced meanwhile ends here.
         require_claim_held_to_commit(SafeSession._db_path.parent)
@@ -121,6 +125,7 @@ def _reload_once_the_storage_answers(*, was_loaded: bool, dek: bytes | None) -> 
             return
         if not is_storage_away(error):
             raise error
+        failures.failed(error)
         seconds = _now() - began
         if seconds >= CLAIM_WAIT_LIMIT_SECONDS:
             safe_log.log_event("ERROR", "vault.reload_given_up", error_type=type(error).__name__, seconds=seconds)
