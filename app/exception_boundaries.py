@@ -42,6 +42,8 @@ CAPTURE_BOUNDARIES = {
     'app/services/hosted_snapshot.py:look:storage_failed': ('OSError', 'OperationalError'),
     # After a change the hosted service's storage failed, the vault is read again once it answers.
     'app/services/request_recovery.py:_reload_once_the_storage_answers:storage_away': ('OSError', 'OperationalError'),
+    # Whether the hosted service's storage still takes a save is what this asks (storage_watch.py).
+    'app/services/storage_watch.py:_try_to_save:failed': ('OperationalError',),
     # A picture's file damaged or gone from the disk: its size is unknown, its note still draws,
     # and the picture's own download says it can't be shown.
     'app/services/file_storage.py:read_picture_size:damaged_file': (
@@ -211,6 +213,7 @@ CAPTURE_BOUNDARIES = {
     'app/services/namespace_rename_worker.py:main:main_capture': ('Exception',),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.
     'app/services/namespace_runtime_guard.py:inspect_namespace_runtime_legitimacy:database_capture': ('OSError', 'Error'),
+    'app/services/namespace_runtime_guard.py:inspect_namespace_runtime_legitimacy:file_capture': ('OSError',),
     # Translate explicitly validated domain input/resource rejection.
     'app/services/namespace_switcher.py:_discover_namespaces:validate_capture': ('NamespaceInputRejected',),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.

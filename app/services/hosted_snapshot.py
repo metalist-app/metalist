@@ -58,10 +58,11 @@ from app.db.snapshot_area import (
     snapshot_directory,
     waiting_request_ids,
 )
-from app.db.storage_errors import plain_sqlite_code
+from app.db.storage_errors import is_storage_away, plain_sqlite_code
 from app.services import safe_log
 from app.services.bulk_operation import bulk_operation_guard
 from app.services.exception_capture import CapturedExceptionContext
+from app.services.storage_watch import storage_watch
 from app.version import __version__
 
 HOURLY = "hourly"
@@ -539,6 +540,8 @@ class ServedVaultSnapshots:
             return
         if not _is_worth_another_try(error):
             raise error
+        if is_storage_away(error):
+            storage_watch.doubt()
         self._wait_after_failure = min(
             max(self._wait_after_failure + self._wait_after_failure, _FIRST_WAIT_AFTER_A_FAILURE_SECONDS), _LONGEST_WAIT_AFTER_A_FAILURE_SECONDS,
         )

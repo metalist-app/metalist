@@ -34,7 +34,7 @@ from .db.version import require_database_not_newer
 from .db.upgrade_snapshot import require_snapshot_before_upgrade
 from .db.storage_errors import is_storage_away
 from .db.vault_claim import ClaimWatch, require_claim_held, resolve_vault_claim
-from .db.vault_lock import this_process_holds
+from .db.vault_lock import locks_served_vault, this_process_holds
 from .services.hosted_snapshot import delete_unfinished_snapshots_at_start, served_vault_snapshots
 from .services.own_copy import delete_work_a_stop_left
 from .services.hosted_snapshot import snapshot_at_graceful_stop, snapshot_at_start_if_vault_changed
@@ -84,6 +84,7 @@ from app.services.namespace_switcher import build_namespace_catalog
 from app.services.namespace_switcher import NamespaceOpenResult
 from app.services.namespace_switcher import open_or_launch_namespace
 from app.services.namespace_runtime_guard import start_namespace_runtime_guard
+from app.services.storage_watch import storage_watch
 from app.services.diagnostics import configure_process_diagnostics
 from app.services.diagnostics import log_unexpected_exception
 from app.services.diagnostics import start_asyncio_diagnostics
@@ -256,6 +257,9 @@ async def start_diagnostics_watchdogs():
     start_asyncio_diagnostics(enabled=not TEST_MODE)
     # The first CPU reading only starts the measure; slow requests read the ones after it.
     request_history.prime_busy_numbers()
+    # Before the guard, which leaves the storage's errors to it.
+    if not SafeSession._use_memory and locks_served_vault(environ=os.environ):
+        storage_watch.start(vault_folder=SafeSession._db_path.parent)
     start_namespace_runtime_guard(
         namespace=ACTIVE_NAMESPACE,
         enabled=not TEST_MODE,
@@ -371,6 +375,7 @@ async def handle_storage_error(request: Request, exc: Exception):
     safe_log.log_event(
         "ERROR", "vault.storage_failed", error_type=type(exc).__name__, frames=safe_log.safe_code_frames(exc.__traceback__),
     )
+    storage_watch.doubt()
     return JSONResponse(status_code=HTTPStatus.SERVICE_UNAVAILABLE, content={"restarting": True}, headers={"Cache-Control": "no-store"})
 
 

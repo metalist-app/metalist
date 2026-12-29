@@ -299,6 +299,27 @@ hosted service. The snapshot schedule was left as it is.
   it is ready isn't started again. How long a person waits isn't measured.
 - **A break of 25 seconds in which the storage kept the locks** did no harm either way.
 
+### A lock the storage took away
+
+Fixed 2026-12-29 (`app/services/storage_watch.py`; how it works:
+[the shutdown protocol, §2.2](../ready-to-build/commit-and-shutdown-protocol.md#22-durability-in-hosted)).
+The hosted service saw it on 2026-12-28 on real EFS with 0.39.1: an idle vault's locks lapsed,
+the kernel logged "NFS: lost 2 locks", and 15 hours later the first save that reached the
+database's own file failed. The 5-second check stopped the server, and its replacement answered
+35 seconds after the failed save. Nothing confirmed was lost.
+
+Tried with the real server on simulated network storage (NFS 4.1), whose storage was started
+again and refused to give the locks back, so the loss is the kernel's own:
+
+| | 0.39.3 | Now |
+|---|---|---|
+| The save fails before the 5-second check looks (made certain by a check every 12 seconds) | Still trying after 85 seconds when the test ended it (2 of 2); its limit is 5 minutes | Ended 2.8 and 3.3 seconds after the loss (2 of 2) |
+| The check looks first, or the times fall as they may | Stopped at the check's first look (5 of 5) | Ended 2.7 to 3.4 seconds after the loss (5 of 5) |
+
+After each run that ended, a new process opened the vault, both databases passed their
+integrity check and the last acknowledged save was there. Not yet tried on EFS, where nobody
+can lose a lock on purpose so far.
+
 ### The 5-second check takes its turn
 
 Fixed 2026-12-24. The check that the vault is still there (`namespace_runtime_guard.py`,

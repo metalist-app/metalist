@@ -343,6 +343,12 @@ exceptions = ["OSError", "sqlite3.OperationalError"]
 reason = "Snapshots are written to the hosted service's storage: a pass the storage failed is logged, reported by the health answer and tried again later; an error that is not the storage's is raised again"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/storage_watch.py"
+language = "python"
+exception = "sqlite3.OperationalError"
+reason = "The hosted service's storage may fail a save: whether it does is what this asks, and an error that is not the storage's is raised again"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/db/vault_lock.py"
 language = "python"
 exception = "sqlite3.OperationalError"

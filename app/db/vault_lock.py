@@ -174,6 +174,10 @@ class HeldDatabases:
                 _read_once(connection)
                 self._connections[path] = connection
 
+    def paths(self) -> tuple[Path, ...]:
+        with self._lock:
+            return tuple(self._connections)
+
     def release(self) -> None:
         with self._lock:
             for connection in self._connections.values():

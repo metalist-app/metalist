@@ -239,7 +239,10 @@ With the hosted service, on its test environment and real EFS, before any custom
 2. **A machine that vanishes:** cut one off from the storage without stopping its server, then start the replacement as the control plane does.
 
    Expected: the replacement logs `vault.lock_waiting`, then `vault.lock_taken` with the seconds, and has the last acknowledged save. Write the seconds down: that is how long EFS keeps the lock. The first machine, reached again, saves nothing and ends with 5.
-3. **A deploy, and a password change** on that vault.
+3. **A lock the storage took away** (2026-12-29), if a way is found to make one lapse on EFS: use the vault again afterwards.
+
+   Expected: at the first storage error the server logs `vault.lock_lost` within a few seconds and exits with 1, the control plane starts it again, and the page then saves the change it kept.
+4. **A deploy, and a password change** on that vault.
 
    Expected: the new process doesn't wait. After the password change `sqlite3 <the notes database> "select 1 from sqlite_master"` run beside the server still says "database is locked".
 

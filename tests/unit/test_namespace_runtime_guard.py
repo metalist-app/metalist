@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import shutil
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
@@ -135,6 +136,7 @@ def test_namespace_runtime_guard_terminates_after_failed_check(
         lambda *, namespace: namespace_runtime_guard.NamespaceRuntimeLegitimacy(
             is_legitimate=False,
             failure_reason=f"Vault {namespace} is gone",
+            is_storage_away=False,
         ),
     )
     monkeypatch.setattr(
@@ -150,3 +152,55 @@ def test_namespace_runtime_guard_terminates_after_failed_check(
     )
 
     assert events == [("sleep", 5.0), "terminate"]
+
+
+class _LastSleep(Exception):
+    """Stands in for the guard's next wait, to end its loop."""
+
+
+@pytest.mark.parametrize(("is_watching", "expected"), [
+    (True, ["doubt", "doubt"]),  # hosted: the storage watch decides, and the guard looks again
+    (False, ["terminate"]),
+], ids=["hosted", "elsewhere"])
+def test_a_storage_error_ends_a_hosted_server_only_if_the_storage_watch_says_so(
+    monkeypatch: pytest.MonkeyPatch, is_watching: bool, expected: list[str],
+) -> None:
+    events: list[str] = []
+    looks_left = [None, None]
+
+    def sleep(_seconds: float) -> None:
+        if not looks_left:
+            raise _LastSleep
+        looks_left.pop()
+
+    monkeypatch.setattr(
+        namespace_runtime_guard, "inspect_namespace_runtime_legitimacy",
+        lambda *, namespace: namespace_runtime_guard.NamespaceRuntimeLegitimacy(
+            is_legitimate=False, failure_reason=namespace, is_storage_away=True,
+        ),
+    )
+    monkeypatch.setattr(namespace_runtime_guard.storage_watch, "is_watching", lambda: is_watching)
+    monkeypatch.setattr(namespace_runtime_guard.storage_watch, "doubt", lambda: events.append("doubt"))
+    monkeypatch.setattr(namespace_runtime_guard, "_terminate_current_process", lambda: events.append("terminate"))
+    if is_watching:
+        with pytest.raises(_LastSleep):
+            namespace_runtime_guard._run_namespace_runtime_guard(namespace="work", check_interval_seconds=5.0, sleep=sleep)
+    else:
+        namespace_runtime_guard._run_namespace_runtime_guard(namespace="work", check_interval_seconds=5.0, sleep=sleep)
+    assert events == expected
+
+
+def test_a_storage_error_is_no_missing_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server_runtime, "_DEFAULT_DATABASE_DIRECTORY", tmp_path)
+    save_namespace_launch_profile(namespace="work", port=8001, https_port=None, mcp_port=None)
+    path = server_runtime.resolve_namespaced_database_path(namespace="work")
+    look_up = Path.stat
+
+    def stale(self: Path, **kwargs: object) -> object:
+        if self == path:
+            raise OSError(errno.ESTALE, "Stale file handle")
+        return look_up(self, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stale)
+    legitimacy = namespace_runtime_guard.inspect_namespace_runtime_legitimacy(namespace="work")
+    assert (legitimacy.is_legitimate, legitimacy.is_storage_away) == (False, True)
