@@ -18,7 +18,7 @@ Printing and exported HTML are their own documents and never carry a skin.
 ## What a skin can reach
 
 - Cursors: MetaList's own styles ask for `var(--skin-cursor-pointer, pointer)`, `var(--skin-cursor-default, default)` and `var(--skin-cursor-text, text)`.
-- Colours: the theme variables (`--bg-color`, `--text-color`, `--search-shell-surface`...).
+- Colours: the theme variables (`--bg-color`, `--text-color`, `--search-shell-surface`...). The search field has its own (`--search-field-surface`, `-ink`, `-border`, `-focus-border`, `-focus-ring`): set those, never the box's `background`, `color` or `box-shadow`. On a phone the field is the row around the box, and a rule on the box would also hide the red outline of a search that can't run.
 - The first letter of the opening notes (the list's first, and each one after an ornament): `app/static/js/modules/skin-initials.js` marks them with `data-initial="T"` while a skin is on.
 
 ## What the browsers require
