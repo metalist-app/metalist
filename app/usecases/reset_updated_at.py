@@ -9,7 +9,7 @@ from app.db.session import begin_writer
 from app.services.snapshot import resolve_search_scope
 from app.services.store import store
 from app.services.sync import generate_new_uuid
-from app.services.undo_state import reset_undo_stack
+from app.services.undo_state import reset_undo_after_bulk_change
 from app.usecases.base import QueryCommand
 
 
@@ -114,7 +114,7 @@ class CmdResetUpdatedAtToCreatedAt(QueryCommand):
             )
 
         store.set_updated_ats({update.id: update.updated_at for update in changed_updates})
-        reset_undo_stack(self.client_id, self.undo_context)
+        reset_undo_after_bulk_change(self.client_id, self.undo_context)
 
         return {
             "status": "updated",

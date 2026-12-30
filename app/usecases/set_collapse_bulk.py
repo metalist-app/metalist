@@ -6,7 +6,7 @@ from typing import Dict, List
 
 from app.services.store import store
 from app.services.sync import generate_new_uuid
-from app.services.undo_state import reset_undo_stack
+from app.services.undo_state import reset_undo_after_bulk_change
 from app.usecases.base import QueryCommand
 from app.usecases.collapse import apply_set_collapse_bulk
 
@@ -20,7 +20,6 @@ class CmdSetCollapseBulk(QueryCommand):
     viewport: Dict[str, object]
 
     def execute(self) -> Dict[str, object]:
-        reset_undo_stack(self.client_id, self.undo_context)
         note_ids_to_update: List[str] = []
         before_by_id: Dict[str, bool] = {}
 
@@ -33,6 +32,7 @@ class CmdSetCollapseBulk(QueryCommand):
 
         if note_ids_to_update:
             apply_set_collapse_bulk(note_ids_to_update, bool(self.collapsed))
+            reset_undo_after_bulk_change(self.client_id, self.undo_context)
 
         updated_count = 0
         for note_id in note_ids_to_update:

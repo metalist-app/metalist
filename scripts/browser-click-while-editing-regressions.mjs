@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {runThenCleanUp} from './suite-outcome.mjs';
 import {waitForAppFinished} from './browser-app-idle.mjs';
 import {holdFor} from './browser-waits.mjs';
+import {installSaveRequestCheck} from './browser-note-requests.mjs';
 
 // One click on a control of the page while a note is being edited does what the control does,
 // saves what was typed, and drops no command (docs/ui/command-gate.md).
@@ -65,6 +66,7 @@ async function search(page, query) {
 
 // Slow saves: a save's request waits until answerSlowSaves lets it go.
 async function slowSaves(page, isSlow) {
+  await installSaveRequestCheck(page);
   await page.evaluate(isSlow => {
     if (!isSlow) {
       if (window.__answerSlowSaves !== undefined) window.__answerSlowSaves();
@@ -76,7 +78,7 @@ async function slowSaves(page, isSlow) {
     const answered = new Promise(resolve => { window.__answerSlowSaves = resolve; });
     window.fetch = async (resource, options) => {
       const url = String(resource instanceof Request ? resource.url : resource);
-      if (url.endsWith('/save')) await answered;
+      if (window.__storesTypedText(url, options)) await answered;
       return pageFetch(resource, options);
     };
   }, isSlow);

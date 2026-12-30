@@ -13,7 +13,7 @@ function memoryStorage() {
 }
 globalThis.sessionStorage = memoryStorage();
 globalThis.localStorage = memoryStorage();
-const { insertKindsFor, insertPasswordPlan, insertPlan } = await import('../../app/static/js/modules/mode-manager/services/insert-format-plan.js');
+const { insertKindsFor, insertPlan } = await import('../../app/static/js/modules/mode-manager/services/insert-format-plan.js');
 
 // Insert LaTeX / CSV / Mermaid Diagram (docs/ui/content-formatting.md, "Previews while editing").
 
@@ -53,48 +53,4 @@ test('elsewhere a region uses a wrapper nothing in the note uses, its tag added'
 test('a wrapper the tag bar already gives the format is used again', () => {
     assert.deepEqual(insertPlan({ kind: 'latex', tagBarText: 'maths (((@LaTeX)))', contentText: '(((x)))', hasSelection: true }),
         { open: '(((', close: ')))', start: '', tagToken: null, isBlock: false });
-});
-
-// Insert Password (docs/ui/content-formatting.md, "A password in a note's text").
-const PASSWORD_LENGTH = 16;
-// A random source that counts up, so every character of the charset comes out in turn.
-function countingRandomValues() {
-    let next = 0;
-    return (buffer) => {
-        for (let index = 0; index < buffer.length; index += 1) {
-            buffer[index] = next;
-            next += 1;
-        }
-    };
-}
-
-test('a blank note becomes a password note: the password alone, @password added', () => {
-    const plan = insertPasswordPlan({ tagBarText: 'bank', contentText: '', isBlank: true, fillRandomValues: countingRandomValues() });
-    assert.equal(plan.tagToken, '@password');
-    assert.equal(plan.text.length, PASSWORD_LENGTH);
-});
-
-test('in a note with text the password is a region in an unused wrapper, its ((@password)) added', () => {
-    const plan = insertPasswordPlan({ tagBarText: 'bank', contentText: 'Login for the bank: ', isBlank: false, fillRandomValues: countingRandomValues() });
-    assert.equal(plan.tagToken, '{@password}');
-    assert.match(plan.text, /^\{[^{}]{16}\}$/);
-    // `{` is taken by the text and `[` by the tag bar: the next free wrapper.
-    const next = insertPasswordPlan({ tagBarText: '[@red]', contentText: 'a {b}', isBlank: false, fillRandomValues: countingRandomValues() });
-    assert.equal(next.tagToken, '(@password)');
-    assert.match(next.text, /^\([^()]{16}\)$/);
-});
-
-test('a wrapper the tag bar already gives @password is used again, nothing added', () => {
-    const plan = insertPasswordPlan({ tagBarText: 'bank ((@password))', contentText: 'PIN ((1234))', isBlank: false, fillRandomValues: countingRandomValues() });
-    assert.equal(plan.tagToken, null);
-    assert.match(plan.text, /^\(\([^()]{16}\)\)$/);
-});
-
-test('a region password never holds its wrapper\'s characters, which would end it early', () => {
-    // Many draws over the whole charset: none may hold a ( or ).
-    for (let draw = 0; draw < 50; draw += 1) {
-        const plan = insertPasswordPlan({ tagBarText: '{@red} [@blue]', contentText: 'x', isBlank: false, fillRandomValues: null });
-        assert.equal(plan.tagToken, '(@password)');
-        assert.ok(!/[()]/.test(plan.text.slice(1, -1)), plan.text);
-    }
 });

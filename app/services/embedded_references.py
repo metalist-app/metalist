@@ -388,6 +388,7 @@ def render_note_content_with_embeds(
 
 
 _PDF_THUMBNAIL_KIND = "pdf"
+_IMAGE_THUMBNAIL_KIND = "image"
 # The picture a PDF tile loads (file-image-preview-service.js): its first page, not the PDF.
 FIRST_PAGE_PICTURE_SOURCE = "first-page"
 
@@ -418,7 +419,7 @@ def _render_pdf_tile(*, record: object, file_id: str, static_export: bool) -> st
 
 
 # The kinds of file a gallery shows by a picture of its own.
-_TILE_PICTURE_KINDS = frozenset({"image", "excalidraw"})
+_TILE_PICTURE_KINDS = frozenset({_IMAGE_THUMBNAIL_KIND, "excalidraw"})
 # The kinds a tile draws the top of, as the viewer draws the whole file: Markdown and other text,
 # code and data (file_view.py). A Word document or a web page is read whole to be drawn: its
 # tile is its badge and name.
@@ -496,6 +497,9 @@ def _render_note_gallery(*, note_id: str, tags: str, context: EmbedRenderContext
         thumbnail_kind = getattr(record, "thumbnail_kind")
         if thumbnail_kind == _PDF_THUMBNAIL_KIND:
             return _render_pdf_tile(record=record, file_id=file_id, static_export=static_export)
+        if thumbnail_kind == _IMAGE_THUMBNAIL_KIND and not static_export:
+            # A tile has a size of its own: the picture's need not be read.
+            return _render_picture(file_id=file_id, title=getattr(record, "title"), size_attribute="")
         if thumbnail_kind in _TILE_PICTURE_KINDS:
             return _render_file_embed_body(record=record, reference_note_id=file_id, static_export=static_export)
         # Any other file's card holds buttons (Open, Download), which a tile cannot.
@@ -1599,6 +1603,30 @@ def _render_file_link_body(
     )
 
 
+def _render_picture(*, file_id: str, title: str, size_attribute: str) -> str:
+    """A stored picture, loaded by the page (file-image-preview-service.js)."""
+    escaped_file_id = html.escape(file_id, quote=True)
+    escaped_title = html.escape(title, quote=True)
+    return (
+        f'<div class="note-file-image-embed" data-file-ref-id="{escaped_file_id}"{size_attribute} data-preview-state="idle">'
+        '<div class="note-file-image-preview-frame">'
+        f'<img class="note-file-image-preview" data-file-ref-id="{escaped_file_id}" alt="{escaped_title}" loading="lazy" decoding="async" hidden />'
+        '<div class="note-file-image-preview-placeholder note-loading-placeholder">Loading image preview...</div>'
+        "</div>"
+        "</div>"
+    )
+
+
+def _picture_size_attribute(file_id: str) -> str:
+    """A picture's size, so the page keeps its space free and loads it only once it is near
+    (file-image-preview-service.js); nothing when its file does not say."""
+    size = file_registry.picture_size_of(file_id)
+    if size is None:
+        return ""
+    width, height = size
+    return f' data-picture-size="{width}/{height}"'
+
+
 def _render_file_body(
     *,
     record: object,
@@ -1655,14 +1683,9 @@ def _render_file_body(
         )
     # A picture stored as a file shows itself, with no download line (files-shown-not-copied.md
     # §3, 2026-11-03): its right-click menu's Download File gets the original.
-    if is_embed and thumbnail_kind == "image":
-        return (
-            f'<div class="note-file-image-embed" data-file-ref-id="{escaped_note_id}" data-preview-state="idle">'
-            '<div class="note-file-image-preview-frame">'
-            f'<img class="note-file-image-preview" data-file-ref-id="{escaped_note_id}" alt="{escaped_title_attribute}" loading="lazy" decoding="async" hidden />'
-            '<div class="note-file-image-preview-placeholder note-loading-placeholder">Loading image preview...</div>'
-            "</div>"
-            "</div>"
+    if is_embed and thumbnail_kind == _IMAGE_THUMBNAIL_KIND:
+        return _render_picture(
+            file_id=reference_note_id, title=title, size_attribute=_picture_size_attribute(reference_note_id),
         )
     if is_embed and thumbnail_kind in _MEDIA_KINDS:
         return _render_media_embed(escaped_note_id=escaped_note_id, escaped_title=escaped_title, media_kind=thumbnail_kind)

@@ -4,7 +4,7 @@ from app.utils.byte_sizes import KIB, MIB
 from typing import Annotated, Literal
 from app.services.resource_limits import SHELL_SECONDS
 from app.services.search_history_storage import MAX_TAG_ACTIVITY_RETENTION_DAYS
-from typing_extensions import TypedDict
+from typing_extensions import NotRequired, TypedDict
 from pydantic import AfterValidator, ConfigDict, Field, with_config
 
 MAX_IDENTIFIER_LENGTH = 256
@@ -67,6 +67,8 @@ SortMode = Literal[
 
 @with_config(ConfigDict(strict=True))
 class ViewDiffRequest(TypedDict):
+    # Only a new input search changes the tab. An open quote runs closed but is saved as typed.
+    searchInput: NotRequired[Text]
     clientId: Identifier
     editingNoteId: Text | None
     # The note find opened to show a match folded away, for this view only (docs/ui/find.md).
@@ -82,6 +84,79 @@ class ViewDiffRequest(TypedDict):
     # editingNoteId is edited in a floating window: this view holds its lock, and the list draws
     # it as a note edited elsewhere (docs/ui/state-handling.md, "Floating note windows").
     editingInWindow: bool
+
+
+# What one action changes, in order, and the list after it, in one request (docs/design/
+# differential-view-protocol.md, "Changes and their view in one request"). Each change carries the
+# fields its own route takes, checked against that route's model before any of them runs
+# (app/api/routes/note_changes.py). noteId is empty for a change that is about no single note.
+@with_config(ConfigDict(strict=True))
+class NoteChange(TypedDict):
+    kind: Identifier
+    noteId: Annotated[str, Field(max_length=MAX_IDENTIFIER_LENGTH)]
+    fields: dict[str, object]
+
+
+# An action saves and unfolds the note being left, makes its change and credits it: four, with
+# room for the few that make two.
+MAX_CHANGES_PER_REQUEST = 8
+
+
+@with_config(ConfigDict(strict=True))
+class ChangesViewRequest(ViewDiffRequest):
+    changes: Annotated[list[NoteChange], Field(min_length=1, max_length=MAX_CHANGES_PER_REQUEST)]
+    # The view edits the note a change made or pasted; editingNoteId when none did.
+    editsAnsweredNote: bool
+    # Where the changes' undo steps go back to.
+    viewport: Viewport
+
+
+# What a view makes of its search contexts, in order, and the list after it, in one request (docs/
+# design/differential-view-protocol.md, "Search contexts and their view in one request"): each with
+# the fields its own route takes (app/api/routes/context_changes.py).
+@with_config(ConfigDict(strict=True))
+class ContextChange(TypedDict):
+    kind: Identifier
+    fields: dict[str, object]
+
+
+# One for the action itself, or for each tab it closes, and one for each tab whose scroll, search or
+# reference page the server was not told of yet. A view has at most 1,000 tabs (MAX_TABS, config.js).
+MAX_CONTEXT_CHANGES_PER_REQUEST = 5000
+
+
+@with_config(ConfigDict(strict=True))
+class ContextsViewRequest(ViewDiffRequest):
+    contextChanges: Annotated[list[ContextChange], Field(min_length=1, max_length=MAX_CONTEXT_CHANGES_PER_REQUEST)]
+
+
+# An undo or a redo, which its own route takes in its address.
+@with_config(ConfigDict(strict=True))
+class HistoryStepRequest(TypedDict):
+    clientId: Identifier
+    undoContext: UndoContext
+
+
+# A new note at the top with a text in it, and its tags beside those its search gives it: an
+# AI answer kept as a note on the phone, or a new password, which is never shown being typed.
+@with_config(ConfigDict(strict=True))
+class NewNoteWithTextRequest(TypedDict):
+    content: Content
+    tags: Text
+    # The root it goes above, as for an empty new note; None or '': the top of the vault.
+    first_visible_note_id: Text | None
+    search_query: Text | None
+    tabId: Identifier
+    clientId: Identifier
+    undoContext: UndoContext
+    viewport: Viewport
+
+
+# Search credit for a note, or (noteId empty) for the note the change before it made.
+@with_config(ConfigDict(strict=True))
+class CreditRequest(TypedDict):
+    interactionType: Literal['edit', 'expand', 'command', 'fullscreen', 'move', 'indent', 'outdent']
+
 
 # Find in the list (docs/ui/find.md): one step from a root position of the view.
 @with_config(ConfigDict(strict=True))
@@ -169,6 +244,26 @@ class SetReferencePageRequest(TypedDict):
     referenceQuery: Text
     viewKind: Literal['source', 'backlinks', 'reference', 'references']
     originScope: ReferenceOriginScope
+
+
+# A new search context beside copyFromTabId, searching searchQuery ("" for every note) and shown,
+# as one change.
+@with_config(ConfigDict(strict=True))
+class NewContextRequest(TypedDict):
+    copyFromTabId: Identifier
+    searchQuery: Text
+    clientId: Identifier
+
+
+# A reference page opened from fromTabId and shown: a new tab of this view, its page set and the tab
+# shown, as one change.
+@with_config(ConfigDict(strict=True))
+class OpenReferenceRequest(TypedDict):
+    fromTabId: Identifier
+    referenceQuery: Text
+    viewKind: Literal['source', 'backlinks', 'reference', 'references']
+    originScope: ReferenceOriginScope
+    clientId: Identifier
 
 
 @with_config(ConfigDict(strict=True))

@@ -54,7 +54,7 @@ async function showTab(page, tabId) {
   await page.evaluate(async tabId => {
     const {switchToTabContext} = await import('/static/js/modules/mode-manager/events/keyboard-events.js');
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
-    await CommandGate.runWhenFree('test.showTab', async () => { await switchToTabContext(tabId, {}); });
+    await CommandGate.runWhenFree('test.showTab', async () => { await switchToTabContext(tabId, {closes: []}); });
   }, tabId);
   await idle(page);
 }

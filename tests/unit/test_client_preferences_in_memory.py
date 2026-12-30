@@ -2,7 +2,7 @@
 
 Requests read preferences often; decrypting the stored preferences each time
 would be wasteful. The copy belongs to the session that
-read it, follows every save, and goes with the other sensitive caches.
+read it, every copy goes at a save, and all go with the other sensitive caches.
 """
 
 from contextlib import contextmanager
@@ -63,6 +63,26 @@ def test_a_save_replaces_the_copy_in_memory(stored: dict) -> None:
     _save(stored, {"pref.show_search_results_count": "false"}, "session-a")
     assert client_state.load_client_preferences(token="session-a") == {"pref.show_search_results_count": "false"}
     assert stored["reads"] == 1
+
+
+def test_a_save_reaches_every_other_session(stored: dict) -> None:
+    # Found 2026-12-23: a save replaced only the saving session's copy, so a second browser
+    # signed in to the vault went on reading the preferences as they were before it.
+    client_state.load_client_preferences(token="session-a")
+    client_state.load_client_preferences(token="session-b")
+    _save(stored, {"pref.show_search_results_count": "false"}, "session-a")
+    assert client_state.load_client_preferences(token="session-b") == {"pref.show_search_results_count": "false"}
+    assert client_state.load_client_preferences(token="session-a") == {"pref.show_search_results_count": "false"}
+    assert stored["reads"] == 3
+
+
+def test_a_save_reaches_the_sign_in_status_of_a_vault_without_a_password(stored: dict) -> None:
+    # The sign-in status of a vault with no password reads the preferences with no session
+    # (auth.py, token ""), and the page applies the theme and note layout from that answer
+    # before its first notes are drawn: an old copy there showed the old look at every reload.
+    client_state.load_client_preferences(token="")
+    _save(stored, {"pref.note_layout.top_level_note_size": "same"}, "session-a")
+    assert client_state.load_client_preferences(token="") == {"pref.note_layout.top_level_note_size": "same"}
 
 
 def test_a_new_session_reads_them_again(stored: dict) -> None:

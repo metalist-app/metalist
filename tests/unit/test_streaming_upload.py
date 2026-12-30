@@ -314,7 +314,7 @@ def test_on_a_small_disk_the_reserve_is_five_percent(monkeypatch) -> None:
 
 
 def test_the_room_counted_covers_the_largest_a_file_can_be_stored(tmp_path: Path) -> None:
-    store = BlobStore(tmp_path / "blobs")
+    store = BlobStore(tmp_path / "blobs", copying_lock_folder=tmp_path)
     for size in (0, 1, 1000, 65_536, 70_000, 2_000_000):
         stored = store.write(os.urandom(size), is_encrypted=True)
         assert store.stored_size(stored.blob_id) <= most_stored_bytes(size)

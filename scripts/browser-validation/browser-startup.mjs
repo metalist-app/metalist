@@ -4,6 +4,7 @@ import {assertLoginLogoGeometry} from './login-logo-geometry.mjs';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import puppeteer from 'puppeteer-core';
+import {JOINED_FILES} from '../browser-joined-scripts.mjs';
 import {holdFor, pollUntil} from '../browser-waits.mjs';
 
 const [
@@ -77,6 +78,14 @@ function trackStartupAssets(page) {
   };
 }
 
+// What the page looks like after a failure, beside the report. A picture that cannot be taken is
+// noted there and never replaces the failure it was for (GitHub, 2026-12-24: five of six logs
+// named only the picture).
+async function keepFailurePicture(page, name) {
+  const [picture] = await Promise.allSettled([page.screenshot({path: join(outputDirectory, name)})]);
+  if (picture.status === 'rejected') diagnostics.push({pictureNotTaken: name, reason: picture.reason.message});
+}
+
 async function checkPage(context, origin, coldRun) {
   const page = await context.newPage();
   const errors = [];
@@ -124,14 +133,17 @@ async function checkPage(context, origin, coldRun) {
       // Every startup asset (scripts, styles, fonts, images, not only fetches) has loaded, so
       // the checks below see all of them (trackStartupAssets).
       await waitForAssetsSettled(30000);
-      assert(scripts.size > 20, `Expected a real module graph, received ${scripts.size} script URLs`);
+      // The installed package serves the page's modules joined in two files, the second once the
+      // workspace opens (app/services/combined_scripts.py).
+      const missingScripts = JOINED_FILES.filter(file => ![...scripts].some(url => url.endsWith(`/js/${file}`)));
+      assert.deepEqual(missingScripts, [], `The page must load its joined scripts; it loaded ${[...scripts].join(', ')}`);
       assert.deepEqual(errors, [], `Startup failed for ${origin}`);
       assert(await page.$eval('#main-app', element => element.getBoundingClientRect().height > 0), 'Application is blank or hidden');
       diagnostics.push({origin, coldRun, reload, scripts: scripts.size, passed: true});
     }
   } catch (error) { // shockharness: ignore[EXC001] reason="the failure and a screenshot are recorded for the report, then the error is rethrown unchanged"
     diagnostics.push({origin, coldRun, errors, failure: error.message});
-    await page.screenshot({path: join(outputDirectory, `failure-${new URL(origin).port}-${coldRun}.png`)});
+    await keepFailurePicture(page, `failure-${new URL(origin).port}-${coldRun}.png`);
     throw error;
   } finally {
     console.log(`${browserName} cold run ${coldRun + 1}, ${origin}: closing the page`);
@@ -559,7 +571,7 @@ async function checkEncryptedLogin(context, origin) {
       errors,
       failure: error.message,
     });
-    await page.screenshot({path: join(outputDirectory, 'failure-encrypted-login.png')});
+    await keepFailurePicture(page, 'failure-encrypted-login.png');
     throw error;
   } finally {
     await page.close();

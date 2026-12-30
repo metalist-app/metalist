@@ -1,11 +1,11 @@
-import { findListNoteElement } from '../../editing-surface.js';
+import { findListNoteElement, isEditingInWindow } from '../../editing-surface.js';
 import { restoreOldeWords } from '../../skin-olde-words.js';
 import { parseDecimalInteger } from '../../decimal-integer.js';
 import { ApplicationState } from '../../application-state.js';
 import { CONFIG } from '../../config.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import { updateCollapseAffordancesForNotes } from './collapse-affordance-service.js';
-import { hydrateImageFilePreviews } from './file-image-preview-service.js';
+import { hydratePicturesAsTheyComeNear } from './file-image-preview-service.js';
 import { hydrateExcalidrawPreviews } from '../../excalidraw/excalidraw-preview-service.js';
 import {
     hydrateRemoteImageProxies,
@@ -406,7 +406,7 @@ function applyServerDiffOps(payload, animateNoteChanges) {
     }
 
     if (didRenderContent) {
-        hydrateImageFilePreviews(notesContainer);
+        void hydratePicturesAsTheyComeNear(notesContainer);
         void hydrateExcalidrawPreviews(notesContainer);
         hydrateRemoteImagesForCurrentMode(notesContainer);
         void queueMermaidDiagramRendering(notesContainer);
@@ -961,15 +961,21 @@ export function applyDifferentialView(payload, options) {
             && !ModeContext.editSessionHasEdits
             && (previousHash === null || previousHash !== incomingHash);
 
+        // The list's copy, just made, of the note a floating window edits holds no typing: the
+        // editor is the window's. Left out, it stayed blank (2026-12-27).
+        const isNewCopyOfWindowNote = insertedIds.has(noteId) && isEditingInWindow();
+
         const shouldRenderContent = Boolean(noteData)
-            && (!editingByCurrentClient || canReplaceWhileEditing)
-            && !holdsUnsavedTyping(noteId, contentElement)
-            && (
-                insertedIds.has(noteId)
-                || incomingHash === null
-                || previousHash === null
-                || previousHash !== incomingHash
-            );
+            && (isNewCopyOfWindowNote || (
+                (!editingByCurrentClient || canReplaceWhileEditing)
+                && !holdsUnsavedTyping(noteId, contentElement)
+                && (
+                    insertedIds.has(noteId)
+                    || incomingHash === null
+                    || previousHash === null
+                    || previousHash !== incomingHash
+                )
+            ));
 
         if (shouldRenderContent) {
             drawNoteContent(contentElement, noteData.content, { keepsUnsavedFolds: !editingByCurrentClient && !wasBeingEdited });
@@ -1005,7 +1011,7 @@ export function applyDifferentialView(payload, options) {
         ModeContext.setRootHash(payload.treeHash);
     }
 
-    hydrateImageFilePreviews(notesContainer);
+    void hydratePicturesAsTheyComeNear(notesContainer);
 
     void hydrateExcalidrawPreviews(notesContainer);
     hydrateRemoteImagesForCurrentMode(notesContainer);

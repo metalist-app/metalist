@@ -132,13 +132,21 @@ class AnsweredRequest:
     answered_at: float
 
 
+# Swap in use is part of the numbers where reading it is cheap (error-reports.md, section 6a). On
+# Windows it is the one number psutil takes from the performance counters, which a computer can
+# have turned off: the reading then raised, and a slow request that had worked was answered as an
+# error (GitHub's Windows machine, 2026-12-26). The available memory says there what is needed.
+IS_SWAP_READ = not psutil.WINDOWS
+
+
 @dataclass(frozen=True)
 class BusyNumbers:
     """How busy the computer and MetaList were: percentages of the whole computer."""
 
     machine_cpu_percent: float
     machine_available_bytes: int
-    swap_used_bytes: int
+    # None on Windows, where it is not read (IS_SWAP_READ).
+    swap_used_bytes: int | None
     metalist_cpu_percent: float
     metalist_memory_bytes: int
 
@@ -181,7 +189,7 @@ class _BusyReader:
             numbers = BusyNumbers(
                 machine_cpu_percent=psutil.cpu_percent(interval=None),
                 machine_available_bytes=memory.available,
-                swap_used_bytes=psutil.swap_memory().used,
+                swap_used_bytes=_swap_used_bytes(),
                 metalist_cpu_percent=min(metalist_cpu, PERCENT_OF_ALL),
                 metalist_memory_bytes=self._process.memory_info().rss,
             )
@@ -204,7 +212,7 @@ class _BusyReader:
         return _checked(BusyNumbers(
             machine_cpu_percent=machine_cpu,
             machine_available_bytes=psutil.virtual_memory().available,
-            swap_used_bytes=psutil.swap_memory().used,
+            swap_used_bytes=_swap_used_bytes(),
             metalist_cpu_percent=min(metalist_cpu, PERCENT_OF_ALL),
             metalist_memory_bytes=process.memory_info().rss,
         ))
@@ -217,6 +225,12 @@ def _wait_for_cpu_counters_to_move(*, since: float) -> None:
         if time.monotonic() > deadline:
             raise RuntimeError(f"the computer's CPU counters did not move in {CPU_COUNTER_WAIT_LIMIT_SECONDS} s")
         time.sleep(CPU_COUNTER_POLL_SECONDS)
+
+
+def _swap_used_bytes() -> int | None:
+    if IS_SWAP_READ:
+        return psutil.swap_memory().used
+    return None
 
 
 def _cpu_count() -> int:

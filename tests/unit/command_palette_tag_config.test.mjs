@@ -33,7 +33,7 @@ function buildRealEndpoints() {
 async function loadRealTagMap(t) {
     const payload = JSON.parse(readFileSync(TAG_CONFIG_PATH, 'utf8'));
     t.mock.method(globalThis, 'fetch', async (url) => {
-        assert.equal(url, '/static/config/command_palette_tags.json');
+        assert.equal(url, new URL(`file://${TAG_CONFIG_PATH}`).href, 'beside the scripts, under their version');
         return { ok: true, json: async () => payload };
     });
     return loadCommandPaletteTagMap();

@@ -81,6 +81,9 @@ async function logIn(page) {
   await page.click('#login-form button[type="submit"]');
   await page.waitForSelector('[data-app-ready="true"]', {timeout: LOGIN_TIMEOUT_MS});
   await page.waitForFunction(() => getComputedStyle(document.getElementById('login-page')).display === 'none');
+  // A sample is taken in each frame drawn: until the first one without the screen, the notes
+  // revealed at once are in none of them.
+  await page.waitForFunction(() => window.__loginFadeSamples.some(sample => sample.isAppShown && !sample.isLoginShown));
   return page.evaluate(() => window.__loginFadeSamples);
 }
 

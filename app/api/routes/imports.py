@@ -19,7 +19,7 @@ from pydantic import ConfigDict, Field, with_config
 from app.api.request_auth import require_request_auth_token
 from app.api.transactions import transactional_route
 from app.api.streaming_upload import FilePart, declared_body_bytes, receive_upload
-from app.services import import_uploads
+from app.services import applied_changes, import_uploads
 from app.data_directory import resolve_data_directory
 from app.services.input_errors import InputRejected
 from app.services.native_folder_picker import pick_folder
@@ -33,6 +33,7 @@ from app.services.logseq_import.page_notes import is_graph_page
 from app.services.reference_suggestions import build_catalog_in_background
 from app.services.tab_state import tab_state_store
 from app.services.disk_space import full_disk_is_rejected, require_room_for_files
+from app.services.undo_state import empty_undo_after_import
 from app.upload_limits import MAX_IN_MEMORY_FILE_BYTES
 from app.usecases.import_again import (
     NEVER_IMPORTED, changed_since_day, is_changed_since, last_imported_at, nothing_changed_since,
@@ -360,6 +361,16 @@ def check_import_prefix_folder(request: Request, body: ImportPrefixFolderRequest
     return {"folder": folder, "exists": exists, "problem": "", "importedBefore": imported_before}
 
 
+def _finished_import(result: dict[str, object]) -> dict[str, object]:
+    # The longer an import works, the likelier its connection drops meanwhile. The page asks again
+    # (change-resend.js) and gets this answer; nothing is imported a second time.
+    applied_changes.remember_answer(result)
+    empty_undo_after_import()
+    # The imported notes join the `[[` catalog now, not at the first `[[`.
+    build_catalog_in_background()
+    return result
+
+
 @router.post("/folder")
 @transactional_route
 def import_folder(request: Request, body: ImportFolderRequest) -> dict[str, object]:
@@ -379,9 +390,7 @@ def import_folder(request: Request, body: ImportFolderRequest) -> dict[str, obje
             images=_image_choice(body), token=token, imported_at=datetime.now(timezone.utc),
             folder_name=body["folderName"], changed_since=body["changedSince"], earlier_notes=body["earlierNotes"],
         ).execute()
-    # The imported notes join the `[[` catalog now, not at the first `[[`.
-    build_catalog_in_background()
-    return result
+    return _finished_import(result)
 
 
 @router.post("/bookmarks/preview")
@@ -403,8 +412,7 @@ def import_bookmarks(request: Request, body: BookmarksImportRequest) -> dict[str
         file_text=body["fileText"], folder_prefix=body["prefixFolder"],
         token=token, imported_at=datetime.now(timezone.utc),
     ).execute()
-    build_catalog_in_background()
-    return result
+    return _finished_import(result)
 
 
 @router.post("/metalist/preview")
@@ -433,5 +441,4 @@ def import_metalist_export(request: Request, body: MetalistImportRequest) -> dic
         choices=ImportChoices(level=body["level"], naming=Naming(kind=body["naming"], text=body["namingText"]), again=body["again"]),
         token=token, imported_at=datetime.now(timezone.utc),
     ).execute()
-    build_catalog_in_background()
-    return result
+    return _finished_import(result)

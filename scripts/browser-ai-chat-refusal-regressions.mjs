@@ -50,7 +50,7 @@ async function installFakeServer(page) {
                     reference_note_ids: [], reference_web_ids: [],
                 }) + '\n', {headers: {'Content-Type': 'application/x-ndjson'}});
             }
-            if (path === '/api2/ai/session' && method === 'GET') return json({messages: fake.transcript, summaries: []}, 200);
+            if (path === '/api2/ai/session' && method === 'GET') return json({messages: fake.transcript, summaries: [], mark: AiChatPanel._liveMark, text_counts: {sent_bytes: 0, received_bytes: 0}}, 200);
             if (path === '/api2/ai/session' && method === 'DELETE') {
                 fake.transcript.splice(0);
                 return json({}, 200);

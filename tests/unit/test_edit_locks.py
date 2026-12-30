@@ -14,7 +14,7 @@ import pytest
 import app.services.edit_locks as edit_locks_module
 from app.db import notes_sql
 from app.services.edit_locks import (
-    HANDOVER_SECONDS, IN_ANOTHER_TAB, LEASE_SECONDS, ON_ANOTHER_COMPUTER, ON_YOUR_PHONE, SEARCH_LOCK_SECONDS,
+    COLLECT_SECONDS, HANDOVER_SECONDS, IN_ANOTHER_TAB, LEASE_SECONDS, ON_ANOTHER_COMPUTER, ON_YOUR_PHONE, SEARCH_LOCK_SECONDS,
     ComposerLockedElsewhere, NoteLockedElsewhere, SearchLockedElsewhere, edit_locks,
 )
 
@@ -400,3 +400,102 @@ def test_refresh_during_handover_does_not_refuse_the_outgoing_editor_before_its_
         _save(CHILD)
     edit_locks.sync_editing(view_id=MAC, note_id="", tells_taken=False, page_id="")
     assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False)
+
+
+# --- Found by models/EditLocks.tla and test_edit_locks_simulation.py (2026-12-27) -------------
+
+def _status_check(view_id: str, note_id: str) -> dict[str, object]:
+    return edit_locks.sync_editing(view_id=view_id, note_id=note_id, tells_taken=True, page_id="")
+
+
+def test_a_waiting_views_status_check_does_not_cut_the_handover_short() -> None:
+    """The phone tapped the note and waits. Its page edits nothing yet and says so every 2 seconds."""
+    _mac_edits_the_child()
+    assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False) is False
+
+    assert _status_check(PHONE, "") == {}
+    edit_locks.sync_editing(view_id=PHONE, note_id="", tells_taken=False, page_id="")
+
+    assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False) is False, "the Mac has not saved yet"
+    with as_mac():
+        _save(CHILD)
+
+
+def test_a_waiting_view_changes_nothing_until_the_other_has_left() -> None:
+    _mac_edits_the_child()
+    edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False)
+
+    with as_phone(), pytest.raises(NoteLockedElsewhere) as refused:
+        _save(ROOT)
+    assert refused.value.where == ON_ANOTHER_COMPUTER
+
+    _status_check(MAC, "")
+    assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False) is True
+    with as_phone():
+        _save(ROOT)
+
+
+def test_two_views_waiting_for_one_note_are_let_in_one_after_the_other() -> None:
+    _mac_edits_the_child()
+    assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False) is False
+    assert edit_locks.take_over(view_id=MAC_TAB_TWO, note_id=ROOT, is_for_change=False) is False
+    with as_mac():
+        _save(CHILD)
+    _status_check(MAC, "")
+
+    assert edit_locks.take_over(view_id=MAC_TAB_TWO, note_id=ROOT, is_for_change=False) is False, "the phone was first"
+    assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False) is True
+    _status_check(PHONE, CHILD)
+    assert edit_locks.take_over(view_id=MAC_TAB_TWO, note_id=ROOT, is_for_change=False) is False
+    assert _status_check(PHONE, CHILD)["takenWhere"] == ON_ANOTHER_COMPUTER
+    _status_check(PHONE, "")
+    assert edit_locks.take_over(view_id=MAC_TAB_TWO, note_id=ROOT, is_for_change=False) is True
+
+
+def test_a_view_that_took_its_note_back_goes_on_editing() -> None:
+    """The Mac was asleep while the phone took the note, and takes it back before its next check."""
+    clock = edit_locks_module.monotonic
+    _mac_edits_the_child()
+    edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False)
+    clock.now += HANDOVER_SECONDS
+    assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False) is True
+    _status_check(PHONE, "")
+
+    assert edit_locks.take_over(view_id=MAC, note_id=ROOT, is_for_change=True) is True
+
+    assert _status_check(MAC, CHILD) == {}
+    assert edit_locks.locked_roots_for(view_id=PHONE) == {ROOT: ON_ANOTHER_COMPUTER}
+
+
+def test_a_view_that_went_on_to_another_note_keeps_editing_that_one() -> None:
+    _mac_edits_the_child()
+    edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False)
+
+    # The Mac left for another note before any status check told it.
+    edit_locks.sync_editing(view_id=MAC, note_id=OTHER_ROOT, tells_taken=False, page_id="")
+
+    assert edit_locks.locked_roots_for(view_id=PHONE) == {OTHER_ROOT: ON_ANOTHER_COMPUTER}
+    assert _status_check(MAC, OTHER_ROOT) == {}, "that note was not taken"
+    assert edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False) is True
+
+
+def test_a_view_that_goes_away_while_it_waits_leaves_the_note_with_its_editor() -> None:
+    _mac_edits_the_child()
+    edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False)
+
+    edit_locks.forget_browsers(tokens=[PHONE_BROWSER])
+
+    assert _status_check(MAC, CHILD) == {}
+    assert edit_locks.locked_roots_for(view_id=MAC_TAB_TWO) == {ROOT: IN_ANOTHER_TAB}
+
+
+def test_a_view_that_stops_asking_gives_the_note_up() -> None:
+    clock = edit_locks_module.monotonic
+    _mac_edits_the_child()
+    edit_locks.take_over(view_id=PHONE, note_id=ROOT, is_for_change=False)
+    _status_check(MAC, "")
+
+    clock.now += HANDOVER_SECONDS + COLLECT_SECONDS
+    _status_check(PHONE, "")
+
+    assert edit_locks.locked_roots_for(view_id=MAC) == {}

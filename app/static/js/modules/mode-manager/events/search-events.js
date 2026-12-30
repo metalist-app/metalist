@@ -1,13 +1,12 @@
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
-import { CONFIG } from '../../config.js';
 import { actionRefreshAndMaybeSelect } from '../actions/ui-actions.js';
 import { updateSearchContextsList } from './keyboard-events.js';
-import { initializeTabStateService, setTabUntaggedViewOnServer } from '../services/tab-state-service.js';
+import { initializeTabStateService } from '../services/tab-state-service.js';
 import { analyzeSearchQueryInput } from '../services/search-syntax-service.js';
 import { enforceSearchInputElement, setSearchValidationState, syncSearchInputValue } from '../services/search-input-service.js';
 import { CommandGate } from '../services/command-gate-service.js';
-import { isDebouncedSearchPending, scheduleDebouncedSearchExecution } from '../services/search-debounce-service.js';
+import { isDebouncedSearchPending, scheduleDebouncedSearchExecution, scheduleInputSearch } from '../services/search-debounce-service.js';
 import { primeActiveSearchInteractionState } from '../services/search-interaction-service.js';
 import { initializeSearchSuggestions, updateSearchSuggestions } from '../services/search-suggestions-service.js';
 import { holdListForReplacement, clearCachedNotesDomForTab } from '../services/tab-dom-cache-service.js';
@@ -17,6 +16,7 @@ import {
 } from '../services/reference-source-navigation-service.js';
 import { handleDictationPasteEvent, isDictationRawInsertInProgress, isFinalPasteInsertion } from '../services/dictation-paste-service.js';
 import { noteSearchTyped, releaseTypedSearch } from '../services/edit-lock-service.js';
+import { startVirtualFolders } from '../services/virtual-folders-service.js';
 import { MS_PER_SECOND } from '../../time-units.js';
 
 // A search waits for a busy CommandGate, rechecking this often, and fails loudly
@@ -131,9 +131,6 @@ export function handleSearchInput(event) {
 
         void CommandGate.run('search.execute', async () => {
             Logger.logAction('executeSearch', { searchQuery: currentSearch });
-            if (wasUntaggedView && ModeContext.isUntaggedView) {
-                await setTabUntaggedViewOnServer(ModeContext.activeTabId, false);
-            }
             resetActiveTabForSearchExecution(currentSearch, { isFreshSearchInput });
             ModeContext.resetRootTracking({ clear: true });
             // Move to the top only when the replacement has been drawn.
@@ -149,10 +146,16 @@ export function handleSearchInput(event) {
             if (ModeContext.getRootAnchorId() !== null) {
                 ModeContext.setRootAnchorId(null);
             }
+            // Typing over an Untagged view turns it off, in the same request.
+            const untaggedOff = wasUntaggedView && ModeContext.isUntaggedView ? { contextChange: {
+                changes: [{ kind: 'untagged-view', fields: { tabId: inputTabId, isUntaggedView: false } }],
+                startsAfresh: true, receive: () => {},
+            } } : {};
             // Refresh the view with the search query (let errors crash)
             await actionRefreshAndMaybeSelect({
+                ...untaggedOff,
                 context: 'search', searchKind: 'input', startAtListTop: true, scrollToTopAfterRender: true,
-                searchStartedAt: searchRequestedAt,
+                searchStartedAt: searchRequestedAt, searchInput: currentAnalysis.normalizedText,
                 stillRequested: () => {
                     const latest = analyzeSearchQueryInput(ModeContext.searchQuery);
                     if (!latest.isComplete) return true;
@@ -167,7 +170,7 @@ export function handleSearchInput(event) {
 
     // A cleaned paste arrives as a single native insertion, already complete.
     const pasted = isFinalPasteInsertion();
-    scheduleDebouncedSearchExecution(pasted ? 0 : CONFIG.SEARCH.DEBOUNCE_MS, executeSearchWhenIdle);
+    scheduleInputSearch({ tabId: inputTabId, at: searchRequestedAt, pasted }, executeSearchWhenIdle);
 }
 
 /**
@@ -226,6 +229,7 @@ export async function initializeSearchEvents() {
     initializeSearchSuggestions();
 
     await initializeTabStateService();
+    startVirtualFolders();
 
     const activeTabQuery = ModeContext.searchQuery;
     if (typeof activeTabQuery !== 'string') {

@@ -48,6 +48,8 @@ html[data-skin="fathom"][data-theme] {
     --app-control-surface: var(--fathom-line);
     --search-shell-surface: var(--fathom-deep);
     --search-shell-ink: var(--fathom-ink);
+    --search-field-surface: var(--fathom-editor);
+    --search-field-ink: var(--fathom-ink);
     --search-shell-warning: var(--fathom-red);
     --note-tag-muted: var(--fathom-comment);
     --embed-tint-1: var(--fathom-panel);
@@ -167,9 +169,7 @@ html[data-skin="fathom"] .meta-blue {
     color: #5cb3ff;
 }
 
-/* The search box, in the same monospace, on the editor's colour. */
+/* The search box, in the same monospace. */
 html[data-skin="fathom"] #search-input {
     font-family: var(--fathom-font);
-    background: var(--fathom-editor);
-    color: var(--fathom-ink);
 }

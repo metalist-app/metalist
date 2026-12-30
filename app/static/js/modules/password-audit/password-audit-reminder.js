@@ -39,7 +39,8 @@ class PasswordAuditReminderService {
         ApplicationState.own(this, 'PasswordAuditReminderService', new.target === PasswordAuditReminderService);
     }
 
-    async start({ preferences, fetchPasswordCount, openAudit }) {
+    // firstCount: what fetchPasswordCount would answer, read as the page started.
+    async start({ preferences, firstCount, fetchPasswordCount, openAudit }) {
         if (this._started) {
             return;
         }
@@ -54,6 +55,7 @@ class PasswordAuditReminderService {
         // Checks made while a count runs wait for that one: counting costs the server real work.
         this._fetchPasswordCount = shareWhileRunning(fetchPasswordCount);
         this._openAudit = openAudit;
+        this._passwordCount = this._checkedCount(firstCount);
         document.addEventListener('pointerdown', this._handleInteraction, { capture: true });
         document.addEventListener('keydown', this._handleInteraction, { capture: true });
         document.addEventListener('visibilitychange', this._handleVisibilityChange);
@@ -142,7 +144,10 @@ class PasswordAuditReminderService {
     }
 
     async _loadPasswordCount() {
-        const payload = await this._fetchPasswordCount();
+        return this._checkedCount(await this._fetchPasswordCount());
+    }
+
+    _checkedCount(payload) {
         if (!payload || !Number.isInteger(payload.passwordCount) || payload.passwordCount < 0) {
             throw new Error('Password count response missing passwordCount');
         }

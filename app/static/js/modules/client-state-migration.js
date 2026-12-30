@@ -260,24 +260,36 @@ export async function migrateLegacyClientState({
 }
 
 
-export function resolveStoredThemePreference(clientPreferences) {
-    let rawTheme = null;
+// The saved Theme choice, or null when none was saved.
+function storedThemeChoice(clientPreferences) {
     if (isObjectRecord(clientPreferences) && typeof clientPreferences['pref.theme'] === 'string') {
-        rawTheme = clientPreferences['pref.theme'];
-    } else {
-        const legacyPreferences = readLegacyClientPreferences();
-        if (typeof legacyPreferences['pref.theme'] === 'string') {
-            rawTheme = legacyPreferences['pref.theme'];
-        }
+        return clientPreferences['pref.theme'];
     }
-
-    if (rawTheme === 'dark' || rawTheme === 'light') {
-        return rawTheme;
-    }
-    if (rawTheme !== null && isSkinTheme(rawTheme)) {
-        return skinBaseTheme(rawTheme);
+    const legacyPreferences = readLegacyClientPreferences();
+    if (typeof legacyPreferences['pref.theme'] === 'string') {
+        return legacyPreferences['pref.theme'];
     }
     return null;
+}
+
+
+// The light or dark theme the page is drawn in, a skin's being the one it is drawn over.
+export function resolveStoredThemePreference(clientPreferences) {
+    const choice = storedThemeChoice(clientPreferences);
+    if (choice === 'dark' || choice === 'light') {
+        return choice;
+    }
+    if (choice !== null && isSkinTheme(choice)) {
+        return skinBaseTheme(choice);
+    }
+    return null;
+}
+
+
+// The saved skin (a theme with its own stylesheet and font), or null for a plain theme.
+export function resolveStoredSkin(clientPreferences) {
+    const choice = storedThemeChoice(clientPreferences);
+    return choice !== null && isSkinTheme(choice) ? choice : null;
 }
 
 

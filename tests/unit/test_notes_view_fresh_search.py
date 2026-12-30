@@ -66,6 +66,8 @@ def test_view_diff_does_not_use_cached_anchor_without_client_render_state(monkey
 
     # A tab showing nothing starts fresh: nothing is treated as already loaded.
     assert captured["client_known_note_ids"] == set()
+    # With no place in the list asked for, it opens at its top, with a first window of notes.
+    assert captured["starts_at_top"] is True
     assert result["snapshot"]["structure"] == [{"id": "root-a", "parentId": None, "hash": "new-hash"}]
     assert result["snapshot"]["searchHighlightPhrases"] == ["fat"]
     assert "resultApproximateTokenCount" not in result["snapshot"]
@@ -139,6 +141,7 @@ def test_view_diff_can_use_cached_anchor_when_client_has_render_state(monkeypatc
 
     # The warm view's notes are what the tab already holds; the band starts from them.
     assert captured["client_known_note_ids"] == {"root-a", "deep-root"}
+    assert captured["starts_at_top"] is False
     assert captured["visible_top_root_id"] is None
     assert captured["visible_bottom_root_id"] is None
     assert result["snapshot"]["diffOps"] == []

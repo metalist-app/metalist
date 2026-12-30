@@ -145,7 +145,7 @@ def _stored_files_taken(snapshot: _Snapshot) -> tuple[str, ...]:
 
 
 def _store_under(stored_files_folder: Path) -> BlobStore:
-    return BlobStore(stored_files_folder / FILES_DIRECTORY_NAME / BLOBS_DIRECTORY_NAME)
+    return BlobStore(stored_files_folder / FILES_DIRECTORY_NAME / BLOBS_DIRECTORY_NAME, copying_lock_folder=stored_files_folder)
 
 
 def stored_files_missing_now(*, snapshot_folder: Path, stored_files_folder: Path) -> tuple[str, ...]:

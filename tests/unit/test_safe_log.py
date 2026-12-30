@@ -156,10 +156,12 @@ def test_uvicorn_logs_through_the_safe_log_only() -> None:
 
 
 _REAL_APP_PRELUDE = '''
+import sys
 import re
 from fastapi.testclient import TestClient
 from loguru import logger
 from app.main import app
+sys.modules["app.main"].start_namespace_runtime_guard = lambda **_kwargs: False  # its vault isn't registered, so the 5-second check would end a slow run
 from app.config import API_PREFIX
 from app.services.tokens import token_service
 from app.services import safe_log
@@ -175,7 +177,7 @@ def _run_real_app(script: str, tmp_path: Path) -> str:
     environment = dict(os.environ, METALIST_DATA_DIRECTORY=str(tmp_path), METALIST_ENVIRONMENT="production")
     result = subprocess.run(
         [sys.executable, "-c", _REAL_APP_PRELUDE + script],
-        env=environment, capture_output=True, encoding="utf-8", timeout=60,
+        env=environment, capture_output=True, encoding="utf-8", timeout=300,
     )
     assert result.returncode == 0, (result.stdout[-3000:], result.stderr[-3000:])
     return result.stdout + result.stderr
@@ -210,6 +212,24 @@ logger.complete()
     assert {"status_index", "status_revisions"} <= steps("poll")
     assert {"folder_counts", "folder_totals", "lock_held"} <= steps("folder")
     assert not {"slot_wait", "database_open", "change_lookup"} & (steps("poll") | steps("folder"))
+
+
+def test_a_slow_request_is_answered_on_a_windows_computer_with_its_counters_off(tmp_path) -> None:
+    """psutil takes swap from Windows' performance counters: with those off the reading raised
+    after the request had done its work, and the answer became an error (2026-12-26)."""
+    output = _run_real_app('''
+from app.services import request_history
+def counters_are_off():
+    raise RuntimeError("PdhAddEnglishCounterW failed. Performance counters may be disabled.")
+request_history.IS_SWAP_READ = False
+request_history.psutil.swap_memory = counters_are_off
+request_history.SLOW_REQUEST_MS = 0
+with TestClient(app, base_url="http://localhost") as client:
+    response = client.get(API_PREFIX + "/auth/status", headers=headers)
+    assert response.status_code == 200, response.text
+logger.complete()
+''', tmp_path)
+    assert any("| request.busy " in line and " swap_used_bytes=- " in line for line in output.splitlines())
 
 
 def test_every_answer_carries_its_request_id_and_static_successes_are_not_logged(tmp_path) -> None:

@@ -7,9 +7,17 @@ install: the user's own vault, a real Wi-Fi drop, a real update.
 
 ## Switching searches after a hosted restore
 
+On a slow connection, scroll down and type or paste a quoted search that finds many long notes. Check that a single view request saves the search, returns to the top and brings back the first notes. Scroll to the last match and check the total. Compare fast and slow typing, then paste another search while the typing timer is pending. Record the time from the last input to the first results.
+
 On a restored **test** vault, sign in with two views. Use several saved searches, nested folders and enough notes to scroll. Fold a note, scroll, and choose another search as the tree refreshes. Reload, expand a note and change the search again. Repeat while the second view polls. Both the expanded note and the next search should appear without a multi-second pause. Compare time to visible results on the first and later switches. Repeat with an edit in progress and switch back. Check the scroll position, the saved text in both views and the counts after the switch. For any request taking a second or more, match `request.busy` to `request.step` by request ID. See the [open incident](../design/hosted-search-stall.md).
 
+For the [combined arrow request](../design/hosted-search-stall.md#ordinary-arrow-clicks-and-other-actions), compare a tagged note's first expansion after reload with four more expand/collapse pairs in the same search. Time each direction from press to visible change. Check for one `changes-view` per ordinary click and no follow-up tag, view or tree request caused by that click. The arrow and scroll position stay put. Undo once and check both views. Collapse while editing and verify the draft was saved first. Change a folder tag in the second view and check the counts after the first view catches up.
+
 Switch between populated searches, then paste a match and a no-match. Only existing results going to zero fade for 300 ms. Check Reduce Motion, interrupt a fade, and close the quote on a search already shown. Compare the cold and restored Performance measures described in the [incident](../design/hosted-search-stall.md). Hide the editing browser tab while the note opens, then type and switch away. Check that the editor and pencil stay. Close it and check the other view for the final text and prompt removal of the pencil.
+
+## Transfers longer than half an hour
+
+Over HTTPS on a slow connection, or with the browser's network throttled, download a copy of a vault (or a stored file) large enough to take over 30 minutes. Expected: it arrives whole, and the copy restores. On the hosted service, import a folder that takes over 15 minutes. Expected: the wizard stays on "Importing…" with no error, then says what came in, once.
 
 ## Saves that survive a bad connection (steps 1 and 2, checkpoint 6777a905)
 
@@ -216,6 +224,28 @@ Switch between populated searches, then paste a match and a no-match. Only exist
 
    Expected: the old process logs `vault.claim_lost` and exits 5, the control plane doesn't restart it, the change reaches the new process, and nothing the old process didn't commit before is in the vault.
 
+   Then the same with the old process cut off from its storage during a save, and given it back once the new process serves (`metalist-hosted` did this on 2026-12-27 with 0.39.1). Expected: the old process answers nothing for that save and exits 5, and every save the new process confirmed is there after it is killed and started again.
+
+   Then the same with no page open and nothing changed. Expected: the old process logs `vault.claim_lost` and exits 5 within 30 seconds, and the new one serves right after.
+
+## A served hosted vault is locked (2026-12-24; tried on simulated network storage, not on EFS)
+
+With the hosted service, on its test environment and real EFS, before any customer's vault runs it
+([why](../design/hosted-search-stall.md#why-an-open-and-a-save-can-wait-on-each-other-and-the-index-in-memory)):
+
+1. **An hour of ordinary use** with two views: sign in, search, edit, expand and collapse.
+
+   Expected: no request over a second, and no `-shm` file beside the vault's databases while the server runs.
+2. **A machine that vanishes:** cut one off from the storage without stopping its server, then start the replacement as the control plane does.
+
+   Expected: the replacement logs `vault.lock_waiting`, then `vault.lock_taken` with the seconds, and has the last acknowledged save. Write the seconds down: that is how long EFS keeps the lock. The first machine, reached again, saves nothing and ends with 5.
+3. **A lock the storage took away** (2026-12-29), if a way is found to make one lapse on EFS: use the vault again afterwards.
+
+   Expected: at the first storage error the server logs `vault.lock_lost` within a few seconds and exits with 1, the control plane starts it again, and the page then saves the change it kept.
+4. **A deploy, and a password change** on that vault.
+
+   Expected: the new process doesn't wait. After the password change `sqlite3 <the notes database> "select 1 from sqlite_master"` run beside the server still says "database is locked".
+
 ## Post-quantum key exchange (2026-12-03)
 
 1. **An install that can't:** on a Python 3.14 build without the required TLS group, start MetaList with a vault shared on the network.
@@ -254,6 +284,9 @@ On an iPhone, in a note nested five or six levels deep (a journal):
 4a. **The idle timeout on that vault** (2026-12-02): open Session Idle Timeout… from the command palette.
 
    Expected: it shows 1440 minutes, not disabled. Turned off and saved, it stays off after the server restarts. On MetaList on your own computer a new vault shows it disabled.
+4b. **A session that times out** (2026-12-27, `docs/ui/state-handling.md`, "A session that ends"): set the timeout to 1 minute. Leave one tab untouched. In another, type into a note and turn Wi-Fi off before it saves. After two minutes turn Wi-Fi on. Then once more with the computer put to sleep right after typing.
+
+   Expected: the untouched tab goes to Session locked by itself. The other shows the login screen; after signing in, the text is saved, the note is still open with the caret where it was, and the other notes are back.
 5. **The limits on that vault** (10 notes, 1 MB of files): add notes until there are 8, reload; add two more, reload; press Enter for an eleventh; drop a file over 1 MB; open Storage… from the menu.
 
    Expected: at 8 notes a card says 80% of the room for notes is used, with a Storage… button, and it doesn't show again on the next reload; at 10 a card says 95%; the eleventh note and the large file are each refused in a calm card that says how much was needed and how much room is left; Storage… shows "10 of 10 notes" and the files figure. Deleting a note, editing and Undo all still work. Replace Password in Password Audit still works at 10 of 10 notes, and leaves 11.
@@ -589,3 +622,241 @@ On a Windows computer (the maintainer's dad's, or Joe's):
 2. **When it shows again another day, click Back Up Now, then Cancel.**
 
    Expected: the card is gone while the dialog is open and back once you cancel.
+
+## AI-proposed tags for the entire vault (2026-12-23)
+
+Since 2026-10-22 the dialog sent a scope the server refused, so Apply showed an error.
+
+1. **Menu (⌘/) → "Accept or Reject AI-Proposed Tags…", set Scope to "Entire vault", press Apply.**
+
+   Expected: a card "N proposals updated across M notes." and no error dialog, also when there are no proposals.
+
+## Move, indent, outdent and delete in one request (2026-12-23)
+
+Each of these now sends one request where it sent two or three
+([protocol](../design/differential-view-protocol.md#changes-and-their-view-in-one-request)).
+Restart MetaList first: the page calls routes an older server does not have.
+
+1. Click into a root note with a note above and below it. Press ⌘↓, then ⌘↑.
+   The note moves one place each time and stays in edit mode.
+2. Press ⌘→. The note becomes the last child of the note above it. Press ⌘←.
+   It is a root again, directly after that note.
+3. Drag a note by its handle to another place, and into another note. It lands
+   where it was dropped, and the page does not scroll.
+4. From the note's menu choose Move to Top, then Move to Bottom.
+5. ⌘Z after each takes the note back.
+6. With the folder tree shown, indent and outdent a note that has a folder
+   tag: the tree's counts are right afterwards.
+7. Click into a note that has a note under it and press ⌘⌫. Both are gone at
+   once. ⌘Z brings both back.
+8. Without editing, right-click another note and choose Delete Note: it is gone,
+   and the notes around it stay where they were. ⌘Z brings it back.
+9. Click into a note and press ⌘X with nothing selected, then paste it beside
+   another note. It moves there.
+
+## A new note in one request (2026-12-23)
+
+Restart MetaList first: the page calls routes an older server does not have.
+
+1. Click into a note, type a few words and press ⌘Enter. The new note opens
+   directly below, the typing goes into it, and the words before it are in the
+   first note.
+2. Press ⇧⌘Enter in a note: the new note opens under it. Press ⌥⌘Enter in a note
+   under another: the new note opens below that other note.
+3. Press Escape, then ⌘Enter: the new note opens at the top of the list.
+4. With a search for a tag, press ⌘Enter: the new note has the tag and stays in
+   the results.
+5. ⌘Z after each takes the new note away.
+6. In a floating window, click into a note and press ⇧⌘Enter: the new note opens
+   under it, in the window.
+
+## Every action in one request (2026-12-23)
+
+Closing a note, going to another one, undo, redo, boxes, folds, paste, tag suggestions and
+the menu commands each send one request
+([protocol](../design/differential-view-protocol.md#changes-and-their-view-in-one-request)).
+Restart MetaList first: the page calls a route an older server does not have.
+
+1. Type in a note, then click another note: the caret lands where you clicked,
+   and the first note keeps its words. Type again and press Escape: the same.
+2. Type in a note and press ⌘Z until the words are gone, then ⇧⌘Z. The words
+   come back.
+3. Type in a note, then click another note's to-do box. The box changes and the
+   words are kept.
+4. Copy a note, click into an empty note and paste: it takes the copied text and
+   stays open. Paste below a note with text: the copy opens under it.
+5. Accept one of a note's 🤖 suggestions while its text is being edited. The tag
+   appears in the tag bar and the caret stays.
+6. Make a picture bigger from its menu while its note is being edited. The caret
+   stays where it was. Press ⌘Z: the picture and its size tag go back.
+7. Type in a note, then choose Collapse All from the menu (⌘/). The note closes
+   with its words, and every note folds.
+8. Turn Wi-Fi off while typing and press Escape. The note stays open with its
+   words. Turn it on again and press Escape: the note closes.
+9. On the phone, tap an AI answer and choose Save as Note. It is at the top of
+   the list, with the search's tags.
+
+## Search contexts in one request (2026-12-23)
+
+Changing what the list shows sends one request
+([protocol](../design/differential-view-protocol.md#search-contexts-and-their-view-in-one-request)).
+Restart MetaList first, as above.
+
+1. Scroll down in one search context, choose another, then go back. The first one
+   is where you left it, also after a reload.
+2. Open a new context (`New Search Context` in the menu of a right-click beside the
+   notes), type a search, choose the first context, then the new one. Both keep their
+   searches.
+3. Choose a folder, a sort order, a Files filter and Untagged from View. Each list
+   opens at its top. Type a search over Untagged: it ends and the search runs.
+4. Follow a link to another note, then go back. You are at the note you left.
+5. Close the context shown. The one shown next has its own list and place.
+6. Type in a note and choose another context at once. Go back: the words are kept.
+
+## A shorter first list, and no reload after an autosave (2026-12-24)
+
+Restart MetaList first, as above.
+
+1. Choose a folder with many notes, then another sort order, then another search
+   context. Each list shows at once, at its top, and fills the window. Scroll down
+   quickly: more notes keep coming before you reach the last one.
+2. Scroll down in one context, choose another, reload, and go back. The first one is
+   where you left it.
+3. Embed one note in another. Type in the first and wait ten seconds. Nothing on the
+   page moves or flickers, and ⌘Z still takes your typing back. Press Escape: the
+   embedded copy shows the new text.
+4. With MetaList open in a second window, type in a note in the first and wait for it
+   to save. Change another note in the second window. It shows in the first within a
+   second or two, and your typing stays.
+5. Type a folder tag on a note with the folder tree shown, then press Escape. The
+   folder's count follows.
+
+## Starting the page in two requests (2026-12-23)
+
+After the list, the page reads what the command palette, AI chat and reminders need
+in two requests ([why](../design/hosted-search-stall.md#starting-the-page)). Restart
+MetaList first, as above.
+
+1. Reload. Your theme, command palette, AI chat and any due reminder or backup card
+   appear as before, sooner over a slow connection.
+2. Lock the vault and sign in again. The notes appear, then the reminders.
+3. With two reminders due, fold the stack, change `Theme`, then reload. The stack is
+   still folded. Before this change it opened again.
+
+## A reload shows the saved look at once (2026-12-23)
+
+Restart MetaList first (the server changed). On the hosted service, after it runs this version.
+
+1. Reload the page with your own theme, Note Layout & Appearance… and AI chat
+   as you keep them. Expected: the notes have their size, font, colours and place
+   from the first moment. They do not show larger and then shrink.
+2. The same with the theme Fathom, and with Top-level note size at
+   `Same as children`.
+3. The same with the AI chat shown. Expected: the notes are beside it from the
+   start, at the chat's saved width.
+4. Change the theme in one browser. Reload the vault in a second browser that
+   was already signed in. Expected: the second browser shows the new theme from
+   the start, and its command palette shows the new setting.
+
+With the folder tree shown, see "Fewer background requests" below.
+
+## Menus and settings don't wait for the server (2026-12-24)
+
+Reload the page first. The difference shows on the hosted service or over another slow
+connection; here, everything works as before.
+
+1. Open the command menu and choose a command. It runs at once.
+2. Change `Theme`. It changes at once.
+3. Right-click beside the notes, then point at `Notes with Files`. The menu opens at
+   once, and the submenu lists the kinds of file your notes have.
+4. Right-click a tag in the tag bar. `Edit Tag Relationships…` shows at once, and
+   **About this tag** follows below it.
+5. While editing a note, right-click its text. The menu opens at once. With an AI set
+   up, `Suggest Tags with AI` can follow a moment later the first time after a reload.
+
+## The page's scripts in two files (2026-12-24)
+
+Restart MetaList first.
+
+1. Reload, sign in, edit a note, open the command menu and the AI chat. Everything works
+   as before.
+2. On the hosted service, open the vault for the first time after it runs this version.
+   The notes show within a second or two of signing in, instead of six to eight.
+3. Change `Theme` twice quickly. The page ends on the second one.
+
+## Fewer background requests (2026-12-24)
+
+Restart MetaList first.
+
+1. Show the folder tree and reload. The notes are beside it from the first moment and do
+   not move sideways.
+2. Hide the tree, search for something, and show the tree again. Its counts are for that
+   search.
+3. Open a note's reference page with the tree shown, and reload there. The tree still
+   lists your folders.
+4. With MetaList open in two browsers, ask the AI something in one. The other shows the
+   question and its answer as it is written.
+5. Import or drop a PDF. The "Reading document text" card shows, and leaves when done.
+
+## Pictures load as they come near (2026-12-24)
+
+Restart MetaList first.
+
+1. Open a search with many photos and scroll down at your usual speed. The photos are there
+   when you reach them, and no note moves as one arrives.
+2. Jump far down with **Go to Bottom**. The photos there fill in within a moment, and the
+   notes stay where they are.
+3. Unfold a note with a photo taken with the phone held upright. It shows upright at its
+   right size from the first moment.
+4. Duplicate a tab that has photos and scroll down in the copy. Its photos show too.
+
+## Passwords never shown on their way in (2026-12-25)
+
+Restart MetaList first.
+
+1. With no note open, choose **Insert Password** in the command palette. A new note appears
+   at the top as dots, not open for editing. Its eye shows the password.
+2. Open a note with some text, put the caret in it and choose **Insert Password**. The note
+   closes with dots where the caret was.
+3. Copy a password in **Generate Random Password…**, open a note and paste. The same.
+
+## Passwords that fit sites' rules (2026-12-25)
+
+Restart MetaList first.
+
+1. Choose **Generate Random Password…**. **Fit most sites' rules** is ticked and the symbols are
+   `!@#$`. Press **Regenerate** a few times: every password has a lowercase letter, a capital, a
+   digit and one of those symbols.
+2. Untick it. All the symbols are back and a new password appears.
+3. Close the dialog, reload the page and open it again. It is still unticked. Tick it again.
+
+## Coming back to a page that slept (2026-12-25)
+
+Reload the page first.
+
+1. On a phone, write in a note, open another app for a minute, come back and go on typing at
+   once. Every letter arrives and no "Something went wrong." card shows.
+2. On a laptop, press Command-Enter in a note and close the lid at once. Open it a minute later.
+   There is one new note, and the page works as before.
+
+## A long import over HTTPS (2026-12-26)
+
+Restart MetaList and reload the page first.
+
+1. Open MetaList at its `https://` address and import a folder that takes longer than a minute, such
+   as one with a few hundred large photos, compressed. The bar moves to the end, the wizard closes and
+   the notes show. No "Something went wrong." card appears.
+
+## A lost connection is never "Something went wrong"; a window shows a click at once (2026-12-26)
+
+Found by the nightly browser run, each once in five rounds, in Firefox. Checked by `floating-edit`, `floating-drag` and `ai-setup` in both browsers.
+
+1. Open a note with notes under it in a floating window and press a fold arrow in it, then drag a note to another place in it: each shows in the window at once, not up to a second later.
+2. Stop MetaList and open the AI chat: the chat says "Could not reach the MetaList AI service", and no red "Something went wrong." card shows.
+
+## Two views on one note, and Undo after an import (2026-12-27)
+
+Restart MetaList and reload every page first. Checked by the unit tests and the `edit-locks` and `delete-trim` browser suites.
+
+1. Type in a note on the computer and tap the same note on the phone at once. The computer's last words are saved, it says where editing went, and the phone can type within a few seconds.
+2. Move the last note up, import a small bookmarks file and press Command-Z. Nothing in the list changes, and no "Something went wrong." card shows.

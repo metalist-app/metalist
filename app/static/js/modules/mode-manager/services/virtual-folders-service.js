@@ -13,6 +13,7 @@ import { TrimReminder } from '../../trim-reminder-service.js';
 import { CommandGate } from './command-gate-service.js';
 import { takesLinkDragAt } from './link-drag-service.js';
 import { linkDropEffect } from './link-drop-policy-service.js';
+import { analyzeSearchQueryInput } from './search-syntax-service.js';
 
 export { isVirtualFoldersShown } from './virtual-folders-state.js';
 
@@ -56,7 +57,10 @@ const moduleState = ApplicationState.createFields('virtual-folders-service', {
     noteTotals: Object.freeze({}),
     // The tree's latest read, for work that must wait for it.
     latestUpdate: Promise.resolve(),
-    // Whether a view's folders have been read yet: the tree is drawn only from them.
+    // How many reads were asked for: only the last one's answer is drawn.
+    updateCount: 0,
+    // Whether the folders of the view shown (or the last one, while they are read again) are here:
+    // the tree is drawn only from them. Not while it is hidden and the view has changed since.
     hasReadFolders: false,
     // The folders the person opened in the tree, by path.
     openPaths: Object.freeze([]),
@@ -94,9 +98,13 @@ export function wireVirtualFolders(wiring) {
         }
         handlers[name] = wiring[name];
     }
+}
+
+/** Once at startup, as soon as the search contexts are here and before the first notes are drawn:
+ * the tree, when it was shown, has its place and width from the first note on. Shown later, it
+ * moved every note sideways (docs/design/hosted-search-stall.md, "The folder tree"). */
+export function startVirtualFolders() {
     initVirtualFoldersWidth();
-    // The search contexts are loaded by now: the tree shows from the first view when it was
-    // shown, its button saying so, without waiting for the folders to be read.
     showFolderOfActiveContext();
 }
 
@@ -137,10 +145,36 @@ function remember(field, value) {
     }
 }
 
-/** Read the tree's state for the view shown now and draw it (after every view refresh). */
+/** The tree for the view shown now (after every view refresh): read again and drawn, when it shows. */
 export function updateVirtualFolders() {
-    moduleState.latestUpdate = readAndDrawVirtualFolders();
+    // A reference view keeps the folders of the view it came from.
+    if (isViewingReferenceSource() && moduleState.hasReadFolders) {
+        showFolderOfActiveContext();
+        return moduleState.latestUpdate;
+    }
+    if (isVirtualFoldersShown()) return readVirtualFolders();
+    leaveHiddenTreeUnread();
     return moduleState.latestUpdate;
+}
+
+/** Read the tree's folders: also asked for by the click that shows the tree, along with showing
+ * it, so that they are there one answer sooner. */
+export function readVirtualFolders() {
+    moduleState.updateCount += 1;
+    moduleState.latestUpdate = readAndDrawVirtualFolders(moduleState.updateCount);
+    return moduleState.latestUpdate;
+}
+
+// Nobody sees a hidden tree, so nothing is asked for: until 2026-12-24 every view asked, tree or no
+// tree. What was read before belongs to an earlier view: the tree opens without it, with the
+// folders its opening asks for. A folder newly searched is open in it then, as when it shows.
+function leaveHiddenTreeUnread() {
+    remember('hasReadFolders', false);
+    const choice = chosenFoldersOfSearch(ModeContext.tabs[treeContextTabId()].searchQuery);
+    const newlyChosen = choice.folders.filter((folder) => !isChosen(folder));
+    rememberChoice(choice);
+    for (const folder of newlyChosen) openTo(folder);
+    render();
 }
 
 /** Done when the tree's latest read is. Several dropped files wait for the tree between writes. */
@@ -148,13 +182,19 @@ export function virtualFoldersUpToDate() {
     return moduleState.latestUpdate;
 }
 
-// A note opened from the tree (a reference view) keeps the folders of the view it came from.
-async function readAndDrawVirtualFolders() {
-    if (isViewingReferenceSource()) {
-        showFolderOfActiveContext();
-        return;
-    }
-    const answer = await NotesAPI.listVirtualFolders();
+// The view the tree counts notes in: the one shown, or the one a reference view was opened from
+// (its search as it runs: the page may not have run it since it loaded).
+function treeScope() {
+    const tabId = treeContextTabId();
+    if (tabId === ModeContext.activeTabId) return NotesAPI.viewScope();
+    const { sanitizedText } = analyzeSearchQueryInput(ModeContext.tabs[tabId].searchQuery);
+    return { search: sanitizedText, tabId, isUntaggedView: ModeContext.isUntaggedViewOf(tabId) };
+}
+
+async function readAndDrawVirtualFolders(updateNumber) {
+    const answer = await NotesAPI.listVirtualFolders(treeScope());
+    // A later view has been shown since: its own answer is the one to draw.
+    if (updateNumber !== moduleState.updateCount) return;
     if (!Array.isArray(answer.chosenFolders) || typeof answer.chosenKind !== 'string' || !Array.isArray(answer.folders)
         || answer.noteCounts === null || typeof answer.noteCounts !== 'object'
         || answer.noteTotals === null || typeof answer.noteTotals !== 'object') {

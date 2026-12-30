@@ -114,10 +114,12 @@ function buildPollingHarness(auth, fetchImpl) {
     Auth: auth,
     buildSessionHeaders: () => ({}), EDITOR_PAGE_HEADERS: { 'X-Metalist-Page': 'test-page' },
     noticeStatusRevisions() {},
+    ownAnswersSoFar: () => 0,
     noteVaultAccess(next) { if (next !== undefined) vaultAccess = next; },
     ReadOnlyVault: {async followVaultAccess() {}},
     checkBackgroundWork: async () => {},
     sendUnsentTextAfterReconnecting() {},
+    showNotesAgain() {},
     leaveTakenOverEditing() {},
     sessionStorage: {getItem: () => null},
     window: {setTimeout: () => 1, clearTimeout() {}},
@@ -193,11 +195,13 @@ test('explicit logout with matching server_run_id locks page without restart rec
     json: async () => ({authenticated: false, server_run_id: 'run-1', has_password: true}),
   }));
 
+  // The status check alone locks it: nobody has to click first (2026-12-27).
   await polling.check();
-  await auth.forceLogout();
+  await new Promise(resolve => { setImmediate(resolve); });
   const st = auth.stats();
   assert.equal(st.signBackInCalls, 0);
   assert.equal(st.lockCalls, 1);
+  assert.equal(polling.stats().restored, 0, 'a signed-out page is not back in service');
 });
 
 test('error-overlay suppresses 401 refusals when signed out or login is over page', async () => {
@@ -297,7 +301,6 @@ test('reconnect-save-service saves unsent typing when writable and exits calmly 
       actionSaveNote: async id => { savedNoteId = id; dirty = false; },
       editedNoteHoldsUnsavedWork: () => true,
       CommandGate: {...freeGate(), runWhenFree: (_name, fn) => fn()},
-      TypeAhead: {NONE: 0, begin: () => 1, finish() {}},
       actionExitEditingWithoutSavingOrRefreshing: () => { exitedWithoutSaving += 1; },
       actionRefreshAndMaybeSelect: async ({context}) => { refreshedContext = context; },
       navigator: {clipboard: {writeText: async () => {}}},

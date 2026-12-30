@@ -2,6 +2,80 @@
 
 What changed in each MetaList release, newest first.
 
+## Changes in 0.39.4
+
+- Fixed: on a phone, the search bar had a dark box inside it in the dark theme and in the skins. It is now one field in every theme.
+- Fixed: a search that isn't valid gets its red outline in the dark theme and the skins too.
+- On hosted MetaList, a server whose storage took its locks away stops within seconds, so another can take over. It could keep trying for up to 5 minutes.
+
+## Changes in 0.39.3
+
+- Fixed: Trim Unused Files…, or deleting a folder or a view's notes, could delete a file you had just attached whose note was not saved yet. Such a file is now kept, for up to a day, also when MetaList restarts in between.
+- Fixed: if deleting a folder's or a view's notes failed partway, the notes could stay without their files.
+- Fixed: a backup of a vault that another MetaList was running could miss a file deleted there at that moment, or hold a note without its file.
+- Fixed: a file brought back by restoring a backup could be deleted again if its earlier deletion was still waiting.
+- Fixed: when a note is taken over from another view, that view gets its full five seconds to save, and only one of the two can change the note. Two views waiting for the same note no longer hold each other up. A view is told to stop editing only for the note it lost.
+- Fixed: ⌘Z after an import, or after another view's bulk change, could show an error or undo the wrong thing. Both now clear Undo in every view.
+- Moving a note in a list that is out of date is refused with a message instead of an error.
+- On hosted MetaList, a storage problem no longer closes the vault, stops the hourly snapshots or signs you out. A change caught in one is sent again and saved once. A server that has been replaced no longer says a change is saved.
+
+## Changes in 0.39.2
+
+- A page whose session has ended goes to Session locked by itself. Its notes used to stay on screen until someone clicked. This applies after the idle timeout, and after a Lock or Sign Out in another tab or on another device.
+- Text you hadn't saved is kept when the session times out, for example when you typed without a connection or the computer went to sleep right after. The login screen covers the page and your other notes leave it. After you log in, the text is saved and the notes come back. If the note was changed elsewhere meanwhile, that change stays and your text is offered with a Copy button. The text is only in that tab until you log in, so closing the tab loses it.
+- Fixed: a download over HTTPS that took longer than 30 minutes was cut off.
+- Fixed: an import that took longer than a proxy in front of MetaList would wait showed as failed although it went on and finished.
+- Fixed: the list could show a note as blank while it was edited in a floating window.
+
+## Changes in 0.39.1
+
+- MetaList uses much less memory for notes that are one long line: 547 MB instead of 1,899 MB for a vault of 20,000 of them. A large vault of ordinary notes uses about a sixth less. On hosted MetaList, a vault of long one-line notes could run out of memory each time it opened.
+- Pressing a fold arrow, switching a gallery's view or dragging a note in a floating window shows there at once. It could take up to a second.
+- Fixed: over HTTPS, an import that took longer than a minute showed an error although it went on and finished.
+- Fixed: an import whose connection dropped before the answer came stayed on "Importing…" for good. It now finishes and says what came in.
+- Fixed: opening the AI chat with no connection showed a red "Something went wrong." In Firefox, so did leaving the page as the chat opened, and losing the connection halfway through any answer.
+- Fixed: a page left open while MetaList restarted could be refused everything until it was reloaded, if the vault had never been searched or scrolled.
+
+## Changes in 0.39.0
+
+- **Passwords that fit most sites.** Generate Random Password… has a new checkbox, Fit most sites' rules, ticked by default. The password then has a lowercase letter, a capital, a digit and one of `!@#$`, no other symbols, and no three characters in a row that are the same or in sequence. Untick it for completely random passwords. The vault remembers your choice.
+- **A password is never readable on screen while it goes into a note.** Insert Password with no note open adds a note at the top, shown as dots and not open for editing. In an open note the password is covered as it goes in, and the note is saved and closed. Pasting a password from the generator does the same.
+- MetaList uses less memory, about 29 MB less for a vault of 5,000 notes. On hosted MetaList, Download Your Own Copy could run out of memory and leave an empty file.
+- Fixed: letters typed while a note's save waited for the list to refresh, as when MetaList reconnects, could be lost.
+- Fixed: a browser tab that slept for more than a week, just after a reply from the server was lost, could make the same change twice on waking.
+- Fixed: a tab or phone that slept in the middle of a command could show "Something went wrong." on waking.
+- Fixed: after a change of your own, MetaList sometimes read the list or the search contexts a second time for nothing.
+- Fixed: on a Windows computer with its performance counters turned off, anything that took longer than a second showed an error although it had worked, and Report a Problem… failed.
+
+## Changes in 0.38.6
+
+- Undo, redo, closing a note and the other note commands each take one request instead of two or more. So does changing the search context, folder, sort order or filter. On a slower connection you see the result sooner.
+- The first time a browser opens MetaList it loads much faster over a network. The page's scripts come in two files instead of about 400. With 100 milliseconds of delay per request, a first load took 1.6 seconds instead of 8.7.
+- Menus open, commands run and settings change at once, without waiting for the server.
+- Pictures load as they come near the screen, those on screen first. A list opens with its first notes and brings more as you scroll.
+- An open page asks the server for changes once a second instead of three times, and reads the folder tree only while it shows.
+- Reloading with the folder tree shown no longer moves the notes sideways.
+- A folded stack of reminders stays folded after you change a setting and reload.
+- On hosted MetaList a save and another request could freeze each other for up to 30 seconds. The server now keeps the database's index in its own memory instead of a file on network storage, and no other program can open a vault's databases while its server runs.
+
+## Changes in 0.38.5
+
+- Making, moving, indenting and outdenting a note each take one request instead of two or three, and deleting or cutting one takes two instead of three. On a slower connection the list shows the change sooner. A note you leave with unsaved typing is still saved first.
+- Every reply over HTTPS arrives sooner when requests come close together. Each one could wait about 40 milliseconds for no reason.
+- After a reload the notes show in your theme, font and note layout at once, with room for the AI chat if it was open. Over a network they first showed for about half a second in the default look, with larger top-level notes.
+- A theme, layout or other preference changed in one browser no longer goes back to its old value when another signed-in browser reloads.
+- “Entire vault” works again in AI-Proposed Tags. Apply was refused since the word namespace became vault on screen.
+
+## Changes in 0.38.4
+
+- Expanding or collapsing a note with its arrow now takes one request to update the note and return the result. This saves time on slower connections, especially the first time you expand a note in a search.
+
+## Changes in 0.38.3
+
+- Typed and pasted searches save the search and scroll position and fetch the first results in one request. Large searches show the first notes sooner and load more as you scroll.
+- Search adapts to your typing speed. Fast typing gets a shorter pause after the last key. Pasting still runs immediately.
+- Folding or expanding a note after scrolling through a large vault no longer makes the browser animate unrelated notes off the page.
+
 ## Changes in 0.38.2
 
 - Search results stay in place until the next results are ready. A saved search can reopen at its previous scroll position immediately. When a search finds nothing, the old notes fade out over 300 milliseconds. A new result interrupts the fade.

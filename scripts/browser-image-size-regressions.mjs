@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
+import { checkPictureLoading } from './browser-picture-loading-regressions.mjs';
 
 // A picture shows at its own size, never larger (the maintainer, 2026-11-02: small images
 // stretched to the card's width "are weird looking now"); a large one still fills the card.
@@ -22,6 +23,11 @@ async function picturesShown(page, ids) {
 }
 
 export async function checkImageSizes(page) {
+  await checkPictureSizes(page);
+  await checkPictureLoading(page);
+}
+
+async function checkPictureSizes(page) {
   const ids = await page.evaluate(async ({small, large}) => {
     const {NotesAPI, FilesAPI} = await import('/static/js/modules/api-client.js');
     const picture = async (width, height, name) => {

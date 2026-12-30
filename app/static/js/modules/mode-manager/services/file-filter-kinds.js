@@ -23,6 +23,8 @@ export const FILE_FILTER_CHOICES = Object.freeze([
     [FILE_FILTER_KINDS.MARKDOWN, 'Markdown Files'],
 ]);
 export const STANDARD_FILE_KINDS = Object.freeze([FILE_FILTER_KINDS.IMAGE, FILE_FILTER_KINDS.PDF, FILE_FILTER_KINDS.MARKDOWN]);
+// The kinds notes hold have been asked of the server, which has yet to answer.
+export const FILE_KINDS_ON_THEIR_WAY = 'on-their-way';
 // Notes with Links (the maintainer, 2026-11-21, who set this order): the notes that link to a
 // note, the notes other notes link to, and the notes with a link that leads nowhere.
 export const LINK_FILTER_CHOICES = Object.freeze([

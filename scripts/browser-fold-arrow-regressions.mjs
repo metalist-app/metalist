@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { runThenCleanUp } from './suite-outcome.mjs';
 import { waitForAppFinished, waitForPageSettled } from './browser-app-idle.mjs';
+import { requestsOf } from './browser-note-requests.mjs';
+import { loadWholeList } from './browser-whole-list.mjs';
 
 // Where a note's fold arrow (▾/▸) sits (agreed 2026-10-26, docs/ui/references.md and
 // docs/ui/controls.md): on the baseline of the note's first line of text, as a bullet
@@ -52,7 +54,8 @@ async function idle(page) {
 async function reloadApp(page) {
   await page.reload();
   await page.waitForSelector('[data-app-ready="true"]');
-  await idle(page);
+  // The cases measure notes all over the list, more of them than it opens with.
+  await loadWholeList(page);
 }
 
 // The fitsWide note's line made as wide as halfway between the note's width in the narrow
@@ -578,4 +581,30 @@ export async function checkFoldArrows(browser, page) {
       }
     }, ids);
   });
+}
+
+// Polls run independently. Count every step of a fold, including a redundant
+// folder read, until the resulting DOM and its animation have settled.
+export async function checkToggleRoundTrip(page, noteId, collapsed) {
+  const arrow = `[data-note-id="${noteId}"] > .note-collapse-toggle`;
+  const position = () => page.$eval(arrow, element => {
+    const {x, y} = element.getBoundingClientRect();
+    return {x, y, scrollY: window.scrollY};
+  });
+  await idle(page);
+  const before = await position();
+  const requests = await requestsOf(page, async () => {
+    await page.click(arrow);
+    await page.waitForFunction(async (id, expected) => {
+      const {ModeContextInstance} = await import('/static/js/modules/mode-manager/mode-context.js');
+      const note = document.querySelector(`[data-note-id="${id}"]`);
+      return !ModeContextInstance.isLoading && note !== null
+        && !note.classList.contains('is-collapse-transitioning')
+        && note.classList.contains('collapsed') === expected;
+    }, {}, noteId, collapsed);
+  });
+  assert.deepEqual(await position(), before);
+  assert.equal(requests.length, 1, `the arrow sent ${JSON.stringify(requests)}`);
+  // An expand also counts as an interaction in a search that has not had one from this note.
+  assert.match(requests[0], collapsed ? /^changes: collapse$/ : /^changes: expand(, credit)?$/);
 }

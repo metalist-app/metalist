@@ -44,6 +44,13 @@
     --search-shell-surface: #000000;
     --search-shell-ink: rgba(255, 255, 255, 0.9);
     --search-shell-warning: #ffb4b4;
+    /* The search field. A theme or skin sets these, never the field's own rules: on a phone the
+       field is the row around the typing box, on the desktop the box itself. */
+    --search-field-surface: #ffffff;
+    --search-field-ink: var(--text-color);
+    --search-field-border: var(--border-color);
+    --search-field-focus-border: var(--primary-color);
+    --search-field-focus-ring: rgba(0, 102, 204, 0.1);
     --note-tag-muted: #8a8a8a;
 }
 
@@ -5706,6 +5713,26 @@ html[data-theme="dark"] .meta-gallery-caption {
     display: none;
 }
 
+/* Until a picture of known size comes, its frame is exactly as large as the picture will make
+   it, so nothing moves when it does (file-image-preview-service.js, holdPreviewSpace). */
+.note-file-image-embed.is-space-held .note-file-image-preview-frame {
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: 100%;
+    min-height: 0;
+}
+
+.note-file-image-embed.is-space-held .note-file-image-preview-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--picture-width);
+    max-width: 100%;
+    aspect-ratio: var(--picture-shape);
+    padding: 0;
+    overflow: hidden;
+}
+
 /* Excalidraw diagrams in view mode: stored light and dark SVG previews shown as images. */
 .note-reference-block.note-reference-file-excalidraw,
 html[data-theme="dark"] .note-reference-block.note-reference-file-excalidraw {
@@ -8007,20 +8034,20 @@ body:not(.pref-show-search-results-count) .controls .search-results-count {
     width: var(--search-input-width);
     margin: 0;
     padding: 0 12px 0 36px;
-    border: 1px solid var(--border-color);
+    border: 1px solid var(--search-field-border);
     border-radius: 4px;
     font-size: 14px;
     outline: none;
     height: 30px;
     line-height: 30px;
     box-sizing: border-box;
-    background-color: #ffffff;
-    color: var(--text-color);
+    background-color: var(--search-field-surface);
+    color: var(--search-field-ink);
 }
 
 .controls .search-input:focus {
-    border-color: var(--primary-color);
-    box-shadow: 0 0 0 2px rgba(0, 102, 204, 0.1);
+    border-color: var(--search-field-focus-border);
+    box-shadow: 0 0 0 2px var(--search-field-focus-ring);
 }
 
 .search-input-empty-icon,
@@ -8882,6 +8909,12 @@ body.tab-drag-active * {
 html[data-theme="dark"] ::highlight(metalist-search) {
     background-color: #6b5d00;
     color: #ffffff;
+}
+
+/* A password on its way into a note, until the note closes on it (password-insert-service.js). */
+::highlight(metalist-password-cover) {
+    background-color: #9e9e9e;
+    color: transparent;
 }
 
 /* Find in the list (find-in-list-service.js): every match, and the current one. */
@@ -10685,6 +10718,11 @@ html[data-theme="dark"] {
     --app-control-surface: #262626;
     --search-shell-ink: rgba(255, 255, 255, 0.9);
     --search-shell-warning: #ffb4b4;
+    --search-field-surface: #0f0f0f;
+    --search-field-ink: #f0f0f0;
+    --search-field-border: rgba(255, 255, 255, 0.2);
+    --search-field-focus-border: rgba(90, 169, 255, 0.75);
+    --search-field-focus-ring: rgba(90, 169, 255, 0.22);
 }
 
 html[data-theme="light"] {
@@ -11036,19 +11074,6 @@ html[data-theme="dark"] #search-contexts-list {
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
 }
 
-html[data-theme="dark"] .controls .search-input {
-    background-color: #0f0f0f;
-    border-color: rgba(255, 255, 255, 0.2);
-    color: #f0f0f0;
-    caret-color: #f0f0f0;
-    box-shadow: none;
-}
-
-html[data-theme="dark"] .controls .search-input:focus {
-    border-color: rgba(90, 169, 255, 0.75);
-    box-shadow: 0 0 0 2px rgba(90, 169, 255, 0.22);
-}
-
 html[data-theme="dark"] .search-input-empty-icon,
 html[data-theme="dark"] .note-tag-bar-empty-icon {
     stroke: rgba(235, 235, 235, 0.42);
@@ -11081,8 +11106,8 @@ html[data-theme="dark"] .note-proposal-indicator {
 html[data-theme="dark"] .controls .search-input:-webkit-autofill,
 html[data-theme="dark"] .controls .search-input:-webkit-autofill:hover,
 html[data-theme="dark"] .controls .search-input:-webkit-autofill:focus {
-    -webkit-text-fill-color: #f0f0f0;
-    box-shadow: 0 0 0 1000px #0f0f0f inset;
+    -webkit-text-fill-color: var(--search-field-ink);
+    box-shadow: 0 0 0 1000px var(--search-field-surface) inset;
 }
 
 html[data-theme="dark"] .controls .search-suggestions {
@@ -13055,6 +13080,12 @@ iframe.print-frame {
 /* The phone layout: a narrow screen whose main pointer is a finger (phone-mode.js, the same
    query). A narrow window on a desktop keeps the desktop layout. */
 @media (max-width: 640px) and (pointer: coarse) {
+    /* The light theme's field on the black header needs no edge. */
+    :root {
+        --search-field-ink: #111;
+        --search-field-border: transparent;
+    }
+
     body {
         --phone-bar-height: 56px;
         --phone-contexts-icon-width: 44px;
@@ -13096,8 +13127,8 @@ iframe.print-frame {
         --search-input-width: 100%;
     }
 
-    /* The white search field, with the search-contexts icon left of it on the black header, as on
-       the desktop (phone-same-app.md §4). */
+    /* The search field, with the search-contexts icon left of it on the header, as on the desktop
+       (phone-same-app.md §4). */
     .controls .search-input-row {
         display: flex;
         flex-wrap: wrap;
@@ -13109,7 +13140,18 @@ iframe.print-frame {
         padding: 4px 8px;
         box-sizing: border-box;
         border-radius: 10px;
-        background: #fff;
+        background-color: var(--search-field-surface);
+        box-shadow: inset 0 0 0 1px var(--search-field-border);
+    }
+
+    /* A reference page's arrows are drawn for the header, as on the desktop: no field behind them. */
+    .controls .search-input-row:has(> .reference-view-chip.is-shown) {
+        background-color: transparent;
+        box-shadow: none;
+    }
+
+    .controls .search-input-row.is-chip-animating {
+        transition: background-color 200ms ease-out;
     }
 
     .controls .tab-hover-zone {
@@ -13123,7 +13165,7 @@ iframe.print-frame {
     }
 
     /* 16px: Safari on an iPhone zooms in on a field whose text is smaller, and stays zoomed. No
-       padding: the white row's own 8px either side is the text's margin. */
+       padding: the row's own 8px either side is the text's margin. */
     .controls .search-input {
         flex: 1 1 120px;
         width: auto;
@@ -13131,7 +13173,6 @@ iframe.print-frame {
         padding: 0;
         border: none;
         background: transparent;
-        color: #111;
         font-size: 16px;
     }
 
@@ -13140,7 +13181,7 @@ iframe.print-frame {
         display: contents;
     }
 
-    /* Under the white field, as wide as it, from its left edge, each suggestion's text starting
+    /* Under the field, as wide as it, from its left edge, each suggestion's text starting
        where the typed text does: the row's 8px is the box's border and the suggestion's own
        border and 6px. */
     .controls .search-suggestions {
@@ -13159,7 +13200,11 @@ iframe.print-frame {
         position: static;
         width: auto;
         margin-left: auto;
-        color: #555;
+        color: color-mix(in srgb, var(--search-field-ink) 72%, var(--search-field-surface));
+    }
+
+    .controls .search-input-row:has(> .reference-view-chip.is-shown) .search-results-count {
+        color: var(--search-shell-ink);
     }
 
     .phone-sheet:not([hidden]) {
@@ -13226,7 +13271,7 @@ iframe.print-frame {
     .controls {
         top: 0;
         padding: 8px;
-        background: #000;
+        background: var(--search-shell-surface);
     }
 
     /* The bottom bar: the menu at the left, capture at the right, Read-only between. */
@@ -14576,7 +14621,9 @@ html[data-theme="dark"] .virtual-folder-row:hover .virtual-folder-arrow {
     border-radius: 2px 2px 0 0;
 }
 
-/* Delete Folder's "also delete its notes" box (delete-folder-modal.js). */
+/* Delete Folder's "also delete its notes" box (delete-folder-modal.js), and the password
+   generator's "Fit most sites' rules" (random-password-modal.js). */
+.modal-content .form-group .random-password-site-rules,
 .delete-folder-notes-toggle {
     display: flex;
     gap: 8px;
@@ -14585,6 +14632,7 @@ html[data-theme="dark"] .virtual-folder-row:hover .virtual-folder-arrow {
     cursor: var(--skin-cursor-pointer, pointer);
 }
 
+.modal-content .random-password-site-rules input[type="checkbox"],
 .modal-content .delete-folder-notes-toggle input[type="checkbox"] {
     width: 18px;
     height: 18px;

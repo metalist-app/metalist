@@ -16,8 +16,13 @@ from collections.abc import Mapping
 from app.deployment_profile import HOSTED_DEPLOYMENT, resolve_deployment_profile
 
 
+def commits_wait_for_storage(*, environ: Mapping[str, str]) -> bool:
+    """Whether every commit to the vault's databases is in storage by the time it returns."""
+    return resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT
+
+
 def synchronous_pragma(*, environ: Mapping[str, str]) -> str:
     """The PRAGMA that says how long a notes-database connection's commits wait."""
-    if resolve_deployment_profile(environ=environ) == HOSTED_DEPLOYMENT:
+    if commits_wait_for_storage(environ=environ):
         return "PRAGMA synchronous=FULL"
     return "PRAGMA synchronous=NORMAL"

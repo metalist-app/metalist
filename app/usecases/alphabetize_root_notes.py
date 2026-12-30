@@ -6,7 +6,7 @@ from typing import Dict, List, Optional
 from app.services.snapshot import resolve_search_scope
 from app.services.store import store
 from app.services.sync import generate_new_uuid
-from app.services.undo_state import reset_undo_stack
+from app.services.undo_state import reset_undo_after_bulk_change
 from app.usecases.base import QueryCommand
 from app.usecases.move import _assert_neighbors, _neighbors, apply_move
 from app.utils.text_utils import strip_html
@@ -185,7 +185,7 @@ class CmdAlphabetizeRootNotes(QueryCommand):
                 "visibleRootCount": len(visible_root_ids),
             }
 
-        reset_undo_stack(
+        reset_undo_after_bulk_change(
             self.client_id,
             self.undo_context,
         )

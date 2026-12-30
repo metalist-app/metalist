@@ -41,7 +41,6 @@ _SAVE_ACTION = _MODE_MANAGER + "actions/content-actions.js:"
 _EDITOR_BOUNDARIES: dict[str, set[str]] = {
     "saveNote": {
         _SAVE_ACTION + "sendEditorSave",
-        _MODULES + "phone/phone-mode.js:saveAnswerAsNote",  # Brand new note, no editor.
         _MODULES + "api-client.js:saveNoteAtCurrentRevision",  # Non-editor fixtures.
     },
     "saveNoteAtCurrentRevision": set(),

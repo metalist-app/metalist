@@ -10,12 +10,13 @@ import * as Logger from '../mode-logger.js';
 import { actionExitSearchMode } from '../actions/search-actions.js';
 import {
     actionDeselectNote,
+    actionExitEditingAndChange,
     actionSaveAndExitEditingWithoutRefreshing,
     actionSelectNote,
     actionSwitchNotes,
 } from '../actions/selection-actions.js';
 import { actionSaveNote } from '../actions/content-actions.js';
-import { actionRefreshAndMaybeSelect } from '../actions/ui-actions.js';
+import { actionChangeNotes, NO_CREDIT, NO_NOTE_SAVED, nothingMore } from '../actions/change-actions.js';
 import {
     actionCopyNoteById,
     addSelectedTextAsTag,
@@ -38,7 +39,7 @@ import {
 import { CommandGate } from '../services/command-gate-service.js';
 import { captureEditingFocus, contentTextOf, restoreEditingFocus } from '../services/viewport-hold-service.js';
 import { editingFocusAtRightPress, rememberEditingFocusAtRightPress } from '../services/right-press-focus-service.js';
-import { applyEditingImageSizes, refreshEditingImageSizes } from '../services/editing-image-size-service.js';
+import { applyEditingImageSizes } from '../services/editing-image-size-service.js';
 import {
     prepareDeleteNoteContextAction,
     prepareOutlineMoveContextAction,
@@ -74,11 +75,13 @@ import { OntologyModal } from '../../modals/ontology-modal.js';
 import { findTagAtIndexInTagBar } from '../services/tag-syntax-service.js';
 import { findSearchTagAtIndex, findUnfillableSearchTerm } from '../services/search-syntax-service.js';
 import { getInputCaretIndexFromPoint, isInputPointPastText } from '../../context-menu/input-caret-service.js';
-import { buildContextMenuItems } from '../../context-menu/context-menu-registry.js';
-import { initContextMenuService, showContextMenu } from '../../context-menu/context-menu-service.js';
+import { buildContextMenuItems, SUGGEST_TAGS_WITH_AI_ID } from '../../context-menu/context-menu-registry.js';
+import {
+    closeContextMenu, initContextMenuService, NO_CONTEXT_MENU, showContextMenu, updateContextMenu,
+} from '../../context-menu/context-menu-service.js';
 import { CommandPalette } from '../../command-palette/command-palette-controller.js';
 import { NotesAPI } from '../../api-client.js';
-import { STANDARD_FILE_KINDS } from '../services/file-filter-kinds.js';
+import { FILE_KINDS_ON_THEIR_WAY, STANDARD_FILE_KINDS } from '../services/file-filter-kinds.js';
 import { normalizeSelectedTextForTagAction } from '../services/selected-text-tag-service.js';
 import {
     ADD_STYLE_OPTIONS,
@@ -108,10 +111,13 @@ import { serverRenderedHtml } from '../../server-rendered-html.js';
 
 const ontologyModal = new OntologyModal();
 const AI_TAG_FAILURE_BANNER_SECONDS = 8;
-// Entered tags are described when right-clicked; a later right-click wins over a slower lookup.
-const tagDetailsState = ApplicationState.createFields('tag-details-menu', { requestSerial: 0 });
-// The edited note's menu waits for the Suggest Tags with AI check; only the latest right-click opens.
-const noteMenuState = ApplicationState.createFields('note-context-menu', { requestSerial: 0 });
+const noteMenuState = ApplicationState.createFields('note-context-menu', {
+    // The tag bar's menu opens only for the latest right-click.
+    requestSerial: 0,
+    // Whether the server last let the AI suggest tags, for whichever note: what a menu shows
+    // until the server has said for its own note.
+    couldSuggestTagsWithAi: false,
+});
 const ABOUT_THIS_TAG = 'About this tag';
 const WHY_SUGGESTED = 'Why suggested';
 
@@ -144,25 +150,13 @@ async function resizeImageFromContext(imageContext, action) {
         if (editingFocus === null) {
             editingFocus = captureEditingFocus(editedNote);
         }
-        await actionSaveNote(hostNoteId);
     }
     const passId = ModeContext.editPassId;
-    const response = await NotesAPI.resizeImage(
-        hostNoteId,
-        imageContext.sourceKind,
-        occurrenceIndex,
-        action,
-    );
-    if (response === null || typeof response !== 'object') {
-        throw new Error('Image resize response must be an object');
-    }
-    if (typeof response.content !== 'string' || typeof response.tags !== 'string') {
-        throw new Error('Image resize response must include content and tags');
-    }
-    if (!Array.isArray(response.editingImageSizes)) {
-        throw new Error('Image resize response must include editingImageSizes');
-    }
-    if (ModeContext.isEditingNote(hostNoteId)) {
+    let shiftedFocus = null;
+    let isShownInEditor = false;
+    // The edited note as the resize left it, before the list is drawn. The list learns the saved
+    // note too: its tags, and the fingerprint that tells a later undo apart from this state.
+    const showInEditor = (response) => {
         const noteElement = findNoteElement(hostNoteId);
         if (!(noteElement instanceof HTMLElement)) {
             throw new Error(`Editing note element missing after image resize: ${hostNoteId}`);
@@ -181,7 +175,6 @@ async function resizeImageFromContext(imageContext, action) {
         // In the same frame as the new text, so an image never shows at full size between.
         applyEditingImageSizes(noteContent, response.editingImageSizes);
         setTagBarValue(noteElement, response.tags);
-        let shiftedFocus = null;
         if (editingFocus !== null) {
             shiftedFocus = shiftedEditingFocus(editingFocus, textBefore, contentTextOf(noteContent));
             restoreEditingFocus(noteElement, shiftedFocus);
@@ -196,25 +189,41 @@ async function resizeImageFromContext(imageContext, action) {
         if (ModeContext.isDirty) {
             ModeContext.setDirty(false);
         }
-        // Everything is saved, the resize last: ⌘Z undoes it first, then what was
-        // typed before (as after a saved paste, the session's history restarts).
-        ModeContext.resetEditSessionState({ startedCollapsed: ModeContext.editSessionStartedCollapsed });
-        // The view learns the saved note too (its tags, and the fingerprint that
-        // tells a later undo apart from this state), then the caret goes back.
-        await actionRefreshAndMaybeSelect({
+        isShownInEditor = true;
+    };
+    const isEditingHost = ModeContext.isEditingNote(hostNoteId);
+    await actionChangeNotes({
+        savedNoteId: isEditingHost ? hostNoteId : NO_NOTE_SAVED,
+        listChanges: () => [{
+            ...NotesAPI.resizeImageChange(hostNoteId, { sourceKind: imageContext.sourceKind, occurrenceIndex, action }),
+            answered(response) {
+                if (typeof response.content !== 'string' || typeof response.tags !== 'string') {
+                    throw new Error('Image resize response must include content and tags');
+                }
+                if (!Array.isArray(response.editingImageSizes)) {
+                    throw new Error('Image resize response must include editingImageSizes');
+                }
+                if (ModeContext.isEditingNote(hostNoteId)) showInEditor(response);
+            },
+        }],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: {
             startedAt: performance.now(),
-            context: `resizeImage.${action}.editing`,
-        });
-        if (shiftedFocus !== null) {
-            restoreEditingFocus(noteElement, shiftedFocus);
-        }
-        await refreshEditingImageSizes(hostNoteId);
-        return;
-    }
-    await actionRefreshAndMaybeSelect({
-        startedAt: performance.now(),
-        context: `resizeImage.${action}`,
+            context: isEditingHost ? `resizeImage.${action}.editing` : `resizeImage.${action}`,
+            // Everything is saved, the resize last: ⌘Z undoes it first, then what was typed before
+            // (as after a saved paste, the session's history restarts).
+            receiveAnswer() {
+                if (isShownInEditor) {
+                    ModeContext.resetEditSessionState({ startedCollapsed: ModeContext.editSessionStartedCollapsed });
+                }
+                return true;
+            },
+        },
     });
+    if (shiftedFocus !== null) {
+        restoreEditingFocus(findNoteElement(hostNoteId), shiftedFocus);
+    }
 }
 
 // Captured editing focus moved through a text change: positions after the first
@@ -392,7 +401,8 @@ function showTagContextMenu(event, tag, source, explanation) {
     openTagContextMenu({ x: event.clientX, y: event.clientY }, tag, source, explanation);
 }
 
-// A tag already in the tag bar or the search box: its facts are looked up, then the menu opens complete.
+// A tag already in the tag bar or the search box: the menu opens at once with its actions, and the
+// tag's facts are added below them when the server has looked them up.
 function showEnteredTagContextMenu(event, tag, source, fetchDetails) {
     if (typeof tag !== 'string' || tag.trim() === '') {
         return;
@@ -403,22 +413,18 @@ function showEnteredTagContextMenu(event, tag, source, fetchDetails) {
     event.preventDefault();
     event.stopPropagation();
     const position = { x: event.clientX, y: event.clientY };
-    const requestSerial = tagDetailsState.requestSerial + 1;
-    tagDetailsState.requestSerial = requestSerial;
+    const menu = openTagContextMenu(position, tag, source, { heading: ABOUT_THIS_TAG, lines: [] });
     void fetchDetails().then((response) => {
-        if (requestSerial !== tagDetailsState.requestSerial) {
-            return;
-        }
         if (!response || !Array.isArray(response.lines) || response.lines.length === 0) {
             throw new Error('Tag details response requires lines');
         }
-        openTagContextMenu(position, tag, source, { heading: ABOUT_THIS_TAG, lines: response.lines });
+        updateContextMenu(menu, tagContextMenuItems(tag, source, { heading: ABOUT_THIS_TAG, lines: response.lines }));
     });
 }
 
-function openTagContextMenu(position, tag, source, explanation) {
+function tagContextMenuItems(tag, source, explanation) {
     if (typeof source !== 'string' || source.trim() === '') {
-        throw new Error('openTagContextMenu requires source string');
+        throw new Error('tagContextMenuItems requires source string');
     }
     const context = { kind: 'tag', tag, source, explanation };
     const items = buildContextMenuItems(context, {
@@ -429,19 +435,23 @@ function openTagContextMenu(position, tag, source, explanation) {
     if (!Array.isArray(items) || items.length === 0) {
         throw new Error('Tag context menu has no items');
     }
-    showContextMenu({
-        items,
+    return items;
+}
+
+function openTagContextMenu(position, tag, source, explanation) {
+    return showContextMenu({
+        items: tagContextMenuItems(tag, source, explanation),
         position,
         onClose: null,
     });
 }
 
 function showViewRailContextMenu(event) {
-    void showViewContextMenu(event);
+    showViewContextMenu(event);
 }
 
 function showTabsRailContextMenu(event) {
-    void showViewContextMenu(event);
+    showViewContextMenu(event);
 }
 
 function readCssPixelVariable(name) {
@@ -735,11 +745,12 @@ async function setNoteSubtreeCollapsedFromContextMenu(noteId, collapsed) {
     if (typeof collapsed !== 'boolean') {
         throw new Error('Recursive note collapse requires collapsed boolean');
     }
-    if (ModeContext.isEditing) {
-        await actionSaveAndExitEditingWithoutRefreshing();
-    }
-    await NotesAPI.setCollapsedSubtree(noteId, collapsed);
-    await actionRefreshAndMaybeSelect({ animateNoteChanges: false });
+    await actionExitEditingAndChange({
+        listChanges: () => [NotesAPI.foldSubtreeChange(noteId, collapsed)],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: { animateNoteChanges: false },
+    });
 }
 
 function isMacPlatform() {
@@ -902,12 +913,27 @@ async function canSuggestTagsWithAi(noteElement, noteId) {
     if (isAskingAiForTags(noteId)) {
         return false;
     }
-    return loadNoteTagSuggestionAvailability({
+    const canSuggest = await loadNoteTagSuggestionAvailability({
         noteId,
         provider: CommandPalette.getAiSettings().provider,
         tags: getTagBarValue(noteElement),
         contentHtml: DOMUtils.getNoteContentHTML(noteElement),
     });
+    if (noteMenuState.couldSuggestTagsWithAi !== canSuggest) {
+        noteMenuState.couldSuggestTagsWithAi = canSuggest;
+    }
+    return canSuggest;
+}
+
+// What a menu shows before the server has answered canSuggestTagsWithAi: what it last said.
+function expectsTagSuggestionsWithAi(noteId) {
+    return noteMenuState.couldSuggestTagsWithAi && !isAskingAiForTags(noteId);
+}
+
+// The server turned out to refuse the AI this note (a private tag was just typed): the row dims
+// where it is, so no other row moves under the pointer. The next menu leaves it out.
+function withTagSuggestionsOff(items) {
+    return items.map((item) => (item.id === SUGGEST_TAGS_WITH_AI_ID ? { ...item, enabled: false } : item));
 }
 
 function isEditingNote(noteId) {
@@ -969,31 +995,31 @@ async function suggestTagsWithAi(noteId, includeChildren, focus) {
     await CommandGate.runWhenFree('contextMenu.suggestTagsWithAi.add', async () => {
         let addedCount = 0;
         if (Object.keys(tags).length > 0) {
-            // What was typed while the AI worked is saved first, as accepting a proposal does,
-            // so the refresh that shows the proposals keeps it.
-            if (isEditingNote(noteId)) {
-                await actionSaveNote(noteId);
-            }
-            const response = await NotesAPI.addTagProposals(noteId, tags);
-            if (!response || !Number.isInteger(response.addedCount)) {
-                throw new Error('Adding tag proposals must answer how many were added');
-            }
-            addedCount = response.addedCount;
-        }
-        if (addedCount > 0) {
-            await actionRefreshAndMaybeSelect({
-                startedAt: performance.now(),
-                context: 'contextMenu.suggestTagsWithAi',
-                keepEditingFocus: true,
+            // What was typed while the AI worked goes first, as when accepting a proposal, so the
+            // list that shows the proposals keeps it.
+            await actionChangeNotes({
+                savedNoteId: isEditingNote(noteId) ? noteId : NO_NOTE_SAVED,
+                listChanges: () => [{
+                    ...NotesAPI.proposeTagsChange(noteId, tags),
+                    answered(outcome) {
+                        if (!Number.isInteger(outcome.addedCount)) {
+                            throw new Error('Adding tag proposals must answer how many were added');
+                        }
+                        addedCount = outcome.addedCount;
+                    },
+                }],
+                credit: NO_CREDIT,
+                onApplied: nothingMore,
+                refresh: { startedAt: performance.now(), context: 'contextMenu.suggestTagsWithAi', keepEditingFocus: true },
             });
         }
         showAiTagStatus(noteId, addedCount > 0 ? '' : 'nothing-new', '');
     });
 }
 
-// Right-click past the tags in the edited note's tag bar: Suggest Tags with AI,
-// once the server says the AI may be used; otherwise nothing opens. The tag
-// bar keeps its text, caret and focus.
+// Right-click past the tags in the edited note's tag bar: Suggest Tags with AI, when the AI may be
+// used; otherwise nothing opens. It opens at once if the AI could be used last time, and closes in
+// the rare case the server now refuses. The tag bar keeps its text, caret and focus.
 function showTagBarContextMenu(event, input) {
     const noteElement = input.closest('.note');
     if (!(noteElement instanceof HTMLElement) || typeof noteElement.dataset.noteId !== 'string') {
@@ -1008,16 +1034,25 @@ function showTagBarContextMenu(event, input) {
     const position = { x: event.clientX, y: event.clientY };
     const requestSerial = noteMenuState.requestSerial + 1;
     noteMenuState.requestSerial = requestSerial;
-    void canSuggestTagsWithAi(noteElement, noteId).then((canSuggest) => {
-        if (!canSuggest || requestSerial !== noteMenuState.requestSerial || !isEditingNote(noteId)) {
-            return;
-        }
-        const items = buildContextMenuItems({ kind: 'tag-bar', noteId, hasChildren: noteElement.dataset.hasChildren === 'true' }, {
+    const open = () => showContextMenu({
+        items: buildContextMenuItems({ kind: 'tag-bar', noteId, hasChildren: noteElement.dataset.hasChildren === 'true' }, {
             onSuggestTagsWithAi: (targetNoteId, includeChildren, focus) => {
                 void suggestTagsWithAi(targetNoteId, includeChildren, focus);
             },
-        });
-        showContextMenu({ items, position, onClose: null });
+        }),
+        position,
+        onClose: null,
+    });
+    const expectedMenu = expectsTagSuggestionsWithAi(noteId) ? open() : NO_CONTEXT_MENU;
+    void canSuggestTagsWithAi(noteElement, noteId).then((canSuggest) => {
+        if (expectedMenu !== NO_CONTEXT_MENU) {
+            if (!canSuggest) closeContextMenu(expectedMenu);
+            return;
+        }
+        if (!canSuggest || requestSerial !== noteMenuState.requestSerial || !isEditingNote(noteId)) {
+            return;
+        }
+        open();
     });
 }
 
@@ -1026,17 +1061,14 @@ function showTagBarContextMenu(event, input) {
 // undo step; a note being edited is saved first and keeps its caret.
 async function resolveAllTagProposals(noteId, action, includesHiddenChildren) {
     await CommandGate.runWhenFree(`contextMenu.tagProposals.${action}All`, async () => {
-        if (ModeContext.isEditing) {
-            await actionSaveNote(ModeContext.currentNoteId);
-        }
-        const response = await NotesAPI.resolveRobotProposals(noteId, action, includesHiddenChildren);
-        if (response.status === 'unchanged') {
-            return;
-        }
-        await actionRefreshAndMaybeSelect({
-            startedAt: performance.now(),
-            context: `contextMenu.tagProposals.${action}All`,
-            keepEditingFocus: true,
+        await actionChangeNotes({
+            savedNoteId: ModeContext.isEditing ? ModeContext.currentNoteId : NO_NOTE_SAVED,
+            listChanges: () => [NotesAPI.resolveProposalsChange(noteId, action, includesHiddenChildren)],
+            credit: NO_CREDIT,
+            onApplied: nothingMore,
+            refresh: {
+                startedAt: performance.now(), context: `contextMenu.tagProposals.${action}All`, keepEditingFocus: true,
+            },
         });
     });
 }
@@ -1193,9 +1225,8 @@ function showNoteContextMenu(event, noteId, imageContext, selectedTextRange, ref
     if (selectedTextForTag !== null) {
         context.selectedTextForTag = selectedTextForTag;
     }
-    // Builds the menu from the context; false when the note has no items (the browser's menu shows).
-    const presentMenu = (position) => {
-        const items = buildContextMenuItems(context, {
+    const buildItems = (canSuggestTags) => {
+        const items = buildContextMenuItems({ ...context, canSuggestTagsWithAi: canSuggestTags }, {
             onCopySelection: () => {
                 void CommandGate.run('contextMenu.selection.copy', async () => {
                     await copySelectedTextRange(selectedTextRange);
@@ -1360,36 +1391,31 @@ function showNoteContextMenu(event, noteId, imageContext, selectedTextRange, ref
             onOutdentNote: (targetNoteId) => runOutlineMove('outdent', targetNoteId, outdentNote),
         });
         if (!Array.isArray(items) || items.length === 0) {
-            return false;
+            throw new Error(`The note's context menu has no items: ${noteId}`);
         }
-        showContextMenu({ items, position, onClose: null });
-        return true;
+        return items;
     };
 
+    event.preventDefault();
+    event.stopPropagation();
     const position = { x: event.clientX, y: event.clientY };
-    if (isEditingNote(noteId)) {
-        // Whether Suggest Tags with AI applies needs the server (an AI set up, the
-        // privacy settings), so the menu opens once it answers.
-        event.preventDefault();
-        event.stopPropagation();
-        const requestSerial = noteMenuState.requestSerial + 1;
-        noteMenuState.requestSerial = requestSerial;
-        void canSuggestTagsWithAi(noteElement, noteId).then((canSuggest) => {
-            if (requestSerial !== noteMenuState.requestSerial || !isEditingNote(noteId)) {
-                return;
-            }
-            context.canSuggestTagsWithAi = canSuggest;
-            if (!presentMenu(position)) {
-                throw new Error('The edited note context menu has no items');
-            }
-        });
+    if (!isEditingNote(noteId)) {
+        showContextMenu({ items: buildItems(false), position, onClose: null });
         return;
     }
-    context.canSuggestTagsWithAi = false;
-    if (presentMenu(position)) {
-        event.preventDefault();
-        event.stopPropagation();
-    }
+    // Whether Suggest Tags with AI applies needs the server (an AI set up, the privacy settings).
+    // The menu opens at once as the server last said, with room for the row, so nothing moves up.
+    const isExpected = expectsTagSuggestionsWithAi(noteId);
+    const itemsWithSuggestions = buildItems(true);
+    const menu = showContextMenu({
+        items: buildItems(isExpected), roomFor: itemsWithSuggestions, position, onClose: null,
+    });
+    void canSuggestTagsWithAi(noteElement, noteId).then((canSuggest) => {
+        if (canSuggest === isExpected || !isEditingNote(noteId)) {
+            return;
+        }
+        updateContextMenu(menu, canSuggest ? itemsWithSuggestions : withTagSuggestionsOff(itemsWithSuggestions));
+    });
 }
 
 function showLinkContextMenu(event, linkContext, referenceContext) {
@@ -1478,12 +1504,8 @@ function buildViewAndOrderHandlers() {
     };
 }
 
-// The date range and Files filter as their menus tick them. Asked of the server each time, so
-// the menu lists the files notes hold now; with no server, the kinds always listed.
-async function dateRangeMenuContext() {
-    const fileFilterKinds = ModeContext.isConnected
-        ? (await NotesAPI.getFileFilterKinds()).kinds
-        : [...STANDARD_FILE_KINDS];
+// The date range and Files filter as their menus tick them.
+function filterMenuContext(fileFilterKinds) {
     return {
         dateRangeKind: CommandPalette.getDateRangeKind(),
         dateRangeField: getDateRangeField(),
@@ -1492,33 +1514,40 @@ async function dateRangeMenuContext() {
     };
 }
 
+// Opens a menu with Notes with Files in it. Which kinds of file notes hold is asked of the server
+// each time, so its submenu lists the kinds there are now; the menu itself does not wait for them.
+// With no server, the kinds always listed.
+function openMenuWithFileKinds(position, buildItems) {
+    if (!ModeContext.isConnected) {
+        showContextMenu({ items: buildItems([...STANDARD_FILE_KINDS]), position, onClose: null });
+        return;
+    }
+    const menu = showContextMenu({ items: buildItems(FILE_KINDS_ON_THEIR_WAY), position, onClose: null });
+    void NotesAPI.getFileFilterKinds().then(({ kinds }) => updateContextMenu(menu, buildItems(kinds)));
+}
+
 // Right-clicking the search box past what is typed (or an empty box): View and Sort by.
-async function showSearchBarContextMenu(event) {
+function showSearchBarContextMenu(event) {
     if (typeof event.clientX !== 'number' || typeof event.clientY !== 'number') {
         throw new Error('Context menu event missing coordinates');
     }
-    const menuContext = await dateRangeMenuContext();
-    const items = buildContextMenuItems({
+    const context = {
         kind: 'search-bar',
         isUntaggedView: ModeContext.isUntaggedView === true,
         sortMode: ModeContext.activeTabSortMode,
-        ...menuContext,
-    }, buildViewAndOrderHandlers());
-    showContextMenu({
-        items,
-        position: { x: event.clientX, y: event.clientY },
-        onClose: null,
-    });
+    };
+    openMenuWithFileKinds({ x: event.clientX, y: event.clientY }, (fileFilterKinds) => (
+        buildContextMenuItems({ ...context, ...filterMenuContext(fileFilterKinds) }, buildViewAndOrderHandlers())
+    ));
 }
 
-async function showViewContextMenu(event) {
+function showViewContextMenu(event) {
     if (!event) {
         throw new Error('showViewContextMenu called without event');
     }
     if (typeof event.clientX !== 'number' || typeof event.clientY !== 'number') {
         throw new Error('Context menu event missing coordinates');
     }
-    const menuContext = await dateRangeMenuContext();
 
     const scrollToTopButton = document.getElementById('scroll-to-top-button');
     const scrollToBottomButton = document.getElementById('scroll-to-bottom-button');
@@ -1537,9 +1566,8 @@ async function showViewContextMenu(event) {
         theme: currentThemeChoice(document.documentElement),
         sortMode: ModeContext.activeTabSortMode,
         searchAllowsNewNotes: findUnfillableSearchTerm(ModeContext.searchQuery) === null,
-        ...menuContext,
     };
-    const items = buildContextMenuItems(context, {
+    const handlers = {
         onPasteNoteAtTop: () => {
             void pasteCopiedNoteIntoNewTopNote();
         },
@@ -1610,20 +1638,13 @@ async function showViewContextMenu(event) {
         onReplaceText: () => {
             void CommandPalette.replaceText();
         },
-    });
-
-    if (!Array.isArray(items) || items.length === 0) {
-        return;
-    }
+    };
 
     event.preventDefault();
     event.stopPropagation();
-
-    showContextMenu({
-        items,
-        position: { x: event.clientX, y: event.clientY },
-        onClose: null,
-    });
+    openMenuWithFileKinds({ x: event.clientX, y: event.clientY }, (fileFilterKinds) => (
+        buildContextMenuItems({ ...context, ...filterMenuContext(fileFilterKinds) }, handlers)
+    ));
 }
 
 function handleContextMenu(event) {
@@ -1760,7 +1781,7 @@ function contextMenus() {
             ));
         },
         // Past what is typed (or an empty box), with nothing selected: View and Sort by.
-        [MENU.SEARCH_BAR]: (event) => { void showSearchBarContextMenu(event); },
+        [MENU.SEARCH_BAR]: showSearchBarContextMenu,
         [MENU.TAG_IN_SEARCH]: (event, { priorityTarget, tagInfo }) => {
             const query = priorityTarget.element.value;
             showEnteredTagContextMenu(event, tagInfo.tag, 'search', () => NotesAPI.fetchSearchTagDetails(
@@ -1790,7 +1811,7 @@ function contextMenus() {
                 resolveReferenceContextFromElement(element),
             );
         },
-        [MENU.VIEW]: (event) => { void showViewContextMenu(event); },
+        [MENU.VIEW]: showViewContextMenu,
     };
 }
 

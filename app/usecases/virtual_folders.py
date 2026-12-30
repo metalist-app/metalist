@@ -13,7 +13,7 @@ from app.services.note_store import store as note_store
 from app.services.search_index import extract_ordered_tags_for_search, search_index
 from app.services.search_query import SearchClause
 from app.services.sync import generate_new_uuid
-from app.services.undo_state import record_update, reset_undo_stack
+from app.services.undo_state import record_update, reset_undo_after_bulk_change
 from app.services.virtual_folders import (
     FOLDER_MARK, NO_FOLDER, all_folder_tags, folder_tags_of, is_folder_tag, refile_tag_bar, rename_folder_in_search,
 )
@@ -138,7 +138,7 @@ def delete_folder_and_notes(
     for note_id in deletion.top_note_ids:
         apply_delete_subtree(note_id)
     result = delete_folder(folder=folder, token=token)
-    reset_undo_stack(client_id, undo_context)
+    reset_undo_after_bulk_change(client_id, undo_context)
     deleted_file_count = delete_files_of_deleted_notes(files)
     return {
         **result, "deletedNoteCount": note_count, "deletedFileCount": deleted_file_count,

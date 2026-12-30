@@ -1,6 +1,6 @@
-# Model-checking the protocols with TLA+ (future plan: don't build yet)
+# Model-checking the protocols with TLA+
 
-**Status:** Direction agreed with the maintainer 2026-10-31. Not ready to build: tools, order and timing are open. Depends on the commit and shutdown protocol (`docs/ready-to-build/commit-and-shutdown-protocol.md`).
+**Status (2026-12-27)** Candidates 2, 3 and 4 below are built: [models/README.md](../../models/README.md) has file cleanup beside backups, edit locks with take-over, and note order, each with links to the code and a random-order test of the real code (§3). They found eight problems, all fixed. Of candidate 1, the [BatchRetry pilot](../../models/README.md#batchretry-the-server-saves-the-note-but-the-reply-never-arrives) (2026-12-25) covers a save and a new sibling in one request. **Still open:** the rest of the [commit and shutdown protocol](../ready-to-build/commit-and-shutdown-protocol.md) (a kill at any step, two processes on one database), pruning of old backups, and running TLC on GitHub.
 
 Written from a read-only look at the repo; filed 2026-10-31 (see Found when filed).
 
@@ -16,14 +16,14 @@ Use it only where a bug loses data or corrupts structure. Not for rendering, sea
 
 ## 2. Candidates and the rules each model checks
 
-1. **Commit and shutdown protocol, first, before the hosted launch:** an acknowledged change survives a kill at any step; a change ID applies at most once however often it's resent; "Saved" only for acknowledged content; a view without the lock can't write; two server processes never write one database. Model: two views, one server that can be killed and restarted, a network that drops, delays and duplicates requests.
+1. **Commit and shutdown protocol.** An acknowledged change survives a kill at any step. A batch applies at most once while its change receipt is retained. Only acknowledged content counts as saved. A view without the lock cannot write. Two processes never write one database concurrently. The larger model would include two views, one server that can be killed and restarted, and a network that drops, delays and duplicates requests.
 2. **Backups:** a snapshot's catalog and notes are a consistent pair while edits continue; pruning and `Trim Unused Files…` never delete a file a kept snapshot, undo or paste still needs; a half-written backup (`.partial`, a crash mid-upload) never looks complete; every kept backup restores without depending on a graceful stop. Not covered: encryption correctness, whether cloud storage keeps the bytes, the human restore rehearsal, which stays the real proof.
 3. **Multi-view root-note locks:** one editor per root at a time; takeover and disconnect never leave two editors or a lock nobody holds; a locked root can be moved, not deleted.
 4. **Linked-list order:** under concurrent moves, indents and deletes, every note is reachable exactly once from its parent, with no cycles and consistent `prev`/`next`. (This checks the linked list; it doesn't reopen it.)
 
 ## 3. The partner: stateful tests on the real code
 
-The model can't say the Python follows it. **Hypothesis stateful testing** closes that gap: random sequences of operations (type, save, move, kill, resend, back up, prune, restore) against the real server, shrunk to the shortest failing sequence. **The same rules** serve both; the crash tests in the commit protocol check the real disk.
+The model can't say the Python follows it. **Hypothesis stateful testing** closes that gap: random sequences of operations (type, save, move, kill, resend, back up, prune, restore) against the real server, shrunk to the shortest failing sequence. **The same rules** serve both; the crash tests in the commit protocol check the real disk. **Those crash tests exist since 2026-12-26** (`scripts/kill_drill.py`): random changes from three pages, a real server killed and restarted, and the rules in `scripts/kill_drill_model.py`. It picks its changes at random without Hypothesis, because the moment of a kill cannot be repeated and so a failure cannot be shrunk. Edit locks, backups and pruning are not in it.
 
 ## 4. Practice
 
@@ -33,11 +33,8 @@ The model can't say the Python follows it. **Hypothesis stateful testing** close
 
 ## 5. Open
 
-- TLA+/PlusCal or Quint.
-- Whether Hypothesis stateful tests come before, with, or after the first model.
-- CI on every change, or only when a protocol changes.
-- The order after the commit protocol.
-- Where models live in the repo.
+- CI on every change, or only when a protocol changes. All models take about 40 seconds and need Java.
+- Whether to model the rest of the commit protocol, which `scripts/kill_drill.py` already tests against a real server.
 
 ## 6. Found when filed (2026-10-31)
 

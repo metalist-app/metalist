@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { AuthenticationRequiredError } from '../../app/static/js/modules/client-state-api.js';
-import { persistUsageBeforeActivation } from '../../app/static/js/modules/command-palette/activation-auth-policy.js';
+import { saveUsageBesideActivation } from '../../app/static/js/modules/command-palette/activation-auth-policy.js';
+
+function mustNotAskToSignIn() {
+    throw new Error('Authentication handler must not run');
+}
 
 
-test('expired session blocks command activation and requests a clean logout', async () => {
+test('a lost sign-in found while saving a command\'s use asks for a clean logout', async () => {
     const logoutMessages = [];
 
-    const canActivate = await persistUsageBeforeActivation({
-        persistUsage: async () => {
+    await saveUsageBesideActivation({
+        saveUsage: async () => {
             throw new AuthenticationRequiredError('Authentication required');
         },
         handleAuthenticationRequired: (message) => {
@@ -17,40 +21,34 @@ test('expired session blocks command activation and requests a clean logout', as
         },
     });
 
-    assert.equal(canActivate, false);
     assert.deepEqual(logoutMessages, ['Your session has expired. Please log in again.']);
 });
 
 
-test('successful usage persistence permits command activation', async () => {
-    let persistenceCalls = 0;
+test('a command\'s use is saved once', async () => {
+    let saves = 0;
 
-    const canActivate = await persistUsageBeforeActivation({
-        persistUsage: async () => {
-            persistenceCalls += 1;
+    await saveUsageBesideActivation({
+        saveUsage: async () => {
+            saves += 1;
         },
-        handleAuthenticationRequired: () => {
-            throw new Error('Authentication handler must not run');
-        },
+        handleAuthenticationRequired: mustNotAskToSignIn,
     });
 
-    assert.equal(canActivate, true);
-    assert.equal(persistenceCalls, 1);
+    assert.equal(saves, 1);
 });
 
 
-test('unexpected usage persistence failures remain fatal', async () => {
-    const persistenceError = new Error('Database write failed');
+test('any other failure to save a command\'s use is still shown', async () => {
+    const saveError = new Error('Database write failed');
 
     await assert.rejects(
-        persistUsageBeforeActivation({
-            persistUsage: async () => {
-                throw persistenceError;
+        saveUsageBesideActivation({
+            saveUsage: async () => {
+                throw saveError;
             },
-            handleAuthenticationRequired: () => {
-                throw new Error('Authentication handler must not run');
-            },
+            handleAuthenticationRequired: mustNotAskToSignIn,
         }),
-        (error) => error === persistenceError,
+        (error) => error === saveError,
     );
 });

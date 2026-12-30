@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PreferencesStore } from '../../app/static/js/modules/command-palette/preferences-store.js';
 import { initializeSessionIdentity } from '../../app/static/js/modules/session-auth.js';
 
 class FakeClassList {
@@ -285,12 +286,6 @@ function installReminderSurfaceDom(t, options = {}) {
         },
     };
     globalThis.fetch = async (url, requestOptions = {}) => {
-        if (url === '/api2/auth/client-state') {
-            return Response.json({
-                preferences,
-                command_palette_usage: {},
-            });
-        }
         if (url === '/api2/auth/client-state/preferences') {
             const bodyPayload = JSON.parse(requestOptions.body);
             Object.keys(preferences).forEach((key) => {
@@ -379,9 +374,17 @@ function reminderMirrorEntry(id) {
     };
 }
 
+// The page's one store of preferences, holding what the server has saved.
+function storeOf(saved) {
+    const store = new PreferencesStore();
+    store.replaceAll(saved);
+    return store;
+}
+
 test('reminder surface toggle collapses and new reminders auto-expand the stack', async (t) => {
     const { preferences, preferenceWrites } = installReminderSurfaceDom(t);
     const { ReminderSurface } = await import('../../app/static/js/modules/reminder-surface-service.js');
+    await ReminderSurface.start({ preferences: storeOf(preferences), firstReminders: null });
 
     ReminderSurface._renderEvent(reminderEvent('r1'));
 
@@ -413,6 +416,21 @@ test('reminder surface toggle collapses and new reminders auto-expand the stack'
     assert.match(toggle.innerHTML, /↑/);
     assert.equal(preferences['pref.reminder_surface_expanded'], 'true');
     assert.equal(preferenceWrites.length, 2);
+});
+
+test('folded reminders stay folded when another preference is saved after them', async (t) => {
+    const { preferences } = installReminderSurfaceDom(t);
+    const { ReminderSurface } = await import('../../app/static/js/modules/reminder-surface-service.js');
+    const store = storeOf(preferences);
+    ReminderSurface.stop();
+    await ReminderSurface.start({ preferences: store, firstReminders: { reminders: [], missed: [] } });
+
+    await ReminderSurface._setExpanded(false);
+    await store.setRaw('pref.theme', 'dark');
+
+    // Each save sends every preference: the fold was saved beside the store, which did not know
+    // of it, so the next preference saved unfolded the reminders again.
+    assert.deepEqual(preferences, { 'pref.reminder_surface_expanded': 'false', 'pref.theme': 'dark' });
 });
 
 test('reminder surface toggle disappears when no reminders await acknowledgement', async (t) => {
@@ -457,17 +475,19 @@ test('reminder surface title requests reminders modal filtered to title', async 
     assert.deepEqual(requests, [{ search: 'Reminder filtered-title' }]);
 });
 
-test('reminder surface loads collapsed preference from database-backed client state', async (t) => {
-    installReminderSurfaceDom(t, {
+test('reminders the page started with are shown, folded as the saved preferences say', async (t) => {
+    // The server's list is empty: what is shown is what the page started with.
+    const { preferences } = installReminderSurfaceDom(t, {
         preferences: {
             'pref.reminder_surface_expanded': 'false',
         },
-        reminders: [reminderMirrorEntry('r4')],
     });
     const { ReminderSurface } = await import('../../app/static/js/modules/reminder-surface-service.js');
 
     ReminderSurface.stop();
-    await ReminderSurface.start();
+    await ReminderSurface.start({
+        preferences: storeOf(preferences), firstReminders: { reminders: [reminderMirrorEntry('r4')], missed: [] },
+    });
 
     const container = document.getElementById('reminder-surface');
     const toggle = container.querySelector('[data-reminder-surface-toggle]');

@@ -162,8 +162,15 @@ function isSupersededAuthRefusal(reason) {
     && reason.startedSignInGeneration !== signInGeneration();
 }
 
+// A request that lost its connection and was given words of its own (the AI chat's "Could not
+// reach…"), which carries the browser's failure. Opening the chat with no connection, or reloading
+// as it opened, showed the red error (2026-12-26).
+function isLostRequest(reason) {
+  return reason instanceof HttpRequestError && isNetworkTransportError(reason.cause);
+}
+
 export function shouldSuppressFatalOverlay(reason) {
-  return [isNetworkTransportError(reason), isRefusedAfterRestore(reason), isRefusedWhileLoginIsOverPage(reason),
+  return [isNetworkTransportError(reason), isLostRequest(reason), isRefusedAfterRestore(reason), isRefusedWhileLoginIsOverPage(reason),
     isSupersededAuthRefusal(reason), reason instanceof KeptWhileDisconnected, reason instanceof ChangeAlreadyApplied,
     reason instanceof NoteChangedElsewhereError].includes(true);
 }

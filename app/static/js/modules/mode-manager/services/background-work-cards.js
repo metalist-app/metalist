@@ -8,8 +8,8 @@ import { workProgressParts } from './background-work-text.js';
 // maintainer, 2026-11-02: "if there's stuff being computed in the background, I would like
 // the user to have some awareness of that"): a floating card per piece of work, its label,
 // "3 of 7" and a bar, gone when the work is done. Work done within a second shows no card.
-// Asked every few seconds with the status poll (polling-service.js), and often while there
-// is work, or just after the user started some (an import, dropped files).
+// It comes with the status check, about every second (polling-service.js), and is asked for often
+// while there is work, or just after the user started some (an import, dropped files).
 
 const CARD_KEY_PREFIX = 'background-work.';
 const QUICK_POLL_MS = 500;
@@ -23,6 +23,8 @@ const moduleState = ApplicationState.createFields('background-work-cards', {
     shownElsewhere: Object.freeze([]),
     quickPollTimer: null,
     check: null,
+    // When the answer shown last was asked for (performance.now).
+    shownAskedAtMs: Number.NEGATIVE_INFINITY,
 });
 
 function cardKey(key) {
@@ -57,18 +59,30 @@ export function showBackgroundWork(work, now) {
     return work.length > 0;
 }
 
+/** The work the server listed in an answer asked for at askedAtMs; asked for again soon while there is any. */
+export function hearBackgroundWork(work, askedAtMs) {
+    if (!Number.isFinite(askedAtMs)) {
+        throw new Error('hearBackgroundWork requires when the answer was asked for');
+    }
+    // Overtaken by an answer asked for later: work done since would show its card again.
+    if (askedAtMs < moduleState.shownAskedAtMs) return;
+    if (moduleState.shownAskedAtMs !== askedAtMs) moduleState.shownAskedAtMs = askedAtMs;
+    const isRunning = showBackgroundWork(work, Date.now());
+    if (isRunning && moduleState.quickPollTimer === null) {
+        moduleState.quickPollTimer = window.setTimeout(() => {
+            moduleState.quickPollTimer = null;
+            void checkBackgroundWork();
+        }, QUICK_POLL_MS);
+    }
+}
+
 /** Ask the server now, and keep asking often while there is work. */
 export async function checkBackgroundWork() {
     if (moduleState.check !== null) return;
     moduleState.check = (async () => {
+        const askedAtMs = performance.now();
         const answer = await NotesAPI.fetchBackgroundWork();
-        const isRunning = showBackgroundWork(answer.work, Date.now());
-        if (isRunning && moduleState.quickPollTimer === null) {
-            moduleState.quickPollTimer = window.setTimeout(() => {
-                moduleState.quickPollTimer = null;
-                void checkBackgroundWork();
-            }, QUICK_POLL_MS);
-        }
+        hearBackgroundWork(answer.work, askedAtMs);
     })().finally(() => {
         moduleState.check = null;
     });

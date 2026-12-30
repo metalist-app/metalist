@@ -13,8 +13,11 @@ import {
 } from '../mode-manager/services/date-range-kinds.js';
 import { THEME_CHOICES } from '../theme-choices.js';
 import {
-    FILE_FILTER_KINDS, LINK_FILTER_CHOICES, fileFilterMenuLabel, isFileFilterKind, isLinkFilterKind,
+    FILE_FILTER_KINDS, FILE_KINDS_ON_THEIR_WAY, LINK_FILTER_CHOICES, fileFilterMenuLabel, isFileFilterKind, isLinkFilterKind,
 } from '../mode-manager/services/file-filter-kinds.js';
+import { SUBMENU_ON_ITS_WAY } from './context-menu-service.js';
+
+export const SUGGEST_TAGS_WITH_AI_ID = 'suggest-tags-with-ai';
 
 // Menu rules (docs/ui/modals.md, "Dialog and menu conventions", rule 8): a trailing "…"
 // means a dialog asks for more before anything happens; destructive items come last;
@@ -865,25 +868,28 @@ function buildDateRangeItem(context, handlers) {
 
 // Notes with files: the notes with an attached file, or one kind of file, the
 // current choice ticked (file-filter-service.js). All notes shows every note again. The
-// kinds are the ones the server lists when the menu opens: most files first.
+// kinds are the ones the server lists when the menu opens, most files first; until it has, the
+// row's submenu is on its way.
 function buildFileFilterItem(context, handlers) {
     const kind = context.fileFilterKind;
     if (!isFileFilterKind(kind)) {
         throw new Error('View context missing fileFilterKind');
     }
-    if (!Array.isArray(context.fileFilterKinds)) {
+    const kinds = context.fileFilterKinds;
+    if (!Array.isArray(kinds) && kinds !== FILE_KINDS_ON_THEIR_WAY) {
         throw new Error('View context missing fileFilterKinds');
     }
     const onSetFileFilter = requireViewHandler(handlers, 'onSetFileFilter');
+    const item = { id: 'file-filter', label: 'Notes with Files', icon: 'attachment', enabled: true };
+    if (kinds === FILE_KINDS_ON_THEIR_WAY) {
+        return { ...item, submenu: SUBMENU_ON_ITS_WAY };
+    }
     const choices = [
         [FILE_FILTER_KINDS.NONE, 'All Notes'],
-        ...[FILE_FILTER_KINDS.ANY, ...context.fileFilterKinds].map((value) => [value, fileFilterMenuLabel(value)]),
+        ...[FILE_FILTER_KINDS.ANY, ...kinds].map((value) => [value, fileFilterMenuLabel(value)]),
     ];
     return {
-        id: 'file-filter',
-        label: 'Notes with Files',
-        icon: 'attachment',
-        enabled: true,
+        ...item,
         submenu: choices.map(([value, label], index) => choiceItem({
             id: `file-filter-${value}`, label, icon: null, isCurrent: value === kind, separated: index === 1,
             onChoose: () => onSetFileFilter(value),
@@ -1152,7 +1158,7 @@ function buildSuggestTagsWithAiItem(noteId, hasChildren, handlers) {
             onSelect: () => handlers.onSuggestTagsWithAi(noteId, true, focus),
         })));
     }
-    return { id: 'suggest-tags-with-ai', label: 'Suggest Tags with AI', icon: 'robot', enabled: true, submenu: choices };
+    return { id: SUGGEST_TAGS_WITH_AI_ID, label: 'Suggest Tags with AI', icon: 'robot', enabled: true, submenu: choices };
 }
 
 // Right-click past the tags in the edited note's tag bar (docs/ui/tag-bar.md):

@@ -13,7 +13,7 @@ test('notes deleted elsewhere during a band request count as a changed list, not
 });
 
 test('a band request that is rejected leaves no "request under way" mark behind', async () => {
-    const state = { pendingFetch: false, lastFetchTime: 0 };
+    const state = { pendingFetch: false };
     const refusal = new Error('Authentication required');
     const marks = [];
     await assert.rejects(whileMarkedPending(state, async () => {
@@ -25,7 +25,7 @@ test('a band request that is rejected leaves no "request under way" mark behind'
 });
 
 test('a band request that succeeds takes its mark off too', async () => {
-    const state = { pendingFetch: false, lastFetchTime: 0 };
+    const state = { pendingFetch: false };
     await whileMarkedPending(state, async () => {});
     assert.equal(state.pendingFetch, false);
 });

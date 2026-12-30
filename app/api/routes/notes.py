@@ -17,6 +17,7 @@ from app.api.note_requests import (
     CountNotesInViewRequest,
     CountReplaceTextRequest,
     CountTagNotesInViewRequest,
+    NewNoteWithTextRequest,
     PasswordAuditRequest,
     ReplacePasswordRequest,
     ReplaceTextRequest,
@@ -391,6 +392,10 @@ def _revision_of_edited(note_id: str | None) -> int | None:
 @transactional_route
 @works_in_read_only_vault
 def view_diff(payload: ViewDiffRequest):
+    return view_snapshot(payload)
+
+
+def view_snapshot(payload: ViewDiffRequest) -> dict[str, object]:
     # Strict: require keys, let FastAPI raise if invalid
     client_id = payload["clientId"]
     touch_client(client_id)
@@ -436,6 +441,17 @@ def view_diff(payload: ViewDiffRequest):
         # answered as rejected input (main.py), shown as a polite warning.
         parse_search_query(normalized_search)
 
+    view_id = edit_locks.request_view_id()
+    # Nothing of the list on screen, and no place in it asked for: it opens with a first window.
+    starts_at_top = (
+        tab_view_empty and not start_at_list_end and visible_top_root_id is None and visible_bottom_root_id is None
+    )
+    saves_search = "searchInput" in payload
+    if "searchInput" in payload:
+        if not starts_at_top:
+            raise InputRejected("A new search must start at the top with a fresh view.")
+        tab_state = tab_state_store.search_at_top(view_id=view_id, tab_id=tab_id, search_query=payload["searchInput"])
+
     maybe_reset_on_context(client_id, undo_context)
 
     normalized_editing_note_id = editing_note_id
@@ -452,7 +468,6 @@ def view_diff(payload: ViewDiffRequest):
 
     # The view holds the root of the note it edits (multi-view step 4); another view holding it
     # refuses the edit, which the browser leaves at once, opening that root's marker.
-    view_id = edit_locks.request_view_id()
     held_note_id = ""
     if normalized_editing_note_id is not None:
         held_note_id = normalized_editing_note_id
@@ -508,6 +523,7 @@ def view_diff(payload: ViewDiffRequest):
         visible_bottom_root_id=visible_bottom_root_id,
         is_untagged_view=is_untagged_view,
         start_at_list_end=start_at_list_end,
+        starts_at_top=starts_at_top,
     )
     update_uuid = get_current_sync_uuid()
     # An empty view has no root entry.
@@ -558,6 +574,8 @@ def view_diff(payload: ViewDiffRequest):
     if warm_view is None:
         response_snapshot["structure"] = state.structure
         response_snapshot["notes"] = dict(state.payloads)
+        if saves_search:
+            return {"snapshot": response_snapshot, "updateUUID": update_uuid, "tabState": tab_state}
         return {"snapshot": response_snapshot, "updateUUID": update_uuid}
 
     response_snapshot["diffOps"] = generate_diff_ops(warm_view, state)
@@ -1687,11 +1705,20 @@ def _compute_lock_diff(previous: Dict[str, str], current: Dict[str, str]) -> Dic
 @router.post("/notes/new")
 @transactional_route
 def create_note_top(request: Request, body: CreateNoteTopRequest):
+    return create_note_with_text(request, body, content="", tags="")
+
+
+def create_note_with_text(
+    request: Request, body: CreateNoteTopRequest | NewNoteWithTextRequest, *, content: str, tags: str,
+) -> dict[str, str]:
+    """A new root note, made with its text and tags already in it: one change to undo."""
     token = _require_bearer_token(request)
     viewport = _require_viewport(body)
     cmd = CmdCreateNote(
         first_visible_note_id=body["first_visible_note_id"],
         search_query=body["search_query"],
+        content=content,
+        tags=tags,
         token=token,
         client_id=body["clientId"],
         undo_context=body["undoContext"],
@@ -1743,6 +1770,7 @@ def save_note(request: Request, note_id: str, body: SaveNoteRequest):
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
     _require_note_present(note_id, context="notes.save")
+    revision_before = note_store.revision
     cmd = CmdUpdateContent(
         note_id=note_id,
         content=content,
@@ -1754,7 +1782,9 @@ def save_note(request: Request, note_id: str, body: SaveNoteRequest):
         undo_context=body["undoContext"],
         viewport=viewport,
     )
-    return cmd.execute()
+    # The vault's revision around this save: the page knows its own autosave by it, and reads
+    # nothing again for it (live-changes-service.js).
+    return {**cmd.execute(), "notesRevision": {"before": revision_before, "after": note_store.revision}}
 
 
 @router.post("/notes/{note_id}/add-selected-text-tag")
@@ -2194,6 +2224,7 @@ def run_shell_status_endpoint(request: Request, note_id: str, run_id: str) -> Di
 @router.post("/notes/{note_id}/move")
 @transactional_route
 def move_note_endpoint(note_id: str, body: MoveNoteEndpointRequest):
+    """Move a note before or after a sibling, under the same parent or a new one."""
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.move")
     tab_id = body["tab_id"]
@@ -2261,6 +2292,7 @@ def _move_note_to_edge(note_id: str, body: MoveNoteToTopEndpointRequest, *, comm
 @router.post("/notes/{note_id}/indent")
 @transactional_route
 def indent_note_endpoint(note_id: str, body: IndentNoteEndpointRequest):
+    """Make a note the last child of the note shown above it."""
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.indent")
     visible_prev_id = body["visible_prev_id"]
@@ -2279,6 +2311,7 @@ def indent_note_endpoint(note_id: str, body: IndentNoteEndpointRequest):
 @router.post("/notes/{note_id}/outdent")
 @transactional_route
 def outdent_note_endpoint(request: Request, note_id: str, body: OutdentNoteEndpointRequest):
+    """Move a note out of its parent, to directly after it."""
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
     _require_note_present(note_id, context="notes.outdent")
@@ -2476,11 +2509,11 @@ def reset_updated_at_to_created_at_endpoint(body: ResetUpdatedAtToCreatedAtEndpo
 @router.delete("/notes/{note_id}")
 @transactional_route
 def delete_note(note_id: str, body: DeleteNoteRequest):
-    client_id = body["clientId"]
     viewport = _require_viewport(body)
     _require_note_present(note_id, context="notes.delete")
-    cmd = CmdDeleteSubtree(note_id=note_id, client_id=client_id, undo_context=body["undoContext"], viewport=viewport)
-    return cmd.execute()
+    return CmdDeleteSubtree(
+        note_id=note_id, client_id=body["clientId"], undo_context=body["undoContext"], viewport=viewport,
+    ).execute()
 
 
 @router.post("/notes/{note_id}/copy")
@@ -2488,6 +2521,7 @@ def delete_note(note_id: str, body: DeleteNoteRequest):
 @works_in_read_only_vault
 def copy_note_endpoint(request: Request, note_id: str, body: CopyNoteEndpointRequest):
     token = _require_bearer_token(request)
+    _require_note_present(note_id, context="notes.copy")
     result = CmdCopyNote(note_id=note_id, client_id=body["clientId"]).execute()
     remember_copied_note(note_id=note_id, token=token)
     return result
@@ -2498,6 +2532,7 @@ def copy_note_endpoint(request: Request, note_id: str, body: CopyNoteEndpointReq
 def paste_sibling_endpoint(request: Request, target_note_id: str, body: PasteSiblingEndpointRequest):
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
+    _require_note_present(target_note_id, context="notes.paste-sibling")
     search_query = body["search_query"]
     cmd = CmdPasteSibling(
         target_note_id=target_note_id,
@@ -2524,6 +2559,7 @@ def paste_check_top_endpoint(body: PasteAtTopCheckRequest) -> Dict[str, str]:
 def paste_child_endpoint(request: Request, target_note_id: str, body: PasteChildEndpointRequest):
     viewport = _require_viewport(body)
     token = _require_bearer_token(request)
+    _require_note_present(target_note_id, context="notes.paste-child")
     search_query = body["search_query"]
     cmd = CmdPasteChild(
         target_note_id=target_note_id,

@@ -12,8 +12,10 @@ from threading import Thread
 import uuid
 from typing import Callable, Iterable, Iterator, Optional
 
+from cryptography.exceptions import InvalidTag
+
 from app.upload_limits import MAX_IN_MEMORY_FILE_BYTES
-from app.db.blob_store import BlobSeal, BlobWriter, StoredBlob
+from app.db.blob_store import BlobSeal, BlobSealError, BlobWriter, StoredBlob
 from app.db.file_schema import FILE_PREVIEW_VARIANTS
 from app.db.file_session import begin_file_writer, connect_file_reader, live_blob_store
 from app.db.session import after_recoverable_commit
@@ -37,7 +39,9 @@ from app.db.files_sql import (
     fetch_first_page_versions,
     fetch_file_preview,
     fetch_file,
+    fetch_when_files_changed,
     insert_file,
+    mark_file_given_out,
     replace_file_content_fields,
     update_file_name_fields,
     update_file_preview_storage_fields,
@@ -53,10 +57,12 @@ from app.security.encryption import (
     get_encryption_service_with_token,
     is_encryption_required,
 )
+from app.security.streaming_blob import BlobFormatError
 from app.services import safe_log
 from app.services.auth_cache_state import after_page_ready
+from app.services.exception_capture import CapturedExceptionContext
 from app.services.file_kinds import FILE_FILTER_ANY
-from app.services.file_registry import FileDetails, file_registry
+from app.services.file_registry import FileDetails, PictureSize, file_registry
 from app.services.file_text_search import (
     is_searchable_file_name,
     FileTextStorage,
@@ -65,10 +71,12 @@ from app.services.file_text_search import (
     StoredFilter,
     file_texts,
 )
+from app.services.inline_image_dimensions import image_size_from_header
 from app.services.input_errors import InputRejected
 from app.services.pdf_first_pages import DrawnPage, FirstPageStorage, NO_PICTURE_MIME_TYPE, pdf_first_pages
 from app.services.note_store import store as note_store
 from app.services.storage_limits import require_room_for_file_bytes
+from app.services.waiting_uploads import waiting_uploads
 from app.utils.file_names import MAX_FILE_NAME_CHARACTERS, replace_unsafe_filename_characters, split_extension
 
 _ALLOWED_THUMBNAIL_KINDS = {"pdf", "image", "audio", "video", "text", "archive", "excalidraw", "other"}
@@ -234,6 +242,16 @@ def bootstrap_file_registry() -> set[str]:
     return file_ids
 
 
+def wait_for_uploads_from_before_the_start() -> None:
+    """At a start, needing no key: the files given to pages lately may be in text not saved yet."""
+    now = datetime.now(timezone.utc)
+    with connect_file_reader() as connection:
+        changed_at = fetch_when_files_changed(connection)
+    waiting_uploads.given_before_the_start({
+        file_id: (now - moment).total_seconds() for file_id, moment in changed_at.items()
+    })
+
+
 def sweep_blob_leftovers() -> int:
     """Delete what a crash left in the blob folder. Needs no key, so it can run before unlock."""
     with connect_file_reader() as connection:
@@ -308,6 +326,7 @@ class FileUpload:
         self._encryption_service = encryption_service
         self._token = token
         self._size_bytes = 0
+        self._was_stored_already = False
 
     def write(self, content: bytes) -> None:
         self._writer.write(content)
@@ -330,6 +349,7 @@ class FileUpload:
             encryption_service=self._encryption_service,
         )
         if stored_id is not None:
+            self._was_stored_already = True
             return get_file_reference_record(stored_id, self._token)
         # Every new file is listed here, so this holds the vault's limit of files whatever brought
         # the file (storage_limits.py). Refused before it is sealed: nothing of it remains.
@@ -338,6 +358,16 @@ class FileUpload:
         return _list_new_file(
             title=title, mime_type=mime_type, size_bytes=self._size_bytes, sealed=sealed, encryption_service=self._encryption_service,
         )
+
+    def finish_for_a_page(self, *, original_filename: str, mime_type: str) -> FileReferenceRecord:
+        """Finish an upload a page puts in text it has not saved yet: kept until it has."""
+        record = self.finish(original_filename=original_filename, mime_type=mime_type)
+        if self._was_stored_already:
+            # A new file's row says so by itself: after a restart, a page may still need it.
+            with begin_file_writer() as connection:
+                mark_file_given_out(connection, record.id, updated_at=datetime.now(timezone.utc))
+        waiting_uploads.given_to_a_page(record.id)
+        return record
 
 
 def _stored_file_with_same_contents(
@@ -593,6 +623,41 @@ def read_stored_file(file_id: str) -> DownloadedFile | None:
 
 
 file_registry.install_content_reader(read_stored_file)
+
+
+# As much of a picture's start as its size is looked for in: a photo's camera notes, its small
+# copy of itself and its color profile come before the size.
+PICTURE_START_BYTES = 262_144
+
+
+def read_picture_size(file_id: str) -> Optional[PictureSize]:
+    """A picture's size, from the start of its file (file_registry.picture_size_of keeps it). None
+    when the start does not say, or the file is damaged or gone: its note still draws, and the
+    picture itself says it can't be shown."""
+    start = b""
+    with CapturedExceptionContext(
+        BlobFormatError, BlobSealError, InvalidTag, OSError,
+        boundary='app/services/file_storage.py:read_picture_size:damaged_file',
+    ):
+        start = _start_of_file(file_id, byte_count=PICTURE_START_BYTES)
+    return image_size_from_header(start)
+
+
+def _start_of_file(file_id: str, *, byte_count: int) -> bytes:
+    """A stored file's first byte_count bytes, or all of a shorter one; none of one just deleted."""
+    encryption_service = _resolve_encryption_service(None)
+    store = live_blob_store()
+    with store.lifecycle_lock:
+        with connect_file_reader() as connection:
+            row = fetch_file(connection, file_id)
+        if row is None:
+            return b""
+        seal = _open_seal(encryption_service=encryption_service, row=row, file_id=file_id)
+        pieces = store.read_range(str(row["blob_id"]), seal, start=0, length=min(byte_count, seal.real_size))
+    return b"".join(pieces)
+
+
+file_registry.install_picture_size_reader(read_picture_size)
 
 
 def _read_stored_file(file_id: str, token: Optional[str]) -> DownloadedFile:

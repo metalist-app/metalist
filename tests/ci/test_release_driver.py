@@ -4,7 +4,9 @@ import hashlib
 from io import BytesIO, StringIO
 import importlib.util
 from itertools import chain, repeat
+import json
 from pathlib import Path
+import re
 from types import SimpleNamespace
 import zipfile
 
@@ -70,15 +72,9 @@ def test_release_driver_matrix_matches_workflow_source() -> None:
     assert "os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]" in workflow
     assert "matrix.python-version" not in workflow
     assert "default: branch" in workflow
-    for label in (
-        "Linux Chrome and Firefox",
-        "Windows Chrome and Firefox",
-        "Windows Edge HTTPS",
-    ):
-        assert workflow.count(f"label: {label}") == 2
     # Fast branch runs default to Linux checks; main push and explicit full dispatch run all platforms.
-    assert workflow.count("if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}") == 3
-    assert workflow.count("if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}") == 5
+    assert workflow.count("if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}") == 4
+    assert workflow.count("if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.scope == 'full') }}") == 4
     assert workflow.count("if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')") == 1
     assert "run-id: ${{ steps.validation.outputs.run_id }}" in workflow
     assert "python scripts/resolve_release_validation.py" in workflow
@@ -87,6 +83,37 @@ def test_release_driver_matrix_matches_workflow_source() -> None:
 def _validation_jobs() -> dict:
     workflow = SCRIPT.parents[1] / ".github/workflows/publish-pypi.yml"
     return yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+
+
+def _browser_smoke_legs() -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Every browser and system of the startup check, and those of the quick branch check."""
+    choice = re.fullmatch(
+        r"\$\{\{ fromJSON\(\(github\.ref == 'refs/heads/main' \|\| inputs\.scope == 'full'\)"
+        r" && '(?P<full>[^']+)' \|\| '(?P<branch>[^']+)'\) \}\}",
+        _validation_jobs()["browser-smoke"]["strategy"]["matrix"]["include"],
+    )
+    assert choice is not None, "the startup check picks its systems as the Python job does"
+    return json.loads(choice["full"]), json.loads(choice["branch"])
+
+
+def test_main_starts_the_installed_app_in_every_required_browser() -> None:
+    full, _ = _browser_smoke_legs()
+    assert [leg["label"] for leg in full] == ["Linux Chrome and Firefox", "Windows Chrome and Firefox", "Windows Edge HTTPS"]
+    assert full == _validation_jobs()["browser-soak"]["strategy"]["matrix"]["include"]
+    expected = release.expected_jobs(publish_conclusion="skipped")
+    for leg in full:
+        assert expected[f"Browser smoke ({leg['label']})"] == "success"
+        assert expected[f"Browser soak ({leg['label']})"] == "success"
+
+
+def test_the_quick_branch_check_starts_the_installed_app_on_linux() -> None:
+    # The startup check expected 400 separate scripts after they were joined in two files. Only
+    # main ran it, so main went red at the release of 0.38.6 (2026-12-24).
+    full, branch = _browser_smoke_legs()
+    assert branch == [leg for leg in full if leg["os"] == "ubuntu-latest"]
+    assert [leg["arguments"] for leg in branch] == ["--browser chrome --browser firefox"]
+    jobs = _validation_jobs()
+    assert jobs["browser-smoke"]["if"] == jobs["build"]["if"] == jobs["python-tests"]["if"]
 
 
 def test_both_mac_jobs_have_stable_names_and_require_the_build() -> None:

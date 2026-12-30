@@ -54,8 +54,7 @@ async function setBrowserZone(page, zone) {
 function vaultZone(page) {
   return page.evaluate(async url => {
     const {CommandPalette} = await import(url);
-    const {CONFIG} = await import('/static/js/modules/config.js');
-    return CommandPalette._authRequest(CONFIG.API.VAULT_TIME_ZONE.READ, 'GET', null);
+    return CommandPalette._authRequest('/api2/vault-time-zone', 'GET', null);
   }, PALETTE);
 }
 

@@ -10,7 +10,6 @@ import {
 } from './time-units.js';
 import { ApplicationState } from './application-state.js';
 import { ReminderStore } from './reminder-store.js';
-import { loadClientState, persistClientPreferences } from './client-state-api.js';
 import { escapeHtml } from './html-escape.js';
 
 const NON_IDLE_THROTTLE_MS = 30_000;
@@ -223,6 +222,7 @@ function preReminderKey(reminder, triggerValue, eventValue) {
 class ReminderSurfaceService {
     constructor() {
         this._started = false;
+        this._preferences = null;
         this._localDueTimer = null;
         this._isEvaluating = false;
         this._pendingEvaluationActivityKind = null;
@@ -240,12 +240,18 @@ class ReminderSurfaceService {
         ApplicationState.own(this, 'ReminderSurfaceService', new.target === ReminderSurfaceService);
     }
 
-    async start() {
+    // preferences: the page's one store of them (preferences-store.js). firstReminders: the
+    // reminders the page started with, or null to read them.
+    async start({ preferences, firstReminders }) {
         if (this._started) {
             return;
         }
+        if (!preferences || typeof preferences.getRaw !== 'function' || typeof preferences.setRaw !== 'function') {
+            throw new Error('ReminderSurface.start requires a preferences store');
+        }
         this._started = true;
-        await this._loadExpandedPreference();
+        if (this._preferences !== preferences) this._preferences = preferences;
+        this._loadExpandedPreference();
 
         this._hasCompletedInitialEvaluation = false;
         this._ensureContainer();
@@ -254,7 +260,7 @@ class ReminderSurfaceService {
         document.addEventListener('visibilitychange', this._handleVisibilityChange);
         document.addEventListener('metalist:modal-closed', this._handleModalClosed);
         this._unsubscribeStore = ReminderStore.subscribe(this._handleStoreSnapshot);
-        await this._refreshAndEvaluate('non_idle_use');
+        await this._refreshAndEvaluate('non_idle_use', firstReminders);
         this._hasCompletedInitialEvaluation = true;
     }
 
@@ -294,7 +300,7 @@ class ReminderSurfaceService {
 
     _handleVisibilityChange() {
         if (document.visibilityState === 'visible') {
-            void this._refreshAndEvaluate('non_idle_use');
+            void this._refreshAndEvaluate('non_idle_use', null);
         }
     }
 
@@ -305,10 +311,11 @@ class ReminderSurfaceService {
         if (!event.detail || event.detail.modalName !== 'reminderModal') {
             return;
         }
-        void this._refreshAndEvaluate('non_idle_use');
+        void this._refreshAndEvaluate('non_idle_use', null);
     }
 
-    async _refreshAndEvaluate(activityKind) {
+    // reminders: the ones just read, or null to read them.
+    async _refreshAndEvaluate(activityKind, reminders) {
         if (activityKind !== 'idle' && activityKind !== 'non_idle_use') {
             throw new Error('Reminder refresh/evaluate activityKind invalid');
         }
@@ -316,7 +323,11 @@ class ReminderSurfaceService {
             return;
         }
         this._queueEvaluation(activityKind);
-        await ReminderStore.refresh();
+        if (reminders === null) {
+            await ReminderStore.refresh();
+        } else {
+            await ReminderStore.startWith(reminders);
+        }
         await this._drainEvaluationQueue();
     }
 
@@ -336,7 +347,7 @@ class ReminderSurfaceService {
             throw new Error('Reminder surface public evaluation activityKind invalid');
         }
         if (!this._started) {
-            await this.start();
+            await this.start({ preferences: this._preferences, firstReminders: null });
         }
         await this._evaluate(activityKind);
     }
@@ -1005,21 +1016,10 @@ class ReminderSurfaceService {
         }
     }
 
-    async _loadExpandedPreference() {
-        const clientState = await loadClientState();
-        if (!clientState || typeof clientState !== 'object') {
-            throw new Error('Reminder surface client state missing');
-        }
-        const preferences = clientState.preferences;
-        if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) {
-            throw new Error('Reminder surface client preferences missing');
-        }
-        if (!Object.prototype.hasOwnProperty.call(preferences, REMINDER_SURFACE_EXPANDED_PREF)) {
-            if (!this._isExpanded) this._isExpanded = true;
-            return;
-        }
-        const raw = preferences[REMINDER_SURFACE_EXPANDED_PREF];
-        if (raw === 'true') {
+    _loadExpandedPreference() {
+        const raw = this._preferences.getRaw(REMINDER_SURFACE_EXPANDED_PREF);
+        // Never folded, or unfolded again.
+        if (raw === null || raw === 'true') {
             if (!this._isExpanded) this._isExpanded = true;
             return;
         }
@@ -1031,18 +1031,10 @@ class ReminderSurfaceService {
     }
 
     async _persistExpandedPreference() {
-        const clientState = await loadClientState();
-        if (!clientState || typeof clientState !== 'object') {
-            throw new Error('Reminder surface client state missing');
-        }
-        const preferences = clientState.preferences;
-        if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) {
-            throw new Error('Reminder surface client preferences missing');
-        }
-        await persistClientPreferences({
-            ...preferences,
-            [REMINDER_SURFACE_EXPANDED_PREF]: this._isExpanded ? 'true' : 'false',
-        });
+        const isExpanded = this._isExpanded ? 'true' : 'false';
+        // Unfolding by itself for a new reminder can match what is saved already.
+        if (this._preferences.getRaw(REMINDER_SURFACE_EXPANDED_PREF) === isExpanded) return;
+        await this._preferences.setRaw(REMINDER_SURFACE_EXPANDED_PREF, isExpanded);
     }
 
     _surfaceItemCount(container) {

@@ -1145,10 +1145,6 @@ class ModeContext {
     _notifyInfiniteScrollTabSwitch() {
         queueMicrotask(async () => {
             const module = await import('./services/infinite-scroll-service.js');
-            if (typeof module.handleTabSwitch === 'function') {
-                module.handleTabSwitch();
-                return;
-            }
             module.resetInfiniteScrollState();
         });
     }
@@ -1791,6 +1787,13 @@ class ModeContext {
 		return entry.scrollY;
 	}
 
+    // The root a context with no list yet opens at: where it was left, or null for its top. (A root
+    // is recorded at the top as well: the last one the window showed.)
+    getTabOpeningRootId(tabId) {
+        const { scrollY, anchorRootId } = this._ensureTabEntry(tabId);
+        return scrollY === 0 ? null : anchorRootId;
+    }
+
     getTabSortMode(tabId) {
         const targetTabId = typeof tabId === 'string' && tabId.length > 0 ? tabId : this._activeTabId;
         const entry = this._tabs[targetTabId];
@@ -1827,7 +1830,11 @@ class ModeContext {
 
     /** Whether the active tab shows its untagged notes instead of its search. */
     get isUntaggedView() {
-        return this._untaggedViewTabIds.includes(this._activeTabId);
+        return this.isUntaggedViewOf(this._activeTabId);
+    }
+
+    isUntaggedViewOf(tabId) {
+        return this._untaggedViewTabIds.includes(tabId);
     }
 
     setFindRevealNoteId(noteId) {

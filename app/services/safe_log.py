@@ -147,6 +147,12 @@ def _render_count(value: object) -> str | None:
     return str(value)
 
 
+def _render_count_where_read(value: object) -> str | None:
+    if value is None:
+        return NONE_VALUE
+    return _render_count(value)
+
+
 def _render_flag(value: object) -> str | None:
     if value is True:
         return "true"
@@ -223,9 +229,19 @@ def _render_thread_name(value: object) -> str | None:
     return value
 
 
+# The changes one request can make together (app/api/routes/note_changes.py).
+NOTE_CHANGE_KINDS = frozenset({
+    "accept-tag", "alphabetize", "collapse", "collapse-many", "collapse-subtree", "collapse-view",
+    "convert-file", "credit", "delete", "delete-view", "expand", "indent", "move", "move-to-bottom",
+    "move-to-top", "new-child", "new-sibling", "new-top", "new-with-text", "open-proposals", "outdent",
+    "paste-child", "paste-sibling", "prioritize", "propose-tags", "redo", "reject-tag", "replace-text",
+    "reset-updated", "resize-image", "resolve-proposals", "save", "split", "tag-from-text",
+    "tag-view", "toggle-callout", "toggle-fold", "toggle-task", "toggle-todo", "undo", "unformat",
+})
 # Every memo of private data (app/security/sensitive_cache.py), named in the log when it refuses an entry.
 SENSITIVE_MEMO_NAMES = frozenset({
     "alphabetical_key",
+    "change_answers",
     "client_preferences",
     "collapsed_preview",
     "email_card_name",
@@ -306,6 +322,8 @@ def _render_request_lines(value: object) -> str | None:
 MILLISECONDS = FieldKind("milliseconds", _render_milliseconds_or_seconds)
 SECONDS = FieldKind("seconds", _render_milliseconds_or_seconds)
 COUNT = FieldKind("count", _render_count)
+# "-" where the number is not read (swap on Windows, request_history.py).
+COUNT_WHERE_READ = FieldKind("count, or None where it is not read", _render_count_where_read)
 PERCENT = FieldKind("percent", _render_percent)
 FLAG = FieldKind("flag", _render_flag)
 REQUEST_ID = FieldKind("request id", _render_request_id)
@@ -343,7 +361,7 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     # only, never a program's name; docs/ready-to-build/error-reports.md section 6a).
     "request.busy": {
         **_REQUEST_FIELDS, "status": HTTP_STATUS, "duration_ms": MILLISECONDS, "waited_ms": MILLISECONDS,
-        "machine_cpu_percent": PERCENT, "machine_available_bytes": COUNT, "swap_used_bytes": COUNT,
+        "machine_cpu_percent": PERCENT, "machine_available_bytes": COUNT, "swap_used_bytes": COUNT_WHERE_READ,
         "metalist_cpu_percent": PERCENT, "metalist_memory_bytes": COUNT,
     },
     "request.active_during_stall": {**_REQUEST_FIELDS, "seconds": SECONDS, "has_query": FLAG},
@@ -377,8 +395,24 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "snapshot.hourly_stopped": {"waiting": COUNT},
     "snapshot.hourly_resumed": {"waiting": COUNT},
     "snapshot.request_ignored": {},
+    "snapshot.failed": {"error_type": ERROR_TYPE, "again_in": SECONDS},
     # A hosted vault's process found its claim taken over and exits 5 (vault_claim.py).
     "vault.claim_lost": {"generation": COUNT, "found": COUNT, "file": _choice("claim file", CLAIM_FILE_STATES)},
+    # A hosted start whose vault another process still holds, a vanished machine's lock included (vault_lock.py).
+    # The storage gave an error instead of the claim file: a save waits and reads it again.
+    "vault.claim_unreadable": {"error_type": ERROR_TYPE},
+    "vault.claim_read_again": {"seconds": SECONDS},
+    # The storage failed a change, or the reading of the vault after it (request_recovery.py, main.py).
+    "vault.storage_failed": {"error_type": ERROR_TYPE, "frames": CODE_FRAMES},
+    "vault.reload_failed": {"error_type": ERROR_TYPE, "seconds": SECONDS},
+    "vault.reload_given_up": {"error_type": ERROR_TYPE, "seconds": SECONDS},
+    "vault.claim_not_read": {"seconds": SECONDS},
+    # After a storage error: the databases take a save again, or never will in this process, which ends (storage_watch.py).
+    "vault.storage_answers": {"seconds": SECONDS},
+    "vault.lock_lost": {"error_type": ERROR_TYPE, "seconds": SECONDS},
+    "vault.lock_waiting": {},
+    "vault.lock_taken": {"seconds": SECONDS},
+    "vault.lock_not_given": {"seconds": SECONDS},
     "snapshot.unfinished_deleted": {"count": COUNT},
     "snapshot.stored_files_missing": {"count": COUNT},
     # A hosted vault's own copy, sent to its owner's browser (own_copy.py)
@@ -406,6 +440,8 @@ EVENTS: Mapping[str, Mapping[str, FieldKind]] = {
     "search.index.rebuild": {"elapsed_ms": MILLISECONDS, "notes": COUNT, "unique_tag_terms": COUNT, "revision": COUNT},
     "search.index.upsert": {"elapsed_ms": MILLISECONDS, "revision": COUNT},
     # An entry too large for its memo, so not kept (sensitive_cache.py): said once per memo.
+    # One change of a request that makes several, with how long it took (note_changes.py).
+    "notes.change": {"kind": _choice("change kind", NOTE_CHANGE_KINDS), "elapsed_ms": MILLISECONDS},
     "memo.entry_refused": {"memo": _choice("memo", SENSITIVE_MEMO_NAMES), "entry_bytes": COUNT, "limit_bytes": COUNT},
     # Where a slow list of tag suggestions spent its time, by step (tag_suggestions.py).
     "tag_suggestions.stages": {

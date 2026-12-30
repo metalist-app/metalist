@@ -3,6 +3,7 @@ import { HTTP_STATUS } from '../http-status.js';
 import { HttpRequestError, ServerInputRejectedError } from '../expected-errors.js';
 import { buildSessionHeaders } from '../session-auth.js';
 import { ModeContextInstance as ModeContext } from '../mode-manager/mode-context.js';
+import { sourcePlace } from '../joined-places.js';
 import { recordedTrail } from './input-recorder.js';
 import { problemReportFileName } from './report-file-names.js';
 
@@ -35,7 +36,8 @@ export function stackFrames(stack) {
         if (match === null || !SAFE_FILE.test(match.groups.file)) continue;
         const name = match.groups.fn;
         const fn = name !== undefined && SAFE_FUNCTION.test(name) ? ` ${name}` : '';
-        frames.push(`${match.groups.file}:${match.groups.line}${fn}`);
+        const place = sourcePlace(match.groups.file, Number(match.groups.line));
+        frames.push(`${place.file}:${place.line}${fn}`);
         if (frames.length === MAX_FRAMES) break;
     }
     return frames;

@@ -7,15 +7,18 @@ immediately. The attributes equal the image's natural size, which is how inline
 images already display (`@size` scales them with CSS zoom, which scales the
 attributes too), so nothing changes visually.
 
-Sizes are read from the image header only (PNG, GIF, JPEG, WebP). Anything
-unrecognised or truncated simply gets no attributes.
+Sizes are read from the image header only (PNG, GIF, JPEG, WebP), a photo turned
+on its side as the browser shows it. Anything unrecognised or truncated simply
+gets no attributes.
+
+A picture stored as a file has its size read the same way (file_storage.read_picture_size).
 """
 
 from __future__ import annotations
 
 import base64
 import re
-from typing import Optional, Tuple
+from typing import Dict, Literal, Optional, Tuple
 
 from app.services.inline_image_occurrences import INLINE_IMAGE_TAG_RE
 
@@ -81,6 +84,26 @@ _JPEG_FRAME_HEIGHT_OFFSET = _JPEG_MARKER_AND_LENGTH_BYTES + _JPEG_SAMPLE_PRECISI
 _JPEG_FRAME_WIDTH_OFFSET = _JPEG_FRAME_HEIGHT_OFFSET + _JPEG_DIMENSION_BYTES
 _JPEG_FRAME_SIZE_END = _JPEG_FRAME_WIDTH_OFFSET + _JPEG_DIMENSION_BYTES
 
+# A camera's notes on a photo (Exif 2.32, 4.7.2): marker APP1, holding "Exif", two zero bytes,
+# then a TIFF file: 2-byte byte order, 2-byte 42, and a 4-byte offset to its first directory,
+# which is a 2-byte count of 12-byte entries (2-byte tag, 2-byte type, 4-byte count, value).
+_JPEG_APP1_MARKER = 0xE1
+_EXIF_SIGNATURE = b"Exif\x00\x00"
+_TIFF_BYTE_ORDER_BYTES = 2
+_TIFF_BYTE_ORDERS: Dict[bytes, Literal["little", "big"]] = {b"II": "little", b"MM": "big"}
+_TIFF_DIRECTORY_OFFSET_START = 4
+_TIFF_HEADER_BYTES = 8
+_TIFF_COUNT_BYTES = 2
+_TIFF_ENTRY_BYTES = 12
+_TIFF_TAG_BYTES = 2
+_TIFF_VALUE_START = 8
+_TIFF_SHORT_BYTES = 2
+_EXIF_ORIENTATION_TAG = 0x0112
+# Orientations 5 to 8 show the photo a quarter turn from how it is stored: its width and height
+# change places.
+_FIRST_QUARTER_TURN_ORIENTATION = 5
+_LAST_QUARTER_TURN_ORIENTATION = 8
+
 # WebP: "RIFF", 4-byte file size, "WEBP", then the first chunk's 4-byte type
 # and 4-byte size before its payload.
 _RIFF_SIGNATURE = b"RIFF"
@@ -142,10 +165,34 @@ def _gif_size(data: bytes) -> Optional[Tuple[int, int]]:
     )
 
 
+def _is_exif_quarter_turn(segment: bytes) -> bool:
+    """Whether a JPEG's APP1 segment says the photo shows a quarter turn from how it is stored."""
+    if not segment.startswith(_EXIF_SIGNATURE):
+        return False
+    tiff = segment[len(_EXIF_SIGNATURE):]
+    byte_order_mark = tiff[:_TIFF_BYTE_ORDER_BYTES]
+    if len(tiff) < _TIFF_HEADER_BYTES or byte_order_mark not in _TIFF_BYTE_ORDERS:
+        return False
+    byte_order = _TIFF_BYTE_ORDERS[byte_order_mark]
+    directory_start = int.from_bytes(tiff[_TIFF_DIRECTORY_OFFSET_START:_TIFF_HEADER_BYTES], byte_order)
+    entries_start = directory_start + _TIFF_COUNT_BYTES
+    entry_count = int.from_bytes(tiff[directory_start:entries_start], byte_order)
+    for index in range(entry_count):
+        entry_start = entries_start + index * _TIFF_ENTRY_BYTES
+        entry = tiff[entry_start:entry_start + _TIFF_ENTRY_BYTES]
+        if len(entry) < _TIFF_ENTRY_BYTES:
+            return False
+        if int.from_bytes(entry[:_TIFF_TAG_BYTES], byte_order) == _EXIF_ORIENTATION_TAG:
+            orientation = int.from_bytes(entry[_TIFF_VALUE_START:_TIFF_VALUE_START + _TIFF_SHORT_BYTES], byte_order)
+            return _FIRST_QUARTER_TURN_ORIENTATION <= orientation <= _LAST_QUARTER_TURN_ORIENTATION
+    return False
+
+
 def _jpeg_size(data: bytes) -> Optional[Tuple[int, int]]:
     if len(data) < _JPEG_MIN_LENGTH or data[:len(_JPEG_START_OF_IMAGE)] != _JPEG_START_OF_IMAGE:
         return None
     index = len(_JPEG_START_OF_IMAGE)
+    is_quarter_turn = False
     while index + _JPEG_MARKER_AND_LENGTH_BYTES <= len(data):
         if data[index] != _JPEG_MARKER_PREFIX:
             return None
@@ -162,9 +209,14 @@ def _jpeg_size(data: bytes) -> Optional[Tuple[int, int]]:
                 return None
             height = int.from_bytes(data[index + _JPEG_FRAME_HEIGHT_OFFSET:index + _JPEG_FRAME_WIDTH_OFFSET], "big")
             width = int.from_bytes(data[index + _JPEG_FRAME_WIDTH_OFFSET:index + _JPEG_FRAME_SIZE_END], "big")
+            if is_quarter_turn:
+                return height, width
             return width, height
         if segment_length < _JPEG_SEGMENT_LENGTH_BYTES:
             return None
+        if marker == _JPEG_APP1_MARKER and not is_quarter_turn:
+            segment = data[index + _JPEG_MARKER_AND_LENGTH_BYTES:index + _JPEG_MARKER_BYTES + segment_length]
+            is_quarter_turn = _is_exif_quarter_turn(segment)
         index += _JPEG_MARKER_BYTES + segment_length
     return None
 
@@ -197,7 +249,7 @@ def _webp_size(data: bytes) -> Optional[Tuple[int, int]]:
 
 
 def image_size_from_header(data: bytes) -> Optional[Tuple[int, int]]:
-    """(width, height) from a PNG/GIF/JPEG/WebP header, or None."""
+    """(width, height) as a browser shows it, from a PNG/GIF/JPEG/WebP header, or None."""
     if not isinstance(data, bytes):
         raise TypeError(f"data must be bytes, got {type(data)}")
     for reader in (_png_size, _gif_size, _jpeg_size, _webp_size):

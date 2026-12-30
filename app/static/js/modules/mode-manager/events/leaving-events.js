@@ -3,7 +3,6 @@ import * as Logger from '../mode-logger.js';
 import { actionSaveNote, editedNoteHoldsUnsavedWork } from '../actions/content-actions.js';
 import { CommandGate } from '../services/command-gate-service.js';
 import { releaseDepartingEditor } from '../services/edit-lock-service.js';
-import { TypeAhead } from '../services/type-ahead-service.js';
 
 // Leaving the page (docs/ui/state-handling.md, "Leaving the page"; agreed 2026-11-27).
 // Hiding it (another tab, a minimized window, a phone app in the background) saves the note
@@ -25,15 +24,13 @@ function noteWithUnsavedWork() {
 // While disconnected nothing is sent: closing still asks, and the text is sent on reconnecting.
 function saveEditedNoteNow(noteId, { departing }) {
     if (!ModeContext.isConnected) return;
-    let saving = TypeAhead.NONE;
     const passId = ModeContext.editPassId;
     void CommandGate.runWhenFree('save on leaving', async () => {
         if (!ModeContext.isEditingNote(noteId) || ModeContext.editPassId !== passId) return;
-        saving = TypeAhead.begin(noteId);
         const save = actionSaveNote(noteId);
         if (departing) await Promise.all([save, releaseDepartingEditor(ModeContext.pendingEditorSaveId)]);
         else await save;
-    }).then(() => TypeAhead.finish(saving));
+    }, { typingGoesTo: noteId });
 }
 
 // Reload on the error card (error-overlay.js): the note being edited is saved first, and this
@@ -41,13 +38,10 @@ function saveEditedNoteNow(noteId, { departing }) {
 export async function saveEditedNoteBeforeLeaving() {
     const noteId = noteWithUnsavedWork();
     if (noteId === NOBODY || !ModeContext.isConnected) return;
-    let saving = TypeAhead.NONE;
     await CommandGate.runWhenFree('save before reloading', async () => {
         if (!ModeContext.isEditingNote(noteId)) return;
-        saving = TypeAhead.begin(noteId);
         await actionSaveNote(noteId);
-    });
-    TypeAhead.finish(saving);
+    }, { typingGoesTo: noteId });
 }
 
 function saveUnsavedWork() {

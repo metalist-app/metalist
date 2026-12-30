@@ -33,7 +33,7 @@ What happens on screen after each action (where things stay, when the page may s
 - When note paste replaces an empty target, the target keeps its search-context tags and merges in copied root tags with case-insensitive dedupe.
 - A pasted copy keeps each copied note collapsed or expanded as it was when copied (the root and every child); filling an empty note gives it the copied root's state.
 - A saved whole-note paste resets the local editor history baseline so the next Undo reaches application history.
-- If the clipboard value came from `Generate Random Password…`, pasting into an empty note also adds `@password` automatically when that tag is not already present.
+- A password copied from `Generate Random Password…` is hidden as it is pasted: with no note open it becomes a new `@password` note shown as dots; in the open note it goes in as a password and the note closes (`docs/ui/content-formatting.md`, "A password is never readable on screen").
 - Pasted and dropped URLs lose their tracking parameters (`utm_*`, click ids, per-site junk such as Amazon's `/ref=` or YouTube's `si=`), in pasted text, prose and links alike; typed URLs are never touched, and `⌘Z` restores the paste as copied. See `docs/ui/paste-sanitization.md`.
 - See `docs/ui/paste-sanitization.md` for the full policy.
 - References are made by typing `[[` (or `![[`), Link to… or Embed…; the note copied last is the first suggestion. `⌘ + R` and `⇧ + ⌘ + R` pasted references until 2026-10-26 and now do nothing.

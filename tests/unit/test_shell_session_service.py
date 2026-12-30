@@ -78,7 +78,8 @@ def _wait_for_status(
     run_id: str,
     expected_status: str,
 ) -> dict[str, object]:
-    deadline = time.monotonic() + 1.0
+    # A deadline, not a wait: starting a real process took over a second on a busy computer.
+    deadline = time.monotonic() + 60.0
     while time.monotonic() < deadline:
         snapshot = service.get_snapshot(note_id=note_id, run_id=run_id)
         if snapshot["status"] == expected_status:
@@ -187,7 +188,7 @@ def test_shell_output_cap_stops_run_and_bounds_output(monkeypatch):
     monkeypatch.setattr(shell_session_service, '_resolve_shell_command', lambda **kwargs: [sys.executable,'-c',"print('x'*65536)"])
     service = shell_session_service.ShellSessionService()
     try:
-        started = service.start_run(note_id='note',script_text='fixture',timeout_seconds=5)
+        started = service.start_run(note_id='note',script_text='fixture',timeout_seconds=60)
         result = _wait_for_status(service,note_id='note',run_id=started['runId'],expected_status='error')
         assert len(result['stdout'].encode()) <= 4096
         assert 'output limit' in result['errorMessage']
@@ -197,11 +198,12 @@ def test_shell_output_cap_stops_run_and_bounds_output(monkeypatch):
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX only')
 def test_shell_cleans_descendants_after_parent_exits(monkeypatch):
-    script = "import subprocess,sys; subprocess.Popen([sys.executable,'-c','import time; time.sleep(10)']); print('parent done')"
+    # The child outlasts every deadline here: only ending it lets the run succeed.
+    script = "import subprocess,sys; subprocess.Popen([sys.executable,'-c','import time; time.sleep(600)']); print('parent done')"
     monkeypatch.setattr(shell_session_service, '_resolve_shell_command', lambda **kwargs:[sys.executable,'-c',script])
     service = shell_session_service.ShellSessionService()
     try:
-        started = service.start_run(note_id='note',script_text='fixture',timeout_seconds=5)
+        started = service.start_run(note_id='note',script_text='fixture',timeout_seconds=60)
         result = _wait_for_status(service,note_id='note',run_id=started['runId'],expected_status='success')
         assert 'parent done' in result['stdout']
         record = service._runs[started['runId']]

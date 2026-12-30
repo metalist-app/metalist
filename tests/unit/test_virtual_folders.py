@@ -149,7 +149,7 @@ def test_a_folders_notes_are_the_notes_filed_in_it_and_below_it_with_their_subtr
 
 def test_deleting_a_folder_with_its_notes_keeps_the_notes_elsewhere(imported_vault: NoteStore, monkeypatch: pytest.MonkeyPatch) -> None:
     resets: list[tuple[str, str]] = []
-    monkeypatch.setattr(virtual_folder_usecases, "reset_undo_stack", lambda client_id, undo_context: resets.append((client_id, undo_context)))
+    monkeypatch.setattr(virtual_folder_usecases, "reset_undo_after_bulk_change", lambda client_id, undo_context: resets.append((client_id, undo_context)))
     deletion = virtual_folder_usecases.notes_in_folder("Projects/")
     kept = [_root_titled(imported_vault, title) for title in ("Today", "Top")]
     roots_before = len(imported_vault.get_children(None))

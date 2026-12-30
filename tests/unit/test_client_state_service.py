@@ -476,6 +476,17 @@ def test_encrypted_client_state_never_persists_plaintext(memory_settings_db) -> 
     assert load_command_palette_usage(token="") == usage
 
 
+def test_whether_passwords_fit_site_rules_is_remembered(memory_settings_db) -> None:
+    del memory_settings_db
+
+    for choice in ("false", "true"):
+        saved = save_client_preferences(preferences={"pref.password_generator.fit_site_rules": choice}, token="")
+        assert saved["pref.password_generator.fit_site_rules"] == choice
+        assert load_client_preferences(token="") == saved
+    with pytest.raises(RuntimeError, match="fit_site_rules"):
+        save_client_preferences(preferences={"pref.password_generator.fit_site_rules": "sometimes"}, token="")
+
+
 def test_save_client_preferences_rejects_unknown_preference_key(
     memory_settings_db,
 ) -> None:

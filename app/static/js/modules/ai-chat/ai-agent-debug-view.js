@@ -95,7 +95,8 @@ class AgentDebugViewController {
         ApplicationState.own(this, 'AgentDebugViewController', new.target === AgentDebugViewController);
     }
 
-    async init() {
+    // firstSnapshot: what loadAiDebugSnapshot would answer, read as the page started.
+    async init(firstSnapshot) {
         if (this._initialized) {
             return;
         }
@@ -112,7 +113,7 @@ class AgentDebugViewController {
         };
         this._bindEvents();
         this._initialized = true;
-        await this._loadSnapshot();
+        this._showSnapshot(firstSnapshot);
     }
 
     async refreshIfOpen() {
@@ -159,12 +160,16 @@ class AgentDebugViewController {
         }
     }
 
+    _showSnapshot(answer) {
+        const snapshot = validateSnapshot(answer);
+        if (!stateValuesEqual(this._snapshot, snapshot)) this._snapshot = snapshot;
+        this._setStatus('');
+        this._render();
+    }
+
     async _loadSnapshot() {
         try {
-            const snapshot = validateSnapshot(await loadAiDebugSnapshot());
-            if (!stateValuesEqual(this._snapshot, snapshot)) this._snapshot = snapshot;
-            this._setStatus('');
-            this._render();
+            this._showSnapshot(await loadAiDebugSnapshot());
         } catch (error) {
             rethrowUnexpectedError(error);
             if (!(error instanceof AiApiError)) {

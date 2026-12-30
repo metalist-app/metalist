@@ -16,6 +16,10 @@ A minimalist single-user note-taking app focused on server-side rendering (SSR),
 
 What changed in each release: [CHANGELOG.md](https://github.com/metalist-app/metalist/blob/main/CHANGELOG.md).
 
+## How MetaList is built
+
+MetaList is designed and directed by one person and built with heavy use of AI coding tools. Changes go through automated tests and code checks, and the source is public, so you can inspect it yourself.
+
 ## Technology Stack
 
 ### Backend
@@ -30,7 +34,10 @@ What changed in each release: [CHANGELOG.md](https://github.com/metalist-app/met
 - CSS custom properties for theming
 
 ### Testing
-- Python/unit tests plus manual regression passes
+- Python unit and CI tests (pytest) and JavaScript unit tests (Node's test runner)
+- Browser suites that drive the running app in Chrome and Firefox (Puppeteer)
+- A type check (mypy), static analysis (ShockHarness) and a dependency audit
+- A branch is checked on GitHub before it merges; every push to `main` runs the full set on Windows, macOS and Linux
 
 ## Architecture (High Level)
 - Server renders the base page via Mako templates.
@@ -254,7 +261,12 @@ environment value takes precedence over `.env`; only `development` and
 `production` are accepted. When the variable and `.env` file are absent,
 MetaList runs in production mode and skips the source sanity gates.
 
-`TEST_MODE=1` and `POST /api2/test/reset` still exist for deterministic browser automation if we decide to add a new harness later, but Cypress is not part of the current workflow.
+Browser suites start a MetaList of their own, with its own data folder and ports, and drive it in a real browser:
+```bash
+npm ci
+BROWSER_TEST_BROWSER=chrome BROWSER_TEST_SUITE=<suite> npm run test:browser
+```
+The suites and how they run on GitHub are described in [docs/testing/harness.md](docs/testing/harness.md).
 
 ### Diagrams
 Render Mermaid diagrams to PNGs:
@@ -266,3 +278,7 @@ npm run render-diagrams
 ## Maintenance and recovery
 
 See the [dependency and release procedure](docs/security/supply-chain.md), [recovery runbook](docs/security/recovery.md), and [current test/implementation map](docs/testing/coverage-map.md). The dated [August code review](CODE_REVIEW.md) is historical.
+
+## License
+
+MetaList's own code is under the [MIT License](https://github.com/metalist-app/metalist/blob/main/LICENSE). The components bundled with it (the vendored scripts, the fonts, the word list and one skin's colours, under `app/static/`) keep their own licenses, each in the license file beside it.

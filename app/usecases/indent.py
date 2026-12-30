@@ -7,7 +7,7 @@ from app.usecases.base import QueryCommand
 from app.services.store import store
 from app.services.sync import generate_new_uuid
 from app.usecases.collapse import apply_set_collapse
-from app.usecases.move import apply_move, _neighbors, _assert_neighbors
+from app.usecases.move import apply_move, require_place_as_shown, _neighbors, _assert_neighbors
 from app.services.undo_state import record_move
 
 
@@ -30,8 +30,8 @@ class CmdIndent(QueryCommand):
             )
         if not isinstance(self.visible_prev_id, str) or not self.visible_prev_id:
             raise TypeError("visible_prev_id must be a non-empty string")
-        if not store.contains(self.visible_prev_id):
-            raise RuntimeError(f"visible_prev_id missing from store: {self.visible_prev_id}")
+        # The note above, as the page showed it: gone or moved elsewhere since, it takes nothing.
+        require_place_as_shown(self.visible_prev_id in siblings)
 
         index = siblings.index(self.note_id)
         prev_index = siblings.index(self.visible_prev_id)

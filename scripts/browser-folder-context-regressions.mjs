@@ -3,6 +3,7 @@ import { runThenCleanUp } from './suite-outcome.mjs';
 import { assertSentInCommands, watchRequests } from './browser-in-command.mjs';
 import { waitForAppFinished } from './browser-app-idle.mjs';
 import { clickAndSelectAll } from './browser-select-field.mjs';
+import { FOLDERS, requestsOf } from './browser-note-requests.mjs';
 
 // The folders tab only shows or hides the tree (docs/design/folders-tab-and-multiple-folders.md
 // §1, agreed with the maintainer 2026-11-11): the search context shown, its search, its notes and
@@ -30,6 +31,8 @@ const TODO_EVERY = 2;
 // Far enough down the column that a jump to the top would show.
 const SCROLLED_Y = 600;
 const EMPTY_LABEL = '(empty)';
+const TREE_SHOWN = '/api2/virtual-folders/tree-shown';
+const VIEW = '/api2/notes/view';
 
 async function idle(page) {
   await waitForAppFinished(page);
@@ -223,6 +226,35 @@ async function checkTheTabOnlyShowsTheTree(page, ids, todoTab) {
   await clickFoldersTab(page);
 }
 
+// A row's count, as the tree writes it.
+function countOf(page, folder) {
+  return page.$eval(`#virtual-folders [data-virtual-folder="${folder}"] .virtual-folder-count`, count => count.textContent);
+}
+
+// The views a typed search asked for (typed slowly, it can run more than once), and the reads of the tree.
+async function viewsAndTreeReads(page, query) {
+  const paths = await requestsOf(page, () => searchFor(page, query));
+  return {views: paths.filter(path => path === VIEW).length, treeReads: paths.filter(path => path === FOLDERS).length};
+}
+
+// A hidden tree is not read: a search asks for its view alone. Opening the tree asks for its folders
+// along with showing it, and counts them for the search made meanwhile; shown, it is read with each
+// view (docs/design/hosted-search-stall.md, "The folder tree").
+async function checkAHiddenTreeIsNotRead(page, ids) {
+  const allInA = inA(ids).length;
+  assert.equal(await countOf(page, FOLDER_A), `(${allInA})`, 'every note of the folder has the search');
+  await clickFoldersTab(page);
+  const hidden = await viewsAndTreeReads(page, TODO);
+  assert.ok(hidden.views > 0, 'the search ran');
+  assert.equal(hidden.treeReads, 0, 'a search, the tree hidden: the tree is not read');
+  assert.deepEqual((await requestsOf(page, () => clickFoldersTab(page))).sort(), [FOLDERS, TREE_SHOWN], 'opening the tree');
+  assert.equal(await countOf(page, FOLDER_A), `(${inA(todos(ids)).length}/${allInA})`, 'counted for the search made while it was hidden');
+  const withTree = await viewsAndTreeReads(page, SEARCH);
+  assert.ok(withTree.views > 0, 'the search ran');
+  assert.equal(withTree.treeReads, withTree.views, 'a search, the tree shown: read with each view');
+  assert.equal(await countOf(page, FOLDER_A), `(${allInA})`, 'and counted again');
+}
+
 // §1: switching search contexts leaves the tree shown, the column where it is in every frame.
 async function checkSwitchingKeepsTheTree(page, ids, todoTab) {
   const shownLeft = (await state(page)).columnLeft;
@@ -297,6 +329,14 @@ async function checkAReferenceViewKeepsTheTree(page, ids, todoTab) {
   assert.notEqual(referenceTab, todoTab, 'a reference view shows');
   assert.equal(after.treeShown, true, 'with the tree');
   assert.deepEqual(frames.filter(frame => !frame.tree), [], 'the tree in every frame');
+  // Hidden and shown again there, the tree has the folders of the context it was opened from.
+  const countBefore = await countOf(page, FOLDER_A);
+  await clickFoldersTab(page);
+  await clickFoldersTab(page);
+  assert.equal(await countOf(page, FOLDER_A), countBefore, 'the tree opened in a reference view counts its context\'s search');
+  await reload(page);
+  assert.equal((await state(page)).activeTabId, referenceTab, 'the reference view after a reload');
+  assert.equal(await countOf(page, FOLDER_A), countBefore, 'and the tree there after a reload');
   await clickFolder(page, FOLDER_A);
   after = await state(page);
   assert.ok(!after.tabOrder.includes(referenceTab), 'the reference view closed');
@@ -357,6 +397,7 @@ export async function checkFolderContext(page) {
     await searchFor(page, SEARCH);
     await scrollTo(page, SCROLLED_Y);
     await checkTheTabOnlyShowsTheTree(page, ids, todoTab);
+    await checkAHiddenTreeIsNotRead(page, ids);
     await checkSwitchingKeepsTheTree(page, ids, todoTab);
     await checkClickingFolders(page, ids, todoTab);
     await checkCmdClickingFolders(page, ids);

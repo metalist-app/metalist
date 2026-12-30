@@ -23,6 +23,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
+from app import https_proxy
 from app.https_proxy import BoundedProxyServer, make_proxy_handler
 from app.api.transactions import transactional_route
 from app.api.note_requests import ViewDiffRequest, ResizeNoteImageRequest
@@ -185,6 +186,176 @@ def test_proxy_streams_binary_body_strips_hop_headers_and_preserves_head(transpo
         client.close()
 
 
+_SILENCE_LIMIT_SECONDS = 0.2
+_LONGER_THAN_THE_SILENCE_LIMIT_SECONDS = 0.8
+
+
+@pytest.fixture
+def slow_metalist():
+    """A proxy before a MetaList that says nothing until its work is done (an import)."""
+    finished = []
+
+    class Backend(BaseHTTPRequestHandler):
+        def do_POST(self):
+            Event().wait(_LONGER_THAN_THE_SILENCE_LIMIT_SECONDS)
+            finished.append(self.path)
+            self.send_response(200)
+            self.send_header('Content-Length', '8')
+            self.end_headers()
+            self.wfile.write(b'imported')
+
+        def log_message(self, *args):
+            return
+
+    backend = ThreadingHTTPServer(('127.0.0.1', 0), Backend)
+    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES)))
+    threads = [Thread(target=server.serve_forever, kwargs={'poll_interval': .01}, daemon=True) for server in (backend, proxy)]
+    for thread in threads:
+        thread.start()
+    try:
+        yield proxy, finished
+    finally:
+        for server in (proxy, backend):
+            server.shutdown()
+            server.server_close()
+        for thread in threads:
+            thread.join(2)
+
+
+def _post_an_import(proxy):
+    client = http.client.HTTPConnection('127.0.0.1', proxy.server_port, timeout=10)
+    try:
+        client.request('POST', '/api2/import/folder', headers={'Content-Length': '0'})
+        response = client.getresponse()
+        return response.status, response.read()
+    finally:
+        client.close()
+
+
+def test_an_import_that_works_longer_than_a_silent_minute_is_waited_for(slow_metalist, monkeypatch):
+    """The proxy gave up after a silent minute: the page said the import had failed while it went
+    on, and importing again brought everything in twice (2026-12-26)."""
+    monkeypatch.setattr(https_proxy, 'IDLE_TIMEOUT_SECONDS', _SILENCE_LIMIT_SECONDS)
+    proxy, finished = slow_metalist
+    assert _post_an_import(proxy) == (200, b'imported')
+    assert finished == ['/api2/import/folder']
+
+
+def test_an_answer_is_waited_for_no_longer_than_a_request_may_take(slow_metalist, monkeypatch):
+    monkeypatch.setattr(https_proxy, 'MAX_ANSWER_WAIT_SECONDS', _SILENCE_LIMIT_SECONDS)
+    proxy, finished = slow_metalist
+    status, _body = _post_an_import(proxy)
+    assert status == 502
+    assert finished == []
+
+
+_PIECE = b'0123456789abcdef'
+_PIECES = 8
+_PIECE_EVERY_SECONDS = 0.1
+
+
+@pytest.fixture
+def metalist_with_long_transfers():
+    """A proxy before a MetaList that sends a download in pieces and reads an upload to its end."""
+    asked = []
+    stalls = Event()
+
+    class Backend(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            if self.path == '/silent':
+                stalls.wait(10)
+                return
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(_PIECE) * _PIECES))
+            self.end_headers()
+            for number in range(_PIECES):
+                if self.path == '/stalls' and number == 1:
+                    stalls.wait(10)
+                    return
+                self.wfile.write(_PIECE)
+                Event().wait(_PIECE_EVERY_SECONDS)
+
+        def do_POST(self):
+            asked.append(self.path)
+            body = self.rfile.read(int(self.headers['Content-Length']))
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            return
+
+    backend = ThreadingHTTPServer(('127.0.0.1', 0), Backend)
+    proxy = BoundedProxyServer(('127.0.0.1', 0), make_proxy_handler(backend_host='127.0.0.1', backend_port=backend.server_port, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES)))
+    threads = [Thread(target=server.serve_forever, kwargs={'poll_interval': .01}, daemon=True) for server in (backend, proxy)]
+    for thread in threads:
+        thread.start()
+    client = http.client.HTTPConnection('127.0.0.1', proxy.server_port, timeout=10)
+    try:
+        yield client, asked
+    finally:
+        stalls.set()
+        client.close()
+        for server in (proxy, backend):
+            server.shutdown()
+            server.server_close()
+        for thread in threads:
+            thread.join(2)
+
+
+def test_a_download_still_moving_is_never_cut_off(metalist_with_long_transfers, monkeypatch):
+    """Download Your Own Copy… stopped after 30 minutes however steadily it went, about 2 GB at
+    10 Mbit/s, and left an archive that can't be restored (2026-12-27)."""
+    monkeypatch.setattr(https_proxy, 'MAX_ANSWER_WAIT_SECONDS', _SILENCE_LIMIT_SECONDS)
+    client, _asked = metalist_with_long_transfers
+    client.request('GET', '/moves')
+    assert client.getresponse().read() == _PIECE * _PIECES
+
+
+def test_an_upload_still_moving_is_never_cut_off(metalist_with_long_transfers, monkeypatch):
+    monkeypatch.setattr(https_proxy, 'MAX_ANSWER_WAIT_SECONDS', _SILENCE_LIMIT_SECONDS)
+    # Each piece fills the proxy's read, so it looks at its clock between them.
+    monkeypatch.setattr(https_proxy, 'CHUNK_BYTES', len(_PIECE))
+    client, _asked = metalist_with_long_transfers
+    client.putrequest('POST', '/upload')
+    client.putheader('Content-Length', str(len(_PIECE) * _PIECES))
+    client.endheaders()
+    for _number in range(_PIECES):
+        client.send(_PIECE)
+        Event().wait(_PIECE_EVERY_SECONDS)
+    response = client.getresponse()
+    assert (response.status, response.read()) == (200, _PIECE * _PIECES)
+
+
+def test_a_download_that_stands_still_ends_as_incomplete(metalist_with_long_transfers, monkeypatch):
+    monkeypatch.setattr(https_proxy, 'IDLE_TIMEOUT_SECONDS', _SILENCE_LIMIT_SECONDS)
+    client, _asked = metalist_with_long_transfers
+    client.request('GET', '/stalls')
+    with pytest.raises(http.client.IncompleteRead):
+        client.getresponse().read()
+
+
+def test_an_upload_that_stands_still_is_given_up_on(metalist_with_long_transfers, monkeypatch):
+    monkeypatch.setattr(https_proxy, 'IDLE_TIMEOUT_SECONDS', _SILENCE_LIMIT_SECONDS)
+    client, _asked = metalist_with_long_transfers
+    client.putrequest('POST', '/upload')
+    client.putheader('Content-Length', str(len(_PIECE) * _PIECES))
+    client.endheaders()
+    client.send(_PIECE)
+    assert client.getresponse().status == 502
+
+
+def test_a_read_never_answered_waits_its_time_once(metalist_with_long_transfers, monkeypatch):
+    """A read is tried twice, and the two tries share the time one answer may take."""
+    monkeypatch.setattr(https_proxy, 'MAX_ANSWER_WAIT_SECONDS', _SILENCE_LIMIT_SECONDS)
+    client, asked = metalist_with_long_transfers
+    client.request('GET', '/silent')
+    assert client.getresponse().status == 502
+    assert asked == ['/silent']
+
+
 def test_proxy_retries_one_bodyless_get_after_upstream_reset(monkeypatch):
     connections = []
     statuses = []
@@ -192,6 +363,7 @@ def test_proxy_retries_one_bodyless_get_after_upstream_reset(monkeypatch):
     class Connection:
         def __init__(self):
             self.is_closed = False
+            self.sock = SimpleNamespace(settimeout=lambda seconds: None)
             connections.append(self)
 
         def putrequest(self, *args, **kwargs):
@@ -250,6 +422,7 @@ def test_proxy_does_not_replay_post_and_logs_sanitized_failure(monkeypatch):
     class Connection:
         def __init__(self):
             self.is_closed = False
+            self.sock = SimpleNamespace(settimeout=lambda seconds: None)
             connections.append(self)
 
         def putrequest(self, *args, **kwargs):
@@ -371,7 +544,7 @@ def test_proxy_closes_upstream_when_transfer_disconnects(monkeypatch, disconnect
             return b''
         return b'chunk'
     response = SimpleNamespace(length=10, status=200, reason='OK', headers=Message(), getheaders=lambda:[], getheader=lambda name:None, read1=read_chunk)
-    connection = SimpleNamespace(putrequest=lambda *a,**k:None, putheader=lambda *a:None, endheaders=lambda:None, getresponse=lambda:response, close=closed.set)
+    connection = SimpleNamespace(sock=SimpleNamespace(settimeout=lambda seconds: None), putrequest=lambda *a,**k:None, putheader=lambda *a:None, endheaders=lambda:None, getresponse=lambda:response, close=closed.set)
     monkeypatch.setattr(http.client, 'HTTPConnection', lambda *a,**k:connection)
     handler_type = make_proxy_handler(backend_host='127.0.0.1', backend_port=1, forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES))
     handler = object.__new__(handler_type)

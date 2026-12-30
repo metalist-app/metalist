@@ -5,6 +5,80 @@ What changed in each MetaList version, newest first, from its changelog
 Compare with installed_version from the help lookup to tell the user whether
 they already have a release. Version info offers updates (see the data topic).
 
+## 0.39.4
+
+- Fixed: on a phone, the search bar had a dark box inside it in the dark theme and in the skins. It is now one field in every theme.
+- Fixed: a search that isn't valid gets its red outline in the dark theme and the skins too.
+- On hosted MetaList, a server whose storage took its locks away stops within seconds, so another can take over. It could keep trying for up to 5 minutes.
+
+## 0.39.3
+
+- Fixed: Trim Unused Files…, or deleting a folder or a view's notes, could delete a file you had just attached whose note was not saved yet. Such a file is now kept, for up to a day, also when MetaList restarts in between.
+- Fixed: if deleting a folder's or a view's notes failed partway, the notes could stay without their files.
+- Fixed: a backup of a vault that another MetaList was running could miss a file deleted there at that moment, or hold a note without its file.
+- Fixed: a file brought back by restoring a backup could be deleted again if its earlier deletion was still waiting.
+- Fixed: when a note is taken over from another view, that view gets its full five seconds to save, and only one of the two can change the note. Two views waiting for the same note no longer hold each other up. A view is told to stop editing only for the note it lost.
+- Fixed: ⌘Z after an import, or after another view's bulk change, could show an error or undo the wrong thing. Both now clear Undo in every view.
+- Moving a note in a list that is out of date is refused with a message instead of an error.
+- On hosted MetaList, a storage problem no longer closes the vault, stops the hourly snapshots or signs you out. A change caught in one is sent again and saved once. A server that has been replaced no longer says a change is saved.
+
+## 0.39.2
+
+- A page whose session has ended goes to Session locked by itself. Its notes used to stay on screen until someone clicked. This applies after the idle timeout, and after a Lock or Sign Out in another tab or on another device.
+- Text you hadn't saved is kept when the session times out, for example when you typed without a connection or the computer went to sleep right after. The login screen covers the page and your other notes leave it. After you log in, the text is saved and the notes come back. If the note was changed elsewhere meanwhile, that change stays and your text is offered with a Copy button. The text is only in that tab until you log in, so closing the tab loses it.
+- Fixed: a download over HTTPS that took longer than 30 minutes was cut off.
+- Fixed: an import that took longer than a proxy in front of MetaList would wait showed as failed although it went on and finished.
+- Fixed: the list could show a note as blank while it was edited in a floating window.
+
+## 0.39.1
+
+- MetaList uses much less memory for notes that are one long line: 547 MB instead of 1,899 MB for a vault of 20,000 of them. A large vault of ordinary notes uses about a sixth less. On hosted MetaList, a vault of long one-line notes could run out of memory each time it opened.
+- Pressing a fold arrow, switching a gallery's view or dragging a note in a floating window shows there at once. It could take up to a second.
+- Fixed: over HTTPS, an import that took longer than a minute showed an error although it went on and finished.
+- Fixed: an import whose connection dropped before the answer came stayed on "Importing…" for good. It now finishes and says what came in.
+- Fixed: opening the AI chat with no connection showed a red "Something went wrong." In Firefox, so did leaving the page as the chat opened, and losing the connection halfway through any answer.
+- Fixed: a page left open while MetaList restarted could be refused everything until it was reloaded, if the vault had never been searched or scrolled.
+
+## 0.39.0
+
+- **Passwords that fit most sites.** Generate Random Password… has a new checkbox, Fit most sites' rules, ticked by default. The password then has a lowercase letter, a capital, a digit and one of `!@#$`, no other symbols, and no three characters in a row that are the same or in sequence. Untick it for completely random passwords. The vault remembers your choice.
+- **A password is never readable on screen while it goes into a note.** Insert Password with no note open adds a note at the top, shown as dots and not open for editing. In an open note the password is covered as it goes in, and the note is saved and closed. Pasting a password from the generator does the same.
+- MetaList uses less memory, about 29 MB less for a vault of 5,000 notes. On hosted MetaList, Download Your Own Copy could run out of memory and leave an empty file.
+- Fixed: letters typed while a note's save waited for the list to refresh, as when MetaList reconnects, could be lost.
+- Fixed: a browser tab that slept for more than a week, just after a reply from the server was lost, could make the same change twice on waking.
+- Fixed: a tab or phone that slept in the middle of a command could show "Something went wrong." on waking.
+- Fixed: after a change of your own, MetaList sometimes read the list or the search contexts a second time for nothing.
+- Fixed: on a Windows computer with its performance counters turned off, anything that took longer than a second showed an error although it had worked, and Report a Problem… failed.
+
+## 0.38.6
+
+- Undo, redo, closing a note and the other note commands each take one request instead of two or more. So does changing the search context, folder, sort order or filter. On a slower connection you see the result sooner.
+- The first time a browser opens MetaList it loads much faster over a network. The page's scripts come in two files instead of about 400. With 100 milliseconds of delay per request, a first load took 1.6 seconds instead of 8.7.
+- Menus open, commands run and settings change at once, without waiting for the server.
+- Pictures load as they come near the screen, those on screen first. A list opens with its first notes and brings more as you scroll.
+- An open page asks the server for changes once a second instead of three times, and reads the folder tree only while it shows.
+- Reloading with the folder tree shown no longer moves the notes sideways.
+- A folded stack of reminders stays folded after you change a setting and reload.
+- On hosted MetaList a save and another request could freeze each other for up to 30 seconds. The server now keeps the database's index in its own memory instead of a file on network storage, and no other program can open a vault's databases while its server runs.
+
+## 0.38.5
+
+- Making, moving, indenting and outdenting a note each take one request instead of two or three, and deleting or cutting one takes two instead of three. On a slower connection the list shows the change sooner. A note you leave with unsaved typing is still saved first.
+- Every reply over HTTPS arrives sooner when requests come close together. Each one could wait about 40 milliseconds for no reason.
+- After a reload the notes show in your theme, font and note layout at once, with room for the AI chat if it was open. Over a network they first showed for about half a second in the default look, with larger top-level notes.
+- A theme, layout or other preference changed in one browser no longer goes back to its old value when another signed-in browser reloads.
+- “Entire vault” works again in AI-Proposed Tags. Apply was refused since the word namespace became vault on screen.
+
+## 0.38.4
+
+- Expanding or collapsing a note with its arrow now takes one request to update the note and return the result. This saves time on slower connections, especially the first time you expand a note in a search.
+
+## 0.38.3
+
+- Typed and pasted searches save the search and scroll position and fetch the first results in one request. Large searches show the first notes sooner and load more as you scroll.
+- Search adapts to your typing speed. Fast typing gets a shorter pause after the last key. Pasting still runs immediately.
+- Folding or expanding a note after scrolling through a large vault no longer makes the browser animate unrelated notes off the page.
+
 ## 0.38.2
 
 - Search results stay in place until the next results are ready. A saved search can reopen at its previous scroll position immediately. When a search finds nothing, the old notes fade out over 300 milliseconds. A new result interrupts the fade.
@@ -173,63 +247,5 @@ they already have a release. Version info offers updates (see the data topic).
 ## 0.28.2
 
 - Fixed: 0.28.1 showed a red error on every load, "ResizeObserver loop completed with undelivered notifications." That is the browser noting a layout it finished on the next frame, not an error; it no longer shows.
-
-## 0.28.1
-
-- **The login page is quicker,** most of all on another computer over Wi-Fi: it loads only its own few files, and the rest of MetaList downloads while you pick a vault and type your password. Once a browser trusts MetaList's certificate it also keeps MetaList's files between visits, until an update changes them.
-- A red error on the login page offers Export Report… too; that report is kept nowhere.
-- A problem report's reading of how busy the computer was no longer shows 0% CPU on a Mac.
-- The AI chat knows what changed in every release, the oldest included.
-- After too many wrong passwords, the login page on Windows no longer says to wait 301 seconds instead of 300.
-
-## 0.28.0
-
-- **Report a Problem.** In the command palette, Report a Problem… saves a report of the last 10 minutes, with a sentence or two of your own, so you can send it to whoever helps you. The red error offers Export Report… too, and Export Problem Reports… saves the last 20. A report holds what you clicked and typed and how busy the computer was, never your words: note text becomes `xxxx`, each tag a made-up name, and MetaList refuses to save a report with anything else in it.
-- **The AI conversation is kept.** A restart, an update, logging out or locking keeps it; only Clear Chat ends it. In a vault with a password it is encrypted like the notes.
-- **Add or Remove Tag (Current View)…** in the command palette and the view's right-click menu adds a tag to the notes the search finds, or removes one from every note shown, as one undo step.
-- **Insert ▸ Password** types a new password into a note, drawn as dots with an eye and click to copy; exports, prints and the AI never see it.
-- **Fathom,** a new look under Theme: a code editor's deep blue-grey, in your system's monospace font.
-- **⌥⌘Enter** (Ctrl+Alt+Enter on Windows and Linux) adds a note one level out, below the current note's whole branch.
-- Changes made while another is still saving wait their turn instead of failing. Deleting a folder's notes, or a view's, shows the trim reminder at once.
-- Imports no longer take the search's tags, and a folder import's kinds open again to list their files. A red error now shows above any open dialog.
-- MetaList renews its own HTTPS certificate before it expires, so phones and other computers keep connecting.
-- Logs hold no note text, tags or searches, and stay small; the old encrypted log files are deleted. Backups made before an update include attachments.
-- A vault saved by a newer MetaList is refused before anything is written to it.
-- Vaults are upgraded (database version 19) when first unlocked, or at startup without a password, after a backup: an older MetaList cannot open them afterwards.
-
-## 0.27.0
-
-- **Files of any size.** Uploads stream into storage and the 100 MB limit is gone. Each file is its own file on disk, in a `files` folder beside the notes; in a vault with a password each one is encrypted with its own key and padded so its size doesn't reveal it.
-- **Galleries.** `@gallery` shows the pictures in a note and every note under it as a grid, PDFs by their first page and drawings that open their editor. It switches between grid and outline, folds to one row and steps through its pictures full screen. With a search on, it shows the pictures of the notes the search finds; its own meta tags don't count, so `test @gallery` shows what `test` finds under it.
-- **Search links.** `[[search:…]]` opens a search; `![[search:…]]` shows its results in the note, folded to its first line. Rename Tag renames them too.
-- **Folders in the search.** `Projects/` finds that folder and every folder below it, and several folders add results: `Projects/ Archive/ @todo` finds to-dos in either. A folder implies the folders above it, rules included. The folders tab only shows or hides the tree, and a reload keeps it. Clicking a folder makes it the search; ⌘-click (Ctrl-click on Windows and Linux) adds or removes one.
-- **`/*help*/` in the search** finds the notes whose tag-bar comments contain "help".
-- **Two new looks under Theme:** Illuminated, a painted manuscript, and Ye Olde Scrypte, notes in old English on parchment.
-- **Tags as you type:** every field that asks for a tag offers the tags in use, tags starting with what you typed first. The tag bar offers a note's own words as new tags once nothing matches.
-- A folded note that starts with a Mermaid diagram shows a thumbnail of it. File size order shows each file's size. Notes with Files lists every file type in use. A dropped folder's import ends on what it brought in.
-- **Safety backups no longer pile up.** Each vault keeps its newest 3, removed only after a new backup checks out and the upgrade or update has succeeded.
-- **AI summaries are faster:** batches go out as fast as your provider's limits allow, the limits are remembered, and one progress bar follows each model's timing. AI Agent Settings has four tabs: Keys, Privacy, Reading and Tagging.
-- Imports add their notes at the bottom, and files not aimed at a note get a note each. Unlocking a vault is faster. The import from the old MetaList is gone.
-- Vaults are upgraded (database version 18) when first unlocked, or at startup without a password, after a backup: an older MetaList cannot open them afterwards.
-
-## 0.26.1
-
-- **Large vaults no longer freeze.** An AI question with an empty search box took minutes on a vault of tens of thousands of notes, holding the server so the search box and Stop got no answer and a "command stuck" error appeared; the step that names each note for the AI is now linear, and reading the notes runs beside the server's other work. An import of more than a few hundred files showed the same error at 15 seconds while it was still running fine; an import now takes as long as its files take, with its progress bar.
-- An AI search that matched no note ended the chat with "stream ended before completion"; it now answers.
-
-## 0.26.0
-
-- **Notes from the old MetaList.** A newly installed MetaList that finds the old MetaList's notes in its data folder offers them as soon as it opens. Protected notes ask for the old password, which then protects this MetaList too (a new one when it is too weak). The old file is only read, never changed. At a terminal, `convert-from-legacy.py` now reads protected exports and the old file itself.
-- **Import** from the command palette and when creating a vault: an Obsidian vault, a Markdown folder, any folder of files (with a file checklist, a prefix folder and images compressed to a size you choose), or browser bookmarks. Files dropped on the page come into the search context they were dropped in.
-- **Files open in a viewer**, with previews for code, web pages, CSV, JSON and email (.eml). Text in PDFs is searchable, with snippets under the matched cards; Find looks inside files and diagrams. Rename File… on file cards, pictures and diagrams.
-- **Markdown follows standard Markdown:** line breaks, nested lists and quotes, plus callouts and `<details>` folds (saved in the note), footnotes, `==highlights==`, clickable tasks, web images, and links and embeds.
-- **Passwords show as eight dots**, whatever their length, with an eye that shows one until your next click or key. Clicking a password, username or `@copyable` value copies it.
-- **Previews while editing** for LaTeX, CSV, Mermaid and JSON; Insert LaTeX, CSV or Mermaid Diagram.
-- **AI chat:** long chats keep going, with summaries of earlier turns and a meter showing how full the chat is.
-- Search: tags and searches in any script, quoted tag values, property searches on any tag, OR between rule groups, and quoted searches update as you type. Search contexts keep their sort, date range and Untagged view.
-- `@datetime` dates a note. Notes save themselves 10 seconds after you stop typing. A Referenced by badge shows on notes others link to. An embed no longer gives its tags to the note it is in; only parents do.
-- An experiment, off unless turned on: virtual folders, a folder tree beside the notes.
-- Fixed: restoring the open vault no longer sends the page to Session locked; keys typed while a clicked note opens are no longer lost; adding a note to the AI chat no longer resets its history.
-- Vaults are upgraded (database version 14) when first unlocked: an older MetaList cannot open them afterwards.
 
 Older versions are in the releases-2 help topic.

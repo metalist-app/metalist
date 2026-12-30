@@ -132,12 +132,34 @@ function notesThere(page, ids) {
   }, ids);
 }
 
-// A file no note uses, there before the deletion: not the deletion's to take.
+// A file no note uses, there before the deletion: not the deletion's to take. It was in a note
+// and taken out again: an upload never saved in a note is kept a day for the text it may be in.
 async function uploadUnused(page, mib) {
   await page.evaluate(async bytes => {
-    const {FilesAPI} = await import('/static/js/modules/api-client.js');
-    await FilesAPI.uploadFile(new File([new Uint8Array(bytes)], 'trim-test-old.bin', {type: 'application/octet-stream'}));
+    const {NotesAPI, FilesAPI} = await import('/static/js/modules/api-client.js');
+    const uploaded = await FilesAPI.uploadFile(new File([new Uint8Array(bytes)], 'trim-test-old.bin', {type: 'application/octet-stream'}));
+    const note = await NotesAPI.createNote(null, '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, `<p>${uploaded.reference_token}</p>`, '');
+    await NotesAPI.saveNoteAtCurrentRevision(note.id, '<p>Trim test, its file taken out</p>', '');
   }, mib * MIB);
+}
+
+// Uploaded, and not saved in a note yet: the text naming it may still be on its way.
+async function checkUnsavedUploadIsKept(page) {
+  await startFromNothingUnused(page);
+  const kept = await page.evaluate(async bytes => {
+    const {FilesAPI} = await import('/static/js/modules/api-client.js');
+    const uploaded = await FilesAPI.uploadFile(new File([new Uint8Array(bytes).fill(1)], 'trim-test-new.bin', {type: 'application/octet-stream'}));
+    const unused = (await FilesAPI.fetchUnusedFiles()).size_bytes;
+    await FilesAPI.trimUnusedFiles();
+    return {fileId: uploaded.file_id, unused};
+  }, OLD_UNUSED_MIB * MIB);
+  assert.equal(kept.unused, 0, 'an upload not saved in a note yet is not unused');
+  const status = await page.evaluate(async fileId => {
+    const {getRequiredTabId} = await import('/static/js/modules/session-auth.js');
+    return (await fetch(`/api2/files/${fileId}/download`, {headers: {'X-Metalist-Tab-Id': getRequiredTabId()}})).status;
+  }, kept.fileId);
+  assert.equal(status, 200, 'Trim Unused Files left it');
 }
 
 async function checkDeleteFolder(page) {
@@ -215,6 +237,8 @@ export async function checkDeleteTrim(page) {
   const treeWasShown = await isTreeShown(page);
   await runThenCleanUp('delete trim', async () => {
     if (!treeWasShown) await clickFoldersTab(page);
+    await checkUnsavedUploadIsKept(page);
+    console.log('PASS Trim Unused Files: an upload not saved in a note yet stays');
     await checkDeleteFolder(page);
     console.log('PASS Delete Folder: ticked at first, says its notes\' files, and deletes them with the notes');
     await checkDeleteInView(page);

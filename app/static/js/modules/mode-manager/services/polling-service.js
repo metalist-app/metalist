@@ -8,13 +8,15 @@ import { Auth } from '../../auth.js';
 import { CONFIG } from '../../config.js';
 import { buildSessionHeaders, EDITOR_PAGE_HEADERS } from '../../session-auth.js';
 import { CommandGate } from './command-gate-service.js';
-import { checkBackgroundWork } from './background-work-cards.js';
+import { checkBackgroundWork, hearBackgroundWork } from './background-work-cards.js';
+import { hearAiChat } from '../../ai-chat/ai-chat-heard.js';
 import { notesMayHaveChanged } from '../../notes-change-signal.js';
-import { noticeStatusRevisions } from './live-changes-service.js';
+import { noticeStatusRevisions, ownAnswersSoFar } from './live-changes-service.js';
 import { leaveTakenOverEditing, sendEditorDeparture } from './edit-lock-service.js';
 import { askOtherTabsToCheckNow, whenAskedToCheckNow, whenEditorClosed } from '../../views-in-this-browser.js';
 import { statusCheckIntervalMs } from '../../status-check-interval.js';
 import { sendUnsentTextAfterReconnecting } from './reconnect-save-service.js';
+import { showNotesAgain } from './timed-out-page-service.js';
 import { noteVaultAccess } from '../../deployment-profile.js';
 import { ReadOnlyVault } from '../../read-only-vault.js';
 
@@ -180,6 +182,8 @@ function editingHeader() {
 }
 
 async function pingAuthStatus() {
+    const askedAtMs = performance.now();
+    const answersWhenAsked = ownAnswersSoFar();
     const response = await fetch(CONFIG.API.AUTH.STATUS, {
         method: 'GET',
         cache: 'no-store',
@@ -203,24 +207,44 @@ async function pingAuthStatus() {
         handleLinkTitleRevision(status);
         handleFirstPageRevision(status);
         handleNotesRevision(status);
+        // The sign-in ended (a timeout, a Lock or Sign Out elsewhere): no notes stay on screen
+        // until a click finds it out (2026-12-27).
+        if (status.authenticated !== true) {
+            Auth.forceLogout('The session has ended');
+            return;
+        }
         // Give the departing editor its turn to save before this same poll's
         // changed lock revision can refresh the list as read-only.
-        if (status.authenticated === true && Object.hasOwn(status.edit_lock, 'takenWhere')) {
+        if (Object.hasOwn(status.edit_lock, 'takenWhere')) {
             leaveTakenOverEditing(status.edit_lock);
         }
-        noticeStatusRevisions(status);
+        noticeStatusRevisions(status, answersWhenAsked);
         const hasReconnected = ErrorHandler.handleConnectionRestored();
         // The text typed while disconnected is sent (reconnect-save-service.js).
-        if (hasReconnected && status.authenticated === true) sendUnsentTextAfterReconnecting();
+        if (hasReconnected) void sendUnsentTextAfterReconnecting();
+        // Notes a timeout took off the page and the login could not bring back yet.
+        void showNotesAgain();
         // The card and the reminders follow the vault's access (read-only-vault.js).
-        if (status.authenticated === true) await ReadOnlyVault.followVaultAccess();
-        // The server's work beside the user's, shown as it goes (background-work-cards.js).
-        if (status.authenticated === true) await checkBackgroundWork();
+        await ReadOnlyVault.followVaultAccess();
+        await hearWhatGoesOnBeside(status, askedAtMs);
         return;
     }
 
     // Use centralized handler for HTTP errors
     ErrorHandler.handleApiError(null, response);
+}
+
+// The server's work beside the user's, shown as it goes (background-work-cards.js), and how the AI
+// conversation stands (ai-chat-live.js): in the status answer, not requests of their own every
+// second (docs/design/hosted-search-stall.md, "One status check a second").
+async function hearWhatGoesOnBeside(status, askedAtMs) {
+    if (Object.hasOwn(status, 'ai_chat')) hearAiChat(status.ai_chat, askedAtMs);
+    // A server not restarted since the update that put the work here: asked for as before.
+    if (!Object.hasOwn(status, 'background_work')) {
+        await checkBackgroundWork();
+        return;
+    }
+    hearBackgroundWork(status.background_work, askedAtMs);
 }
 
 function handleLinkTitleRevision(status) {

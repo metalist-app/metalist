@@ -79,7 +79,7 @@ def test_set_collapse_in_context_updates_roots_only(
         "apply_set_collapse_bulk",
         fake_apply_set_collapse_bulk,
     )
-    monkeypatch.setattr(collapse_context_module, "reset_undo_stack", lambda *args: None)
+    monkeypatch.setattr(collapse_context_module, "reset_undo_after_bulk_change", lambda *args: None)
     monkeypatch.setattr(collapse_context_module, "generate_new_uuid", lambda: "collapse-uuid")
 
     result = CmdSetCollapseInContext(
@@ -134,7 +134,7 @@ def test_set_collapse_in_context_recursively_updates_every_descendant(
         "apply_set_collapse_bulk",
         fake_apply_set_collapse_bulk,
     )
-    monkeypatch.setattr(collapse_context_module, "reset_undo_stack", lambda *args: None)
+    monkeypatch.setattr(collapse_context_module, "reset_undo_after_bulk_change", lambda *args: None)
     monkeypatch.setattr(collapse_context_module, "generate_new_uuid", lambda: "recursive-uuid")
 
     result = CmdSetCollapseInContext(
@@ -183,7 +183,7 @@ def test_set_collapse_subtree_updates_only_selected_note_and_descendants(
         "apply_set_collapse_bulk",
         fake_apply_set_collapse_bulk,
     )
-    monkeypatch.setattr(collapse_context_module, "reset_undo_stack", lambda *args: None)
+    monkeypatch.setattr(collapse_context_module, "reset_undo_after_bulk_change", lambda *args: None)
     monkeypatch.setattr(collapse_context_module, "generate_new_uuid", lambda: "subtree-uuid")
 
     result = CmdSetCollapseSubtree(

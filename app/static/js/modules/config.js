@@ -30,48 +30,30 @@ export const CONFIG = {
             CREATE_CHILD: (noteId) => `${API_NOTES_BASE}/new-child/${noteId}`,
             SAVE: (noteId) => `${API_NOTES_BASE}/${noteId}/save`,
             REVISION: (noteId) => `${API_NOTES_BASE}/${noteId}/revision`,
-            ADD_SELECTED_TEXT_TAG: (noteId) => `${API_NOTES_BASE}/${noteId}/add-selected-text-tag`,
-            ACCEPT_TAG_PROPOSAL: (noteId) => `${API_NOTES_BASE}/${noteId}/tag-proposals/accept`,
-            REJECT_TAG_PROPOSAL: (noteId) => `${API_NOTES_BASE}/${noteId}/tag-proposals/reject`,
             ADD_TAG_PROPOSALS: (noteId) => `${API_NOTES_BASE}/${noteId}/tag-proposals/add`,
             EXPORT_SUMMARY: `${API_NOTES_BASE}/export-summary`,
-            OPEN_TO_TAG_PROPOSALS: (noteId) => `${API_NOTES_BASE}/${noteId}/tag-proposals/open`,
-            RESOLVE_ROBOT_TAG_PROPOSALS: (noteId) => `${API_NOTES_BASE}/${noteId}/tag-proposals/resolve-all`,
-            SPLIT: (noteId) => `${API_NOTES_BASE}/${noteId}/split`,
-            TOGGLE_TODO: (noteId) => `${API_NOTES_BASE}/${noteId}/toggle-todo`,
-            TOGGLE_MARKDOWN_TASK: (noteId) => `${API_NOTES_BASE}/${noteId}/toggle-markdown-task`,
-            TOGGLE_MARKDOWN_CALLOUT: (noteId) => `${API_NOTES_BASE}/${noteId}/toggle-markdown-callout`,
-            TOGGLE_MARKDOWN_FOLD: (noteId) => `${API_NOTES_BASE}/${noteId}/toggle-markdown-fold`,
             FILE_FILTER_KINDS: `${API_NOTES_BASE}/file-filter-kinds`,
             // Delete Notes (Current View)…: count for the confirmation, then delete.
             DELETE_IN_VIEW_COUNT: `${API_NOTES_BASE}/view/delete-count`,
             DELETE_IN_VIEW: `${API_NOTES_BASE}/view/delete`,
             TAG_IN_VIEW_SUGGESTIONS: `${API_NOTES_BASE}/view/tag-suggestions`,
             TAG_IN_VIEW_COUNT: `${API_NOTES_BASE}/view/tag-count`,
-            TAG_IN_VIEW: `${API_NOTES_BASE}/view/tag`,
             REPLACE_TEXT_COUNT: `${API_NOTES_BASE}/replace-text-count`,
-            REPLACE_TEXT: `${API_NOTES_BASE}/replace-text`,
             PASSWORD_AUDIT: `${API_NOTES_BASE}/password-audit`,
             PASSWORD_COUNT: `${API_NOTES_BASE}/password-count`,
             PASSWORD_REPLACE: (noteId) => `${API_NOTES_BASE}/${encodeURIComponent(noteId)}/password-replace`,
-            UNFORMAT: (noteId) => `${API_NOTES_BASE}/${noteId}/unformat`,
-            RESIZE_IMAGE: (noteId) => `${API_NOTES_BASE}/${noteId}/resize-image`,
-            CONVERT_FILE_TO_NOTE: (noteId) => `${API_NOTES_BASE}/${noteId}/convert-file-to-note`,
             EDITING_IMAGE_SIZES: (noteId) => `${API_NOTES_BASE}/${noteId}/editing-image-sizes`,
             RUN_SHELL: (noteId) => `${API_NOTES_BASE}/${noteId}/run-shell`,
             RUN_SHELL_STATUS: (noteId, runId) => `${API_NOTES_BASE}/${noteId}/run-shell/${runId}`,
             MOVE: (noteId) => `${API_NOTES_BASE}/${noteId}/move`,
             MOVE_TO_TOP: (noteId) => `${API_NOTES_BASE}/${noteId}/move-to-top`,
-            MOVE_TO_BOTTOM: (noteId) => `${API_NOTES_BASE}/${noteId}/move-to-bottom`,
-            PRIORITIZE: `${API_NOTES_BASE}/prioritize`,
-            ALPHABETIZE_ROOT_NOTES: `${API_NOTES_BASE}/alphabetize-root-notes`,
-            RESET_UPDATED_AT_TO_CREATED_AT: `${API_NOTES_BASE}/reset-updated-at-to-created-at`,
             INDENT: (noteId) => `${API_NOTES_BASE}/${noteId}/indent`,
-            OUTDENT: (noteId) => `${API_NOTES_BASE}/${noteId}/outdent`,
+            // What a view makes of its search contexts, and the list after it (context_changes.py).
+            CONTEXTS_VIEW: `${API_NOTES_BASE}/contexts-view`,
+            CHANGES_VIEW: `${API_NOTES_BASE}/changes-view`,
             COLLAPSE: (noteId) => `${API_NOTES_BASE}/${noteId}/collapse`,
             EXPAND: (noteId) => `${API_NOTES_BASE}/${noteId}/expand`,
             SET_COLLAPSED_BULK: `${API_NOTES_BASE}/set-collapsed-bulk`,
-            SET_COLLAPSED_IN_CONTEXT: `${API_NOTES_BASE}/set-collapsed-in-context`,
             SET_COLLAPSED_SUBTREE: (noteId) => `${API_NOTES_BASE}/${noteId}/set-collapsed-subtree`,
             DELETE: (noteId) => `${API_NOTES_BASE}/${noteId}`,
             COPY: (noteId) => `${API_NOTES_BASE}/${noteId}/copy`,
@@ -83,10 +65,8 @@ export const CONFIG = {
             EXPORT_MARKDOWN_FACTS: `${API_NOTES_BASE}/export-markdown-facts`,
             EXPORT_MARKDOWN_PREVIEW: `${API_NOTES_BASE}/export-markdown-preview`,
             PASTE_SIBLING: (targetNoteId) => `${API_NOTES_BASE}/paste-sibling/${targetNoteId}`,
-            PASTE_CHILD: (targetNoteId) => `${API_NOTES_BASE}/paste-child/${targetNoteId}`,
             PASTE_CHECK_TOP: `${API_NOTES_BASE}/paste-check-top`,
             UNDO: `${API_NOTES_BASE}/undo`,
-            REDO: `${API_NOTES_BASE}/redo`,
             VIEW: `${API_NOTES_BASE}/view`,
             FIND: `${API_NOTES_BASE}/find`,
             FIND_FILE_SNIPPET: `${API_NOTES_BASE}/find/file-snippet`,
@@ -94,10 +74,6 @@ export const CONFIG = {
             TAB_STATE_NEW_TAB: `${API_NOTES_BASE}/tab-state/new-tab`,
             SEARCH_CONTEXT_FOR_SEARCH: `${API_NOTES_BASE}/tab-state/search-context-for-search`,
             TAB_STATE_DELETE_TAB: `${API_NOTES_BASE}/tab-state/delete-tab`,
-            TAB_STATE_SORT_MODE: `${API_NOTES_BASE}/tab-state/sort-mode`,
-            TAB_STATE_DATE_FILTER: `${API_NOTES_BASE}/tab-state/date-filter`,
-            TAB_STATE_FILE_FILTER: `${API_NOTES_BASE}/tab-state/file-filter`,
-            TAB_STATE_UNTAGGED_VIEW: `${API_NOTES_BASE}/tab-state/untagged-view`,
             TAB_STATE_SEARCH: `${API_NOTES_BASE}/tab-state/search`,
             TAB_STATE_SHOWN: `${API_NOTES_BASE}/tab-state/shown`,
             TAB_STATE_MOVE: `${API_NOTES_BASE}/tab-state/move`,
@@ -144,7 +120,6 @@ export const CONFIG = {
             HYDRATE: `${API_AUTH_BASE}/hydrate`,
             HYDRATION_STATUS: `${API_AUTH_BASE}/hydration-status`,
             WORKSPACE_READY: `${API_AUTH_BASE}/workspace-ready`,
-            CLIENT_STATE: `${API_AUTH_BASE}/client-state`,
             CLIENT_PREFERENCES: `${API_AUTH_BASE}/client-state/preferences`,
             COMMAND_PALETTE_USAGE: `${API_AUTH_BASE}/client-state/command-palette-usage`,
             BACKUP: {
@@ -224,7 +199,6 @@ export const CONFIG = {
         },
         VIRTUAL_FOLDERS: {
             LIST: `${API_BASE}/virtual-folders`,
-            FOLDER_CONTEXT: `${API_BASE}/virtual-folders/folder-context`,
             TREE_SHOWN: `${API_BASE}/virtual-folders/tree-shown`,
             RENAME: `${API_BASE}/virtual-folders/rename`,
             MOVE: `${API_BASE}/virtual-folders/move`,
@@ -251,8 +225,13 @@ export const CONFIG = {
         },
 
         // The vault's own time zone (app/api/routes/vault_time_zone.py).
+        // What the page reads as it starts (app/api/routes/workspace_start.py).
+        WORKSPACE_START: {
+            WORKSPACE: `${API_BASE}/workspace-start`,
+            REMINDERS: `${API_BASE}/workspace-start/reminders`,
+        },
+
         VAULT_TIME_ZONE: {
-            READ: `${API_BASE}/vault-time-zone`,
             SET: `${API_BASE}/vault-time-zone`,
             FIRST_BROWSER: `${API_BASE}/vault-time-zone/first-browser`,
         },
@@ -327,7 +306,7 @@ export const CONFIG = {
     },
 
     SEARCH: {
-        DEBOUNCE_MS: SEARCH_DEBOUNCE_MS  // Delay before executing search after typing stops
+        DEBOUNCE_MS: SEARCH_DEBOUNCE_MS  // First and maximum typing pause
     },
 
     TRANSITIONS: {

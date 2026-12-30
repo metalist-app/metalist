@@ -39,17 +39,19 @@ function harness({ secondsSinceTyping }) {
     };
     const running = [];
     const CommandGate = {
-        run: (name, command) => {
+        // The real gate's part is in command_gate_typing.test.mjs.
+        run: (name, command, { typingGoesTo }) => {
+            const typing = TypeAhead.begin(typingGoesTo);
             gate.busy = true;
-            const done = command().then(() => { gate.busy = false; });
+            const done = command().then(() => { gate.busy = false; TypeAhead.finish(typing); });
             running.push(done);
             return done;
         },
     };
     const { checkAndSaveContent } = new Function(
-        'ApplicationState', 'ModeContext', 'Logger', 'actionSaveNoteOnIdle', 'CommandGate', 'TypeAhead',
+        'ApplicationState', 'ModeContext', 'Logger', 'actionSaveNoteOnIdle', 'CommandGate',
         'prefetchEditingLinkTitles', moduleSource('events/inactivity-events.js', 'checkAndSaveContent'),
-    )(ApplicationState, ModeContext, Logger, actionSaveNoteOnIdle, CommandGate, TypeAhead, async () => {});
+    )(ApplicationState, ModeContext, Logger, actionSaveNoteOnIdle, CommandGate, async () => {});
     return { checkAndSaveContent, inserted, saves, keptDuringSave, pressed, running, ModeContext };
 }
 

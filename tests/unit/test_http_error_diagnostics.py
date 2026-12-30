@@ -38,10 +38,12 @@ def test_server_exception_diagnostic_hides_external_paths():
 
 def test_real_application_500_contains_data_free_diagnostic(tmp_path):
     script = '''
+import sys
 import re
 import logging
 from fastapi.testclient import TestClient
 from app.main import app
+sys.modules["app.main"].start_namespace_runtime_guard = lambda **_kwargs: False  # its vault isn't registered, so the 5-second check would end a slow run
 from app.config import API_PREFIX
 from app.services.tokens import token_service
 from app.api.routes import notes as notes_module
@@ -89,8 +91,10 @@ def test_real_application_answers_rejected_input_politely(tmp_path):
     # note) is an expected failure: a 400 the browser shows as a polite
     # warning, never a 500 with a crash diagnostic.
     script = '''
+import sys
 from fastapi.testclient import TestClient
 from app.main import app
+sys.modules["app.main"].start_namespace_runtime_guard = lambda **_kwargs: False  # its vault isn't registered, so the 5-second check would end a slow run
 from app.config import API_PREFIX
 from app.services.input_errors import InputRejected
 from app.services.tokens import token_service
@@ -128,8 +132,10 @@ def test_the_request_log_names_the_handler_that_answered(tmp_path):
     # Routing picks the handler while the request runs, so the answer's line
     # names it; a path no route matches says so.
     script = '''
+import sys
 from fastapi.testclient import TestClient
 from app.main import app
+sys.modules["app.main"].start_namespace_runtime_guard = lambda **_kwargs: False  # its vault isn't registered, so the 5-second check would end a slow run
 from app.config import API_PREFIX
 from app.services.tokens import token_service
 from app.services import safe_log

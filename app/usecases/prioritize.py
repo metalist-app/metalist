@@ -13,7 +13,7 @@ from app.services.store import store
 from app.services.tag_term_matching import tag_term_matches_prefix
 from app.services.sync import generate_new_uuid
 from app.services.tag_ontology import is_valid_tag_token
-from app.services.undo_state import reset_undo_stack
+from app.services.undo_state import reset_undo_after_bulk_change
 from app.usecases.base import QueryCommand
 from app.usecases.move import _assert_neighbors, _neighbors
 
@@ -271,7 +271,7 @@ class CmdPrioritize(QueryCommand):
             }
 
         _apply_root_order_updates(updates)
-        reset_undo_stack(
+        reset_undo_after_bulk_change(
             self.client_id,
             self.undo_context,
         )

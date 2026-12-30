@@ -1,6 +1,7 @@
 import { isVaultReadOnly } from '../../deployment-profile.js';
 import { ReadOnlyVault } from '../../read-only-vault.js';
-import { findNoteElement, isEditedWindowsOwnNote, redrawsEditedNoteInWindow } from '../../editing-surface.js';
+import { findNoteElement, isEditedWindowsOwnNote, isEditingInWindow, redrawsEditedNoteInWindow } from '../../editing-surface.js';
+import { ChangeAlreadyApplied } from '../../expected-errors.js';
 import { showGalleryAndThoseAboveAsOutline } from '../services/gallery-view-service.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
@@ -16,14 +17,10 @@ import { selectSplitSegmentHtmls } from '../services/note-split-service.js';
 import { sanitizeNoteHtmlForStorage } from '../../note-html-sanitizer.js';
 import { scrollNoteIntoView, scheduleScrollNoteIntoView } from '../services/scroll-restoration-service.js';
 import { captureViewportRoot } from '../services/viewport-hold-service.js';
-import { exitEditingBeforeTodoToggle } from '../services/todo-toggle-editing-service.js';
 import { shouldExitEditingBeforeCollapseToggle } from '../services/collapse-editing-policy-service.js';
 import { shouldMarkExpandedEditSession } from '../services/edit-session-collapse-policy-service.js';
 import { resolveNotePasteResponse } from '../services/clipboard-shortcut-policy-service.js';
-import {
-    recordNoteInteractionIfNew,
-    recordStructuralNoteInteractionIfMoved,
-} from '../services/search-interaction-service.js';
+import { NOTE_MADE_BEFORE, recordNoteInteractionIfNew } from '../services/search-interaction-service.js';
 import {
     formattingRemovalSelectionOffsets,
     removeFormattingFromSelectedRange,
@@ -31,8 +28,14 @@ import {
     restoreFormattingRemovalSelection,
 } from '../services/selected-formatting-removal-service.js';
 import { actionSaveNote, applyEditorTagChange } from './content-actions.js';
-import { actionDeselectNote, actionSaveAndExitEditingWithoutRefreshing, actionSwitchNotes, actionSelectNote } from './selection-actions.js';
-import { actionRefreshAndMaybeSelect } from './ui-actions.js';
+import { actionChangeNotes, editedNoteToSave, NO_CREDIT, NO_NOTE_SAVED, nothingMore } from './change-actions.js';
+import {
+    actionChangeAndOpenNote,
+    actionCreateAndEditNote,
+    actionDeselectNoteAndChange,
+    actionExitEditingAndChange,
+    actionSwitchNotes,
+} from './selection-actions.js';
 import { MS_PER_SECOND } from '../../time-units.js';
 import { refuseOutsideLinkedNote, searchQueryForNewNotes } from '../services/reference-page-edit-guard.js';
 
@@ -44,6 +47,42 @@ function hideCaretAfterProgrammaticEdit() {
     if (!ModeContext.isCaretHidden) {
         ModeContext.markCaretHidden();
     }
+}
+
+// A move, indent or outdent with the edited note's save, its search credit and the list after it,
+// in one request (change-actions.js). `change`: what NotesAPI sends; `refresh`: the list read's
+// options. The edited note's caret hides once the change has answered, in the editing pass that
+// asked. Answers what the list read answers.
+async function refreshWithStructuralChange(noteId, creditType, change, refresh) {
+    const pass = ModeContext.editPassId;
+    return actionChangeNotes({
+        savedNoteId: editedNoteToSave(noteId),
+        listChanges: () => [change],
+        credit: { noteId, type: creditType },
+        onApplied() {
+            if (pass === ModeContext.editPassId && ModeContext.isEditing) {
+                hideCaretAfterProgrammaticEdit();
+            }
+        },
+        refresh,
+    });
+}
+
+// One step up or down among its siblings. With no sibling on that side nothing changes, and the
+// list is only read. Siblings keep their parent, so no folder total changes.
+async function refreshAfterSiblingStep(noteId, direction, refresh) {
+    const step = NotesAPI.siblingStep(noteId, direction);
+    if (step === null) {
+        if (ModeContext.isEditing) {
+            hideCaretAfterProgrammaticEdit();
+        }
+        return actionChangeNotes({
+            savedNoteId: editedNoteToSave(noteId), listChanges: () => [], credit: NO_CREDIT, onApplied: nothingMore, refresh,
+        });
+    }
+    return refreshWithStructuralChange(
+        noteId, 'move', NotesAPI.moveChange({ noteId, ...step }), { ...refresh, keepsFolderTotals: true },
+    );
 }
 
 function getFirstTextNode(fragment) {
@@ -301,61 +340,45 @@ export async function toggleTodoDone(noteId) {
         throw new Error('Cannot toggle todo/done: noteId is required');
     }
 
-    await exitEditingBeforeTodoToggle({
-        modeContext: ModeContext,
-        noteId,
-        saveAndExitEditingFn: actionSaveAndExitEditingWithoutRefreshing,
-        logDebugFn: Logger.logDebug,
-    });
+    await toggleOutsideEditing(NotesAPI.toggleTodoChange(noteId), { startedAt, context: 'toggleTodoDone' });
+}
 
-    await NotesAPI.toggleTodo(noteId);
-    await recordNoteInteractionIfNew(noteId, 'command');
-    await actionRefreshAndMaybeSelect({ startedAt, context: 'toggleTodoDone' });
+// A click on a box, a callout or a fold in a note's text: the note being edited is saved and left,
+// and the list comes back changed, in one request (change-actions.js).
+async function toggleOutsideEditing(change, refresh) {
+    await actionExitEditingAndChange({
+        listChanges: () => [change],
+        credit: { noteId: change.noteId, type: 'command' },
+        onApplied: nothingMore,
+        refresh,
+    });
 }
 
 // A click on a task's box in a Markdown note (docs/ui/content-formatting.md, Tasks).
 export async function toggleMarkdownTask(noteId, taskIndex, isTicked) {
     const startedAt = performance.now();
     Logger.logAction('toggleMarkdownTask', { noteId, taskIndex, isTicked });
-    await exitEditingBeforeTodoToggle({
-        modeContext: ModeContext,
-        noteId,
-        saveAndExitEditingFn: actionSaveAndExitEditingWithoutRefreshing,
-        logDebugFn: Logger.logDebug,
-    });
-    await NotesAPI.toggleMarkdownTask(noteId, taskIndex, isTicked);
-    await recordNoteInteractionIfNew(noteId, 'command');
-    await actionRefreshAndMaybeSelect({ startedAt, context: 'toggleMarkdownTask' });
+    await toggleOutsideEditing(
+        NotesAPI.toggleTaskChange(noteId, taskIndex, isTicked), { startedAt, context: 'toggleMarkdownTask' },
+    );
 }
 
 // A click on a folding callout's title in a Markdown note (docs/ui/content-formatting.md, Callouts).
 export async function toggleMarkdownCallout(noteId, calloutIndex, isOpen) {
     const startedAt = performance.now();
     Logger.logAction('toggleMarkdownCallout', { noteId, calloutIndex, isOpen });
-    await exitEditingBeforeTodoToggle({
-        modeContext: ModeContext,
-        noteId,
-        saveAndExitEditingFn: actionSaveAndExitEditingWithoutRefreshing,
-        logDebugFn: Logger.logDebug,
-    });
-    await NotesAPI.toggleMarkdownCallout(noteId, calloutIndex, isOpen);
-    await recordNoteInteractionIfNew(noteId, 'command');
-    await actionRefreshAndMaybeSelect({ startedAt, context: 'toggleMarkdownCallout' });
+    await toggleOutsideEditing(
+        NotesAPI.toggleCalloutChange(noteId, calloutIndex, isOpen), { startedAt, context: 'toggleMarkdownCallout' },
+    );
 }
 
 // A click on the title of a <details> fold written in a Markdown note (docs/ui/content-formatting.md, HTML).
 export async function toggleMarkdownFold(noteId, foldIndex, isOpen) {
     const startedAt = performance.now();
     Logger.logAction('toggleMarkdownFold', { noteId, foldIndex, isOpen });
-    await exitEditingBeforeTodoToggle({
-        modeContext: ModeContext,
-        noteId,
-        saveAndExitEditingFn: actionSaveAndExitEditingWithoutRefreshing,
-        logDebugFn: Logger.logDebug,
-    });
-    await NotesAPI.toggleMarkdownFold(noteId, foldIndex, isOpen);
-    await recordNoteInteractionIfNew(noteId, 'command');
-    await actionRefreshAndMaybeSelect({ startedAt, context: 'toggleMarkdownFold' });
+    await toggleOutsideEditing(
+        NotesAPI.toggleFoldChange(noteId, foldIndex, isOpen), { startedAt, context: 'toggleMarkdownFold' },
+    );
 }
 
 export async function addSelectedTextAsTag(noteId, selectedText) {
@@ -367,35 +390,37 @@ export async function addSelectedTextAsTag(noteId, selectedText) {
     }
 
     const isEditingTarget = ModeContext.isEditingNote(noteId);
-    if (isEditingTarget) {
-        await actionSaveNote(noteId);
-    }
-
     const passId = ModeContext.editPassId;
-    const response = await NotesAPI.addSelectedTextTag(noteId, selectedText);
-    if (!response || typeof response !== 'object') {
-        throw new Error('Add-selected-text-tag response missing body');
+    let response = null;
+    await actionChangeNotes({
+        savedNoteId: isEditingTarget ? noteId : NO_NOTE_SAVED,
+        listChanges: () => [{
+            ...NotesAPI.tagFromTextChange(noteId, selectedText),
+            answered(outcome) {
+                requireAddedTag(outcome);
+                response = outcome;
+                if (isEditingTarget) applyEditorTagChange(DOMUtils.getNoteById(noteId), passId, outcome);
+            },
+        }],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: { startedAt: performance.now(), context: 'addSelectedTextAsTag' },
+    });
+    // Added, but which tag it became is lost with its answer: the list shows it.
+    if (response === null) throw new ChangeAlreadyApplied('addSelectedTextAsTag', null);
+    return response;
+}
+
+function requireAddedTag(outcome) {
+    if (outcome.status !== 'added' && outcome.status !== 'exists') {
+        throw new Error(`Unknown add-selected-text-tag status: ${outcome.status}`);
     }
-    if (response.status !== 'added' && response.status !== 'exists') {
-        throw new Error(`Unknown add-selected-text-tag status: ${response.status}`);
-    }
-    if (typeof response.tag !== 'string' || response.tag.length === 0) {
+    if (typeof outcome.tag !== 'string' || outcome.tag.length === 0) {
         throw new Error('Add-selected-text-tag response missing resolved tag');
     }
-    if (typeof response.tags !== 'string') {
+    if (typeof outcome.tags !== 'string') {
         throw new Error('Add-selected-text-tag response missing note tags');
     }
-
-    if (isEditingTarget) {
-        const noteElement = DOMUtils.getNoteById(noteId);
-        applyEditorTagChange(noteElement, passId, response);
-    }
-
-    await actionRefreshAndMaybeSelect({
-        startedAt: performance.now(),
-        context: 'addSelectedTextAsTag',
-    });
-    return response;
 }
 
 export async function runShellNote(noteId, timeoutSeconds) {
@@ -430,6 +455,22 @@ export async function getShellRun(noteId, runId) {
     return NotesAPI.getShellRun(noteId, runId);
 }
 
+// A deletion with the list after it in one request (change-actions.js). `forgetNote` runs once
+// the note is deleted and before the list is drawn: the list is drawn only when the page's
+// current note is still the one it was asked for.
+async function deleteNoteAndRefresh(noteId, { startedAt, context, forgetNote }) {
+    await actionChangeNotes({
+        savedNoteId: NO_NOTE_SAVED,
+        listChanges: () => [NotesAPI.deleteChange({ noteId })],
+        credit: NO_CREDIT,
+        onApplied() {
+            removeCachedHashesForDomSubtree(noteId);
+            forgetNote();
+        },
+        refresh: { startedAt, context },
+    });
+}
+
 export async function deleteNote(noteId) {
     const startedAt = performance.now();
 
@@ -462,10 +503,8 @@ export async function deleteNote(noteId) {
         ModeContext.setDirty(false);
     }
 
-    await NotesAPI.deleteNote(noteId);
-    removeCachedHashesForDomSubtree(noteId);
-
-    await actionRefreshAndMaybeSelect({ startedAt, context: 'deleteNote' });
+    // Edit mode was left above, so nothing of the note is left to forget.
+    await deleteNoteAndRefresh(noteId, { startedAt, context: 'deleteNote', forgetNote() {} });
 }
 
 export async function deleteNoteOutsideEdit(noteId) {
@@ -486,18 +525,18 @@ export async function deleteNoteOutsideEdit(noteId) {
         throw new Error(`Programming error: deleteNoteOutsideEdit called while editing note ${ModeContext.currentNoteId}`);
     }
 
-    await NotesAPI.deleteNote(noteId);
-    removeCachedHashesForDomSubtree(noteId);
-
-    if (ModeContext.currentNoteId === noteId) {
-        ModeContext.setCurrentNoteId(null);
-    }
-
-    if (ModeContext.currentContent !== null) {
-        ModeContext.setCurrentContent(null);
-    }
-
-    await actionRefreshAndMaybeSelect({ startedAt, context: 'deleteNoteOutsideEdit' });
+    await deleteNoteAndRefresh(noteId, {
+        startedAt,
+        context: 'deleteNoteOutsideEdit',
+        forgetNote() {
+            if (ModeContext.currentNoteId === noteId) {
+                ModeContext.setCurrentNoteId(null);
+            }
+            if (ModeContext.currentContent !== null) {
+                ModeContext.setCurrentContent(null);
+            }
+        },
+    });
 }
 
 export async function createNote() {
@@ -507,6 +546,61 @@ export async function createNote() {
 
 export async function createNoteAtTop() {
     return await createNoteWithPlacement(true);
+}
+
+// The root a new top note goes above. The first loaded note is the list's first root only when
+// the band of loaded roots starts there; otherwise '', and the server finds the true top.
+function firstVisibleRootId() {
+    const firstVisibleNote = document.querySelector('#notes-container .note');
+    return firstVisibleNote && !ModeContext.hasRootsAboveWindow() ? firstVisibleNote.dataset.noteId : '';
+}
+
+/**
+ * A new top note with its text and tags already in it, shown and not opened (a password, which is
+ * never drawn as text on its way in): the note and the list after it in one request, the list at
+ * its top. Refused where any new top note is. Answers whether it was added, and whether the view
+ * shows it: a search can leave it out, and with no caret in it nothing else keeps it in the list.
+ */
+export async function addNoteWithTextAtTop({ content, tags, context }) {
+    if (ModeContext.isEditing) throw new Error('addNoteWithTextAtTop is for when no note is being edited');
+    if (isVaultReadOnly()) {
+        ReadOnlyVault.show();
+        return { isAdded: false, isShown: false };
+    }
+    if (refuseOutsideLinkedNote('root', '', '') || blockRootNoteCreation('top', context)) {
+        return { isAdded: false, isShown: false };
+    }
+    const firstVisibleNoteId = firstVisibleRootId();
+    const isTopLoaded = !ModeContext.hasRootsAboveWindow();
+    if (!isTopLoaded) ModeContext.resetTabDiffCache(ModeContext.activeTabId, { preserveRootAnchor: false });
+    let addedNoteId = null;
+    await actionChangeNotes({
+        savedNoteId: NO_NOTE_SAVED,
+        listChanges: () => [{
+            ...NotesAPI.newNoteWithTextChange({ content, tags, firstVisibleNoteId, searchQuery: searchQueryForNewNotes() }),
+            answered(outcome) { addedNoteId = outcome.id; },
+        }],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: isTopLoaded ? { context } : { context, startAtListTop: true, scrollToTopAfterRender: true },
+    });
+    // Added, but its answer was lost: which note it is, is not known here.
+    if (addedNoteId === null) throw new ChangeAlreadyApplied(context, null);
+    if (isTopLoaded) scrollWindowToYFastAnimated(0);
+    return { isAdded: true, isShown: findNoteElement(addedNoteId) !== null };
+}
+
+// A new note directly below another ('sibling') or under it ('child'), open for editing.
+function createNoteBeside(noteId, placement, context) {
+    const searchQuery = searchQueryForNewNotes();
+    return actionCreateAndEditNote({
+        context,
+        change: NotesAPI.newNoteChange({ noteId, placement, searchQuery }),
+        create() {
+            if (placement === 'child') return NotesAPI.createChild(noteId, searchQuery);
+            return NotesAPI.createSibling(noteId, searchQuery);
+        },
+    });
 }
 
 async function createNoteWithPlacement(placeAtTop) {
@@ -544,41 +638,26 @@ async function createNoteWithPlacement(placeAtTop) {
         return null;
     }
 
-    if (ModeContext.isEditing && ModeContext.editSessionHasEdits && currentNoteId) {
-        await actionSaveNote(currentNoteId);
-    }
-
-    let data;
+    let newNoteId;
     if (!placeAtTop && currentNoteId) {
         Logger.logDebug('Creating new sibling note after note', {
             currentNoteId,
             searchQuery: ModeContext.searchQuery,
         }, Logger.LogCategory.DEBUG);
-        data = await NotesAPI.createSibling(currentNoteId, searchQueryForNewNotes());
+        newNoteId = await createNoteBeside(currentNoteId, 'sibling', 'createNote');
     } else {
-        // The first loaded note is the list's first root only when the band of
-        // loaded roots starts there; otherwise ask the server for the true top.
-        // Editing the new note then centres the band on it.
-        const firstVisibleNote = document.querySelector('#notes-container .note');
-        const firstVisibleNoteId = firstVisibleNote && !ModeContext.hasRootsAboveWindow()
-            ? firstVisibleNote.dataset.noteId
-            : '';
+        // Editing the new note centres the band on it.
+        const firstVisibleNoteId = firstVisibleRootId();
 
         Logger.logDebug('Creating new note at top of list', {
             firstVisibleNoteId,
             searchQuery: ModeContext.searchQuery,
         }, Logger.LogCategory.DEBUG);
-        data = await NotesAPI.createNote(firstVisibleNoteId, searchQueryForNewNotes());
-    }
-
-    const newNoteId = data.id;
-    const caretOptions = { initialCaretVisibility: 'visible' };
-    if (ModeContext.isEditing) {
-        await actionSwitchNotes(newNoteId, caretOptions);
-    } else {
-        await actionSelectNote(newNoteId, {
-            ...caretOptions,
-            recordEditInteraction: false,
+        const searchQuery = searchQueryForNewNotes();
+        newNoteId = await actionCreateAndEditNote({
+            context: 'createNoteAtTop',
+            change: NotesAPI.newTopNoteChange({ firstVisibleNoteId, searchQuery }),
+            create: () => NotesAPI.createNote(firstVisibleNoteId, searchQuery),
         });
     }
 
@@ -619,19 +698,12 @@ export async function createNoteAfterParent() {
         return null;
     }
 
-    if (ModeContext.editSessionHasEdits) {
-        await actionSaveNote(currentNoteId);
-    }
-
     Logger.logDebug('Creating new note after parent', {
         currentNoteId,
         parentNoteId,
         searchQuery: ModeContext.searchQuery,
     }, Logger.LogCategory.DEBUG);
-    const data = await NotesAPI.createSibling(parentNoteId, searchQueryForNewNotes());
-    const newNoteId = data.id;
-    await actionSwitchNotes(newNoteId, { initialCaretVisibility: 'visible' });
-    return newNoteId;
+    return await createNoteBeside(parentNoteId, 'sibling', 'createNoteAfterParent');
 }
 
 export async function createChildNote() {
@@ -653,28 +725,13 @@ export async function createChildNote() {
         return null;
     }
 
-    if (ModeContext.isEditing && ModeContext.editSessionHasEdits && currentNoteId) {
-        await actionSaveNote(currentNoteId);
-    }
-
 	    Logger.logDebug('Creating new child note under parent', { 
         parentNoteId: currentNoteId 
     }, Logger.LogCategory.DEBUG);
     
     // Under a gallery note the new note would be hidden behind its grid (gallery-view-service.js).
     await showGalleryAndThoseAboveAsOutline(currentNoteId);
-    const data = await NotesAPI.createChild(currentNoteId, searchQueryForNewNotes());
-    const newNoteId = data.id;
-
-	    const caretOptions = { initialCaretVisibility: 'visible' };
-    if (ModeContext.isEditing) {
-        return await actionSwitchNotes(newNoteId, caretOptions);
-    } else {
-        return await actionSelectNote(newNoteId, {
-            ...caretOptions,
-            recordEditInteraction: false,
-        });
-    }
+    await createNoteBeside(currentNoteId, 'child', 'createChildNote');
 }
 
 export async function moveNoteUp(noteId) {
@@ -697,18 +754,7 @@ export async function moveNoteUp(noteId) {
         return;
     }
 
-    if (ModeContext.editSessionHasEdits && noteId === ModeContext.currentNoteId) {
-        await actionSaveNote(noteId);
-    }
-
-    const moveResponse = await NotesAPI.moveNoteUp(noteId);
-    await recordStructuralNoteInteractionIfMoved(noteId, 'move', moveResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({startedAt: startedAt, context: 'moveNoteUp'});
+    const newContent = await refreshAfterSiblingStep(noteId, 'up', { startedAt, context: 'moveNoteUp' });
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -737,18 +783,7 @@ export async function moveNoteDown(noteId) {
         return;
     }
 
-    if (ModeContext.editSessionHasEdits && noteId === ModeContext.currentNoteId) {
-        await actionSaveNote(noteId);
-    }
-
-    const moveResponse = await NotesAPI.moveNoteDown(noteId);
-    await recordStructuralNoteInteractionIfMoved(noteId, 'move', moveResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({startedAt: startedAt, context: 'moveNoteDown'});
+    const newContent = await refreshAfterSiblingStep(noteId, 'down', { startedAt, context: 'moveNoteDown' });
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -775,21 +810,13 @@ export async function moveNoteToTop(noteId) {
         return;
     }
 
-    if (ModeContext.editSessionHasEdits && noteId === ModeContext.currentNoteId) {
-        await actionSaveNote(noteId);
-    }
-
-    const moveResponse = await NotesAPI.moveNoteToTop(noteId, searchQueryForNewNotes());
-    await recordStructuralNoteInteractionIfMoved(noteId, 'move', moveResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({
-        startedAt,
-        context: 'moveNoteToTop',
-    });
+    const searchQuery = searchQueryForNewNotes();
+    const newContent = await refreshWithStructuralChange(
+        noteId,
+        'move',
+        NotesAPI.moveToEdgeChange({ noteId, edge: 'top', searchQuery }),
+        { startedAt, context: 'moveNoteToTop', keepsFolderTotals: true },
+    );
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -810,11 +837,11 @@ function adjacentRootElement(rootElement, direction) {
 // notes above stay where they are and the ones below close the gap. The top
 // visible root normally holds still; when that root is the one leaving, the
 // root above it holds instead, or, with none loaded above, the next root takes
-// the leaving note's place. Null: the usual hold applies.
+// the leaving note's place.
 function moveToBottomHold(noteId) {
     const viewportRoot = captureViewportRoot();
     if (viewportRoot === null || viewportRoot.noteId !== noteId) {
-        return null;
+        return viewportRoot;
     }
     const leavingElement = DOMUtils.getNoteById(noteId);
     const previous = adjacentRootElement(leavingElement, 'previous');
@@ -825,7 +852,7 @@ function moveToBottomHold(noteId) {
     if (next !== null) {
         return { kind: 'top', noteId: DOMUtils.getNoteId(next), top: viewportRoot.top, keepVisible: false };
     }
-    return null;
+    return viewportRoot;
 }
 
 // After its last sibling, or after the last root the view shows. The view does
@@ -848,20 +875,22 @@ export async function moveNoteToBottom(noteId) {
         return;
     }
 
-    // Not left editing a note that may now be out of sight.
+    const change = {
+        listChanges: () => [NotesAPI.moveToEdgeChange({ noteId, edge: 'bottom', searchQuery: searchQueryForNewNotes() })],
+        credit: { noteId, type: 'move' },
+        onApplied: nothingMore,
+        refresh: {
+            startedAt, context: 'moveNoteToBottom', keepsFolderTotals: true,
+            captureViewportHold: () => moveToBottomHold(noteId),
+        },
+    };
+    let newContent = null;
     if (ModeContext.isEditingNote(noteId)) {
-        await actionSaveAndExitEditingWithoutRefreshing();
+        // Not left editing a note that may now be out of sight.
+        newContent = await actionExitEditingAndChange(change);
+    } else {
+        newContent = await actionChangeNotes({ savedNoteId: NO_NOTE_SAVED, ...change });
     }
-
-    const hold = moveToBottomHold(noteId);
-    const moveResponse = await NotesAPI.moveNoteToBottom(noteId, searchQueryForNewNotes());
-    await recordStructuralNoteInteractionIfMoved(noteId, 'move', moveResponse);
-
-    const refreshOptions = { startedAt, context: 'moveNoteToBottom' };
-    if (hold !== null) {
-        refreshOptions.viewportHold = hold;
-    }
-    const newContent = await actionRefreshAndMaybeSelect(refreshOptions);
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -931,26 +960,18 @@ export async function moveNoteToSiblingPosition(noteId, siblingId, position, new
         return;
     }
 
-    if (ModeContext.editSessionHasEdits && noteId === ModeContext.currentNoteId) {
-        await actionSaveNote(noteId);
-    }
-
     // Where the user dropped it (docs/ui/interaction-principles.md): taken before
     // the move, held through the re-render so the page does not follow the note.
     const landingHold = dropLandingHold(noteId, siblingId, normalizedPosition, dragDirection);
 
-    const moveResponse = await NotesAPI.moveNote(noteId, siblingId, normalizedPosition, newParentId);
-    await recordStructuralNoteInteractionIfMoved(noteId, 'move', moveResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({
-        startedAt,
-        context: 'moveNoteToSiblingPosition',
-        viewportHold: landingHold,
-    });
+    // No parent given: among the roots.
+    const parentId = typeof newParentId === 'string' ? newParentId : null;
+    const newContent = await refreshWithStructuralChange(
+        noteId,
+        'move',
+        NotesAPI.moveChange({ noteId, siblingId, position: normalizedPosition, newParentId: parentId }),
+        { startedAt, context: 'moveNoteToSiblingPosition', viewportHold: landingHold },
+    );
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -995,18 +1016,12 @@ export async function indentNote(noteId) {
         throw new Error('Visible previous sibling missing note id');
     }
 
-    if (ModeContext.editSessionHasEdits && noteId === ModeContext.currentNoteId) {
-        await actionSaveNote(noteId);
-    }
-
-    const indentResponse = await NotesAPI.indentNote(noteId, visiblePrevId);
-    await recordStructuralNoteInteractionIfMoved(noteId, 'indent', indentResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({startedAt: startedAt, context: 'indentNote'});
+    const newContent = await refreshWithStructuralChange(
+        noteId,
+        'indent',
+        NotesAPI.indentChange({ noteId, visiblePrevId }),
+        { startedAt, context: 'indentNote' },
+    );
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -1030,18 +1045,13 @@ export async function outdentNote(noteId) {
         return;
     }
 
-    if (ModeContext.editSessionHasEdits && noteId === ModeContext.currentNoteId) {
-        await actionSaveNote(noteId);
-    }
-
-    const outdentResponse = await NotesAPI.outdentNote(noteId, searchQueryForNewNotes());
-    await recordStructuralNoteInteractionIfMoved(noteId, 'outdent', outdentResponse);
-
-    if (ModeContext.isEditing) {
-        hideCaretAfterProgrammaticEdit();
-    }
-
-    const newContent = await actionRefreshAndMaybeSelect({startedAt: startedAt, context: 'outdentNote'});
+    const searchQuery = searchQueryForNewNotes();
+    const newContent = await refreshWithStructuralChange(
+        noteId,
+        'outdent',
+        NotesAPI.outdentChange({ noteId, searchQuery }),
+        { startedAt, context: 'outdentNote' },
+    );
 
     if (ModeContext.currentContent !== newContent) {
         ModeContext.setCurrentContent(newContent);
@@ -1093,24 +1103,26 @@ async function setNoteCollapse(noteId, collapsed) {
             collapsed
         }, Logger.LogCategory.EVENT);
 
-        await actionSaveAndExitEditingWithoutRefreshing();
     }
 
-    if (collapsed) {
-        await NotesAPI.collapseNote(noteId);
-    } else {
-        await NotesAPI.expandNote(noteId);
-        await recordNoteInteractionIfNew(noteId, 'expand');
-        if (shouldMarkExpandedEditSession({
-            isEditing: ModeContext.isEditing,
-            currentNoteId: ModeContext.currentNoteId,
-            targetNoteId: noteId,
-            expandedPersisted: ModeContext.editSessionExpandedPersisted,
-        })) {
-            ModeContext.markEditSessionExpandedPersisted();
-        }
-    }
-    await actionRefreshAndMaybeSelect({ startedAt: startedAt, context: 'setNoteCollapse' });
+    const pass = ModeContext.editPassId;
+    const change = {
+        listChanges: () => [NotesAPI.foldChange({ noteId, collapsed })],
+        credit: collapsed ? NO_CREDIT : { noteId, type: 'expand' },
+        onApplied() {
+            if (!collapsed && pass === ModeContext.editPassId && shouldMarkExpandedEditSession({
+                isEditing: ModeContext.isEditing,
+                currentNoteId: ModeContext.currentNoteId,
+                targetNoteId: noteId,
+                expandedPersisted: ModeContext.editSessionExpandedPersisted,
+            })) {
+                ModeContext.markEditSessionExpandedPersisted();
+            }
+        },
+        refresh: { startedAt, context: 'setNoteCollapse', keepRootWindow: true, keepsFolderTotals: true },
+    };
+    if (shouldExitEditing) await actionExitEditingAndChange(change);
+    else await actionChangeNotes({ savedNoteId: NO_NOTE_SAVED, ...change });
 }
 
 // An arrow inside an embed (![[UUID]]): collapse is shared, so it collapses or
@@ -1125,15 +1137,17 @@ export async function setEmbeddedNoteCollapse(noteId, collapsed) {
     }
     const startedAt = performance.now();
     Logger.logAction('setEmbeddedNoteCollapse', { noteId, collapsed, isEditing: ModeContext.isEditing });
+    const listChanges = () => [NotesAPI.foldChange({ noteId, collapsed })];
+    const context = 'setEmbeddedNoteCollapse';
+    const refresh = { keepRootWindow: true };
     if (ModeContext.isEditing) {
-        await actionDeselectNote();
+        await actionDeselectNoteAndChange({ context, listChanges, refresh });
+        return;
     }
-    if (collapsed) {
-        await NotesAPI.collapseNote(noteId);
-    } else {
-        await NotesAPI.expandNote(noteId);
-    }
-    await actionRefreshAndMaybeSelect({ startedAt, context: 'setEmbeddedNoteCollapse' });
+    await actionChangeNotes({
+        savedNoteId: NO_NOTE_SAVED, listChanges, credit: NO_CREDIT, onApplied: nothingMore,
+        refresh: { ...refresh, startedAt, context },
+    });
 }
 
 export async function collapseNote(noteId) {
@@ -1214,12 +1228,12 @@ export async function splitCurrentNoteFromSelection() {
 
     if (!ModeContext.editSessionHasEdits) ModeContext.markEditSessionHasEdits();
     const tags = getTagBarValue(noteElement);
-    await NotesAPI.splitNote(currentNoteId, splitSegments, tags);
-
-    const startedAt = performance.now();
-    const refreshedContent = await actionRefreshAndMaybeSelect({
-        startedAt,
-        context: 'splitCurrentNoteFromSelection',
+    const refreshedContent = await actionChangeNotes({
+        savedNoteId: NO_NOTE_SAVED,
+        listChanges: () => [NotesAPI.splitChange(currentNoteId, splitSegments, tags)],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: { startedAt: performance.now(), context: 'splitCurrentNoteFromSelection' },
     });
     if (typeof refreshedContent === 'string' && ModeContext.currentContent !== refreshedContent) {
         ModeContext.setCurrentContent(refreshedContent);
@@ -1286,6 +1300,9 @@ export async function unformatCurrentNoteContent(selectedTextRange) {
     }
 
     const chosen = chosenTextOffsets(selectedTextRange, editedNoteContent(currentNoteId));
+    if (chosen === NOTHING_CHOSEN && selectedTextRange === null) {
+        return unformatWholeNote(currentNoteId);
+    }
     if (ModeContext.editSessionHasEdits) {
         await actionSaveNote(currentNoteId);
     }
@@ -1321,23 +1338,28 @@ export async function unformatCurrentNoteContent(selectedTextRange) {
         return true;
     }
     // The menu was opened on chosen text that is gone now: never the whole note in its place.
-    if (selectedTextRange !== null) {
-        Logger.logNoop('Remove Formatting ignored: the text it was opened on was drawn again before it could be read');
-        return false;
-    }
+    Logger.logNoop('Remove Formatting ignored: the text it was opened on was drawn again before it could be read');
+    return false;
+}
 
-    const response = await NotesAPI.unformatNote(currentNoteId);
-    if (response && response.status === 'noop') {
-        Logger.logNoop('Remove Formatting ignored: note already has no removable formatting');
-        return false;
-    }
-
-    if (!ModeContext.editSessionHasEdits) ModeContext.markEditSessionHasEdits();
-
-    const startedAt = performance.now();
-    const refreshedContent = await actionRefreshAndMaybeSelect({
-        startedAt,
-        context: 'unformatCurrentNoteContent',
+async function unformatWholeNote(noteId) {
+    let isUnchanged = false;
+    const refreshedContent = await actionChangeNotes({
+        savedNoteId: editedNoteToSave(noteId),
+        listChanges: () => [{
+            ...NotesAPI.unformatChange(noteId),
+            answered(outcome) { isUnchanged = outcome.status === 'noop'; },
+        }],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: {
+            startedAt: performance.now(),
+            context: 'unformatCurrentNoteContent',
+            receiveAnswer() {
+                if (!isUnchanged && !ModeContext.editSessionHasEdits) ModeContext.markEditSessionHasEdits();
+                return true;
+            },
+        },
     });
     if (typeof refreshedContent === 'string' && ModeContext.currentContent !== refreshedContent) {
         ModeContext.setCurrentContent(refreshedContent);
@@ -1345,6 +1367,10 @@ export async function unformatCurrentNoteContent(selectedTextRange) {
         if (ModeContext.lastSavedContent !== refreshedContent) {
             ModeContext.setLastSavedContent(refreshedContent);
         }
+    }
+    if (isUnchanged) {
+        Logger.logNoop('Remove Formatting ignored: note already has no removable formatting');
+        return false;
     }
 
     if (ModeContext.isDirty) {
@@ -1355,11 +1381,11 @@ export async function unformatCurrentNoteContent(selectedTextRange) {
 }
 
 // Pastes below the edited note (or into it, when it is empty with no children)
-// what requestPaste(targetNoteId) puts there: the copied note, or its reference.
-async function pasteAsSibling(actionName, requestPaste) {
+// the copied note.
+export async function actionPasteNoteSibling() {
     const currentNoteId = ModeContext.currentNoteId;
 
-    Logger.logAction(actionName, {
+    Logger.logAction('actionPasteNoteSibling', {
         currentNoteId,
         isEditing: ModeContext.isEditing
     });
@@ -1379,55 +1405,16 @@ async function pasteAsSibling(actionName, requestPaste) {
         return false;
     }
 
-    if (ModeContext.editSessionHasEdits) {
-        await actionSaveNote(currentNoteId);
-    }
-
-	    const response = await requestPaste(currentNoteId);
-
-    const newNoteId = resolveNotePasteResponse(response);
-    if (newNoteId === null) {
-        ErrorHandler.showErrorBanner(
-            'The copied note is no longer available. Copy it again, then paste.',
-            'error',
-            COPIED_NOTE_MISSING_BANNER_SECONDS * MS_PER_SECOND,
-            { closable: true },
-        );
-        return false;
-    }
-
-    if (newNoteId === currentNoteId) {
-        const startedAt = performance.now();
-        const newContent = await actionRefreshAndMaybeSelect({ startedAt, context: 'pasteNoteSiblingInto' });
-        // Edited in a floating window: the window draws it again, and the page behind stays.
-        if (await redrawsEditedNoteInWindow()) {
-            ModeContext.resetEditSessionState({ startedCollapsed: false });
-            return true;
-        }
-        if (ModeContext.currentContent !== newContent && newContent !== null) {
-            ModeContext.setCurrentContent(newContent);
-        }
-        // The server recorded this paste; the refreshed editor has no local edits.
-        ModeContext.resetEditSessionState({ startedCollapsed: false });
-        window.requestAnimationFrame(() => {
-            scrollNoteIntoView(newNoteId, {});
-        });
-        return true;
-    }
-
-    await actionSwitchNotes(newNoteId, { initialCaretVisibility: 'hidden' });
-    window.requestAnimationFrame(() => {
-        scrollNoteIntoView(newNoteId, {});
-    });
-    return true;
+    // Filling the edited note opens no other: it was counted when it was opened.
+    const credit = targetIsEmpty ? NO_CREDIT : OPENED_FROM_ANOTHER_NOTE;
+    return pasteAndOpen(NotesAPI.pasteChange(currentNoteId, 'sibling'), credit);
 }
 
-
-// Pastes as the edited note's first child what requestPaste(targetNoteId) puts there.
-async function pasteAsChild(actionName, requestPaste) {
+// Pastes the copied note as the edited note's first child.
+export async function actionPasteNoteChild() {
     const currentNoteId = ModeContext.currentNoteId;
-    
-    Logger.logAction(actionName, { 
+
+    Logger.logAction('actionPasteNoteChild', {
         currentNoteId,
         isEditing: ModeContext.isEditing
     });
@@ -1438,38 +1425,83 @@ async function pasteAsChild(actionName, requestPaste) {
     if (refuseOutsideLinkedNote('child', currentNoteId, '')) {
         return false;
     }
+    return pasteAndOpen(NotesAPI.pasteChange(currentNoteId, 'child'), OPENED_FROM_ANOTHER_NOTE);
+}
 
-    if (ModeContext.editSessionHasEdits) {
-        await actionSaveNote(currentNoteId);
-    }
+const OPENED_FROM_ANOTHER_NOTE = Object.freeze({ noteId: NOTE_MADE_BEFORE, type: 'edit' });
 
-	    const response = await requestPaste(currentNoteId);
+function sayCopiedNoteIsGone() {
+    ErrorHandler.showErrorBanner(
+        'The copied note is no longer available. Copy it again, then paste.',
+        'error',
+        COPIED_NOTE_MISSING_BANNER_SECONDS * MS_PER_SECOND,
+        { closable: true },
+    );
+}
 
-    const newNoteId = resolveNotePasteResponse(response);
-    if (newNoteId === null) {
-        ErrorHandler.showErrorBanner(
-            'The copied note is no longer available. Copy it again, then paste.',
-            'error',
-            COPIED_NOTE_MISSING_BANNER_SECONDS * MS_PER_SECOND,
-            { closable: true },
-        );
+function showPastedNote(noteId) {
+    window.requestAnimationFrame(() => {
+        scrollNoteIntoView(noteId, {});
+    });
+}
+
+// The edited note's save, the paste, and the list with the pasted note open, in one request
+// (actionChangeAndOpenNote). `change`: the paste. Answers whether a note was pasted.
+async function pasteAndOpen(change, credit) {
+    if (isEditingInWindow()) return pasteInWindow(change);
+    const editedNoteId = ModeContext.currentNoteId;
+    let isAnswered = false;
+    let pastedNoteId = null;
+    const { isOpened, newContent } = await actionChangeAndOpenNote({
+        context: change.kind,
+        change,
+        credit,
+        caret: 'hidden',
+        receiveOutcome(outcome) {
+            isAnswered = true;
+            pastedNoteId = resolveNotePasteResponse(outcome);
+            return pastedNoteId === editedNoteId ? null : pastedNoteId;
+        },
+    });
+    // Pasted, but its answer was lost: the list shows it, and which note it is is not known here.
+    if (!isAnswered) throw new ChangeAlreadyApplied(change.kind, null);
+    if (pastedNoteId === null) {
+        sayCopiedNoteIsGone();
         return false;
     }
-
-    await actionSwitchNotes(newNoteId, { initialCaretVisibility: 'hidden' });
-    window.requestAnimationFrame(() => {
-        scrollNoteIntoView(newNoteId, {});
-    });
+    if (pastedNoteId !== editedNoteId && !isOpened) {
+        await actionSwitchNotes(pastedNoteId, { initialCaretVisibility: 'hidden' });
+    } else if (ModeContext.currentContent !== newContent && newContent !== null) {
+        ModeContext.setCurrentContent(newContent);
+    }
+    // The server recorded a paste into the edited note; the refreshed editor has no local edits.
+    if (pastedNoteId === editedNoteId) ModeContext.resetEditSessionState({ startedCollapsed: false });
+    showPastedNote(pastedNoteId);
     return true;
 }
 
-export async function actionPasteNoteSibling() {
-    return pasteAsSibling('actionPasteNoteSibling', (targetNoteId) => NotesAPI.pasteNoteSibling(targetNoteId));
+// In a floating window, which draws and opens its notes itself.
+async function pasteInWindow(change) {
+    const editedNoteId = ModeContext.currentNoteId;
+    let pastedNoteId = null;
+    await actionChangeNotes({
+        savedNoteId: editedNoteToSave(editedNoteId),
+        listChanges: () => [{ ...change, answered(outcome) { pastedNoteId = resolveNotePasteResponse(outcome); } }],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: { startedAt: performance.now(), context: change.kind },
+    });
+    if (pastedNoteId === null) {
+        sayCopiedNoteIsGone();
+        return false;
+    }
+    if (pastedNoteId === editedNoteId) {
+        // The window draws the note again, and the page behind stays.
+        if (!await redrawsEditedNoteInWindow()) throw new Error('No note is edited in a floating window');
+        ModeContext.resetEditSessionState({ startedCollapsed: false });
+        return true;
+    }
+    await actionSwitchNotes(pastedNoteId, { initialCaretVisibility: 'hidden' });
+    showPastedNote(pastedNoteId);
+    return true;
 }
-
-export async function actionPasteNoteChild() {
-    return pasteAsChild('actionPasteNoteChild', (targetNoteId) => NotesAPI.pasteNoteChild(targetNoteId));
-}
-
-
-

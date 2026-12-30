@@ -24,6 +24,7 @@ from app.services.agent.web_fetch import WebPageFetchResult
 from app.services.agent.web_settings import AgentWebSettings
 from app.services.agent.text_meter import NOT_COUNTED, pieces_sent
 from app.services.bulk_operation import bulk_operation_guard
+from app.version import __version__
 from test_agent_scoped_runtime import _runtime, _snapshot
 
 
@@ -125,7 +126,8 @@ def test_a_help_question_looks_up_help_then_answers_from_it() -> None:
     assert request_tokens["this_turn"] > 0 and request_tokens["instructions"] > 0
     assert request_tokens["instructions"] + request_tokens["this_turn"] == 40_000
     help_result = _tool_results(model.conversations[1])[0]
-    assert "## 0.26.1" in help_result["topics"][0]["help"]
+    # The installed version's notes: always on the first page, whose oldest move on as it fills.
+    assert f"## {__version__}" in help_result["topics"][0]["help"]
     # Web pages are not offered while web access is off; the instructions come first.
     assert "open_web_pages" not in model.tool_names[0]
     assert model.conversations[0][0]["content"].startswith("You are MetaList's assistant")

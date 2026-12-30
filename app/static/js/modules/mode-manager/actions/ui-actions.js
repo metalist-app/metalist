@@ -4,6 +4,7 @@ import { ApplicationState } from '../../application-state.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
 import { NotesAPI } from '../../api-client.js';
+import { fetchContextsView, fetchSearchView } from '../services/tab-state-service.js';
 import { editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh } from './content-actions.js';
 import { DOMUtils } from '../../dom-utils.js';
 import { CONFIG } from '../../config.js';
@@ -28,6 +29,7 @@ import {
 import { MS_PER_SECOND } from '../../time-units.js';
 import { setSearchHighlightPhrases } from '../services/search-highlight-service.js';
 import { recordNotesShown } from '../services/live-changes-service.js';
+import { ChangeAlreadyApplied } from '../../expected-errors.js';
 import { askOtherTabsToCheckNow } from '../../views-in-this-browser.js';
 import { CommandGate } from '../services/command-gate-service.js';
 import { recordEditedRootMovedElsewhere, recordLockedRoots, recordRefusal, takeOverRefusedEdit } from '../services/edit-lock-service.js';
@@ -182,6 +184,79 @@ export function isViewRequestInFlight() {
     return moduleState.viewRequestInFlight;
 }
 
+// What a change does between its answer and the drawing of the list that came with it (`answered`,
+// `onApplied`). It cannot start another editing pass: the list, asked for in this one, would be
+// thrown away as another edit's, and the page would go on comparing with the list from before
+// (Make Bigger, 2026-12-24: the ⌘Z after it changed nothing on screen). `receiveAnswer` can.
+export function runBeforeListIsDrawn(step) {
+    const passId = ModeContext.editPassId;
+    step();
+    if (ModeContext.editPassId !== passId) {
+        throw new Error('A new editing pass started before the list of its change was drawn: start it in receiveAnswer');
+    }
+}
+
+// Sends an action's changes in order (docs/design/differential-view-protocol.md, "Changes and their
+// view in one request") and tells each what it answered (its `answered`), before the list is drawn.
+// `load(changes)` sends them. Answers `outcomes` (null when what they answered is lost) with the
+// view, or with alreadyApplied when the view is still to be read.
+async function sendChanges(tabId, changes, load) {
+    let unsent = changes;
+    let outcomes = [];
+    while (true) {
+        const [sent] = await Promise.allSettled([load(unsent)]);
+        let answer = sent.value;
+        const isAnswerLost = sent.status === 'rejected';
+        if (isAnswerLost) {
+            // A lost answer may have advanced the server's diff base. Only the
+            // requesting tab needs a bootstrap. Keep its scroll anchor.
+            ModeContext.resetTabDiffCache(tabId, { preserveRootAnchor: true });
+            if (!(sent.reason instanceof ChangeAlreadyApplied)) throw sent.reason;
+            askOtherTabsToCheckNow();
+            answer = sent.reason.answer;
+            if (answer === null) return { alreadyApplied: true, outcomes: null };
+        }
+        for (const [index, outcome] of answer.outcomes.entries()) {
+            const change = unsent[index];
+            if (change.answered) runBeforeListIsDrawn(() => change.answered(outcome));
+        }
+        outcomes = [...outcomes, ...answer.outcomes];
+        if (answer.refusedAt === undefined) return { ...answer, outcomes, alreadyApplied: isAnswerLost };
+        // One was refused after others that stand. Sent first, it is refused as at its own route:
+        // the user is told why, or the root another view edits is taken over (api-client.js).
+        unsent = unsent.slice(answer.refusedAt);
+    }
+}
+
+// The view to read after changes whose own view was lost: the same the server would have built
+// with them (note_changes.py, _view_after).
+function viewAfter(asked, outcomes, editsAnsweredNote) {
+    const view = { ...asked };
+    if (outcomes === null) return view;
+    for (const outcome of outcomes) {
+        if (outcome.endsEditing === true) view.noteId = null;
+        if (typeof outcome.shownRootId === 'string' && outcome.shownRootId !== '') {
+            view.range = { topRootId: outcome.shownRootId, bottomRootId: outcome.shownRootId };
+        }
+        if (editsAnsweredNote && typeof outcome.id === 'string') view.noteId = outcome.id;
+    }
+    return view;
+}
+
+// `send(sendView)` is the caller's: it calls sendView(changes) and answers what came back. `load(
+// request, view)` asks the server; request null only reads the list.
+async function requestChangesView(tabId, { send, asked, editsAnsweredNote, load }) {
+    const answer = await send(async changes => {
+        if (changes.length === 0) return { ...await load(null, asked), outcomes: [] };
+        return sendChanges(tabId, changes, unsent => load({ changes: unsent, editsAnsweredNote }, asked));
+    });
+    if (answer.alreadyApplied !== true) return answer;
+    // The callers have finished what the changes did before this read, which can itself fail. The
+    // changes are never sent again to recover the missing view.
+    const view = await load(null, viewAfter(asked, answer.outcomes, editsAnsweredNote));
+    return { ...view, outcomes: answer.outcomes };
+}
+
 export async function actionRefreshAndMaybeSelect(options) {
     if (options === null || typeof options !== 'object') {
         throw new Error('actionRefreshAndMaybeSelect requires options object');
@@ -278,9 +353,10 @@ export async function actionRefreshAndMaybeSelect(options) {
             throw new Error('Invariant violation: ModeContext.isEditing is true but currentNoteId is missing');
         }
     }
-    const requestPassId = ModeContext.editPassId;
-    const requestTabId = ModeContext.activeTabId;
-    const requestSearchQuery = ModeContext.getExecutedSearchQuery(requestTabId);
+    let requestPassId = ModeContext.editPassId;
+    // A change of the search contexts can name another tab, and another search in it (contextChange).
+    let requestTabId = ModeContext.activeTabId;
+    let requestSearchQuery = ModeContext.getExecutedSearchQuery(requestTabId);
     if (typeof requestSearchQuery !== 'string') {
         throw new Error('ModeContext.getExecutedSearchQuery() must return a string');
     }
@@ -295,8 +371,39 @@ export async function actionRefreshAndMaybeSelect(options) {
         const requestStartedAt = performance.now();
         const visibleRootRange = resolveVisibleRootRange(options, requestTabId);
         const timing = Number.isFinite(options.searchStartedAt) ? { start: options.searchStartedAt } : null;
-        const viewResponse = await NotesAPI.fetchView(noteId, requestSearchQuery, requestTabId,
-            visibleRootRange, startAtListEnd, timing);
+        // The note the view edits: the one edited now, or the one it opens or leaves for (null).
+        const asked = { noteId, range: visibleRootRange };
+        if (options.viewEditingNoteId !== undefined) asked.noteId = options.viewEditingNoteId;
+        const load = (searchInput, request, view) => NotesAPI.fetchView(view.noteId, requestSearchQuery, requestTabId,
+            view.range, startAtListEnd, timing, searchInput, request);
+        let viewResponse;
+        if (options.change) {
+            viewResponse = await requestChangesView(requestTabId, {
+                send: options.change, asked, editsAnsweredNote: options.editsAnsweredNote === true,
+                load: (request, view) => load(null, request, view),
+            });
+            // Nothing to undo, paste or unformat: the list stays as it is.
+            if (viewResponse.snapshot === undefined) return null;
+        } else if (options.contextChange) {
+            // The contexts first, as the server now has them; then their list, below.
+            const { changes, startsAfresh, receive } = options.contextChange;
+            viewResponse = await fetchContextsView(requestTabId, {
+                changes, searchInput: options.searchKind === 'input' ? options.searchInput : null,
+                load: (input, contextChanges) => load(input, contextChanges === null ? null : { contextChanges, startsAfresh }, asked),
+            });
+            if (viewResponse.tabState !== undefined) receive(viewResponse.tabState);
+            requestTabId = ModeContext.activeTabId;
+            requestSearchQuery = ModeContext.getExecutedSearchQuery(requestTabId);
+            if (viewResponse.isAnswerLost === true) {
+                viewResponse = await load(null, null, { ...asked, range: resolveVisibleRootRange(options, requestTabId) });
+            }
+            // Another view deleted the context a moment ago: this view hears of it with the contexts.
+            if (viewResponse.snapshot === undefined) return null;
+        } else if (options.searchKind === 'input' && ModeContext.getTabNoteHashCount(requestTabId) === 0) {
+            viewResponse = await fetchSearchView(requestTabId, options.searchInput, input => load(input, null, asked));
+        } else {
+            viewResponse = await load(null, null, asked);
+        }
         if (!viewResponse || typeof viewResponse.snapshot !== 'object') {
             throw new Error('notes.view response missing snapshot payload');
         }
@@ -320,7 +427,18 @@ export async function actionRefreshAndMaybeSelect(options) {
             ModeContext.resetTabDiffCache(requestTabId, { preserveRootAnchor: false });
             return null;
         }
-        recordNotesShown(snapshot.notesRevision);
+        // The answer can end editing or move it to another note, in its own editing pass
+        // (selection-actions.js, history-actions.js). Refused when the note being left holds text
+        // the server does not have: this view was built without it.
+        if (options.receiveAnswer) {
+            if (!options.receiveAnswer(viewResponse.outcomes)) {
+                ModeContext.resetTabDiffCache(requestTabId, { preserveRootAnchor: true });
+                return null;
+            }
+            noteId = ModeContext.isEditing ? ModeContext.currentNoteId : null;
+            requestPassId = ModeContext.editPassId;
+        }
+        const previouslyShown = recordNotesShown(snapshot.notesRevision);
         recordEditedRootMovedElsewhere(snapshot.editedRootMovedElsewhere);
         noticeClosedReferencePages(snapshot);
         ModeContext.setRootWindow(requestTabId, snapshot.rootWindowStart, snapshot.rootBandMargin);
@@ -340,8 +458,16 @@ export async function actionRefreshAndMaybeSelect(options) {
         updateRootSortIndicator(snapshot);
         updateDateRangeIndicator();
         updateFileFilterIndicator();
-        // Virtual folders (an experiment): read after the view, never holding it up.
-        void updateVirtualFolders();
+        // A fold, or a move among the same siblings, changes no folder totals
+        // (keepsFolderTotals). A concurrent change, a recovery snapshot, or tags saved in the
+        // same request still need the tree refreshed.
+        const keepsFolderTotals = Boolean(options.change) && options.keepsFolderTotals === true
+            && Array.isArray(viewResponse.outcomes) && !viewResponse.outcomes.some(({ kind }) => kind === 'save');
+        // Nor does loading more of the same list (infinite-scroll-service.js).
+        const showsSameNotes = options.movesBandOnly === true && snapshot.notesRevision === previouslyShown;
+        if (!showsSameNotes && (!keepsFolderTotals || viewResponse.beforeChangeRevision !== previouslyShown)) {
+            void updateVirtualFolders();
+        }
         updateUntaggedViewIndicator(snapshot);
         const previousRootCountTotals = ModeContext.getRootCountTotals(requestTabId);
         // Incremental notes.view refreshes can return the same totals when only note content changed.
@@ -574,7 +700,11 @@ function measureSearchPaint(timing, rendering, kind) {
 // the band at the tab's saved anchor root; resets (search, sort, jump to
 // top) send no roots and start at the first root.
 function resolveVisibleRootRange(options, tabId) {
-    if (options.startAtListTop === true || options.startAtListEnd === true) {
+    // A fold updates the existing trees. Near a window edge, reporting the
+    // viewport here would also animate dozens of unrelated roots leaving.
+    // The scroll poll moves the edges without animations after this command.
+    const keepWindow = options.keepRootWindow === true && ModeContext.getTabNoteHashCount(tabId) > 0;
+    if (keepWindow || options.startAtListTop === true || options.startAtListEnd === true) {
         return { topRootId: null, bottomRootId: null };
     }
     if (typeof options.visibleRootAnchorId === 'string' && options.visibleRootAnchorId.length > 0) {
@@ -590,7 +720,7 @@ function resolveVisibleRootRange(options, tabId) {
         return live;
     }
     if (ModeContext.isInitialPageLoad) {
-        const savedAnchorRootId = ModeContext.tabs[tabId].anchorRootId;
+        const savedAnchorRootId = ModeContext.getTabOpeningRootId(tabId);
         if (typeof savedAnchorRootId === 'string' && savedAnchorRootId.length > 0) {
             return { topRootId: savedAnchorRootId, bottomRootId: savedAnchorRootId };
         }

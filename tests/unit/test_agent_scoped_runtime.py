@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import json
 import re
 import sys
@@ -125,6 +126,7 @@ def _snapshot(*, large_tail: bool) -> ScopedSearchSnapshot:
 
 # How long a batch waits for the one it finishes after; longer means it never will.
 SUMMARY_ORDER_WAIT_SECONDS = 5.0
+SUMMARY_LOOK_AGAIN_SECONDS = 0.005
 
 class _FakeInference:
     """Plays an agent that asks to summarize the view, then the summary model calls."""
@@ -151,6 +153,9 @@ class _FakeInference:
         # machine is (sleeps alone let a batch that started late finish late, macOS CI 2026-11-12).
         self.summary_finishes_after_root_id: dict[str, str] = {}
         self._summary_finished: dict[str, asyncio.Event] = {}
+        # When set, no batch answers before it is done: what the bar shows meanwhile is then seen
+        # however busy the machine is.
+        self.summary_answers_wait_for: Callable[[], bool] = lambda: True
         self.summary_citation_corrections = 0
         self.summary_instructions: list[str] = []
         self.summary_requests: list[str] = []
@@ -251,6 +256,9 @@ class _FakeInference:
                         0.01,
                     )
                 )
+                async with asyncio.timeout(SUMMARY_ORDER_WAIT_SECONDS):
+                    while not self.summary_answers_wait_for():
+                        await asyncio.sleep(SUMMARY_LOOK_AGAIN_SECONDS)
                 if expected_root_ids[0] in self.summary_finishes_after_root_id:
                     earlier = self.summary_finishes_after_root_id[expected_root_ids[0]]
                     await asyncio.wait_for(self._summary_finished_event(earlier).wait(), SUMMARY_ORDER_WAIT_SECONDS)
@@ -416,6 +424,24 @@ def _final_payload(inference: _FakeInference) -> dict[str, object]:
 
 def _summary_progress(events: list[dict[str, object]]) -> list[dict[str, object]]:
     return [event for event in events if "operation" in event and event["operation"] == "summary"]
+
+
+def _summarizing(events: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [event for event in _summary_progress(events) if event["label"].startswith("Summarizing")]
+
+
+def _events_while_no_batch_answers(*, batch_count: int) -> list[dict[str, object]]:
+    """The events of a summary whose batches answer only once the bar has moved by itself: a batch
+    not answered yet has at most two events of its own (started, responding)."""
+    inference = _FakeInference()
+    events: list[dict[str, object]] = []
+    inference.summary_answers_wait_for = lambda: len(_summarizing(events)) > 2 * batch_count
+    _collect_summary_events(
+        inference=inference, snapshot=_summary_snapshot(batch_count), message="Summarize every note in this scope.",
+        token_limit=900, events=events,
+    )
+    assert len(inference.summary_batch_calls) == batch_count
+    return events
 
 
 def _summary_snapshot(root_count: int) -> ScopedSearchSnapshot:
@@ -617,37 +643,20 @@ def test_a_failed_summary_saves_no_timing(saved_model_timings) -> None:
 def test_with_saved_timing_the_bar_moves_while_batches_are_still_reading(saved_model_timings, monkeypatch) -> None:
     monkeypatch.setattr(runtime_module, "_SUMMARY_PROGRESS_TICK_SECONDS", 0.005)
     saved_model_timings.saved[_SUMMARY_MODEL_KEY] = ModelTiming(startup_seconds=0.1, seconds_per_million_tokens=1.0)
-    inference = _FakeInference()
-    inference.summary_delay_seconds_by_root_id = {f"root-{index}": 0.06 for index in range(11)}
 
-    events = _summary_events(
-        inference=inference,
-        snapshot=_summary_snapshot(11),
-        message="Summarize every note in this scope.",
-        token_limit=900,
-    )
+    percents = [event["percent"] for event in _summarizing(_events_while_no_batch_answers(batch_count=11))]
 
-    summarizing = [event for event in _summary_progress(events) if event["label"].startswith("Summarizing")]
-    percents = [event["percent"] for event in summarizing]
     # Three events per batch are the batch's own; the rest are the clock moving the bar.
-    assert len(summarizing) > 33
+    assert len(percents) > 33
     assert percents == sorted(percents)
     assert percents[-1] == 100
 
 
 def test_with_no_timing_at_all_the_bar_still_moves_before_any_batch_answers(monkeypatch) -> None:
     monkeypatch.setattr(runtime_module, "_SUMMARY_PROGRESS_TICK_SECONDS", 0.005)
-    inference = _FakeInference()
-    inference.summary_delay_seconds_by_root_id = {f"root-{index}": 0.06 for index in range(5)}
 
-    events = _summary_events(
-        inference=inference,
-        snapshot=_multi_batch_summary_snapshot(),
-        message="Summarize every note in this scope.",
-        token_limit=900,
-    )
+    summarizing = _summarizing(_events_while_no_batch_answers(batch_count=5))
 
-    summarizing = [event for event in _summary_progress(events) if event["label"].startswith("Summarizing")]
     # Three events per batch are the batch's own; the rest are the bar creeping.
     assert len(summarizing) > 15
 

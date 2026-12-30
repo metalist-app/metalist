@@ -115,6 +115,12 @@ legacy = "baseline"
 # "ignore" says nothing. A plain `check` never fails on complexity.
 complexity_regressions = "warn"
 
+# Each TLA+ model's link file names the code and the tests behind every property (0.39.0):
+# LINK001 a name that is not there, LINK002 a property nothing tests, LINK003 linked code
+# that changed while its model did not (AGENTS.md, "Tie each TLA+ rule").
+[tool.shockharness.rules.model_links]
+files = ["models/*.links.toml"]
+
 # The skills are installed for Claude Code (.claude/skills), and AGENTS.md points every
 # agent at them, so `check` need not ask for a second copy for Codex (0.25.0).
 [tool.shockharness.skills]
@@ -131,6 +137,24 @@ path = "tests/unit/test_tab_state_simulation.py"
 language = "python"
 exception = "app.services.input_errors.InputRejected"
 reason = "the simulation plays stale requests, which the tab store may calmly refuse; a refusal is recorded as no answer and every other exception fails the run"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "tests/unit/test_edit_locks_simulation.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "the simulation asks the lock whether a view may write; its calm refusal is the answer no, and every other exception fails the run"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "tests/unit/test_file_cleanup_simulation.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "the simulation makes a request fail at its end on purpose, so its changes are undone; a refusal it did not ask for fails the run"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "tests/unit/test_note_order_simulation.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "the simulation plays moves from an outdated list, which may be calmly refused; a refusal is recorded as no answer and every other exception fails the run"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/api/transactions.py"
@@ -247,6 +271,24 @@ exception = "app.services.input_errors.InputRejected"
 reason = "A typed import folder name is user input: what is wrong with it is shown beside the field as it is typed."
 
 [[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/api/routes/note_changes.py"
+language = "python"
+exception = "pydantic.ValidationError"
+reason = "The fields of one change in a request are the page's input: malformed ones are answered as a malformed request to that change's own route is (422)."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/api/routes/note_changes.py"
+language = "python"
+exception = "app.services.input_errors.InputRejected"
+reason = "A change refused after others in its request leaves those standing, as when each was its own request; the page sends the refused one alone and is told why."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/api/routes/note_changes.py"
+language = "python"
+exception = "fastapi.HTTPException"
+reason = "As InputRejected above: a route's own refusal of a change that follows others already made in the request."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/api/routes/notes.py"
 language = "python"
 exceptions = ["app.services.input_errors.InputRejected", "app.services.selected_text_tag.SelectedTextTagValidationError"]
@@ -275,6 +317,42 @@ path = "app/api/routes/remote_images.py"
 language = "python"
 exceptions = ["app.services.input_errors.InputRejected", "app.services.input_errors.ResourceNotFound"]
 reason = "Translate explicitly validated domain input/resource rejection."
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/vault_claim.py"
+language = "python"
+exceptions = ["FileNotFoundError", "OSError"]
+reason = "The claim file is on the hosted service's network storage: a file that is not there is an answer, and an error is none, so the file is read again, up to a limit"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/copying_lock.py"
+language = "python"
+exceptions = ["BlockingIOError", "PermissionError"]
+reason = "The system answers a lock another process holds with an error: whoever copies waits for it, whoever would delete a stored file leaves it to the next start"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/request_recovery.py"
+language = "python"
+exceptions = ["OSError", "sqlite3.OperationalError"]
+reason = "After a change the hosted service's storage failed, the vault is read again once that storage answers, up to a limit; an error that is not the storage's is raised again"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/hosted_snapshot.py"
+language = "python"
+exceptions = ["OSError", "sqlite3.OperationalError"]
+reason = "Snapshots are written to the hosted service's storage: a pass the storage failed is logged, reported by the health answer and tried again later; an error that is not the storage's is raised again"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/services/storage_watch.py"
+language = "python"
+exception = "sqlite3.OperationalError"
+reason = "The hosted service's storage may fail a save: whether it does is what this asks, and an error that is not the storage's is raised again"
+
+[[tool.shockharness.rules.exceptions.boundaries]]
+path = "app/db/vault_lock.py"
+language = "python"
+exception = "sqlite3.OperationalError"
+reason = "another process may hold the vault: a start waits for a busy database, up to a limit, and re-raises anything else"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/db/live_recovery.py"
@@ -573,8 +651,8 @@ reason = "In-app updates translate only external transport, installation eligibi
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/file_storage.py"
 language = "python"
-exception = "json.JSONDecodeError"
-reason = "an uploaded Excalidraw scene is user input: invalid JSON is rejected as invalid file content"
+exceptions = ["OSError", "app.db.blob_store.BlobSealError", "app.security.streaming_blob.BlobFormatError", "cryptography.exceptions.InvalidTag", "json.JSONDecodeError"]
+reason = "an uploaded Excalidraw scene is user input: invalid JSON is rejected as invalid file content; a picture's file damaged or gone from the disk has no size to hold, and its download says so"
 
 [[tool.shockharness.rules.exceptions.boundaries]]
 path = "app/services/file_text_worker.py"

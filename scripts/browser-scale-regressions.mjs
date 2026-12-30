@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {join, resolve} from 'node:path';
 import { waitForAppIdle, waitForAppFinished } from './browser-app-idle.mjs';
+import { CHANGES } from './browser-note-requests.mjs';
 import { holdFor, pollUntil } from './browser-waits.mjs';
 
 // The `scale` suite (docs/future-plans/scale-testing.md, part 3): MetaList on a large vault, in a real
@@ -326,6 +327,28 @@ async function checkStopDuringSearch(page) {
 
 // --- The list itself ------------------------------------------------------------------------------
 
+// The arrow is near the edge of the loaded list. A scroll poll can move the
+// window before or after the command. The fold's own response must not.
+function observeFoldView(page) {
+  const views = [];
+  const observe = response => {
+    // A background /notes/view can move the window. Only the arrow's own
+    // combined response tells us which roots moved during the fold.
+    if (new URL(response.url()).pathname === CHANGES) views.push(response);
+  };
+  page.on('response', observe);
+  return async () => {
+    page.off('response', observe);
+    assert.equal(views.length, 1, 'the fold returned its view in one response');
+    const [view] = views;
+    assert.ok(view.ok(), 'the fold request succeeded');
+    const {snapshot, outcomes} = await view.json();
+    assert.ok(outcomes.some(({kind}) => ['collapse', 'expand'].includes(kind)), 'the response is the fold\'s');
+    const rootChanges = snapshot.diffOps.filter(op => !op.parentId);
+    assert.equal(rootChanges.length, 0, 'folding must not move unrelated roots in or out of the loaded window');
+  };
+}
+
 async function checkList(page) {
   await searchShown(page, '', TAG_SEARCH_BUDGET_MS);
   await waitForAppFinished(page);
@@ -360,6 +383,7 @@ async function checkList(page) {
   const wasFolded = await isFolded();
   for (const [label, expected] of [['collapsing a tree', !wasFolded], ['expanding it again', wasFolded]]) {
     await waitForAppFinished(page);
+    const checkFoldView = observeFoldView(page);
     await page.click(arrow);
     const clickedAt = performance.now();
     await timed(label, COLLAPSE_BUDGET_MS, async () => {
@@ -368,6 +392,7 @@ async function checkList(page) {
       console.log(`scale: ${label}: ${expected ? 'folded' : 'open'} after ${seconds(performance.now() - clickedAt)}`);
       await waitForAppIdle(page);
     });
+    await checkFoldView();
   }
   // A tag search and back to everything.
   await searchShown(page, TAG_SEARCH, TAG_SEARCH_BUDGET_MS);

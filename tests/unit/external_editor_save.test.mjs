@@ -11,7 +11,8 @@ const {ModeContextInstance} = await import('../../app/static/js/modules/mode-man
 
 function harness(initializing = false) {
     const saves = [];
-    const during = {save: () => {}};
+    const during = {save: () => {}, inWindow: false};
+    const autosaves = [];
     const note = {innerHTML:'<p>Choas</p>', dataset:{noteTags:''}, tags:''};
     const mode = new ModeContextInstance.constructor();
     mode.setCurrentNoteId('note-1');
@@ -30,16 +31,18 @@ function harness(initializing = false) {
             saves.push([noteId, content, tags]);
             await during.save();
             revision += 1;
-            return {status:'success', revision};
-        }},
+            return {status:'success', revision, notesRevision:{before:revision - 1, after:revision}};
+        }, saveChange:save => ({kind:'save', noteId:save.noteId, fields:{content:save.content, tags:save.tags, baseRevision:save.revision}})},
         DOMUtils:{getNoteContentHTML:element => element.innerHTML},
         findNoteElement:() => note,
+        isEditingInWindow:() => during.inWindow,
+        recordAutosave:(notesRevision, passId) => { autosaves.push([notesRevision, passId]); },
         getTagBarValue:element => element.tags,
         setTagBarValue(element, value) { element.tags = value; element.dataset.noteTags = value; },
         sanitizeNoteHtmlForStorage:html => html.replaceAll(' data-render-only="true"', ''),
     };
-    const actions = new Function(...Object.keys(dependencies), `${source}\nreturn {actionSaveNote, actionSaveNoteOnIdle, editedNoteHoldsUnsavedWork, editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh};`)(...Object.values(dependencies));
-    return {note, mode, saves, during, ...actions};
+    const actions = new Function(...Object.keys(dependencies), `${source}\nreturn {actionSaveNote, actionSaveNoteOnIdle, actionSaveNoteWith, editedNoteHoldsUnsavedWork, editedNoteTextBeforeRefresh, recordTextEditorKeptThroughRefresh};`)(...Object.values(dependencies));
+    return {note, mode, saves, during, autosaves, ...actions};
 }
 
 test('a failed save releases only its request and leaves the same draft ready to send', async () => {
@@ -52,6 +55,31 @@ test('a failed save releases only its request and leaves the same draft ready to
     await h.actionSaveNoteOnIdle('note-1');
     assert.deepEqual(h.saves[1], h.saves[0]);
     assert.equal(h.mode.isDirty, false);
+});
+
+test('only the autosave of a note edited in the list is told apart from other changes', async () => {
+    const h = harness();
+    const type = (text) => { h.note.innerHTML = text; };
+    type('<p>one</p>');
+    await h.actionSaveNote('note-1');
+    assert.deepEqual(h.autosaves, [], 'an action that saves is followed by its own view, or by the next status');
+    // Text the page has not heard of is no autosave's reason; typing is.
+    type('<p>two</p>');
+    h.mode.setCurrentContent('<p>two</p>');
+    h.mode.setDirty(true);
+    await h.actionSaveNoteOnIdle('note-1');
+    assert.deepEqual(h.autosaves, [[{before:4, after:5}, h.mode.editPassId]]);
+    // Nothing left to save, nothing to tell.
+    await h.actionSaveNoteOnIdle('note-1');
+    assert.equal(h.autosaves.length, 1);
+    // The list shows a copy of a note edited in a floating window: it follows the save.
+    h.during.inWindow = true;
+    type('<p>three</p>');
+    h.mode.setCurrentContent('<p>three</p>');
+    h.mode.setDirty(true);
+    await h.actionSaveNoteOnIdle('note-1');
+    assert.equal(h.saves.length, 3);
+    assert.equal(h.autosaves.length, 1);
 });
 
 test('a late reply cannot clear typing in a new pass on the same note', async () => {
@@ -246,4 +274,71 @@ test('hiding a tab during editor startup never compares a missing base to the pr
     h.mode.setCurrentContent(h.note.innerHTML);
     h.note.innerHTML = '<p>typed before hiding</p>';
     assert.equal(h.editedNoteHoldsUnsavedWork('note-1'), true);
+});
+
+// The save as the first change of a request that makes others too (change-actions.js).
+test('a save sent with other changes is acknowledged by its own answer, and only once stored', async () => {
+    const h = harness();
+    h.note.innerHTML = '<p>new</p>';
+    const answer = await h.actionSaveNoteWith('note-1', async ([save, ...others]) => {
+        assert.deepEqual(others, []);
+        assert.deepEqual(save.fields, {content:'<p>new</p>', tags:'', baseRevision:3});
+        assert.equal(h.mode.isDirty, true, 'unsaved until its answer');
+        save.answered({revision:4});
+        return {outcomes:[{kind:'save', revision:4}]};
+    });
+    assert.equal(answer.outcomes.length, 1);
+    assert.equal(h.mode.isDirty, false);
+    assert.equal(h.mode.beginEditorSave('note-1', '<p>next</p>', 'next', false).revision, 4);
+    assert.deepEqual(h.saves, [], 'not sent alone as well');
+});
+
+test('an uncached duplicate retries A alone and leaves newer B unsaved', async () => {
+    const h = harness();
+    const a = '<p>Draft A</p>';
+    const b = '<p>Draft B</p>';
+    h.note.innerHTML = a;
+    await h.actionSaveNoteWith('note-1', async ([save]) => {
+        assert.equal(save.fields.content, a);
+        h.note.innerHTML = b;
+        return {alreadyApplied:true, outcomes:null};
+    });
+    assert.deepEqual(h.saves, [['note-1', a, '']]);
+    assert.equal(h.mode.lastSavedContent, a);
+    assert.equal(h.mode.currentContent, b);
+    assert.equal(h.mode.isDirty, true);
+    await h.actionSaveNoteOnIdle('note-1');
+    assert.deepEqual(h.saves, [['note-1', a, ''], ['note-1', b, '']]);
+    assert.equal(h.mode.isDirty, false);
+});
+
+test('retaining a draft during a peer refresh keeps the original revision for its batch', async () => {
+    const h = harness();
+    h.note.innerHTML = '<p>Local draft</p>';
+    h.mode.receiveEditorView('note-1', h.mode.editPassId, 4, 'peer', false);
+    const rejected = h.actionSaveNoteWith('note-1', async ([save]) => {
+        assert.equal(save.fields.baseRevision, 3);
+        assert.equal(h.mode.savedEditorTags, '');
+        throw new Error('peer conflict');
+    });
+    await assert.rejects(rejected, /peer conflict/);
+    assert.equal(h.mode.isDirty, true);
+    assert.equal(h.mode.currentContent, '<p>Local draft</p>');
+});
+
+test('with nothing to save the other changes go alone', async () => {
+    const h = harness();
+    await h.actionSaveNoteWith('note-1', async saves => { assert.deepEqual(saves, []); return {outcomes:[]}; });
+    assert.equal(h.mode.isDirty, false);
+});
+
+test('a save whose request failed leaves the draft ready to send, and one whose answer was lost asks for its revision', async () => {
+    const h = harness();
+    h.note.innerHTML = '<p>new</p>';
+    await assert.rejects(h.actionSaveNoteWith('note-1', async () => { throw new Error('connection lost'); }), /connection lost/);
+    assert.equal(h.mode.isDirty, true);
+    // Stored, but the server was started again and no longer knows what it answered.
+    await h.actionSaveNoteWith('note-1', async () => ({alreadyApplied:true, outcomes:null}));
+    assert.deepEqual(h.saves, [['note-1', '<p>new</p>', '']], 'sent again by itself, which changes nothing more');
+    assert.equal(h.mode.isDirty, false);
 });

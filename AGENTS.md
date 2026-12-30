@@ -64,6 +64,17 @@ Decided 2026-11-27, after an agent asked the maintainer how paying customers wou
 - Ask the maintainer only what the docs leave open, and quote the doc that leaves it open.
 - End every such message with a line naming what was read for it, for example: *Read: `deployment-profiles.md` §1–3, `wizard/import-wizard-steps.js` (folder step).* A missing or irrelevant Read line means the judgement is a guess.
 
+## Tie each TLA+ rule to production code and tests
+
+When adding or changing a model or a protocol it describes, keep a mapping alongside the spec. Update it in the same change. For each named invariant and temporal property:
+
+- State the guarantee, its assumptions and bounds, and which component owns each assumption. Mark proposed or unimplemented behavior explicitly.
+- Name the production file and function or resource that enforces the rule. For a shared protocol, identify what each side must guarantee.
+- Link the specific regression test or drill assertion that exercises the rule. Add a test against the implementation wherever feasible. If coverage is partial or missing, record the untested sequence and what would verify it.
+- Report TLC results separately from implementation test results. A passing model alone cannot establish that production code follows it.
+
+See [Model-checking the protocols](docs/future-plans/model-checking-protocols.md).
+
 ## CRITICAL: Never Work in a Git Worktree
 
 Work only in the repository's main checkout (`/Users/thomaslahore/Desktop/MetaList3`), never in a git worktree. The user tries every change in their own running MetaList, which serves the main checkout's files live; a worktree hides the change from them until it is copied or merged.
@@ -135,7 +146,7 @@ Never answer an unwanted behavior with "you can turn it off": fix the behavior.
 
 Decided 2026-11-18, replacing "the full matrix runs once, on main": the push of 0.31.0 carried about thirty commits GitHub had never run, and went red in two browser suites the changes had not touched (`edit-previews` in Firefox, `theme-fade` in Chrome). Only the suites a change "touched" had been run, here and in Docker.
 
-- **A feature branch is checked on GitHub before it merges.** COMMIT FEATURE pushes the branch and runs both workflows on it (`.venv/bin/python scripts/check_branch.py`: "Publish to PyPI" and "Browser suites", publishing nothing). By default it runs the **fast Linux branch tier** (`scope=branch`: Linux Python 3.14, JS unit + CI tests, startup sanity, mypy, supply chain, ShockHarness gate, and the browser suites touched by the branch once in Chrome and Firefox via `changed-browser-suites.mjs --mode branch` / `core` on shared app changes, plus `scale` when scale/AI fixtures change). Pass `--full` when multi-OS checks or 5× repeats are needed before merging (or `--repeat` for 5× repeats on Linux). Both workflows must pass for the branch's exact commit before the merge; `check_branch.py` automatically reruns up to three times any job GitHub never gave a machine. A push to `main` always runs the full multi-OS release matrix and full browser suites.
+- **A feature branch is checked on GitHub before it merges.** COMMIT FEATURE pushes the branch and runs both workflows on it (`.venv/bin/python scripts/check_branch.py`: "Publish to PyPI" and "Browser suites", publishing nothing). By default it runs the **fast Linux branch tier** (`scope=branch`: Linux Python 3.14, JS unit + CI tests, startup sanity, mypy, supply chain, ShockHarness gate, the installed package's startup check in Chrome and Firefox (since 2026-12-24), and the browser suites touched by the branch once in Chrome and Firefox via `changed-browser-suites.mjs --mode branch` / `core` on shared app changes, plus `scale` when scale/AI fixtures change). Pass `--full` when multi-OS checks or 5× repeats are needed before merging (or `--repeat` for 5× repeats on Linux). Both workflows must pass for the branch's exact commit before the merge; `check_branch.py` automatically reruns up to three times any job GitHub never gave a machine. A push to `main` always runs the full multi-OS release matrix and full browser suites.
 - A push to `main` is still the sole release-candidate matrix run; a manual run, on `main` or a branch, cannot replace that push run as release evidence. Do not duplicate the matrix locally, or share a canceling concurrency group across event types.
 - After review and the required human testing, merge and push `main`. Treat its exact-commit matrix as the release gate. Never create a PyPI release tag until every required main job passes and the tested distribution artifact is available.
 - If main validation fails, preserve the logs/artifacts, identify the cause, fix it in a new commit, and validate that new commit on main. Never rerun a failed job merely to obtain green status; a rerun may confirm a diagnosis but does not erase the original failure. A job GitHub never started (cancelled with no runner and no step, as when macOS runners are short) has no result and is not a failure: the release driver reruns such jobs, up to three times, and both release gates accept a rerun only when every job it ran again had never started.

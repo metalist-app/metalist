@@ -10,7 +10,7 @@ from threading import RLock
 from time import perf_counter
 from typing import Iterator, Optional
 
-from app.db.vault_claim import require_claim_held
+from app.db.vault_claim import require_claim_held_to_commit
 from app.config import DATABASE_URL, SQL_TRACE_ENABLED
 from app.db.cache_size import cache_size_pragma
 from app.db.durability import synchronous_pragma
@@ -166,6 +166,15 @@ class SafeSession:
         return {"status": "ok", "message": "Using file database"}
 
     @classmethod
+    @contextmanager
+    def turn_to_open(cls) -> Iterator[None]:
+        """Held by code that opens the notes database itself, beside the sessions, while the
+        server runs: no session's connection is being set up meanwhile. On network storage an
+        open that met one made both wait for seconds (docs/design/hosted-search-stall.md)."""
+        with cls._schema_lock:
+            yield
+
+    @classmethod
     def invalidate_schema_bootstrap(cls) -> None:
         with cls._schema_lock:
             cls._bootstrapped_databases.clear()
@@ -197,11 +206,16 @@ class SafeSession:
 
     def commit(self) -> None:
         # A write is committed only while this process holds the vault's claim (vault_claim.py).
-        if self._connection.in_transaction and not type(self)._use_memory:
+        is_write = self._connection.in_transaction and not type(self)._use_memory
+        if is_write:
             with measuring(RequestStep.CLAIM_CHECK):
-                require_claim_held(type(self)._db_path.parent)
+                require_claim_held_to_commit(type(self)._db_path.parent)
         with measuring(RequestStep.DATABASE_COMMIT):
             self._connection.commit()
+        if is_write:
+            # And said to be saved only if it held it all along.
+            with measuring(RequestStep.CLAIM_CHECK):
+                require_claim_held_to_commit(type(self)._db_path.parent)
 
     def rollback(self) -> None:
         self._connection.rollback()

@@ -3,7 +3,6 @@ import { isCopyOfNoteEditedInWindow, startDraggingInWindow, stopDraggingInWindow
 import { half } from '../../half.js';
 import { ApplicationState } from '../../application-state.js';
 import { rethrowUnexpectedError } from '../../expected-errors.js';
-import { TypeAhead } from '../services/type-ahead-service.js';
 import { navigateToFootnoteWithExpansion } from '../services/footnote-navigation-service.js';
 import { ModeContextInstance as ModeContext } from '../mode-context.js';
 import * as Logger from '../mode-logger.js';
@@ -30,7 +29,8 @@ import { CommandGate } from '../services/command-gate-service.js';
 import { showLinkedText } from '../services/find-in-list-service.js';
 import { handleValueButtonClick, VALUE_BUTTONS_SELECTOR } from '../services/value-buttons-service.js';
 import { deleteEditedNoteAskingIfReferenced } from '../services/referenced-note-removal-service.js';
-import { actionSaveNote, applyEditorTagChange } from '../actions/content-actions.js';
+import { applyEditorTagChange } from '../actions/content-actions.js';
+import { actionChangeNotes, NO_CREDIT, NO_NOTE_SAVED, nothingMore } from '../actions/change-actions.js';
 import { CommandPalette } from '../../command-palette/command-palette-controller.js';
 import { NotesAPI } from '../../api-client.js';
 import { isContextMenuInteractionTarget } from '../../context-menu/context-menu-target-service.js';
@@ -514,19 +514,12 @@ function handleNoteShellMouseDown(event, noteElement) {
 // The note opened for editing by a press on its shell: from another note being edited
 // (SWITCH_NOTE), which is saved first, or from none (SELECT_NOTE).
 function openNoteFromShellPress(action, noteId, enterEditOptions) {
-    // Keys typed while it opens are kept and typed into it (type-ahead-service.js);
-    // only the command that runs opens it (a click right after a mouse-down finds it busy).
-    let opening = TypeAhead.NONE;
+    // Keys typed while it opens are kept and typed into it (type-ahead-service.js).
+    const typing = { typingGoesTo: noteId };
     if (action === NOTE_SHELL_PRESS.SWITCH_NOTE) {
-        void CommandGate.run('mouse.switch_note', async () => {
-            opening = TypeAhead.begin(noteId);
-            await actionSwitchNotes(noteId, enterEditOptions);
-        }).then(() => TypeAhead.finish(opening));
+        void CommandGate.run('mouse.switch_note', () => actionSwitchNotes(noteId, enterEditOptions), typing);
     } else {
-        void CommandGate.run('mouse.select_note', async () => {
-            opening = TypeAhead.begin(noteId);
-            await actionSelectNote(noteId, enterEditOptions);
-        }).then(() => TypeAhead.finish(opening));
+        void CommandGate.run('mouse.select_note', () => actionSelectNote(noteId, enterEditOptions), typing);
     }
 
     Logger.logDebug('Mouse down in note shell - selecting note', {
@@ -591,20 +584,22 @@ function handleRobotPress(event, robot) {
     void CommandGate.runWhenFree('mouse.proposal_robot', async () => {
         let editNoteId = noteId;
         if (showsCollapsed) {
-            const response = await NotesAPI.openToTagProposals(noteId);
-            if (typeof response.editNoteId !== 'string' || response.editNoteId === '') {
-                throw new Error('Opening to tag proposals must name the note to edit');
-            }
-            editNoteId = response.editNoteId;
-            if (response.status === 'opened') {
-                // Imported here: ui-actions imports this module.
-                const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
-                await actionRefreshAndMaybeSelect({
-                    startedAt: performance.now(),
-                    context: 'mouse.proposal_robot',
-                    keepEditingFocus: true,
-                });
-            }
+            // The folded notes open first: the note to edit may be one of them.
+            await actionChangeNotes({
+                savedNoteId: NO_NOTE_SAVED,
+                listChanges: () => [{
+                    ...NotesAPI.openProposalsChange(noteId),
+                    answered(outcome) {
+                        if (typeof outcome.editNoteId !== 'string' || outcome.editNoteId === '') {
+                            throw new Error('Opening to tag proposals must name the note to edit');
+                        }
+                        editNoteId = outcome.editNoteId;
+                    },
+                }],
+                credit: NO_CREDIT,
+                onApplied: nothingMore,
+                refresh: { startedAt: performance.now(), context: 'mouse.proposal_robot', keepEditingFocus: true },
+            });
         }
         // Decided in page-press-policy-service.js, where every case is tested.
         const edit = decideRobotEdit({
@@ -792,10 +787,12 @@ function handleMoveDragMouseDown(event) {
 // drawing (editing-surface.js). A window keeps its presses to itself, so floating-note-service.js
 // passes them on here, with the element really under the pointer (`target`: an event that
 // leaves a window's shadow root names only the window).
-// `floatingWindow`: { tree, scrollArea }, the window's drawing and its scrolling area.
+// `floatingWindow`: { tree, scrollArea, showChange }, the window's drawing, its scrolling area and
+// what draws the windows again once the command that calls it is over.
 export function beginMoveDragInWindow(event, target, floatingWindow) {
     if (!(target instanceof Element) || floatingWindow === null || typeof floatingWindow !== 'object'
-        || !(floatingWindow.tree instanceof HTMLElement) || !(floatingWindow.scrollArea instanceof HTMLElement)) {
+        || !(floatingWindow.tree instanceof HTMLElement) || !(floatingWindow.scrollArea instanceof HTMLElement)
+        || typeof floatingWindow.showChange !== 'function') {
         throw new Error('beginMoveDragInWindow requires the pressed element and the window');
     }
     stopWindowDrag();
@@ -1223,6 +1220,7 @@ function releaseWindowDrag(context, { dx, dy, distanceSq, clientY, target }) {
     // The window's drawing stays where the notes are found until the move is made.
     void CommandGate.run(`mouse.window_drag_${drop.kind}`, async () => {
         await moveDroppedNoteInWindow(context.noteId, drop);
+        context.floatingWindow.showChange();
     }).finally(stopWindowDrag);
 }
 
@@ -1235,7 +1233,7 @@ function draggedWindow() {
 
 // The move a drag in a floating window ends in. The list's own moves also keep the list's page
 // where the note landed and scroll it into view; here the page behind stays as it is, and the
-// window draws the move at its next refresh.
+// windows draw the move next (showChange).
 async function moveDroppedNoteInWindow(noteId, drop) {
     if (drop.kind === 'indent') {
         await indentNote(noteId);
@@ -1245,9 +1243,14 @@ async function moveDroppedNoteInWindow(noteId, drop) {
         await outdentNote(noteId);
         return;
     }
-    await NotesAPI.moveNote(noteId, drop.siblingId, drop.position, drop.newParentId);
-    const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
-    await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'moveDroppedNoteInWindow' });
+    const { siblingId, position, newParentId } = drop;
+    await actionChangeNotes({
+        savedNoteId: NO_NOTE_SAVED,
+        listChanges: () => [NotesAPI.moveChange({ noteId, siblingId, position, newParentId })],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh: { startedAt: performance.now(), context: 'moveDroppedNoteInWindow' },
+    });
 }
 
 // Overlay geometry for a resolved drop: the note it is placed relative to, and
@@ -1760,21 +1763,19 @@ function handleClick(event) {
             return;
         }
         void CommandGate.run(`tagProposal.${action}`, async () => {
-            // Saves typed text and tags first (it skips when nothing changed), so
-            // the refresh shows the accepted tag beside what was typed.
-            await actionSaveNote(noteId);
-            if (proposalClick === TAG_PROPOSAL_CLICK.ACCEPT) {
-                const passId = ModeContext.editPassId;
-                const answer = await NotesAPI.acceptTagProposal(noteId, proposal);
-                applyEditorTagChange(DOMUtils.getNoteById(noteId), passId, answer);
-            } else {
-                await NotesAPI.rejectTagProposal(noteId, proposal);
-            }
-            const { actionRefreshAndMaybeSelect } = await import('../actions/ui-actions.js');
-            await actionRefreshAndMaybeSelect({
-                startedAt: performance.now(),
-                context: `tagProposal.${action}`,
-                keepEditingFocus: true,
+            const passId = ModeContext.editPassId;
+            const change = proposalClick === TAG_PROPOSAL_CLICK.ACCEPT ? {
+                ...NotesAPI.acceptTagChange(noteId, proposal),
+                answered(outcome) { applyEditorTagChange(DOMUtils.getNoteById(noteId), passId, outcome); },
+            } : NotesAPI.rejectTagChange(noteId, proposal);
+            // Typed text and tags go first (nothing goes when nothing changed), so the list
+            // shows the accepted tag beside what was typed.
+            await actionChangeNotes({
+                savedNoteId: noteId,
+                listChanges: () => [change],
+                credit: NO_CREDIT,
+                onApplied: nothingMore,
+                refresh: { startedAt: performance.now(), context: `tagProposal.${action}`, keepEditingFocus: true },
             });
             if (proposalClick === TAG_PROPOSAL_CLICK.ACCEPT) {
                 placeTagBarCaretAfterLastTag(DOMUtils.getNoteById(noteId));
@@ -2280,7 +2281,7 @@ function handleSearchLinkClick(event) {
             await openSearchInNewSearchContext(search, 'search-link');
         }
         if (goes === SEARCH_LINK_GOES.OTHER_CONTEXT) {
-            await switchToTabContext(answer.tabId, {});
+            await switchToTabContext(answer.tabId, { closes: [] });
         }
     });
     return true;

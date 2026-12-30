@@ -44,7 +44,8 @@ def test_transaction_audit_ignores_read_only_routes() -> None:
     assert_mutation_routes_wrapped(app)
 
 
-_REAL_APP_TIMEOUT_SECONDS = 60
+# Long enough for a computer busy with other work; a pass takes a second or two.
+_REAL_APP_TIMEOUT_SECONDS = 300
 
 
 def test_every_data_changing_route_of_the_real_app_runs_in_a_transaction(tmp_path) -> None:

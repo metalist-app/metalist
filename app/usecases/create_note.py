@@ -9,6 +9,7 @@ import uuid
 from app.usecases.base import QueryCommand
 from app.services.undo_state import record_create
 from app.usecases.search_comment_autofill import compute_initial_tags_for_new_note
+from app.services.search_history import current_local_date, record_explicit_tag_additions
 from app.services.store import store
 from app.services.storage_limits import require_room_for_notes
 from app.db.schema import FIRST_NOTE_REVISION
@@ -145,6 +146,10 @@ def build_created_note_undo_record(note_id: str) -> Dict[str, object]:
 class CmdCreateNote(QueryCommand):
     first_visible_note_id: Optional[str]
     search_query: Optional[str]
+    # What it starts with: '' for a note about to be written, a text for one made whole. Its
+    # tags come after those its search gives it.
+    content: str
+    tags: str
     token: str
     client_id: str
     undo_context: str
@@ -171,11 +176,11 @@ class CmdCreateNote(QueryCommand):
 
 
         note_uuid = str(uuid.uuid4())
-        content = ""
-        tags = compute_initial_tags_for_new_note(
+        search_tags = compute_initial_tags_for_new_note(
             parent_id=None,
             search_query=self.search_query,
         )
+        tags = " ".join(part for part in (search_tags, self.tags) if part.strip() != "")
 
         apply_insert_note(
             note_uuid,
@@ -183,10 +188,15 @@ class CmdCreateNote(QueryCommand):
             prev_id,
             next_id,
             self.token,
-            content=content,
+            content=self.content,
             tags=tags,
             proposed_tags="",
         )
+        # The tags the person or the command gave it count as used, as a save's do; its search's do not.
+        if tags != search_tags:
+            record_explicit_tag_additions(
+                before_tags=search_tags, after_tags=tags, token=self.token, interacted_on=current_local_date(),
+            )
 
         # Record for undo (delete on undo).
         rec = build_created_note_undo_record(note_uuid)

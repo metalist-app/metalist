@@ -42,6 +42,7 @@ from app.services.tag_ontology import rule_text_conditions
 from app.services.subtree_stats import stats_figure_values
 from app.services.tag_properties import PROPERTY_ASSIGNMENT, PropertyCondition, PropertyValue
 from app.services.vault_time_zone import in_vault_zone
+from app.services.waiting_uploads import waiting_uploads
 from app.utils.text_utils import strip_html, strip_sanitized_html_keeping_link_urls
 
 # Hydration reports its progress after every this many notes.
@@ -848,7 +849,7 @@ class NoteStore:
                 updated_at=note.updated_at,
             )
             self._note_map[note.id] = record
-            self._backlink_index.upsert(record.id, record.content, record.tags)
+            waiting_uploads.named_by_a_note(self._backlink_index.upsert(record.id, record.content, record.tags))
             self._insert_link(record.parent_id, record.id, record.prev_id, record.next_id)
 
             tag_updates = self._recompute_effective_tag_terms_locked({record.id})
@@ -912,7 +913,7 @@ class NoteStore:
                     updated_at=note.updated_at,
                 )
                 self._note_map[note.id] = record
-                self._backlink_index.upsert(record.id, record.content, record.tags)
+                waiting_uploads.named_by_a_note(self._backlink_index.upsert(record.id, record.content, record.tags))
                 self._insert_link(record.parent_id, record.id, record.prev_id, record.next_id)
                 records.append(record)
             tag_updates = self._recompute_effective_tag_terms_locked(
@@ -982,7 +983,7 @@ class NoteStore:
             self._note_map[note_id] = updated
 
             if current.content != plaintext or current.tags != tags:
-                self._backlink_index.upsert(updated.id, updated.content, updated.tags)
+                waiting_uploads.named_by_a_note(self._backlink_index.upsert(updated.id, updated.content, updated.tags))
 
             if tag_sources_changed:
                 effective_tag_terms_by_id = self._recompute_effective_tag_terms_locked(

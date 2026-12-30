@@ -76,7 +76,7 @@ test('a new view cancels deferred scroll restoration from the previous view', as
     context.hydrateTabState({
         activeTabId: 'scroll-test',
         tabOrder: ['scroll-test'],
-        tabs: { 'scroll-test': { searchQuery: '', sortMode: 'normal', scrollY: 100, scrollAnchor: null } },
+        tabs: { 'scroll-test': { searchQuery: '', sortMode: 'normal', scrollY: 100, anchorRootId: 'last-seen', scrollAnchor: null } },
     }, { emitUpdate: false });
     context.restoreScrollForActiveTab();
     assert.equal(callbacks.length, 1);
@@ -86,7 +86,9 @@ test('a new view cancels deferred scroll restoration from the previous view', as
         await Promise.resolve();
     }
     assert.deepEqual(scrollPositions, []);
+    assert.equal(context.getTabOpeningRootId('scroll-test'), 'last-seen', 'left scrolled down, it opens where it was');
     context.updateTabScroll('scroll-test', 0, { emit: false });
+    assert.equal(context.getTabOpeningRootId('scroll-test'), null, 'left at its top, it opens there');
     context.restoreScrollForActiveTab();
     assert.equal(callbacks.length, 0, 'top restoration must not schedule later adjustments');
     await Promise.resolve();

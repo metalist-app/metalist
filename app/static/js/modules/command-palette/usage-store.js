@@ -36,6 +36,9 @@ function serializeUsageState(state) {
 
 export class UsageStore {
     #scope;
+    // Each save sends every count, so they go one at a time, in order: a slower earlier one
+    // would otherwise put its older counts back.
+    #saving = Promise.resolve();
     constructor() {
         this.#scope = ApplicationState.createScope('commandUsage', {});
 
@@ -73,6 +76,14 @@ export class UsageStore {
             lastQueryTokens: queryTokens,
         };
         this.#scope.set(state);
-        await persistCommandPaletteUsage(this.getUsageSnapshot());
+        // One that failed was reported to whoever asked for it, and the next brings its counts.
+        const saved = this.whenSaved().then(() => persistCommandPaletteUsage(this.getUsageSnapshot()));
+        this.#saving = saved;
+        await saved;
+    }
+
+    /** No save is on its way any more, also when the last one failed. */
+    async whenSaved() {
+        await Promise.allSettled([this.#saving]);
     }
 }

@@ -40,11 +40,17 @@ async function waitForMotionEnded(page) {
     || animation.effect === null || !Number.isFinite(animation.effect.getComputedTiming().endTime)));
 }
 
+// A typed or cleared search runs after a short pause and draws the list again: until it has, a
+// note found now can be gone by the time it is tapped.
 async function waitQuiet(page) {
   await page.waitForFunction(async () => {
     const {ModeContextInstance: state} = await import('/static/js/modules/mode-manager/mode-context.js');
     const {CommandGate} = await import('/static/js/modules/mode-manager/services/command-gate-service.js');
-    return !state.isLoading && !CommandGate.isBusy();
+    const {isDebouncedSearchPending} = await import('/static/js/modules/mode-manager/services/search-debounce-service.js');
+    // The tag bar of a note just left holds the gap between two rows until it is gone: a note
+    // measured before that moves up 2px (GitHub, 2026-12-24).
+    const isTagBarClosing = document.querySelector('.note-tag-bar.is-exiting') !== null;
+    return !isDebouncedSearchPending() && !state.isLoading && !CommandGate.isBusy() && !isTagBarClosing;
   });
   await settle(page);
 }
@@ -83,10 +89,12 @@ function box(page, selector) {
   });
 }
 
+// The list may still be drawing, or the note's photo still say it is loading.
 async function noteSelector(page, text) {
-  const ids = await page.evaluate(wanted => [...document.querySelectorAll('.note')]
+  const readIds = () => page.evaluate(wanted => [...document.querySelectorAll('.note')]
     .filter(element => element.querySelector(':scope > .note-content')?.textContent.trim() === wanted)
     .map(element => element.dataset.noteId), text);
+  const ids = await pollUntil(readIds, found => found.length === 1, page.getDefaultTimeout());
   assert.equal(ids.length, 1, `note "${text}" must be in the list once`);
   return `.note[data-note-id="${ids[0]}"]`;
 }
@@ -196,6 +204,114 @@ async function fieldsAndSearchBarCase(page) {
   assert.deepEqual(await smallFields(page), [], 'the tag bar of a note being edited must be at least 16px');
   await page.keyboard.press('Escape');
   await waitQuiet(page);
+}
+
+// WCAG 2.2 (1.4.3 and 1.4.11): text needs this contrast with what is behind it, a control this one.
+const TEXT_CONTRAST_MIN = 4.5;
+const CONTROL_CONTRAST_MIN = 3;
+const INVALID_RED = '244, 67, 54';
+
+// Each element's color against what is painted behind it, as a contrast ratio.
+async function contrasts(page, selectors) {
+  return page.evaluate(wanted => {
+    // Painted, so any way of writing a color (color-mix's too) reads the same.
+    const brush = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d', {willReadFrequently: true});
+    const parse = color => {
+      brush.clearRect(0, 0, 1, 1);
+      brush.fillStyle = color;
+      brush.fillRect(0, 0, 1, 1);
+      const [red, green, blue, alpha] = brush.getImageData(0, 0, 1, 1).data;
+      return {channels: [red, green, blue], alpha: alpha / 255};
+    };
+    const over = (top, bottom) => top.channels.map((channel, index) => channel * top.alpha + bottom[index] * (1 - top.alpha));
+    const behind = element => {
+      if (element === null) return [255, 255, 255];
+      const style = getComputedStyle(element);
+      const own = parse(style.backgroundColor);
+      // A skin may paint the header as a picture; the color it names for the header stands for it.
+      if (element.matches('.controls') && own.alpha === 0) return parse(style.getPropertyValue('--search-shell-surface')).channels;
+      return own.alpha === 1 ? own.channels : over(own, behind(element.parentElement));
+    };
+    const luminance = channels => {
+      const [red, green, blue] = channels.map(channel => channel / 255)
+        .map(value => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    return Object.fromEntries(wanted.map(selector => {
+      const element = document.querySelector(selector);
+      const ground = behind(element);
+      const ink = over(parse(getComputedStyle(element).color), ground);
+      const [dark, light] = [luminance(ground), luminance(ink)].sort((left, right) => left - right);
+      return [selector, (light + 0.05) / (dark + 0.05)];
+    }));
+  }, selectors);
+}
+
+// The search field is one field in every theme and skin, in the theme's color (2026-12-29: in dark,
+// a dark box sat inside a white field). What is in it can be read, a search that can't run has its
+// red outline, and a reference page's arrows can be seen.
+async function searchBarColorsCase(page) {
+  const savedLook = await page.evaluate(() => ['data-theme', 'data-skin'].map(name => [name, document.documentElement.getAttribute(name)]));
+  const wear = look => page.evaluate(marks => {
+    for (const [name, value] of marks) {
+      if (value === null) document.documentElement.removeAttribute(name);
+      else document.documentElement.setAttribute(name, value);
+    }
+  }, look);
+  const linked = await page.evaluate(async () => {
+    const {NotesAPI} = await import('/static/js/modules/api-client.js');
+    const target = await NotesAPI.createNote(null, '');
+    await NotesAPI.saveNoteAtCurrentRevision(target.id, '<p>Phone color target</p>', 'phonecolor');
+    const holder = await NotesAPI.createNote(null, '');
+    await NotesAPI.saveNoteAtCurrentRevision(holder.id, `<p>See [[${target.id}]]</p>`, 'phonecolor');
+    return {target: target.id, holder: holder.id};
+  });
+  // Each look's name in a failure, the theme it is drawn over and its skin.
+  const looks = [
+    ['light', 'light', null], ['dark', 'dark', null], ['fathom', 'dark', 'fathom'], ['phosphor', 'dark', 'phosphor'],
+    ['vellum', 'light', 'vellum'], ['illuminated', 'light', 'illuminated'],
+  ];
+  for (const [theme, baseTheme, skin] of looks) {
+    await wear([['data-theme', baseTheme], ['data-skin', skin]]);
+    await search(page, 'phonecolor');
+    await waitForMotionEnded(page);
+    const field = await page.evaluate(() => {
+      const painted = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+      return {row: painted('.controls .search-input-row'), box: painted('#search-input')};
+    });
+    assert.equal(field.box, 'rgba(0, 0, 0, 0)', `${theme}: the typing box has no color of its own inside the field`);
+    const [red, green, blue] = field.row.match(/\d+/g).map(Number);
+    assert.equal(Math.max(red, green, blue) < 128, baseTheme === 'dark', `${theme}: the field follows the theme, not ${field.row}`);
+    const read = await contrasts(page, ['#search-input', '.controls .search-results-count']);
+    for (const [selector, ratio] of Object.entries(read)) {
+      assert(ratio >= TEXT_CONTRAST_MIN, `${theme}: ${selector} can be read (contrast ${ratio.toFixed(2)})`);
+    }
+
+    await page.focus('#search-input');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' ""');
+    await page.waitForSelector('#search-input.search-invalid');
+    await waitForMotionEnded(page);
+    const outline = () => page.$eval('#search-input', input => getComputedStyle(input).boxShadow);
+    assert((await outline()).includes(INVALID_RED), `${theme}: a search that can't run has a red outline, not ${await outline()}`);
+    await page.$eval('#search-input', input => input.blur());
+    await waitForMotionEnded(page);
+    assert((await outline()).includes(INVALID_RED), `${theme}: the red outline stays once the field is left`);
+
+    await search(page, 'phonecolor');
+    await page.tap(`.note[data-note-id="${linked.holder}"] .note-reference-link[data-ref-note-id="${linked.target}"]`);
+    await page.waitForSelector('#reference-source-indicator.is-shown');
+    await waitQuiet(page);
+    await waitForMotionEnded(page);
+    const arrows = await contrasts(page, ['#reference-view-chip-back']);
+    assert(arrows['#reference-view-chip-back'] >= CONTROL_CONTRAST_MIN,
+      `${theme}: a reference page's arrows can be seen (contrast ${arrows['#reference-view-chip-back'].toFixed(2)})`);
+    await page.tap('#reference-view-chip-back');
+    await page.waitForSelector('#reference-source-indicator:not(.is-shown)');
+    await waitQuiet(page);
+  }
+  await wear(savedLook);
+  await search(page, '');
 }
 
 // Places the caret in a field at index, as a tap there does, and lets the tap's click follow.
@@ -1476,7 +1592,7 @@ export async function checkPhone(browser, page, origin) {
     await phone.waitForSelector('[data-app-ready="true"]');
     await waitQuiet(phone);
     const cases = [
-      ['layout', layoutCase], ['fields and the search bar', fieldsAndSearchBarCase], ['search as text', searchTextCase], ['tag bar as text', tagBarTextCase],
+      ['layout', layoutCase], ['fields and the search bar', fieldsAndSearchBarCase], ['the search bar in every theme', searchBarColorsCase], ['search as text', searchTextCase], ['tag bar as text', tagBarTextCase],
       ['search contexts', searchContextsCase], ['tapping edits', tapEditsCase], ['a tap iOS takes as a hover', hoverOnlyTapCase],
       ['☰ acts on the note', sheetNoteActionsCase], ['indent from ☰', indentFromSheetCase], ['moves with the keyboard up', movesWithKeyboardCase], ['☰ order and more below', sheetOrderAndMoreCase], ['undo and redo', undoRedoCase], ['refused routes', refusedRoutesCase],
       ['menu sheet', sheetCase], ['＋ adds a note', addNoteCase],

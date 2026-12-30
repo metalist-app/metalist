@@ -85,7 +85,8 @@ def _no_real_metalist_servers(monkeypatch):
     on 2026-10-19 the launch-all tests, left without their stubs by a refactor, stopped
     the user's running servers on ports 8000 and 8001 and started new ones. A test may
     signal only processes it started, and may not start a MetaList server. A test that
-    stubs os.kill or subprocess.Popen itself replaces these guards."""
+    stubs os.kill or subprocess.Popen itself replaces these guards. Real servers run only under
+    a script of their own, with their own data folder and ports (scripts/kill_drill.py)."""
     started: set[int] = set()
     if _HAS_PROCESS_GROUPS:
         real_killpg = os.killpg

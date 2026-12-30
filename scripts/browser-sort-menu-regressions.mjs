@@ -63,13 +63,13 @@ export async function checkBackgroundSortMenu(page) {
           await persistTabStateSnapshot();
           const response = await createTabOnServer(originalTabId, false, false);
           state.hydrateTabState(response);
-          await switchToTabContext(response.newTabId, {animateNoteChanges: false});
+          await switchToTabContext(response.newTabId, {animateNoteChanges: false, closes: []});
           await CommandPalette.setSortMode('updated');
-          await switchToTabContext(originalTabId, {animateNoteChanges: false});
+          await switchToTabContext(originalTabId, {animateNoteChanges: false, closes: []});
           if (state.activeTabSortMode !== 'content-volume') throw new Error('Tab A lost its sort mode');
-          await switchToTabContext(response.newTabId, {animateNoteChanges: false});
+          await switchToTabContext(response.newTabId, {animateNoteChanges: false, closes: []});
           if (state.activeTabSortMode !== 'updated') throw new Error('Tab B lost its sort mode');
-          await switchToTabContext(originalTabId, {animateNoteChanges: false});
+          await switchToTabContext(originalTabId, {animateNoteChanges: false, closes: []});
         });
       });
       await waitForAppFinished(page);

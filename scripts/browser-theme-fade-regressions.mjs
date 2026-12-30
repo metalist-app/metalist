@@ -75,6 +75,7 @@ async function themeCases(page) {
     ['to Light fades the page once', true, ['light'], 'light', true],
     ['with Animated transitions off it switches at once', false, ['dark'], 'dark', false],
     ['two quick changes end on the last theme without an error', true, ['light', 'dark'], 'dark', null],
+    ['so do three', true, ['light', 'dark', 'light'], 'light', null],
   ];
   for (const [label, isAnimated, themes, expectedTheme, isOneFade] of cases) {
     await setAnimatedTransitions(page, isAnimated);

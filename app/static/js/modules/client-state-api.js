@@ -51,12 +51,27 @@ async function readResponsePayload(response, fallbackMessage) {
 }
 
 
-export async function loadClientState() {
-    const response = await fetch(CONFIG.API.AUTH.CLIENT_STATE, {
+// What the command palette and the AI chat need before the workspace is shown, in one request
+// (app/api/routes/workspace_start.py): { clientState, problemReports, aiDebug, aiSession }, each
+// as its own address answers it.
+export async function loadWorkspaceStart() {
+    const response = await fetch(CONFIG.API.WORKSPACE_START.WORKSPACE, {
         method: 'GET',
         headers: buildSessionHeaders(false),
     });
-    return await readResponsePayload(response, 'Failed to load client state');
+    return await readResponsePayload(response, 'Failed to load the workspace');
+}
+
+
+// What the reminders and warnings decide from once it is shown: { reminders, unusedFiles,
+// passwordCount, vaultTimeZone }, with backupTimes, or ownCopyTimes and storage on the hosted
+// service.
+export async function loadReminderStart() {
+    const response = await fetch(CONFIG.API.WORKSPACE_START.REMINDERS, {
+        method: 'GET',
+        headers: buildSessionHeaders(false),
+    });
+    return await readResponsePayload(response, 'Failed to load what the reminders start from');
 }
 
 

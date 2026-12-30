@@ -85,8 +85,18 @@ export const SUITE_REGISTRY = Object.freeze({
       await checkConnectionDrop(page, restartServer);
     },
   },
+  'session-timeout': {
+    modules: ['./browser-session-timeout-regressions.mjs'],
+    isolated: true,
+    label: 'session timeout regressions',
+    async run({page, browser}) {
+      const {checkSessionTimeout} = await import('./browser-session-timeout-regressions.mjs');
+      await checkSessionTimeout(page, browser);
+    },
+  },
   'list-edges': simpleSuite('./browser-list-edge-regressions.mjs', 'checkListEdges', 'list edge regressions', false),
   'sorted-tabs': simpleSuite('./browser-sorted-tab-regressions.mjs', 'checkSortedTabs', 'sorted tab regressions', false),
+  'search-delivery': simpleSuite('./browser-search-delivery.mjs', 'checkSearchDelivery', 'search delivery regressions', true),
   'search-input': {
     modules: ['./browser-search-input-regressions.mjs'],
     isolated: false,
@@ -140,7 +150,21 @@ export const SUITE_REGISTRY = Object.freeze({
   'task-boxes': simpleSuite('./browser-task-box-regressions.mjs', 'checkTaskBoxes', 'task box regressions', false),
   'super-tags': simpleSuite('./browser-super-tag-regressions.mjs', 'checkSuperTags', 'super tag regressions', false),
   'ontology-search': simpleSuite('./browser-ontology-search-regressions.mjs', 'checkOntologySearch', 'ontology search regressions', false),
-  'typing-after-move': simpleSuite('./browser-typing-after-move-regressions.mjs', 'checkTypingAfterMove', 'typing after move regressions', false),
+  'typing-after-move': {
+    modules: ['./browser-typing-after-move-regressions.mjs', './browser-move-requests-regressions.mjs'],
+    isolated: false,
+    label: 'typing after move regressions',
+    async run({page}) {
+      const {checkTypingAfterMove} = await import('./browser-typing-after-move-regressions.mjs');
+      const {checkMoveRequests} = await import('./browser-move-requests-regressions.mjs');
+      await checkTypingAfterMove(page);
+      await checkMoveRequests(page);
+    },
+  },
+  'new-note': simpleSuite('./browser-new-note-requests-regressions.mjs', 'checkNewNoteRequests', 'new note regressions', false),
+  'context-requests': simpleSuite('./browser-context-requests-regressions.mjs', 'checkContextRequests', 'search context request regressions', false),
+  'action-requests': simpleSuite('./browser-action-requests-regressions.mjs', 'checkActionRequests', 'action request regressions', false),
+  'slow-answers': simpleSuite('./browser-slow-answer-regressions.mjs', 'checkSlowAnswers', 'slow answer regressions', false),
   'input-target': {
     ...simpleSuite('./browser-input-target-regressions.mjs', 'checkInputTarget', 'input target regressions', false),
     isolated: true,
@@ -201,6 +225,7 @@ export const SUITE_REGISTRY = Object.freeze({
   'delete-trim': simpleSuite('./browser-delete-trim-regressions.mjs', 'checkDeleteTrim', 'delete trim regressions', false),
   'problem-reports': simpleSuite('./browser-problem-report-regressions.mjs', 'checkProblemReports', 'problem report regressions', false),
   'password-audit': simpleSuite('./browser-password-audit-regressions.mjs', 'checkPasswordAudit', 'password audit regressions', false),
+  'password-entry': simpleSuite('./browser-password-entry-regressions.mjs', 'checkPasswordEntry', 'password entry regressions', false),
   'edge-tabs': simpleSuite('./browser-edge-tab-regressions.mjs', 'checkEdgeTabs', 'edge tab regressions', false),
   'folded-files': simpleSuite('./browser-folded-file-regressions.mjs', 'checkFoldedFiles', 'folded file regressions', false),
   'file-text-snippets': simpleSuite('./browser-file-text-snippet-regressions.mjs', 'checkFileTextSnippets', 'file text snippet regressions', false),
@@ -244,7 +269,17 @@ export const SUITE_REGISTRY = Object.freeze({
       await checkMenuLook(page);
     },
   },
-  'theme-fade': simpleSuite('./browser-theme-fade-regressions.mjs', 'checkThemeFade', 'theme fade regressions', false),
+  'theme-fade': {
+    modules: ['./browser-theme-fade-regressions.mjs', './browser-saved-layout-at-reload-regressions.mjs'],
+    isolated: false,
+    label: 'theme fade regressions',
+    async run({page}) {
+      const {checkThemeFade} = await import('./browser-theme-fade-regressions.mjs');
+      const {checkSavedLayoutAtReload} = await import('./browser-saved-layout-at-reload-regressions.mjs');
+      await checkThemeFade(page);
+      await checkSavedLayoutAtReload(page);
+    },
+  },
   'skin': simpleSuite('./browser-skin-regressions.mjs', 'checkSkin', 'skin regressions', false),
   'mermaid-fold': simpleSuite('./browser-mermaid-fold-regressions.mjs', 'checkMermaidFold', 'mermaid fold regressions', false),
   'login-fade': simpleSuite('./browser-login-fade-regressions.mjs', 'checkLoginFade', 'login fade regressions', false),

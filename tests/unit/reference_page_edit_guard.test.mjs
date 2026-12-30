@@ -141,14 +141,11 @@ test('⌘⇧Return under a note outside the linked note adds nothing', async () 
 
 test('Paste as child under a note outside the linked note pastes nothing', async () => {
     const { run, events } = actionHarness(
-        sliceFunction('async function pasteAsChild(actionName, requestPaste)', 'export async function actionPasteNoteSibling()'),
-        'pasteAsChild',
+        sliceFunction('export async function actionPasteNoteChild()', 'const OPENED_FROM_ANOTHER_NOTE'),
+        'actionPasteNoteChild',
     );
 
-    const pasted = await run('actionPasteNoteChild', async () => {
-        events.push('paste-child');
-        return { status: 'pasted', id: 'new-note' };
-    });
+    const pasted = await run();
 
     assert.equal(pasted, false);
     assert.deepEqual(events, [`guard:child:${BAR}:`]);

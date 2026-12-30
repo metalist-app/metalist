@@ -2,9 +2,14 @@ import { parseDecimalInteger } from '../decimal-integer.js';
 import { ApplicationState } from '../application-state.js';
 import { rethrowUnexpectedError } from '../expected-errors.js';
 import { BaseModal } from './base-modal.js';
+import { passwordsFitSiteRules } from '../password-site-rules.js';
 import {
     DEFAULT_PASSWORD_CHARSET,
     DEFAULT_PASSWORD_LENGTH,
+    charsetForSites,
+    charsetWithAllSymbols,
+    defaultCharset,
+    generatePasswordForSites,
     generateRandomPassword,
     normalizePasswordCharset,
 } from '../password-generator.js';
@@ -24,8 +29,9 @@ import { escapeHtml } from '../html-escape.js';
 import { showErrorDialog } from './error-dialog.js';
 
 // Help lives in tooltips, so the dialog fits without scrolling (2026-10-29).
-const COPY_HINT_DEFAULT = 'Copy to clipboard. Pasting into an empty note will add @password automatically.';
-const COPIED_HINT = 'Copied. Pasting into an empty note will add @password.';
+const COPY_HINT_DEFAULT = 'Copy to clipboard. Pasted in a note, it is hidden as dots.';
+const COPIED_HINT = 'Copied. Pasted in a note, it is hidden as dots.';
+const SITE_RULES_HINT = 'At least one character from each line, no three in a row the same or in sequence (111, abc), and only the symbols !@#$.';
 const COPY_LABEL = 'Copy';
 const COPIED_LABEL = 'Copied';
 const MAX_PASSWORD_LENGTH = 72;
@@ -40,8 +46,13 @@ function showCopyState(copyButton, isCopied) {
 }
 
 export class RandomPasswordModal extends BaseModal {
-    constructor() {
+    // saveSiteRules(isOn) keeps "Fit most sites' rules" in the vault's settings.
+    constructor(saveSiteRules) {
         super('randomPasswordModal', 'random-password-modal');
+        if (typeof saveSiteRules !== 'function') {
+            throw new Error('RandomPasswordModal requires saveSiteRules');
+        }
+        this._saveSiteRules = saveSiteRules;
         // Opened from a form that takes the password (the new vault wizard): its "Use This
         // Password" gives it the candidate; null when opened alone.
         this._onUse = null;
@@ -65,11 +76,13 @@ export class RandomPasswordModal extends BaseModal {
     }
 
     getInitialModalState() {
+        const fitsSiteRules = passwordsFitSiteRules();
         return {
             mode: MODE_CHARACTERS,
             wordCount: DEFAULT_PASSPHRASE_WORD_COUNT,
             length: DEFAULT_PASSWORD_LENGTH,
-            charsetInput: DEFAULT_PASSWORD_CHARSET,
+            charsetInput: defaultCharset(fitsSiteRules),
+            fitsSiteRules,
             result: '',
             copyStatus: '',
         };
@@ -178,6 +191,10 @@ export class RandomPasswordModal extends BaseModal {
                 <div class="form-group">
                     <label for="password-charset-input">Character set</label>
                     <textarea id="password-charset-input" rows="4" spellcheck="false" title="Line breaks are ignored; every other character can be used."></textarea>
+                    <label class="random-password-site-rules" title="${escapeHtml(SITE_RULES_HINT)}">
+                        <input type="checkbox" id="password-site-rules" ${state.fitsSiteRules ? 'checked' : ''}>
+                        <span>Fit most sites' rules</span>
+                    </label>
                 </div>`;
         const isCopied = state.copyStatus === COPIED_HINT;
 
@@ -355,6 +372,20 @@ ${charsetGroup}
             };
         }
 
+        const siteRules = document.getElementById('password-site-rules');
+        if (siteRules instanceof HTMLInputElement) {
+            siteRules.onchange = async () => {
+                const charsetTextArea = document.getElementById('password-charset-input');
+                const swapSymbols = siteRules.checked ? charsetForSites : charsetWithAllSymbols;
+                charsetTextArea.value = swapSymbols(charsetTextArea.value);
+                const isOn = siteRules.checked;
+                this.updateModalState({ fitsSiteRules: isOn });
+                this.regeneratePassword();
+                // Another window may have saved the same choice while this one was open.
+                if (isOn !== passwordsFitSiteRules()) await this._saveSiteRules(isOn);
+            };
+        }
+
         const regenerateButton = document.getElementById('password-regenerate-btn');
         if (regenerateButton instanceof HTMLButtonElement) {
             regenerateButton.onclick = () => this.regeneratePassword();
@@ -497,8 +528,9 @@ ${charsetGroup}
             return;
         }
 
-        const normalizedCharset = normalizePasswordCharset(charsetValue);
-        const generated = generateRandomPassword(lengthValue, normalizedCharset, null);
+        const generated = this.getModalState().fitsSiteRules
+            ? generatePasswordForSites(lengthValue, charsetValue, null)
+            : generateRandomPassword(lengthValue, normalizePasswordCharset(charsetValue), null);
         this.showGenerated(generated, { length: lengthValue, charsetInput: charsetValue });
     }
 

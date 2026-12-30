@@ -13,7 +13,7 @@ from app.api.note_requests import ViewDiffRequest
 
 
 def _client_undo_context(search_query: str) -> str:
-    # Mirrors captureUndoContext() in api-client.js and tab-state-service.js.
+    # Mirrors captureUndoContext() in api-client.js.
     return f"tab:{uuid.uuid4()}|search:{search_query}|epoch:3"
 
 

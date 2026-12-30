@@ -5,6 +5,10 @@ syntax suppressions and is consumed by runtime capture and the startup gate.
 """
 
 CAPTURE_BOUNDARIES = {
+    # Several changes in one request (note_changes.py): a page's malformed change is answered as
+    # one at its own route is, and one refused after others leaves those standing.
+    'app/api/routes/note_changes.py:checked_fields:invalid': ('ValidationError',),
+    'app/api/routes/note_changes.py:changes_view:refusal': ('InputRejected', 'HTTPException'),
     # Password Audit (docs/ui/password-audit.md): Have I Been Pwned is an outside
     # service; when it can't be reached or answers oddly, the audit says the leak check is
     # unavailable and still checks everything else.
@@ -27,6 +31,24 @@ CAPTURE_BOUNDARIES = {
     'app/db/snapshot_area.py:_finished_snapshot_in:no_manifest': ('FileNotFoundError', 'NotADirectoryError'),
     # An unfinished snapshot folder the uploader is removing at the same moment: already gone.
     'app/db/snapshot_area.py:delete_unfinished_snapshot_folders:already_gone': ('FileNotFoundError',),
+    'app/db/vault_lock.py:_wait_for_lock:refused': ('OperationalError',),
+    # Another MetaList holds the lock on a vault's stored files: how the system says "taken".
+    'app/db/copying_lock.py:_is_taken:refused': ('BlockingIOError', 'PermissionError'),
+    # A hosted vault's claim file: not there is an answer; an error from the storage is none, and
+    # the file is read again (vault_claim.py).
+    'app/db/vault_claim.py:_read_claim_file:missing': ('FileNotFoundError',),
+    'app/db/vault_claim.py:_try_to_read_claim_file:storage_away': ('OSError',),
+    # A hosted snapshot the storage failed is tried again later; the schedule goes on (hosted_snapshot.py).
+    'app/services/hosted_snapshot.py:look:storage_failed': ('OSError', 'OperationalError'),
+    # After a change the hosted service's storage failed, the vault is read again once it answers.
+    'app/services/request_recovery.py:_reload_once_the_storage_answers:storage_away': ('OSError', 'OperationalError'),
+    # Whether the hosted service's storage still takes a save is what this asks (storage_watch.py).
+    'app/services/storage_watch.py:_try_to_save:failed': ('OperationalError',),
+    # A picture's file damaged or gone from the disk: its size is unknown, its note still draws,
+    # and the picture's own download says it can't be shown.
+    'app/services/file_storage.py:read_picture_size:damaged_file': (
+        'BlobFormatError', 'BlobSealError', 'InvalidTag', 'OSError',
+    ),
     # A PDF that can't be read keeps no searchable text; it matches by name only.
     'app/services/file_text_worker.py:read_pages:pdf_capture': ('PdfiumError', 'ValueError'),
     'app/services/file_text_worker.py:read_document:document_capture': ('UnreadableDocument',),
@@ -191,6 +213,7 @@ CAPTURE_BOUNDARIES = {
     'app/services/namespace_rename_worker.py:main:main_capture': ('Exception',),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.
     'app/services/namespace_runtime_guard.py:inspect_namespace_runtime_legitimacy:database_capture': ('OSError', 'Error'),
+    'app/services/namespace_runtime_guard.py:inspect_namespace_runtime_legitimacy:file_capture': ('OSError',),
     # Translate explicitly validated domain input/resource rejection.
     'app/services/namespace_switcher.py:_discover_namespaces:validate_capture': ('NamespaceInputRejected',),
     # Handle expected external I/O, provider, image or LaTeX parsing failure.

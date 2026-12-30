@@ -286,8 +286,10 @@ def test_schema_upgrade_adds_revisions_and_previews_to_existing_file_databases(t
 
 def test_http_routes_update_diagrams_and_serve_previews(tmp_path: Path) -> None:
     script = '''
+import sys
 from fastapi.testclient import TestClient
 from app.main import app
+sys.modules["app.main"].start_namespace_runtime_guard = lambda **_kwargs: False  # its vault isn't registered, so the 5-second check would end a slow run
 from app.config import API_PREFIX
 from app.services.tokens import token_service
 
@@ -603,8 +605,10 @@ def test_edit_sessions_are_bounded_and_cleared_with_undo_state(encrypted_files, 
 
 def test_http_edit_session_routes_record_one_undo_step(tmp_path: Path) -> None:
     script = '''
+import sys
 from fastapi.testclient import TestClient
 from app.main import app
+sys.modules["app.main"].start_namespace_runtime_guard = lambda **_kwargs: False  # its vault isn't registered, so the 5-second check would end a slow run
 from app.config import API_PREFIX
 from app.services.tokens import token_service
 

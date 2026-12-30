@@ -126,6 +126,17 @@ def after_recoverable_commit(callback: Callable[[], None]) -> None:
     state.commit_callbacks.append(callback)
 
 
+def after_request_commit(callback: Callable[[], None]) -> None:
+    """Run callback once the request's changes are committed, before any other change can run; at
+    once outside a request. A request that fails never runs it. For what another database or the
+    disk must not do before the notes are safely changed."""
+    state = _request_transaction_state.get()
+    if state is None:
+        callback()
+        return
+    state.commit_callbacks.append(callback)
+
+
 def current_request_state():
     return _request_transaction_state.get()
 
@@ -206,6 +217,18 @@ def request_changed_rows() -> bool:
     if request_state is None:
         raise RuntimeError("request_changed_rows needs a request transaction")
     return request_state.session is not None and request_state.session.connection().total_changes > 0
+
+
+def request_progress() -> tuple[int, int]:
+    """How far the request has changed anything stored: rows of its own transaction, and other
+    databases it recovers. The same twice means nothing was written in between."""
+    request_state = _request_transaction_state.get()
+    if request_state is None:
+        raise RuntimeError("request_progress needs a request transaction")
+    rows = 0
+    if request_state.session is not None:
+        rows = request_state.session.connection().total_changes
+    return rows, len(request_state.recoveries)
 
 
 def note_change_refused() -> None:

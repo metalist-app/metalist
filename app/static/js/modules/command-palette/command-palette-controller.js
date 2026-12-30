@@ -1,7 +1,9 @@
-import { AI_CHAT_COMPOSER_MAXIMUM_HEIGHT, AI_CHAT_COMPOSER_MINIMUM_HEIGHT, AI_CHAT_MAXIMUM_WIDTH, AI_CHAT_MINIMUM_WIDTH } from '../ai-chat/ai-chat-size-limits.js';
+import { AI_CHAT_COMPOSER_MAXIMUM_HEIGHT, AI_CHAT_COMPOSER_MINIMUM_HEIGHT, AI_CHAT_MAXIMUM_WIDTH, AI_CHAT_MINIMUM_WIDTH, savedAiChatWidth } from '../ai-chat/ai-chat-size-limits.js';
 import { openAgentMenu } from '../ai-chat/agent-menu-actions.js';
 import { addDiagramToNote } from '../excalidraw/excalidraw-actions.js';
 import { insertFormatAtCaret } from '../mode-manager/services/insert-format-service.js';
+import { PASSWORD_KIND } from '../mode-manager/services/insert-format-plan.js';
+import { addNewPasswordNote } from '../mode-manager/services/password-insert-service.js';
 import { captureActiveAgentScope } from '../ai-chat/ai-chat-panel-controller.js';
 import { showUpdateNotice } from '../app-update-service.js';
 import { BackupReminder } from '../backup-reminder-service.js';
@@ -19,13 +21,14 @@ import {
     startOwnCopyDownload,
 } from '../own-copy.js';
 import { TrimReminder } from '../trim-reminder-service.js';
+import { ReminderSurface } from '../reminder-surface-service.js';
 import { PasswordAuditReminder } from '../password-audit/password-audit-reminder.js';
 import { trimConfirmationText } from '../trim-reminder-schedule.js';
 import { receiveSearchSuggestionPreferences } from '../mode-manager/services/search-suggestion-windows-service.js';
 import { receiveGalleryOutlineNotes } from '../mode-manager/services/gallery-view-service.js';
 import { receiveFoldedSearchEmbeds } from '../mode-manager/services/search-embed-service.js';
 import { ApplicationState, stateValuesEqual } from '../application-state.js';
-import { HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
+import { ChangeAlreadyApplied, HttpRequestError, rethrowUnexpectedError } from '../expected-errors.js';
 import { showFatalError } from '../error-overlay.js';
 import {
     openProposalMenu,
@@ -37,12 +40,13 @@ import { scrollNoteIntoView } from '../mode-manager/services/scroll-restoration-
 import { actionUndo } from '../mode-manager/actions/history-actions.js';
 import {
     actionDeselectNote,
+    actionExitEditingAndChange,
     actionSaveAndExitEditingWithoutRefreshing,
 } from '../mode-manager/actions/selection-actions.js';
+import { NO_CREDIT, nothingMore } from '../mode-manager/actions/change-actions.js';
 import { FilesAPI, NotesAPI } from '../api-client.js';
 import { CONFIG } from '../config.js';
 import {
-    loadClientState,
     persistClientPreferences,
     persistCommandPaletteUsage,
 } from '../client-state-api.js';
@@ -61,6 +65,7 @@ import { BackupSettingsModal } from '../modals/backup-settings-modal.js';
 import { OntologyModal } from '../modals/ontology-modal.js';
 import { openPasswordAudit } from '../password-audit/password-audit-panel.js';
 import { RandomPasswordModal } from '../modals/random-password-modal.js';
+import { PASSWORD_SITE_RULES_PREFERENCE, PASSWORDS_FIT_SITE_RULES_USUALLY, receivePasswordSiteRules } from '../password-site-rules.js';
 import { HelpModal } from '../modals/help-modal.js';
 import { LinkTitleRetryModal } from '../modals/link-title-retry-modal.js';
 import {
@@ -154,9 +159,7 @@ import { blockRootNoteCreation, requireCreatedNoteId } from '../mode-manager/ser
 import { createNoteAtTop } from '../mode-manager/actions/note-actions.js';
 import { typeReferenceOpenerAtCaret } from '../mode-manager/services/reference-suggestions-service.js';
 import { VAULT_WIZARD_STEP, readSetupSteps, writeSetupSteps } from '../new-vault-setup.js';
-import {
-    setTabDateFilterOnServer, setTabFileFilterOnServer, setTabSortModeOnServer, setTabUntaggedViewOnServer,
-} from '../mode-manager/services/tab-state-service.js';
+import { resetInfiniteScrollState } from '../mode-manager/services/infinite-scroll-service.js';
 import { FILE_FILTER_KINDS, getActiveFileFilterKind } from '../mode-manager/services/file-filter-service.js';
 import { isFileFilterKind } from '../mode-manager/services/file-filter-kinds.js';
 import {
@@ -173,7 +176,6 @@ import { isValidTagToken } from '../tag-token.js';
 import { updateSearchContextsOverlayPlacement } from '../mode-manager/services/search-contexts-overlay-service.js';
 import {
     adoptRenamedSearches, chooseFolder, navigateToReferenceOrigin, openSearchInNewSearchContext, setFoldersTreeShown,
-    wasTabDeletedElsewhere,
 } from '../mode-manager/events/keyboard-events.js';
 import { FolderNameModal } from '../modals/folder-name-modal.js';
 import { deletedNotesAndFilesText, filesDeletedTooSentence } from '../files-with-notes-text.js';
@@ -189,7 +191,7 @@ import {
 } from '../mode-manager/services/search-suggestion-windows-service.js';
 
 import { shouldActivateCommandPaletteRowClick } from './click-activation-service.js';
-import { persistUsageBeforeActivation } from './activation-auth-policy.js';
+import { saveUsageBesideActivation } from './activation-auth-policy.js';
 import { waitForCommandAvailability } from './backup-command-availability.js';
 import {
     COMMAND_ICONS, COMMAND_SHORTCUTS,
@@ -211,10 +213,9 @@ import {
 } from './tag-config-loader.js';
 import { UsageStore } from './usage-store.js';
 import {
-    DEFAULT_NOTE_LAYOUT_SETTINGS,
-    NOTE_LAYOUT_OPTIONS,
     NOTE_LAYOUT_PREFERENCE_KEYS,
     applyNoteLayoutSettings,
+    noteLayoutSettingsFromPreferences,
     validateNoteLayoutSettings,
 } from './note-layout-preferences.js';
 import { MS_PER_SECOND } from '../time-units.js';
@@ -262,27 +263,45 @@ function themeAttributeOf(theme) {
     return theme === 'system' ? null : theme;
 }
 
+const themeState = ApplicationState.createFields('command-palette-theme', {
+    // The theme a fade is about to show: the browser changes the page a frame or two after it is
+    // asked to. Until then the page still has the theme before.
+    onItsWay: null,
+});
+
 function applyTheme(theme) {
+    if (themeState.onItsWay === theme) return;
     const root = document.documentElement;
     const nextTheme = themeAttributeOf(theme);
     const nextSkin = isSkinTheme(theme) ? theme : null;
-    if (root.getAttribute('data-theme') === nextTheme && root.getAttribute('data-skin') === nextSkin) {
-        return;
-    }
-    const setTheme = () => {
-        setOrRemoveAttribute(root, 'data-theme', nextTheme);
-        setOrRemoveAttribute(root, 'data-skin', nextSkin);
-        // After the attribute: the marks measure against the skin's own sizes.
+    // The manuscript's marks; each does nothing when it is already as asked.
+    const setMarks = () => {
         const isManuscript = nextSkin !== null && isManuscriptSkin(nextSkin);
         setSkinInitialsActive(isManuscript);
         setOldeWordsActive(isManuscript);
         setSkinPointerActive(isManuscript);
+    };
+    const isOnThePage = root.getAttribute('data-theme') === nextTheme && root.getAttribute('data-skin') === nextSkin;
+    if (themeState.onItsWay === null && isOnThePage) {
+        // At start the saved theme is on the page already (saved-look.js), without its marks.
+        setMarks();
+        return;
+    }
+    const setTheme = () => {
+        // Changed again before this one showed: the later one is shown instead.
+        if (themeState.onItsWay !== theme) return;
+        themeState.onItsWay = null;
+        setOrRemoveAttribute(root, 'data-theme', nextTheme);
+        setOrRemoveAttribute(root, 'data-skin', nextSkin);
+        // After the attribute: the marks measure against the skin's own sizes.
+        setMarks();
     };
     const isFaded = document.body.dataset.appReady === 'true'
         && !document.hidden
         && document.body.classList.contains('pref-animated-transitions')
         && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
         && typeof document.startViewTransition === 'function';
+    themeState.onItsWay = theme;
     if (!isFaded) {
         setTheme();
         return;
@@ -472,6 +491,35 @@ function computeSuggestedTags(matches, committedTokens, prefix, usageSnapshot) {
     return suggestions.slice(0, MAX_SUGGESTED_TAGS).map((s) => s.tag);
 }
 
+// A command that changes the shown notes, and the list after it, in one request; a note being
+// edited is saved and left with it. `receive(outcome)` reads what the change answered before the
+// list is drawn (`refresh`: how); that answer is what this answers.
+async function changeShownNotes(change, receive, refresh) {
+    let answered = null;
+    await actionExitEditingAndChange({
+        listChanges: () => [{
+            ...change,
+            answered(outcome) {
+                answered = outcome;
+                receive(outcome);
+            },
+        }],
+        credit: NO_CREDIT,
+        onApplied: nothingMore,
+        refresh,
+    });
+    // Done, but what it answered is lost: the list shows it, and there is nothing to report.
+    if (answered === null) throw new ChangeAlreadyApplied(refresh.context, null);
+    return answered;
+}
+
+// A new order of the list can't be undone, so undo starts afresh once it is `done` (its status).
+function startNewUndoHistory(reason, done) {
+    return ({ status }) => {
+        if (status === done) ModeContext.bumpUndoContextEpoch(reason);
+    };
+}
+
 class CommandPaletteController {
     constructor() {
         this._initialized = false;
@@ -549,10 +597,8 @@ class CommandPaletteController {
         ApplicationState.own(this, 'CommandPaletteController', new.target === CommandPaletteController);
     }
 
-    async init() {
-        if (this._initialized) {
-            return;
-        }
+    // The folder tree's clicks, before the first view draws it: it is there before init has run.
+    wireFolderTree() {
         wireVirtualFolders({
             // In the command gate, waiting for a command still running (a click while editing:
             // the note's save), so one click leaves the note and shows the folder.
@@ -566,13 +612,20 @@ class CommandPaletteController {
             afterRename: async () => adoptRenamedSearches(),
             undo: async () => CommandGate.run('virtualFolders.undoMove', async () => actionUndo()),
         });
+    }
+
+    // savedClientState and problemReports: what the page read as it started (GET /workspace-start).
+    async init({ savedClientState, problemReports }) {
+        if (this._initialized) {
+            return;
+        }
         const clientState = await migrateLegacyClientState({
-            clientState: await loadClientState(),
+            clientState: savedClientState,
             persistClientPreferencesFn: persistClientPreferences,
             persistCommandPaletteUsageFn: persistCommandPaletteUsage,
         });
         this._tagMap = await loadCommandPaletteTagMap();
-        if ((await keptReports()).length > 0) {
+        if (problemReports.reports.length > 0) {
             this._hasProblemReports = true;
         }
         this._preferences.replaceAll(clientState.preferences);
@@ -800,6 +853,8 @@ class CommandPaletteController {
 
         receiveDictationPhrases(this._dictationPhrases());
 
+        receivePasswordSiteRules(this._getBoolean(PASSWORD_SITE_RULES_PREFERENCE, PASSWORDS_FIT_SITE_RULES_USUALLY));
+
         receiveGalleryOutlineNotes(this._getText('pref.gallery_outline_notes', '[]'));
         receiveFoldedSearchEmbeds(this._getText('pref.folded_search_embeds', '[]'));
 
@@ -892,29 +947,12 @@ class CommandPaletteController {
     }
 
     _readNoteLayoutSettings() {
-        const allowedValues = (key) => NOTE_LAYOUT_OPTIONS[key].map((option) => option.value);
-        return validateNoteLayoutSettings({
-            topLevelNoteSize: this._getSelect(
-                NOTE_LAYOUT_PREFERENCE_KEYS.topLevelNoteSize,
-                allowedValues('topLevelNoteSize'),
-                DEFAULT_NOTE_LAYOUT_SETTINGS.topLevelNoteSize,
-            ),
-            childIndentation: this._getSelect(
-                NOTE_LAYOUT_PREFERENCE_KEYS.childIndentation,
-                allowedValues('childIndentation'),
-                DEFAULT_NOTE_LAYOUT_SETTINGS.childIndentation,
-            ),
-            verticalSpacing: this._getSelect(
-                NOTE_LAYOUT_PREFERENCE_KEYS.verticalSpacing,
-                allowedValues('verticalSpacing'),
-                DEFAULT_NOTE_LAYOUT_SETTINGS.verticalSpacing,
-            ),
-            noteCorners: this._getSelect(
-                NOTE_LAYOUT_PREFERENCE_KEYS.noteCorners,
-                allowedValues('noteCorners'),
-                DEFAULT_NOTE_LAYOUT_SETTINGS.noteCorners,
-            ),
-        });
+        const saved = {};
+        for (const preferenceKey of Object.values(NOTE_LAYOUT_PREFERENCE_KEYS)) {
+            const raw = this._preferences.getRaw(preferenceKey);
+            if (raw !== null) saved[preferenceKey] = raw;
+        }
+        return noteLayoutSettingsFromPreferences(saved);
     }
 
     // A dialog's Save writes the settings it shows. Only the ones that changed are written,
@@ -976,20 +1014,7 @@ class CommandPaletteController {
     }
 
     getAiChatPanelWidth() {
-        const rawWidth = this._preferences.getRaw('pref.ai.chat_width');
-        if (rawWidth === null) {
-            return null;
-        }
-        const width = Number(rawWidth);
-        if (
-            !Number.isInteger(width)
-            || width < AI_CHAT_MINIMUM_WIDTH
-            || width > AI_CHAT_MAXIMUM_WIDTH
-            || String(width) !== rawWidth
-        ) {
-            throw new Error('Stored AI chat width is invalid');
-        }
-        return width;
+        return savedAiChatWidth(this._preferences.getRaw('pref.ai.chat_width'));
     }
 
     async saveAiChatPanelWidth(width) {
@@ -1469,9 +1494,8 @@ class CommandPaletteController {
         return matches;
     }
 
-    // One activation does one thing. Picking an item records the use (a server round
-    // trip) before running it, and a second activation in that time (Enter twice, a click
-    // then Enter) used to run it again, so a dialog opened twice ("already open").
+    // One activation does one thing: a second one while the first is still starting (Enter
+    // twice, a click then Enter) used to run it again, so a dialog opened twice ("already open").
     async _activateSelected() {
         if (this._isActivating) {
             return;
@@ -1501,13 +1525,10 @@ class CommandPaletteController {
         if (typeof tokenization.prefix === 'string' && tokenization.prefix.length > 0) {
             usageTokens.push(tokenization.prefix);
         }
-        const canActivate = await persistUsageBeforeActivation({
-            persistUsage: () => this._usage.recordUse(endpoint.id, usageTokens),
+        void saveUsageBesideActivation({
+            saveUsage: () => this._usage.recordUse(endpoint.id, usageTokens),
             handleAuthenticationRequired: (message) => ErrorHandler.handleAuthError(message),
         });
-        if (!canActivate) {
-            return;
-        }
 
         // An entry chosen while a command still runs (an autosave, a search started by a timer)
         // runs after it, not beside it: the user chose it on purpose, so it is not dropped
@@ -1516,16 +1537,14 @@ class CommandPaletteController {
 
         if (endpoint.kind === 'boolean') {
             const current = this._getBoolean(endpoint.persistenceKey, endpoint.defaultValue);
-            await endpoint.apply(!current);
-            this._render();
+            await this._applyAndRender(() => endpoint.apply(!current));
             return;
         }
         if (endpoint.kind === 'select') {
             const current = this._getSelectValue(endpoint);
             const next = endpoint.options.findIndex((o) => o.value === current);
             const index = next >= 0 ? (next + 1) % endpoint.options.length : 0;
-            await endpoint.apply(endpoint.options[index].value);
-            this._render();
+            await this._applyAndRender(() => endpoint.apply(endpoint.options[index].value));
             return;
         }
         if (typeof endpoint.execute === 'function') {
@@ -1558,7 +1577,15 @@ class CommandPaletteController {
         const currentIndex = endpoint.options.findIndex((o) => o.value === current);
         const baseIndex = currentIndex >= 0 ? currentIndex : 0;
         const nextIndex = ((baseIndex + direction) % endpoint.options.length + endpoint.options.length) % endpoint.options.length;
-        await endpoint.apply(endpoint.options[nextIndex].value);
+        await this._applyAndRender(() => endpoint.apply(endpoint.options[nextIndex].value));
+    }
+
+    // A setting changes on screen at once and is saved behind it, so its row shows the new value
+    // before the server answers. What the server decides (a sort order) shows once it has.
+    async _applyAndRender(apply) {
+        const applied = apply();
+        this._render();
+        await applied;
         this._render();
     }
 
@@ -1582,21 +1609,24 @@ class CommandPaletteController {
             throw new Error('applyPreference requires prefKey string');
         }
         if (typeof value === 'boolean') {
-            await this._preferences.setRaw(prefKey, value ? 'true' : 'false');
-            this._applyPreferenceEffectsFromStorage();
+            await this._showWhileSaving(this._preferences.setRaw(prefKey, value ? 'true' : 'false'));
             return;
         }
         if (typeof value === 'string') {
-            await this._preferences.setRaw(prefKey, value);
-            this._applyPreferenceEffectsFromStorage();
+            await this._showWhileSaving(this._preferences.setRaw(prefKey, value));
             return;
         }
         throw new Error('applyPreference requires boolean or string value');
     }
 
-    async resetAllPreferences() {
-        await this._preferences.clearAll();
+    // The store answers with the new value from the moment it is asked to change (preferences-store.js).
+    async _showWhileSaving(saved) {
         this._applyPreferenceEffectsFromStorage();
+        await saved;
+    }
+
+    async resetAllPreferences() {
+        await this._showWhileSaving(this._preferences.clearAll());
     }
 
     async _performSearchSuggestionHistoryReset() {
@@ -1705,37 +1735,9 @@ class CommandPaletteController {
         }
 
         ModeContext.bumpUndoContextEpoch(`sortMode.${normalizedSortMode}`);
-        const response = await setTabSortModeOnServer(activeTabId, normalizedSortMode);
-        if (wasTabDeletedElsewhere(response, activeTabId)) {
-            return;
-        }
-        ModeContext.hydrateTabState(response, { emitUpdate: false });
-        ModeContext.clearTabRevealedRedactions(activeTabId);
-        ModeContext.resetTabDiffCache(activeTabId, { preserveRootAnchor: false });
-        // Sort-mode changes often run while the view is already positioned at top.
-        if (ModeContext.getTabScrollPosition(activeTabId) !== 0) {
-            ModeContext.updateTabScroll(activeTabId, 0, { emit: false });
-        }
-        // updateTabScroll and resetTabDiffCache both clear anchors for the sorted view.
-        if (ModeContext.getTabScrollAnchor(activeTabId) !== null) {
-            ModeContext.updateTabScrollAnchor(activeTabId, null, { emit: false });
-        }
-        // resetTabDiffCache clears the root anchor unless preserveRootAnchor is set.
-        if (ModeContext.getRootAnchorId() !== null) {
-            ModeContext.setRootAnchorId(null);
-        }
-
-        ModeContext.beginIgnoreScrollEvents();
-        window.scrollTo(0, 0);
-        ModeContext.endIgnoreScrollEvents();
-
-        // A view request already in flight (the infinite-scroll poll, a link-title
-        // refresh) was answered in the old order: this one runs after it, not instead.
-        // It starts afresh at the top of the new order, whatever that answer or a poll
-        // tick while waiting left: their roots on screen and the view they cached belong
-        // to the old order or its window, and asking with them opened the sorted list
-        // partway down (2026-10-27). The cache is cleared again once it is this one's turn.
-        await this._refreshChangedViewFromTop(`sortMode.${normalizedSortMode}`);
+        await this._changeViewFromTop(`sortMode.${normalizedSortMode}`, {
+            kind: 'sort-mode', fields: { tabId: activeTabId, sortMode: normalizedSortMode },
+        });
     }
 
     // The active tab's date range (date-range-filter-service.js): 'none' when it shows every date.
@@ -1787,14 +1789,9 @@ class CommandPaletteController {
             await actionSaveAndExitEditingWithoutRefreshing();
         }
         ModeContext.bumpUndoContextEpoch(`dateFilter.${filter.rangeKind}`);
-        const response = await setTabDateFilterOnServer(activeTabId, filter);
-        if (wasTabDeletedElsewhere(response, activeTabId)) {
-            return;
-        }
-        ModeContext.hydrateTabState(response, { emitUpdate: false });
-        this._showChangedViewFromTop(activeTabId);
-        // As for a sort order: a view request in flight shows the old range.
-        await this._refreshChangedViewFromTop(`dateFilter.${filter.rangeKind}`);
+        await this._changeViewFromTop(`dateFilter.${filter.rangeKind}`, {
+            kind: 'date-filter', fields: { tabId: activeTabId, ...filter },
+        });
     }
 
     // Virtual folders, an experiment (virtual-folders-service.js): the toggle.
@@ -1851,27 +1848,51 @@ class CommandPaletteController {
             await actionSaveAndExitEditingWithoutRefreshing();
         }
         ModeContext.bumpUndoContextEpoch(`fileFilter.${kind}`);
-        const response = await setTabFileFilterOnServer(activeTabId, kind);
-        if (wasTabDeletedElsewhere(response, activeTabId)) {
-            return;
-        }
-        ModeContext.hydrateTabState(response, { emitUpdate: false });
-        this._showChangedViewFromTop(activeTabId);
-        // As for a sort order: a view request in flight shows the old filter.
-        await this._refreshChangedViewFromTop(`fileFilter.${kind}`);
+        await this._changeViewFromTop(`fileFilter.${kind}`, { kind: 'file-filter', fields: { tabId: activeTabId, kind } });
     }
 
-    // Not held to the note that was on top: the new view can list it far down, and the page
-    // followed it there (2026-11-09).
-    async _refreshChangedViewFromTop(context) {
+    /**
+     * The context shown lists other notes, or in another order: the change and its list in one
+     * request (fetchContextsView, tab-state-service.js), from the top. Not held to the note that was
+     * on top: the new view can list it far down, and the page followed it there (2026-11-09).
+     *
+     * A view request already in flight was answered as the view was: this one runs after it, not
+     * instead, and starts afresh whatever that answer left. Its roots on screen and the view they
+     * cached belong to the old order or its window, and asking with them opened the sorted list
+     * partway down (2026-10-27).
+     */
+    async _changeViewFromTop(context, change) {
+        const { tabId } = change.fields;
         await actionRefreshAndMaybeSelect({
             startedAt: performance.now(),
             context,
             animateNoteChanges: false,
             startAtListTop: true,
             scrollToTopAfterRender: true,
-            resetViewCacheBeforeFetch: true,
+            contextChange: {
+                changes: [change],
+                startsAfresh: true,
+                receive: (tabState) => {
+                    // Another view deleted the context a moment ago: this view hears of it with the contexts.
+                    if (tabState.activeTabId !== tabId) return;
+                    ModeContext.hydrateTabState(tabState, { emitUpdate: false });
+                    if (change.kind === 'untagged-view') this._syncSearchFieldToView();
+                    this._showChangedViewFromTop(tabId);
+                    resetInfiniteScrollState();
+                },
+            },
         });
+    }
+
+    // Untagged shows in the search field, as the context's search does.
+    _syncSearchFieldToView() {
+        const searchInput = document.getElementById('search-input');
+        if (!(searchInput instanceof HTMLInputElement)) {
+            throw new Error('search-input missing from DOM');
+        }
+        syncSearchInputValue(searchInput, resolveSearchInputDisplayQuery(
+            ModeContext.searchQuery, ModeContext.isUntaggedView, isViewingReferenceSource(),
+        ));
     }
 
     // A view that now shows other notes starts again at its top, as after a new sort order.
@@ -1944,27 +1965,9 @@ class CommandPaletteController {
 
         ModeContext.bumpUndoContextEpoch(`untaggedView.${isUntaggedView ? 'on' : 'off'}`);
         // Each search context keeps its own Untagged view (docs/ui/state-handling.md).
-        const response = await setTabUntaggedViewOnServer(activeTabId, isUntaggedView);
-        if (wasTabDeletedElsewhere(response, activeTabId)) {
-            return;
-        }
-        ModeContext.hydrateTabState(response, { emitUpdate: false });
-        const searchInput = document.getElementById('search-input');
-        if (!(searchInput instanceof HTMLInputElement)) {
-            throw new Error('search-input missing from DOM');
-        }
-        syncSearchInputValue(
-            searchInput,
-            resolveSearchInputDisplayQuery(
-                ModeContext.searchQuery,
-                isUntaggedView,
-                isViewingReferenceSource(),
-            ),
-        );
-        this._showChangedViewFromTop(activeTabId);
-
-        // As for a sort order: a view request in flight shows the old view.
-        await this._refreshChangedViewFromTop(`untaggedView.${isUntaggedView ? 'on' : 'off'}`);
+        await this._changeViewFromTop(`untaggedView.${isUntaggedView ? 'on' : 'off'}`, {
+            kind: 'untagged-view', fields: { tabId: activeTabId, isUntaggedView },
+        });
     }
 
     // Print the view as shown (print-service.js): the palette closes first.
@@ -2150,10 +2153,15 @@ class CommandPaletteController {
     }
 
     // Insert LaTeX / CSV / Mermaid Diagram at the caret (insert-format-service.js); outside
-    // edit mode in a new top note, as Link to… does.
+    // edit mode in a new top note, as Link to… does. A password's new note is not opened: it is
+    // never shown as text (password-insert-service.js).
     async insertFormat(kind) {
         if (this.isOpen()) {
             this.close();
+        }
+        if (!ModeContext.isEditing && kind === PASSWORD_KIND) {
+            await CommandGate.run('commandPalette.addPasswordNote', addNewPasswordNote);
+            return;
         }
         if (!ModeContext.isEditing) {
             if (blockRootNoteCreation('top', 'insertFormat')) {
@@ -2287,24 +2295,12 @@ class CommandPaletteController {
         }
 
         const result = await CommandGate.run(`commandPalette.prioritize.${direction}`, async () => {
-            if (ModeContext.isEditing) {
-                await actionSaveAndExitEditingWithoutRefreshing();
-            }
-
-            const payload = await NotesAPI.prioritize(tag, direction, searchQuery);
-            if (!payload || typeof payload !== 'object') {
-                throw new Error('Prioritize response missing body');
-            }
-
-            if (payload.status === 'moved') {
-                ModeContext.bumpUndoContextEpoch(`prioritize.${direction}`);
-                await actionRefreshAndMaybeSelect({
-                    resetViewCacheBeforeFetch: true,
-                    scrollToTopAfterRender: direction === 'front',
-                    context: `prioritize.${direction}`,
-                });
-            }
-            return payload;
+            const change = NotesAPI.prioritizeChange({ tag, direction, searchQuery });
+            return changeShownNotes(change, startNewUndoHistory(`prioritize.${direction}`, 'moved'), {
+                resetViewCacheBeforeFetch: true,
+                scrollToTopAfterRender: direction === 'front',
+                context: `prioritize.${direction}`,
+            });
         }, {
             showLoadingImmediately: true,
             timeoutMs: LONG_COMMAND_TIMEOUT_SECONDS * MS_PER_SECOND,
@@ -2372,20 +2368,9 @@ class CommandPaletteController {
         }
 
         const result = await CommandGate.run(`commandPalette.alphabetizeRootNotes.${direction}`, async () => {
-            if (ModeContext.isEditing) {
-                await actionSaveAndExitEditingWithoutRefreshing();
-            }
-
-            const payload = await NotesAPI.alphabetizeRootNotes(direction, searchQuery);
-            if (!payload || typeof payload !== 'object') {
-                throw new Error('Alphabetize root notes response missing body');
-            }
-
-            if (payload.status === 'moved') {
-                ModeContext.bumpUndoContextEpoch(`alphabetizeRootNotes.${direction}`);
-                await actionRefreshAndMaybeSelect({});
-            }
-            return payload;
+            const change = NotesAPI.alphabetizeChange({ direction, searchQuery });
+            const context = `alphabetizeRootNotes.${direction}`;
+            return changeShownNotes(change, startNewUndoHistory(context, 'moved'), { context });
         });
         if (result === null) {
             return;
@@ -2455,8 +2440,9 @@ class CommandPaletteController {
             return;
         }
         await CommandGate.run('commandPalette.deleteNotesInView', async () => {
-            const result = await NotesAPI.deleteNotesInView(noteCount);
-            await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'deleteNotesInView' });
+            const result = await changeShownNotes(NotesAPI.deleteViewChange(noteCount), nothingMore, {
+                startedAt: performance.now(), context: 'deleteNotesInView',
+            });
             FloatingMessages.show({
                 text: deletedNotesAndFilesText({ noteCount: result.deletedCount, fileCount: result.deletedFileCount }), type: 'success', detail: '', isClosable: false, isLasting: false, key: null, action: null,
             });
@@ -2481,11 +2467,13 @@ class CommandPaletteController {
             return;
         }
         await CommandGate.run('commandPalette.tagNotesInView', async () => {
-            const result = await NotesAPI.tagNotesInView(choice.action, choice.tag, choice.noteCount);
+            const change = NotesAPI.tagViewChange({
+                action: choice.action, tag: choice.tag, expectedNoteCount: choice.noteCount,
+            });
+            const result = await changeShownNotes(change, nothingMore, { startedAt: performance.now(), context: 'tagNotesInView' });
             if (!Number.isInteger(result.changedCount)) {
                 throw new Error('Tag in view response malformed');
             }
-            await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'tagNotesInView' });
             const notes = result.changedCount === 1 ? '1 note' : `${result.changedCount} notes`;
             const text = choice.action === TAG_ADD ? `Added ${choice.tag} to ${notes}.` : `Removed ${choice.tag} from ${notes}.`;
             FloatingMessages.show({
@@ -2511,11 +2499,13 @@ class CommandPaletteController {
             return;
         }
         await CommandGate.run('commandPalette.replaceText', async () => {
-            const result = await NotesAPI.replaceText(choice.findText, choice.replaceWith, choice.noteCount);
+            const change = NotesAPI.replaceTextChange({
+                findText: choice.findText, replaceWith: choice.replaceWith, expectedNoteCount: choice.noteCount,
+            });
+            const result = await changeShownNotes(change, nothingMore, { startedAt: performance.now(), context: 'replaceText' });
             if (!Number.isInteger(result.changedCount) || !Number.isInteger(result.matchCount)) {
                 throw new Error('Replace text response malformed');
             }
-            await actionRefreshAndMaybeSelect({ startedAt: performance.now(), context: 'replaceText' });
             const notes = result.changedCount === 1 ? '1 note' : `${result.changedCount} notes`;
             FloatingMessages.show({
                 text: `Replaced ${choice.findText.trim()} in ${notes}.`, type: 'success', detail: '',
@@ -2547,23 +2537,11 @@ class CommandPaletteController {
         }
 
         const result = await CommandGate.run('commandPalette.resetUpdatedAtToCreatedAt', async () => {
-            if (ModeContext.isEditing) {
-                await actionSaveAndExitEditingWithoutRefreshing();
-            }
-
-            const payload = await NotesAPI.resetUpdatedAtToCreatedAt(searchQuery);
-            if (!payload || typeof payload !== 'object') {
-                throw new Error('Reset updated-at response missing body');
-            }
-
-            if (payload.status === 'updated') {
-                ModeContext.bumpUndoContextEpoch('resetUpdatedAtToCreatedAt');
-                await actionRefreshAndMaybeSelect({
-                    resetViewCacheBeforeFetch: true,
-                    context: 'resetUpdatedAtToCreatedAt',
-                });
-            }
-            return payload;
+            const change = NotesAPI.resetUpdatedChange({ searchQuery });
+            const context = 'resetUpdatedAtToCreatedAt';
+            return changeShownNotes(change, startNewUndoHistory(context, 'updated'), {
+                resetViewCacheBeforeFetch: true, context,
+            });
         });
         if (result === null) {
             return;
@@ -2600,15 +2578,10 @@ class CommandPaletteController {
                 await actionSaveAndExitEditingWithoutRefreshing();
             }
 
-            if (ModeContext.isUntaggedView) {
-                const untaggedTabId = ModeContext.activeTabId;
-                const response = await setTabUntaggedViewOnServer(untaggedTabId, false);
-                // Its filters went with it: the context now shown keeps its own.
-                if (wasTabDeletedElsewhere(response, untaggedTabId)) {
-                    return;
-                }
-                ModeContext.hydrateTabState(response, { emitUpdate: false });
-            }
+            // Untagged off and the search cleared go with the list.
+            const changes = ModeContext.isUntaggedView
+                ? [{ kind: 'untagged-view', fields: { tabId: ModeContext.activeTabId, isUntaggedView: false } }]
+                : [];
 
             const searchInput = document.getElementById('search-input');
             if (!(searchInput instanceof HTMLInputElement)) {
@@ -2635,7 +2608,7 @@ class CommandPaletteController {
                 ModeContext.setRootAnchorId(null);
             }
 
-            await actionRefreshAndMaybeSelect({});
+            await actionRefreshAndMaybeSelect({ contextChange: { changes, startsAfresh: true, receive: () => {} } });
         });
         if (result === null) {
             return;
@@ -2667,17 +2640,8 @@ class CommandPaletteController {
         }
         const result = await CommandGate.run(`commandPalette.${commandName}`, async () => {
             ModeContext.bumpUndoContextEpoch(`commandPalette.${commandName}`);
-            if (ModeContext.isEditing) {
-                await actionSaveAndExitEditingWithoutRefreshing();
-            }
-
-            const searchQuery = ModeContext.searchQuery;
-            if (typeof searchQuery !== 'string') {
-                throw new Error('ModeContext.searchQuery must be a string');
-            }
-
-            await NotesAPI.setCollapsedInContext(searchQuery, collapsed, recursive);
-            await actionRefreshAndMaybeSelect({ animateNoteChanges: false });
+            const change = NotesAPI.foldViewChange({ searchQuery: ModeContext.searchQuery, collapsed, recursive });
+            await changeShownNotes(change, nothingMore, { animateNoteChanges: false, context: commandName });
         });
         if (result === null) {
             return;
@@ -2913,6 +2877,8 @@ class CommandPaletteController {
             if (ModeContext.isEditing) {
                 await actionSaveAndExitEditingWithoutRefreshing();
             }
+            // Signed out, the save of this command's use would be refused.
+            await this._usage.whenSaved();
 
             await fetch(CONFIG.API.AUTH.LOGOUT, {
                 method: 'POST',
@@ -2969,10 +2935,14 @@ class CommandPaletteController {
 
     // Over the new vault wizard: its "Use This Password" fills the wizard's fields (onUse).
     async _openPasswordGeneratorToUse(onUse) {
+        await this._passwordGenerator().openToUse(onUse);
+    }
+
+    _passwordGenerator() {
         if (this._randomPasswordModal === null) {
-            this._randomPasswordModal = new RandomPasswordModal();
+            this._randomPasswordModal = new RandomPasswordModal((isOn) => this.applyPreference(PASSWORD_SITE_RULES_PREFERENCE, isOn));
         }
-        await this._randomPasswordModal.openToUse(onUse);
+        return this._randomPasswordModal;
     }
 
     async openRandomPasswordGenerator() {
@@ -2981,10 +2951,7 @@ class CommandPaletteController {
             return;
         }
 
-        if (this._randomPasswordModal === null) {
-            this._randomPasswordModal = new RandomPasswordModal();
-        }
-        await this._randomPasswordModal.open();
+        await this._passwordGenerator().open();
     }
 
     // Password Audit (docs/ui/password-audit.md): a movable panel; its threshold and
@@ -3181,21 +3148,29 @@ class CommandPaletteController {
         await this._reminderModal.open({ search });
     }
 
-    async startBackupReminder() {
+    // The due reminders on screen, folded or not as the preferences say. firstReminders: the ones
+    // the page started with, or null to read them.
+    async startReminders(firstReminders) {
+        await ReminderSurface.start({ preferences: this._preferences, firstReminders });
+    }
+
+    // `first`: what the page read for them as it started (GET /workspace-start/reminders).
+    async startBackupReminder(first) {
         // The hosted service has no backup folder for the reminder's clock to read: there it
         // reminds to keep one's own copy, by when that was last downloaded.
         if (hasFolderBackups(pageDeployment())) {
-            await this._startFolderBackupReminder();
+            await this._startFolderBackupReminder(first.backupTimes);
         } else {
-            await this._startOwnCopyReminder();
+            await this._startOwnCopyReminder(first.ownCopyTimes);
         }
-        await this._startOtherReminders();
-        await this._startVaultTimeZone();
+        await this._startOtherReminders(first);
+        await this._startVaultTimeZone(first.vaultTimeZone);
     }
 
-    async _startFolderBackupReminder() {
+    async _startFolderBackupReminder(firstTimes) {
         await BackupReminder.start({
             preferences: this._preferences,
+            firstTimes,
             fetchBackupTimes: () => this._authRequest(CONFIG.API.BACKUP.TIMES, 'GET', null),
             openBackup: () => this.createBackup(),
             wording: {
@@ -3206,16 +3181,17 @@ class CommandPaletteController {
         });
     }
 
-    async _startOwnCopyReminder() {
+    async _startOwnCopyReminder(firstTimes) {
+        const asBackupTimes = (payload) => {
+            if (!payload || !Array.isArray(payload.downloaded_times)) {
+                throw new Error('Own copy times response missing downloaded_times');
+            }
+            return { backup_times: payload.downloaded_times };
+        };
         await BackupReminder.start({
             preferences: this._preferences,
-            fetchBackupTimes: async () => {
-                const payload = await this._authRequest(CONFIG.API.OWN_COPY.TIMES, 'GET', null);
-                if (!payload || !Array.isArray(payload.downloaded_times)) {
-                    throw new Error('Own copy times response missing downloaded_times');
-                }
-                return { backup_times: payload.downloaded_times };
-            },
+            firstTimes: asBackupTimes(firstTimes),
+            fetchBackupTimes: async () => asBackupTimes(await this._authRequest(CONFIG.API.OWN_COPY.TIMES, 'GET', null)),
             openBackup: () => this.downloadOwnCopy(),
             wording: {
                 message: ownCopyReminderMessage,
@@ -3250,10 +3226,10 @@ class CommandPaletteController {
         await BackupReminder.ownCopyDownloadStarted();
     }
 
-    async _startVaultTimeZone() {
+    async _startVaultTimeZone(firstZone) {
         await VaultTimeZone.start({
             preferences: this._preferences,
-            readZone: () => this._authRequest(CONFIG.API.VAULT_TIME_ZONE.READ, 'GET', null),
+            firstZone,
             takeFirstBrowsersZone: () => this._authRequest(CONFIG.API.VAULT_TIME_ZONE.FIRST_BROWSER, 'POST', {}),
             setZone: (zone) => this._authRequest(CONFIG.API.VAULT_TIME_ZONE.SET, 'PUT', { zone }),
             switchZone: (zone) => this.switchVaultTimeZone(zone),
@@ -3261,14 +3237,16 @@ class CommandPaletteController {
         });
     }
 
-    async _startOtherReminders() {
+    async _startOtherReminders(first) {
         await TrimReminder.start({
             preferences: this._preferences,
+            firstUnused: first.unusedFiles,
             fetchUnusedFiles: () => FilesAPI.fetchUnusedFiles(),
             openTrim: () => this.trimUnusedFiles(),
         });
         await PasswordAuditReminder.start({
             preferences: this._preferences,
+            firstCount: first.passwordCount,
             fetchPasswordCount: () => NotesAPI.passwordCount(),
             openAudit: () => this.openPasswordAudit(),
         });
@@ -3276,6 +3254,7 @@ class CommandPaletteController {
         if (hasStorageLimits(pageDeployment())) {
             await StorageWarnings.start({
                 preferences: this._preferences,
+                firstStorage: first.storage,
                 fetchStorage: () => this._authRequest(CONFIG.API.STORAGE, 'GET', null),
                 openStorage: () => this.openStorage(),
             });

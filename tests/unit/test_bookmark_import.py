@@ -5,10 +5,12 @@ is the Bookmarks Menu itself, the toolbar a folder marked PERSONAL_TOOLBAR_FOLDE
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 
 import pytest
 
 import app.api.routes.imports as imports_routes
+from app.services import applied_changes
 from app.services.bookmark_import import (
     BOOKMARKLET,
     BROWSER_PAGE,
@@ -192,6 +194,27 @@ def test_importing_again_says_what_is_already_there_and_adds_only_the_new_ones(l
     assert (result["noteCount"], result["skippedCount"]) == (1, 6)
     assert len(tree.children(None)) == 7
     assert "new-since" in store.get_note(result["firstRootId"]).content
+
+
+def test_an_import_asked_about_again_says_what_came_in_and_adds_nothing(live_database, monkeypatch) -> None:  # noqa: F811
+    """The connection dropped while the import worked: the page asks again with its change ID."""
+    monkeypatch.setattr(imports_routes, "require_request_auth_token", lambda request: "")
+    monkeypatch.setattr(imports_routes, "build_catalog_in_background", lambda: None)
+
+    def asked() -> dict:
+        token = applied_changes.enter_request("3f0c8a52-6a1d-4b7e-9c55-0d2f4e6a8b10")
+        try:
+            return imports_routes.import_bookmarks(request=None, body={"fileText": _FIREFOX_LIKE, "prefixFolder": "Saved"})
+        finally:
+            applied_changes.leave_request(token)
+
+    first = asked()
+    notes = set(store.snapshot())
+    again = asked()
+
+    assert first["noteCount"] == len(notes) > 0
+    assert json.loads(again.body) == {**first, "alreadyApplied": True}
+    assert set(store.snapshot()) == notes
 
 
 def test_nothing_new_is_refused_with_a_sentence(live_database) -> None:  # noqa: F811

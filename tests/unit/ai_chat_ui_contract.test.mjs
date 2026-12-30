@@ -42,7 +42,7 @@ for (const entrypoint of ['modules/app-start.js']) {
         const source = readFileSync(new URL(`../../app/static/js/${entrypoint}`, import.meta.url), 'utf8');
         const start = source.indexOf('await AiChatPanel.init({');
         assert.notEqual(start, -1);
-        const end = source.indexOf('});', start);
+        const end = source.indexOf('}, {', start);
         const optionsSource = source.slice(start + 'await AiChatPanel.init('.length, end + 1);
         const calls = [];
         const expectedResult = {status: 'opened'};

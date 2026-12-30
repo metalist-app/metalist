@@ -152,8 +152,7 @@ def check_report(report: Mapping[str, object], *, real_tags: frozenset[str]) -> 
     _check_list(fields["requests"], "requests", _check_request)
     _check_list(fields["slow"], "slow", _check_slow)
     machine = _check_keys(fields["machine"], _BUSY_FIELDS, "machine")
-    for name, number in machine.items():
-        _check_number(number, f"machine.{name}")
+    _check_busy(machine, "machine")
     _check_error(fields["error"], made_by=fields["madeBy"])
 
 
@@ -254,6 +253,14 @@ _BUSY_FIELDS = frozenset({
 })
 
 
+def _check_busy(item: Mapping[str, object], where: str) -> None:
+    for name in sorted(_BUSY_FIELDS):
+        # Not read on Windows (request_history.py).
+        if name == "swapUsedBytes" and item[name] is None:
+            continue
+        _check_number(item[name], f"{where}.{name}")
+
+
 def _check_slow(value: object, where: str) -> None:
     item = _check_keys(value, frozenset({
         "secondsAgo", "method", "route", "status", "ms", "waitedMs", "requestId",
@@ -261,8 +268,9 @@ def _check_slow(value: object, where: str) -> None:
     _check_route(item["route"], f"{where}.route")
     _check_pattern(item["requestId"], _REQUEST_ID, f"{where}.requestId")
     _check_choice(item["method"], frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}), f"{where}.method")
-    for name in ("secondsAgo", "status", "ms", "waitedMs", *sorted(_BUSY_FIELDS)):
+    for name in ("secondsAgo", "status", "ms", "waitedMs"):
         _check_number(item[name], f"{where}.{name}")
+    _check_busy(item, where)
 
 
 def _check_error(value: object, *, made_by: object) -> None:

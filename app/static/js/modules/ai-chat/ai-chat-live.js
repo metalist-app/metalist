@@ -1,19 +1,24 @@
 // The vault's one AI conversation, live in every view (multi-view editing step 5;
-// docs/design/multi-view-editing.md, "Step 5's cases"). Each view asks the server how the
-// conversation stands (`GET /ai/chat/live`): every half second while an answer is being written, a
-// question waits, the AI asks one or another view types one; at the status check's pace otherwise
-// (status-check-interval.js), and at once when another tab of this browser changed the chat; not while
-// the tab is hidden. The panel takes it (AiChatPanel._applyLiveState): it loads the chat again when
+// docs/design/multi-view-editing.md, "Step 5's cases"). How it stands comes with the app's status
+// check, about every second (ai-chat-heard.js). While an answer is being written, a question waits,
+// the AI asks one or another view types one, the chat asks for itself every half second as well
+// (`GET /ai/chat/live`), and at once when another tab of this browser changed the chat; not while the
+// tab is hidden. The panel takes each state (AiChatPanel._applyLiveState): it loads the chat again when
 // its mark changed, shows the questions waiting, the AI's question, Stop, and another view's typing.
 import { ApplicationState } from '../application-state.js';
 import { rethrowUnexpectedError } from '../expected-errors.js';
 import { AiApiError, loadAiChatLive } from './ai-chat-api.js';
+import { whenAiChatHeard } from './ai-chat-heard.js';
 import { whenAskedToCheckNow } from '../views-in-this-browser.js';
 import { statusCheckIntervalMs } from '../status-check-interval.js';
 import { proposalRequest } from './bulk-proposal-ui.js';
 import { TAG_FOCUS_CHOICES, describeScopeQuestion, scopeAnswerValue } from './bulk-scope-question.js';
 
 const LIVELY_POLL_MS = 500;
+// Checks can leave the chat out: none is made while a command runs, a vault being unlocked has no
+// chat to tell of, and a server not restarted since an update sends none. After this many without a
+// word the chat asks for itself.
+const CHECKS_WITHOUT_THE_CHAT = 3;
 
 const liveState = ApplicationState.createFields('ai-chat-live', {
     isFollowing: false,
@@ -40,8 +45,12 @@ export function isLively(state) {
     ].includes(true);
 }
 
-// Ask, apply, ask again: applyLiveState(state, askedAtMs) gets each answer with when it was asked,
-// so what was shown since (a card the stream opened) is not undone by an older answer.
+function quietDelayMs() {
+    return statusCheckIntervalMs() * CHECKS_WITHOUT_THE_CHAT;
+}
+
+// Follow the conversation: applyLiveState(state, askedAtMs) gets each state with when it was asked
+// for, so what was shown since (a card the stream opened) is not undone by an older answer.
 export function followAiChatLive(applyLiveState) {
     if (typeof applyLiveState !== 'function') {
         throw new Error('followAiChatLive requires what to do with each state');
@@ -50,50 +59,63 @@ export function followAiChatLive(applyLiveState) {
         throw new Error('The AI chat is followed already');
     }
     liveState.isFollowing = true;
-    let delayMs = statusCheckIntervalMs();
+    let delayMs = quietDelayMs();
     let nextTimer = 0;
-    let isAsking = false;
+    let isTaking = false;
     let isAskedAgain = false;
-    const askOnce = async () => {
+    let shownAskedAtMs = Number.NEGATIVE_INFINITY;
+    const show = async (state, askedAtMs) => {
+        // The status check and the chat's own request can be on their way at once: the one asked
+        // first says nothing the other did not, and may be out of date.
+        if (askedAtMs < shownAskedAtMs) return;
+        shownAskedAtMs = askedAtMs;
+        requireLiveState(state);
+        delayMs = isLively(state) ? LIVELY_POLL_MS : quietDelayMs();
+        await applyLiveState(state, askedAtMs);
+    };
+    const ask = async () => {
         if (document.hidden) {
-            delayMs = statusCheckIntervalMs();
+            delayMs = quietDelayMs();
             return;
         }
         const askedAtMs = performance.now();
-        const state = await loadAiChatLive();
-        requireLiveState(state);
-        delayMs = isLively(state) ? LIVELY_POLL_MS : statusCheckIntervalMs();
-        await applyLiveState(state, askedAtMs);
+        await show(await loadAiChatLive(), askedAtMs);
     };
-    const tick = () => {
+    // One state at a time, then a wait: the status check's next answer usually ends it first.
+    const take = (step) => {
         window.clearTimeout(nextTimer);
-        isAsking = true;
-        askOnce()
+        isTaking = true;
+        step()
             .catch((error) => {
                 // The server out of reach (a restart): ask again later; anything else is a bug.
                 rethrowUnexpectedError(error);
                 if (!(error instanceof AiApiError)) throw error;
-                delayMs = statusCheckIntervalMs();
+                delayMs = quietDelayMs();
             })
             .finally(() => {
-                isAsking = false;
+                isTaking = false;
                 if (isAskedAgain) {
                     isAskedAgain = false;
-                    tick();
+                    take(ask);
                     return;
                 }
-                nextTimer = window.setTimeout(tick, delayMs);
+                nextTimer = window.setTimeout(() => take(ask), delayMs);
             });
     };
     // Another tab of this browser changed the chat (a Send, Stop, Clear, typing): ask now.
     whenAskedToCheckNow(() => {
-        if (isAsking) {
+        if (isTaking) {
             isAskedAgain = true;
             return;
         }
-        tick();
+        take(ask);
     });
-    tick();
+    // The status check's answer. While one is being taken it is left: the next check says it again.
+    whenAiChatHeard((state, askedAtMs) => {
+        if (isTaking || document.hidden) return;
+        take(() => show(state, askedAtMs));
+    });
+    take(ask);
 }
 
 /**

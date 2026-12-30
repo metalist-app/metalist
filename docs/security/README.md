@@ -482,7 +482,8 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   changed. `GET /notes/{id}/revision` returns it to a signed-in view.
 - `applied_changes` (database version 22) holds the change ID of each change a page sent (a
   random UUID from the browser, `X-Metalist-Change-Id`) and when it was applied: readable
-  structural metadata, no content, kept 7 days (`app/services/applied_changes.py`). A malformed
+  structural metadata, no content, kept 7 days (`app/services/applied_changes.py`; a page sends a
+  change again only within a day, `change-resend.js`). A malformed
   change ID is refused with 400 before any route runs (`app/api/middleware/auth.py`).
 - `/auth/status` names the server process's run (`server_run_id`, 128 random bits made
   at start, `app/services/tokens.py`), before sign-in. It says only whether the process
@@ -491,7 +492,15 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   shown stay in the page, hidden, until it is accepted. They were decrypted for that
   page before the restart, and no one asked to hide them. A page signed out under the
   same run (Lock, a session timeout, Sign Out of every device) is emptied and goes to
-  Session locked as before (`Auth.forceLogout`). A backup restore re-executes the server
+  Session locked at its next status check, about a second later while it is in view
+  (`Auth.forceLogout`; since 2026-12-27 without waiting for a click). One exception: a page
+  whose session timed out while it held unsaved text keeps that one note, and the search text
+  and context names, in the tab's memory behind the login screen. Its other notes and the AI
+  chat leave the page. The text is never written to browser storage or disk, and it is saved
+  after the login. Anyone who can open developer tools in that tab can read it until then.
+  `/auth/status` says `sign_in_timed_out` only to a request that carries the timed-out
+  sign-in; the server keeps the hashes of those sign-ins in memory until it stops or
+  restores a backup. A backup restore re-executes the server
   but keeps its run (`METALIST_RUN_CONTINUED_AFTER_RESTORE`, set only for that re-exec),
   so the pages it signs out are emptied too.
 - Browser `sessionStorage` contains opaque tab/client identifiers and transition
@@ -517,7 +526,9 @@ that throws, not by care at each call site (`app/services/safe_log.py`, built 20
   (asked about again on each use). A missing file is never stored.
   `app/services/static_files_version.py`; the maintainer, 2026-11-12: over Wi-Fi
   the vault list came a second or more late, the page downloading its 318
-  scripts again on every visit.
+  scripts again on every visit. Most scripts come joined into two of those files
+  (`app/services/combined_scripts.py`, 2026-12-24), from the same address and under
+  the same script policy: no inline, `blob:` or evaluated script.
 
 ### Application, Database, and Vault Versions
 
@@ -946,6 +957,10 @@ Nothing else decides it, and nothing overrides it.
   - **`@shell` never runs** (above).
   - Still to change, after launch: no certificate of MetaList's own unless asked for, and one
     public-address setting (`deployment-profiles.md` §3 item 8).
+- A generated password is 16 characters. With **Fit most sites' rules** on, as it is unless
+  turned off, it has at least one character from each line of a set of 66 and no three in a row
+  the same or in sequence (`docs/ui/command-palette.md`), and no one password is likelier than
+  about 1 in 2^93. Off, each character is drawn from the whole set of 83 (about 102 bits).
 - The random-password generator uses browser `crypto.getRandomValues()` and scores
   results locally with the official JavaScript zxcvbn build. The browser scorer is
   lazy-loaded only when the generator opens; generated passwords are not submitted
@@ -966,6 +981,8 @@ Auth:
 - `POST /api2/auth/session` - Claim passwordless session (only when no password is set)
 - `GET /api2/auth/status` - Poll auth/encryption status
 - `GET /api2/auth/client-state` - Load namespace-scoped client preferences and command-palette usage
+- `GET /api2/workspace-start` - What the page needs before it shows the workspace, in one request: the client state above, the unsent problem reports, the agent's debug view and the AI chat, each by its own route's code. Needs a session token; never kept by the browser (`no-store`)
+- `GET /api2/workspace-start/reminders` - The same for the reminders: due reminders, unused files, password count, vault time zone, and the backup times (hosted: own copy times and storage)
 - `PUT /api2/auth/client-state/preferences` - Persist namespace-scoped client preferences; the stored `pref.copied_note_id` (the note copied last, offered first by `[[`) is kept whatever a client sends: only Copy Note sets it, server-side, inside the same encrypted preferences
 - `PUT /api2/auth/client-state/command-palette-usage` - Persist namespace-scoped command-palette usage history
 - `POST /api2/auth/namespaces/delete/preflight` / `POST /api2/auth/namespaces/delete` - Delete a named non-default namespace after typed namespace confirmation and, when that namespace is password-protected, password re-entry. Deleting the active namespace moves the tab to a namespace-removal status page while a detached worker shuts down the current namespace and deletes its directory; deleting an inactive namespace stays in the current tab.
@@ -993,6 +1010,8 @@ Notes:
 - `POST /api2/notes/new`
 - `POST /api2/notes/new-sibling/{note_id}`
 - `POST /api2/notes/new-child/{note_id}`
+- `POST /api2/notes/changes-view`: the changes one action makes and the view after them in one request, each change running its plain route's code and checks (`docs/design/differential-view-protocol.md`)
+- `POST /api2/notes/contexts-view`: what a view makes of its search contexts and the list after it in one request, each change running its plain route's code and checks
 - `PUT /api2/notes/{note_id}/save`
 - `POST /api2/notes/{note_id}/move`
 - `POST /api2/notes/{note_id}/collapse`
@@ -1034,7 +1053,7 @@ Notes:
 
 ### Request bounds and lock ownership
 
-The HTTPS transport retains separate listeners and sends response headers and body chunks immediately. Browser HTTP/1.1 connections remain reusable across module and API requests; explicit client closure and failed transfers close the connection. Its pending accept queue holds 32 connections, matching the maximum 32 active workers. It uses 64 KiB chunks, a 60-second socket idle timeout, and a 30-minute total request deadline checked between transfers. Disconnects close the upstream connection when observed during a read/write or by timeout. Chunked incoming bodies are explicitly rejected with 501; ambiguous Content-Length/Transfer-Encoding and duplicated Host headers return 400. Hop-by-hop headers are stripped in both directions, including fields nominated by Connection. Forwarded peer headers are replaced with the actual client address.
+The HTTPS transport retains separate listeners and sends response headers and body chunks immediately. Browser HTTP/1.1 connections remain reusable across module and API requests; explicit client closure and failed transfers close the connection. Its pending accept queue holds 32 connections, matching the maximum 32 active workers. It uses 64 KiB chunks, a 60-second socket idle timeout, and waits at most 30 minutes for MetaList's answer once the whole request has arrived. An upload or a download that keeps moving has no time limit (since 2026-12-27; a 30-minute limit on the whole request used to cut long ones off), so a client that sends slowly can hold one of the 32 workers. It could before too, by asking again. Disconnects close the upstream connection when observed during a read/write or by timeout. Chunked incoming bodies are explicitly rejected with 501; ambiguous Content-Length/Transfer-Encoding and duplicated Host headers return 400. Hop-by-hop headers are stripped in both directions, including fields nominated by Connection. Forwarded peer headers are replaced with the actual client address.
 
 Strict required note request contracts and client preference/usage validation run before route mutations. Invalid external bodies return sanitized 422 without their input values; stale note IDs return 404. Host/Origin validation precedes URL parsing by other middleware. Internal invariant failures still propagate. The obsolete v1 API returns 410 instead of terminating the server.
 

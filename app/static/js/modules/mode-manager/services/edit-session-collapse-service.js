@@ -6,15 +6,16 @@ import {
     shouldRestoreCollapsedStateLocally,
 } from './edit-session-collapse-policy-service.js';
 
-// Called when leaving edit mode (never while editing, so the note does not
-// unfold mid-edit): saves an edited, collapsed note as expanded and shows it so.
-export async function persistExpandedEditSessionIfNeeded(noteElement) {
+// The change that stores an edited, collapsed note as expanded, in a list (empty when there is
+// nothing to store). Asked for when leaving edit mode, never while editing, so the note does not
+// unfold mid-edit; its answer shows the note so.
+export function expandedEditSessionChanges(noteElement) {
     if (!(noteElement instanceof HTMLElement)) {
-        throw new Error('persistExpandedEditSessionIfNeeded requires note element');
+        throw new Error('expandedEditSessionChanges requires note element');
     }
     const noteId = noteElement.dataset.noteId;
     if (typeof noteId !== 'string' || noteId.length === 0) {
-        throw new Error('persistExpandedEditSessionIfNeeded requires a note id');
+        throw new Error('expandedEditSessionChanges requires a note id');
     }
 
     const shouldPersist = shouldPersistExpandedEditSession({
@@ -23,13 +24,18 @@ export async function persistExpandedEditSessionIfNeeded(noteElement) {
         expandedPersisted: ModeContext.editSessionExpandedPersisted,
     });
     if (!shouldPersist) {
-        return false;
+        return [];
     }
 
-    await NotesAPI.expandNote(noteId);
-    ModeContext.markEditSessionExpandedPersisted();
-    setNoteCollapsedLocally(noteElement, false);
-    return true;
+    const passId = ModeContext.editPassId;
+    return [{
+        ...NotesAPI.foldChange({ noteId, collapsed: false }),
+        answered() {
+            if (ModeContext.editPassId !== passId) return;
+            ModeContext.markEditSessionExpandedPersisted();
+            setNoteCollapsedLocally(noteElement, false);
+        },
+    }];
 }
 
 export function restoreCollapsedStateLocallyIfNeeded(noteElement) {

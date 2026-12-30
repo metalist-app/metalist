@@ -1,0 +1,37 @@
+# Project-relative path::symbol or exact test name. Every entry describes the
+# current implementation within these bounds. Evidence is deliberately scoped.
+model = "EditLocksWaits"
+assumptions = [
+  "The rules of EditLocks with three views and one root note.",
+  "The waiting page keeps asking, open views keep checking in, and time passes.",
+]
+
+[properties.WaitEnds]
+rule = "A view waiting for a note is let in, or stops waiting. Two waiting views do not hold each other up."
+code = [
+  "app/services/edit_locks.py::EditLocks.take_over",
+  "app/static/js/modules/mode-manager/services/edit-lock-service.js::waitUntilTakenOver",
+]
+tests = [
+  "tests/unit/test_edit_locks.py::test_two_views_waiting_for_one_note_are_let_in_one_after_the_other",
+  "tests/unit/test_edit_locks.py::test_take_over_goes_ahead_when_the_editing_view_does_not_answer",
+  "tests/unit/test_edit_locks_simulation.py::test_no_order_of_clicks_and_checks_breaks_a_rule",
+]
+assumptions = ["The waiting page keeps asking, views keep checking in, and the promised time passes."]
+faults = ["noTurns"]
+gap = "No deadline in the model. The simulation allows each view ahead one handover."
+
+[properties.NoLeftoverLock]
+rule = "A root nobody edits or waits for is let go."
+code = [
+  "app/services/edit_locks.py::EditLocks._let_go_locked",
+  "app/services/edit_locks.py::EditLocks._live_lock_locked",
+]
+tests = [
+  "tests/unit/test_edit_locks.py::test_a_view_that_stops_asking_gives_the_note_up",
+  "tests/unit/test_edit_locks.py::test_ending_the_edit_or_switching_roots_lets_go",
+  "tests/unit/test_edit_locks.py::test_a_lock_holds_while_its_view_is_heard_from_and_lapses_after",
+]
+assumptions = ["A view still open checks in. One that is gone lapses after its lease (LEASE_SECONDS)."]
+faults = ["idleKeeps"]
+gap = "No deadline in the model."

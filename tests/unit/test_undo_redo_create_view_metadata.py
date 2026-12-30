@@ -125,6 +125,8 @@ def test_create_undo_redo_preserves_timestamp_metadata_for_next_view(
     command = create_note.CmdCreateNote(
         first_visible_note_id=None,
         search_query=None,
+        content="",
+        tags="",
         token="token",
         client_id="client-1",
         undo_context="tab:main|search:|epoch:0",
@@ -154,7 +156,7 @@ def test_create_undo_redo_preserves_timestamp_metadata_for_next_view(
         visible_top_root_id=None,
         visible_bottom_root_id=None,
         is_untagged_view=False,
-        start_at_list_end=False,
+        start_at_list_end=False, starts_at_top=False,
     )
     metadata = state.payloads[note_id]["metadata"]
     assert metadata["createdAt"] == original.created_at.isoformat()

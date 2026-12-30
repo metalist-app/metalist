@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from typing_extensions import Self
 
 from app.api.note_requests import MAX_NOTE_CONTENT_CHARS
+from app.services.ai_chat_followed import chat_as_followed
 from app.services.ai_chat_live import ai_chat_live
 from app.services.ai_chat_stream import answer_in_turn
 from app.services.edit_locks import edit_locks
@@ -347,11 +348,6 @@ class AiChatSummary(BaseModel):
     visibility: Literal["sent", "summarized", "held_back"]
 
 
-class AiSessionResponse(BaseModel):
-    messages: list[AiChatMessage]
-    summaries: list[AiChatSummary]
-
-
 class AiLastRequest(BaseModel):
     """The latest answer's last request to the model (request_tokens.py); all zero before
     any answer."""
@@ -378,6 +374,15 @@ class AiTextCountsResponse(BaseModel):
     (text_meter.py); zero before anything is sent."""
     sent_bytes: int = Field(..., ge=0)
     received_bytes: int = Field(..., ge=0)
+
+
+class AiSessionResponse(BaseModel):
+    messages: list[AiChatMessage]
+    summaries: list[AiChatSummary]
+    # The conversation's mark (GET /chat/live), so a view knows it has already loaded this one.
+    mark: str
+    # The line under the chat header, which every load of the chat draws too.
+    text_counts: AiTextCountsResponse
 
 
 class AiClearResponse(BaseModel):
@@ -865,6 +870,8 @@ def get_ai_session(
     token: Annotated[str, Depends(require_request_auth_token)],
 ) -> AiSessionResponse:
     response.headers["Cache-Control"] = "no-store"
+    # Before the messages: a change between the two shows as a new mark, and is loaded.
+    mark = ai_chat_store.live_mark()
     snapshot = ai_chat_store.snapshot()
     messages: list[AiChatMessage] = []
     for message in snapshot["messages"]:
@@ -920,7 +927,10 @@ def get_ai_session(
             )
         )
     summaries = [_summary_response(summary) for summary in snapshot["summaries"]]
-    return AiSessionResponse(messages=messages, summaries=summaries)
+    return AiSessionResponse(
+        messages=messages, summaries=summaries, mark=mark,
+        text_counts=AiTextCountsResponse(**ai_chat_store.text_counts()),
+    )
 
 
 def _summary_response(summary: dict[str, object]) -> AiChatSummary:
@@ -1005,11 +1015,7 @@ def get_ai_chat_live(
     AI's question, and a question another view is typing."""
     response.headers["Cache-Control"] = "no-store"
     token_service.get_session_key(token)
-    return {
-        **ai_chat_live.state(view_id=view_id),
-        "mark": ai_chat_store.live_mark(),
-        "composer": edit_locks.composer_for(view_id=view_id),
-    }
+    return chat_as_followed(view_id=view_id)
 
 
 @router.post("/chat/stop")

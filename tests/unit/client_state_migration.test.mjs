@@ -90,8 +90,7 @@ test('client-state API helpers call the database-backed auth endpoints', async (
         requests.push({ url, options });
         return new Response(
             JSON.stringify({
-                preferences: { 'pref.theme': 'dark' },
-                command_palette_usage: {},
+                clientState: { preferences: { 'pref.theme': 'dark' }, command_palette_usage: {} },
             }),
             {
                 status: 200,
@@ -103,15 +102,13 @@ test('client-state API helpers call the database-backed auth endpoints', async (
     };
 
     const {
-        loadClientState,
+        loadWorkspaceStart,
         persistClientPreferences,
         persistCommandPaletteUsage,
     } = await import('../../app/static/js/modules/client-state-api.js');
 
-    const loaded = await loadClientState();
-    assert.deepEqual(loaded, {
-        preferences: { 'pref.theme': 'dark' },
-        command_palette_usage: {},
+    assert.deepEqual(await loadWorkspaceStart(), {
+        clientState: { preferences: { 'pref.theme': 'dark' }, command_palette_usage: {} },
     });
 
     await persistClientPreferences({ 'pref.theme': 'dark' });
@@ -123,7 +120,7 @@ test('client-state API helpers call the database-backed auth endpoints', async (
         },
     });
 
-    assert.equal(requests[0].url, '/api2/auth/client-state');
+    assert.equal(requests[0].url, '/api2/workspace-start');
     assert.equal(requests[0].options.method, 'GET');
     assert.deepEqual(requests[0].options.headers, {
         'X-Metalist-Tab-Id': 'tab-123',
@@ -177,11 +174,11 @@ test('client-state API reports a server failure without parsing an HTML error pa
         },
     });
 
-    const { loadClientState } = await import('../../app/static/js/modules/client-state-api.js');
+    const { loadWorkspaceStart } = await import('../../app/static/js/modules/client-state-api.js');
 
     await assert.rejects(
-        loadClientState(),
-        /Failed to load client state \(500\)/,
+        loadWorkspaceStart(),
+        /Failed to load the workspace \(500\)/,
     );
     restoreGlobals();
 });

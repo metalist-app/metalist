@@ -1,4 +1,5 @@
 import { ApplicationState } from '../application-state.js';
+import { staticFileAddress } from '../static-file-address.js';
 
 // What a problem report knows of the last 10 minutes (docs/ready-to-build/error-reports.md §1):
 // inputs, the commands they ran and the requests the page made, in memory only. A reload
@@ -16,7 +17,7 @@ const TYPING_RUN_GAP_MS = 2000;
 // Scrolling and resizing fire continuously: one entry each this often at most.
 const CONTINUOUS_INPUT_GAP_MS = 500;
 const PASTE_KEEP_CHARACTERS = 2000;
-const SPEC_URL = '/static/config/problem-report-spec.json';
+const SPEC_FILE = 'config/problem-report-spec.json';
 
 const state = ApplicationState.createFields('problem-report-recorder', {
     isInstalled: false,
@@ -213,7 +214,8 @@ function requestIdOf(response) {
 
 function wrapFetch() {
     const originalFetch = window.fetch.bind(window);
-    window.fetch = async (resource, init) => {
+    // Named for the browser suites, which skip it in a stack (browser-app-idle.mjs).
+    window.fetch = async function recordedFetch(resource, init) {
         const startedAt = nowMs();
         const url = new URL(resource instanceof Request ? resource.url : String(resource), window.location.href);
         let method = 'GET';
@@ -232,7 +234,7 @@ function wrapFetch() {
 }
 
 async function loadSpec() {
-    const response = await fetch(SPEC_URL);
+    const response = await fetch(staticFileAddress(SPEC_FILE));
     if (!response.ok) throw new Error(`Problem report spec failed to load (${response.status})`);
     const spec = await response.json();
     state.syntaxCharacters = spec.syntaxCharacters;

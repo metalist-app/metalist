@@ -105,7 +105,12 @@ password is accepted and the notes are loaded, the screen goes, the scroll posit
 focus and caret are put back, and the text is sent (`auth.js`, `signBackInAfterRestart`;
 `docs/ui/state-handling.md`, "A lost connection or a server restart"). Signed out under
 the same run (a Lock, a timeout, a restore, which keeps its run), the page goes to
-Session locked as before.
+Session locked, unless it timed out holding unsaved text.
+
+## After a timeout with unsaved text
+The login screen comes over the page in the same way. The page underneath then holds
+only the note being edited: every other note has left it. After the login the text is
+saved and the notes come back (`docs/ui/state-handling.md`, "A session that ends").
 
 ## Password changes
 Adding, changing or removing the password ends every session on the server.

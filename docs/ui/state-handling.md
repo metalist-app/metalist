@@ -55,7 +55,7 @@ ModeContext owns the active editing pass. A note's **saved revision and saved ta
 | Event | What ModeManager does |
 | --- | --- |
 | Type, paste, dictate or edit tags | Observe the actual editor at save time. The tag input can contain unsent changes even when the text is clean. Tab and blur only normalize what is displayed. |
-| Save on idle, hide, reconnect or leave | Both save actions use `beginEditorSave`. The immutable request identifies the note, pass, revision, submitted text and tags. Idle still requires a text change. Explicit saves also send tag-only changes. |
+| Save on idle, hide, reconnect or leave | Every save uses `beginEditorSave`: alone (`actionSaveNote`, `actionSaveNoteOnIdle`) or as the first change of an action's one request (`actionSaveNoteWith`, called by `change-actions.js`; [protocol](../design/differential-view-protocol.md#changes-and-their-view-in-one-request)). The immutable request identifies the note, pass, revision, submitted text and tags. Idle still requires a text change. Explicit saves also send tag-only changes. |
 | Server accepts a save | Acknowledge only that pending request. Text or tags entered meanwhile stay in the editor for the next save. |
 | A tag command completes | Apply the returned tags and revision only to the pass that requested them and the revision the command changed. An image resize supplies a replacement copy. |
 | Save fails or conflicts | Release the pending request on success or failure. A conflict keeps its request identity until handled, superseded or the pass ends. A queued refusal cannot close a reopened note. |
@@ -165,13 +165,26 @@ This dual approach ensures:
 
 - An HTTP response proves that the server connection is working. `4xx` and `5xx` responses show an application/request error but do not set `ModeContext.isConnected` to false or tear down edit mode.
 - `401` responses retain the dedicated authentication/logout path.
-- A note being edited saves 10 s after typing stops (`inactivity-events.js`; 60 s before 2026-10-31). While a save runs MetaList ignores keys, as during any command; letters, digits, symbols and spaces typed then are kept and typed in at the caret once it has finished, as ordinary typing (`type-ahead-service.js`, as while a clicked note opens); Backspace, Enter, arrows and shortcuts are still ignored. Text that arrives without a key press while a save runs (dictation, autocorrect) lands in the note unrecorded; after each save the editor is compared with what was sent, and the note stays changed if it holds more, so the next autosave sends it. Tests: `tests/unit/autosave_type_ahead.test.mjs`, `tests/unit/external_editor_save.test.mjs`.
+- A note being edited saves 10 s after typing stops (`inactivity-events.js`; 60 s before 2026-10-31). Nothing is read again for that save (`recordAutosave`, live-changes-service.js, 2026-12-24): the editor already holds the text, and an embedded copy or a folder's count follows with the next view, at the latest the one that closes the note. While a save runs MetaList ignores keys, as during any command; letters, digits, symbols and spaces typed then are kept and typed in at the caret once it has finished, as ordinary typing (`type-ahead-service.js`, as while a clicked note opens), also those typed while the save still waits for a list refresh ([command gate](command-gate.md#core-rule)); Backspace, Enter, arrows and shortcuts are still ignored. Text that arrives without a key press while a save runs (dictation, autocorrect) lands in the note unrecorded; after each save the editor is compared with what was sent, and the note stays changed if it holds more, so the next autosave sends it. Tests: `tests/unit/autosave_type_ahead.test.mjs`, `tests/unit/external_editor_save.test.mjs`.
 - Leaving the page saves the edited note, and closing it with unsaved typing asks first: "Leaving the page" below.
 - Planned (ready to build, agreed 2026-10-24): nothing shown as Saved is ever lost. Built: the 10-second autosave, the save when the page is hidden, the warning before closing with unsaved typing, and (2026-11-28) the note kept through a lost connection or a restart, change IDs, revisions and "Saving…" for a slow save. Still to build: the server's side (durability on hosted, draining, the graceful stop): `docs/ready-to-build/commit-and-shutdown-protocol.md`.
-- Only transport failures such as a rejected `fetch` or request timeout, and the hosted service's proxy answering for a restarting vault (below), enter disconnected mode and show the lasting soft-amber "Not saved, reconnecting…" card (`docs/ui/floating-messages.md`). The note being edited stays open and editable; the other notes' text is disabled ("A lost connection or a server restart" below). Their expected promise rejections are kept out of the fatal red stack overlay; unexpected client exceptions still surface there and fail loudly.
+- Only transport failures such as a rejected `fetch`, an answer cut off halfway (each browser's wording is listed in `api-failure-classification-service.js`) or request timeout, and the hosted service's proxy answering for a restarting vault (below), enter disconnected mode and show the lasting soft-amber "Not saved, reconnecting…" card (`docs/ui/floating-messages.md`). The note being edited stays open and editable; the other notes' text is disabled ("A lost connection or a server restart" below). Their expected promise rejections are kept out of the fatal red stack overlay; unexpected client exceptions still surface there and fail loudly.
 - Unexpected client exceptions are rethrown instead of being relabeled as network failures.
 - Note selection sets `isEditing` and `currentNoteId` before awaiting the initial content refresh, so `currentContent` can legitimately still be `null` during that transition.
 - A refresh can remove the edited note from the DOM and clear `currentContent` before deselection completes. Deselect cleanup therefore checks `currentContent` before clearing it while still requiring the editing and note-selection transitions.
+
+### A session that ends
+
+Built 2026-12-27, after the hosted service found two faults on 0.39.1: an untouched page kept its notes on screen after the idle timeout until a click, and text the server never got (typed offline, or just before the computer slept) was lost when the page came back after the timeout.
+
+- **The page locks by itself.** The status check (about once a second while the page is in view, at once when it comes back into view) finds the sign-in gone and calls `Auth.forceLogout`. Nobody has to click. This holds for a timeout and for a Lock or Sign Out elsewhere. The check itself never extends the session.
+- **Timed out with nothing unsaved,** the page goes to Session locked.
+- **Timed out with unsaved text,** the page keeps the note being edited and takes everything else off: the other notes, the lists kept for other search contexts, the other floating windows and the AI chat (`timed-out-page-service.js`, `keepOnlyUnsavedNote`). The notes above the edited one stay as empty elements, so the editor never moves. The login screen comes over the page. After the login the text is saved, the other notes come back around it, and the caret and the note's place on screen are as they were (`showNotesAgain`, asked again at each status check until it works).
+- **The editor stays the one record of the text,** with the tags and the revision it was typed over. If the note was changed elsewhere meanwhile, that change stays, and the text waits on the "Not saved: changed elsewhere" card with Copy.
+- **How the page knows:** the status answer says `sign_in_timed_out` for a sign-in the idle timeout ended (`TokenService.has_timed_out`; the page's rule is `hasSignInTimedOut` in `lost-sign-in.js`). A Lock, a Sign Out, a password change and a restore don't count, so those pages lock without keeping text. A restore made on this server while such a page waits forgets its timed-out sign-ins (`forget_timed_out`); a page already behind its login screen is then held back only by the revision its text was typed over.
+- **Limits:** the text is only in that tab's memory. Closing the tab loses it (the browser asks first). Unsaved changes in a diagram, and text typed in a dialog, are not kept. The search text and the names of the search contexts stay in the page, hidden.
+
+Tests: `tests/unit/session_timeout_page.test.mjs`, `tests/unit/test_tokens.py`, and the browser suite `session-timeout`, which waits out a real one-minute timeout.
 
 ### A lost connection or a server restart
 
@@ -181,12 +194,13 @@ Built 2026-11-28 (saves that survive a bad connection, steps 1 and 2; `docs/read
 - **Leaving the note waits for the connection:** Escape, a click elsewhere or switching notes leaves the note open, with nothing on screen changed (`selection-actions.js`, `refuseLeavingWhileDisconnected`, which throws `KeptWhileDisconnected`, an expected failure kept off the error overlay).
 - **Nothing is sent meanwhile:** the autosave, the save on hiding the page, the formula preview and the `[[` and tag suggestions wait. Closing the page still asks first.
 - **Reconnected** (`reconnect-save-service.js`): once the status check answers, signed in, the note sends what the server lacks, in edit mode; "Reconnected" shows, and the caret, the focus and the scroll position stay.
-- **After a server restart** (an update, a crash) the page's sign-in is gone with the old process. The status check names the server's run (`server_run_id`, `app/services/tokens.py`); a page signed out under a new run signs back in where it stands (`auth.js`, `signBackInAfterRestart`; the rule in `lost-sign-in.js`). Without a password at once; with one, the login screen comes over the page (`docs/ui/login-screen.md`, "After a server restart"). Then the text is sent as on a reconnect. A page signed out under the same run (a Lock, a timeout, Sign Out elsewhere) goes to Session locked as before. A restore re-executes the server but keeps its run (`environ_for_restart`, `continue_run_after_restore`), so a page it signs out goes to Session locked too, rather than sending text typed before the restore over the restored notes.
+- **After a server restart** (an update, a crash) the page's sign-in is gone with the old process. The status check names the server's run (`server_run_id`, `app/services/tokens.py`); a page signed out under a new run signs back in where it stands (`auth.js`, `signBackInAfterRestart`; the rule in `lost-sign-in.js`). Without a password at once; with one, the login screen comes over the page (`docs/ui/login-screen.md`, "After a server restart"). Then the text is sent as on a reconnect. A page signed out under the same run (a Lock, a timeout, Sign Out elsewhere) goes to Session locked, except one that timed out holding unsaved text ("A session that ends" below). A restore re-executes the server but keeps its run (`environ_for_restart`, `continue_run_after_restore`), so a page it signs out goes to Session locked too, rather than sending text typed before the restore over the restored notes.
 - **Connection warning at login** (2026-12-22). Before recording focus for the return to the page, `Auth.signBackInAfterRestart` clears the warning through `clearConnectionWarningForLogin`. ModeContext clears only the banner flag. FloatingMessages removes the connection card and cancels its timer or closes its dialog. While the login form covers the page, late failures cannot show it again. Only successful sign-in restores disconnected editing and retries unsent text.
 - **Requests refused while the login screen is over the page** are expected, not defects: a notice that asks the server on a key press (the trim, backup and password-audit reminders) gets a `401` while the password is being typed, and `shouldSuppressFatalOverlay` keeps such an `HttpRequestError` off the error overlay (`error-overlay.js`, `isRefusedWhileLoginIsOverPage`; built 2026-12-03 after the overlay covered the login screen). The same holds **from the moment a request finds the page signed out**: `Auth.forceLogout` marks the page at once (`setPageFoundSignedOut`), before its status check answers or the login screen shows, and the mark clears once the page is signed in again (2026-12-04, an iPhone after a restart: a reminder check's `401` reached the overlay first, the page stopped, and Log In did nothing; browser suite `connection-drop`, both restart cases). And for **any** refused request, whatever made it (the AI chat's own requests never tell `Auth`): before an `HttpRequestError` is shown red, the overlay asks `/auth/status` whether this page is still signed in; signed out, it is expected and the status check brings the login screen; signed in, or the check failing, it is thrown again and shown (`throwRefusalUnlessSignedOut`, 2026-12-04).
 - **A hosted vault that restarted with another access** (built 2026-12-03): the status check carries `vault_access`, and the page follows it without a reload. A vault that came back read-only takes no save: a note being edited leaves edit mode unsaved, and its typing waits on a "Not saved: this vault is read-only" card with Copy. One that came back with full access loses its read-only card and takes edits again (`docs/future-plans/hosted-account-states.md` §3.1, "Across a restart").
-- **A vault restarting behind the hosted service's proxy** (built 2026-12-02; the maintainer's decision of that day): while a hosted vault's container is stopped or starting, the proxy answers `503` with the JSON body `{"restarting": true}`. The page takes that as no answer at all (`restarting-answer.js`, wrapped around `fetch` in `main.js` before anything is requested), so it is a lost connection in every respect above: no error shows. Any other 502 or 503 is the error it was. MetaList's own server never sends the answer. Tests: `tests/unit/restarting_answer.test.mjs`, and the last case of the `connection-drop` suite.
+- **A vault restarting behind the hosted service's proxy** (built 2026-12-02; the maintainer's decision of that day): while a hosted vault's container is stopped or starting, the proxy answers `503` with the JSON body `{"restarting": true}`. The page takes that as no answer at all (`restarting-answer.js`, wrapped around `fetch` in `main.js` before anything is requested), so it is a lost connection in every respect above: no error shows. Any other 502 or 503 is the error it was. Since 2026-12-27 a hosted MetaList gives the same answer itself for a request its storage failed (`handle_storage_error`, `app/main.py`), once it has read the vault again: the change is sent again and saved. Off the hosted service it never sends it. Tests: `tests/unit/restarting_answer.test.mjs`, and the last case of the `connection-drop` suite.
 - **A change sent again applies once** (step 3, database version 22): a change whose request or answer is lost is sent again with its change ID after 1 s, 2 s and 5 s, before the amber card shows. The server applies a change ID once; a repeat is answered "already applied", the command ends quietly, and the view shows the change as it shows one made elsewhere (`commit-and-shutdown-protocol.md` §3.3).
+- **Not after a day** (2026-12-25). A suspended tab ends its pause when it wakes, which can be long after the server has forgotten the ID (7 days): sent again then, one ⌘Enter made two notes. A change whose first request is over a day old is not sent again (`change-resend.js`, `isSafeToSendAgain`). It fails as an unreachable server's does: the amber card shows, the note being edited keeps its text, and the next status check reads what the server has. A clock set back meanwhile counts as too old. Requests without a change ID, such as the editor's own save, repeat safely at any age.
 - **"Saving…" only when slow** (step 5, decided 2026-11-28): a quick save shows nothing. One that takes over a second shows a "Saving…" card until it ends (`slow-save-notice.js`). There is no pending list: other changes are refused while disconnected, and the one in flight is sent again with its change ID.
 - **One editing pass is one undo step** (step 6): the saves of one pass (autosaves, the save on hiding the page, the save on leaving) are taken back by one undo (`record_edit_pass_update`).
 - **A save from an older revision is refused** (step 4, database version 23): another view changed the note since this page opened it (its edit lock had lapsed, say during a long outage). Edit mode ends without saving, the note shows as it is, and the typing waits on a lasting "Not saved: changed elsewhere" card with Copy, as when editing is taken over too late to save.
@@ -531,7 +545,7 @@ ModeContext = {
   grabbing cursor starts only after the browser begins a drag.
 - The `+` duplicates a tab: the new tab copies its search, scroll and everything it shows (above), then the search field is focused and its copied query text is fully selected so it can be replaced immediately. A blank new tab starts with nothing.
 - If the source tab survives a server restart but its detached DOM cache does not, tab duplication still succeeds: the new tab keeps the duplicated tab-state metadata and the next `/notes/view` response bootstraps its DOM from the server.
-- Creating/deleting tabs uses dedicated endpoints so the server remains the source of truth.
+- The server remains the source of truth: an action names what it does to the contexts and the server answers with the result. When the list changes with it (another context, a new one, a folder, a sort order, a filter, a reference opened or closed), both come in one request, `POST /api2/notes/contexts-view` ([protocol](../design/differential-view-protocol.md#search-contexts-and-their-view-in-one-request)). The single-purpose endpoints serve what needs no list.
 - Scroll/search changes are throttled (≈1 Hz) and POSTed back so the cache stays
   aligned with the DOM without spamming requests. A scroll goes by name, one request for
   each tab whose scroll changed (`POST /api2/notes/tab-state/scroll`, `TabStateStore.set_scroll`;
@@ -542,8 +556,8 @@ ModeContext = {
   releases the pending request and still propagates. Scrolling or switching tabs
   during a save is picked up by the next poll, without duplicate completion writes.
 - A scroll is measured before it is sent, so one measured before a sort order, date
-  range or Files filter changes can reach the server after it (seen under parallel
-  browser-suite load, 2026-10-25). The scroll request carries the `version` the browser
+  range or Files filter changes could reach the server after it (seen under parallel
+  browser-suite load, 2026-10-25; since 2026-12-23 it goes in the same request, before the change). The scroll request carries the `version` the browser
   had; `TabStateStore.set_scroll` takes no scroll (`scrollY`, `scrollAnchor`,
   `anchorRootId`) for a tab whose scroll restarted at a later version, and only the
   sort-mode endpoint sets a tab's `sortMode`. Without
@@ -561,7 +575,7 @@ ModeContext = {
   results on screen. It was most likely right after a restart, while link titles
   and site icons arrive and each refreshes the view. Only the infinite-scroll poll
   skips a round while a request is in flight, by asking `isViewRequestInFlight` in
-  the same task as its call: it comes again in 0.8 s, and its "Infinite scroll
+  the same task as its call: it comes again in 0.8 s, or 0.1 s after a scroll, and its "Infinite scroll
   blocked" check assumes its own request ran. A sort change that waited asks afresh
   from the top of the new order (`startAtListTop`, `resetViewCacheBeforeFetch`): the
   roots a poll tick recorded meanwhile, and the view the request in flight cached, belong
@@ -572,9 +586,15 @@ ModeContext = {
   (sort order); `tests/unit/refresh_in_flight.test.mjs` keeps the poll the only one that may skip.
 - The server persists the tab-state snapshot per namespace in the main SQLite DB, so
   active tab/search/scroll context survives server restarts instead of only browser reloads.
+  Nothing is stored until a tab first changes, so a new vault's first tab has the same fixed ID at
+  every start (`_FIRST_TAB_ID`, 2026-12-26): with a new one each time, a page left open over a
+  restart was refused on every request until it was reloaded.
 - Command-palette preferences and usage history now follow the same namespace-scoped model:
-  the browser loads them from `/api2/auth/client-state`, persists updates back to the
+  the browser loads them as it starts (`GET /api2/workspace-start`), persists updates back to the
   main SQLite DB, and only keeps `sessionStorage` for per-tab ephemeral ids.
+- One `PreferencesStore` per page holds the preferences, the palette's. Each save sends all of
+  them, so nothing else may read and rewrite the saved set: until 2026-12-23 the reminder stack
+  did, and the next setting changed undid its fold.
 - Session Idle Timeout… is also namespace-scoped, but it is server-owned auth state in
   `app_settings`, not client-state mirrored into the browser. It is disabled by default;
   when explicitly enabled, expiry invalidates authentication without purging the hydrated
@@ -641,7 +661,7 @@ History contains supported saved mutations, not every operation that writes stat
 
 ### Bulk Operations Are Outside Ordinary Undo/Redo
 
-Context-wide/global bulk operations are history boundaries, not ordinary undoable actions. Existing examples include root prioritization, root alphabetization, and timestamp repair. An atomic transaction guarantees all-or-nothing application; it does not imply an undo entry.
+Context-wide/global bulk operations are history boundaries, not ordinary undoable actions. Existing examples include root prioritization, root alphabetization, timestamp repair, and imports. A bulk operation that changed something also empties every other view's history (`reset_undo_after_bulk_change`, `empty_undo_after_import` in `app/services/undo_state.py`). An atomic transaction guarantees all-or-nothing application; it does not imply an undo entry.
 
 This distinction concerns operation scope, not simply the number of records touched: an existing local action such as split, paste, or subtree deletion can retain its supported undo behavior. A bulk pass across potentially thousands of offscreen notes does not have a meaningful ordinary current-view Undo presentation.
 
@@ -674,13 +694,10 @@ async function actionSelectNote(noteId) {
 }
 
 
-// Exit edit mode (Esc / click-outside)
+// Exit edit mode (Esc / click-outside): the save and the list in one request. Edit mode ends
+// once the text is stored, or at once when there is nothing to store (change-actions.js).
 async function actionDeselectNote() {
-  const noteId = ModeContext.currentNoteId;
-  await actionSaveNote(noteId);
-  ModeContext.setEditing(false);
-  ModeContext.setCurrentNoteId(null);
-  await actionRefreshView();
+  await actionLeaveNoteAndChange({ leave: clearSelection, nextNoteId: null, listChanges: () => [] });
 }
 ```
 
@@ -725,9 +742,12 @@ Agreed 2026-11-21 (cases 1 to 8, with "Trip plan" in a window): a click in a not
 - **One editor, two places.** The editor finds notes through `editing-surface.js` (`findNoteElement`, `DOMUtils.getNoteById`): the whole page normally, the edited window's tree while a note is edited there. The list's renderer (`differential-view-service.js`) and list-only services look in `#notes-container` alone (`findListNoteElement`), so a window's copy of a note never confuses the list.
 - **The window's notes.** `GET /notes/{windowNoteId}/floating` answers the window's notes as the list draws them, folded as saved (`snapshot.build_window_state`), and `drawWindowNotes` (`floating-note-editing.js`) builds them with the list's own builder (`buildWindowNoteTree`, which leaves the list's note hashes alone), then the list's fold arrows (`collapse-affordance-service.js`) and gallery choice (`markGalleryNotesIn`). While nothing in it is edited, the window draws them in its shadow root, where no page lookup sees them. On a click, `floating-note-editing.js` asks `GET /notes/{windowNoteId}/floating/editing?editingNoteId=` for the same notes with the edited one as raw source and the notes above it open (status `outside` once the note has left the window), draws them into a `.floating-note-editing-tree` in the page, slotted into the window, and hides the read-only drawing. A fold arrow in the read-only drawing calls `collapseNote`/`expandNote`, and the gallery switch `toggleGalleryOutline`; in the edited notes the list's own handlers do. The window's event isolation lets events in that tree reach the editor.
 - **The lock.** The view still holds the edited note's lock through `/notes/view`, which carries `editingInWindow`: the server holds the note as usual but builds the list without it edited (`editingNoteId` null) and names it in `windowEditingNoteId`, which puts the pencil on the list's copy.
+- **A new note.** Outside a window its answer opens it, in one request ([protocol](../design/differential-view-protocol.md#changes-and-their-view-in-one-request)); made while a note is edited in a window, it is made first and then switched to, as below.
 - **Switching and leaving.** `actionSwitchNotes` asks the window first (`switchesInWindow`): after a press in the window it edits the other note there, if the server finds it under the window's note; otherwise the window is left (`actionDeselectNote`, which calls `leaveEditingWindow`) and the note is edited in the list. A click on the list's copy of the edited note counts as a click on another note (`isCopyOfNoteEditedInWindow`).
 - **Following changes.** Every list refresh while a note is edited in a window asks the window to follow: it draws its notes again only when their shape (ids, parents and folds) changed, around the edited note's own element, keeping its caret (`captureEditingFocus`/`restoreEditingFocus`); text changes elsewhere wait until editing leaves the window.
 - **The caret.** `input-events.js` keeps the caret inside the window's scrolling area above the sticky tag bar (`keepCaretInWindow`); the area's `scroll-padding-bottom` does the same for the arrow keys. Tag suggestions open upward in a window. A click's caret spot is taken from the read-only drawing as a text anchor (`captureClickAnchorFor`, with `caretPositionFromPoint` looking into the windows' shadow roots), as in the list.
+
+A window asks for its notes every half second, skipping its round while anything runs. A change made in a window (a fold arrow, a gallery's switch, a drag) doesn't wait for that: `showChangeInWindows` draws every window again in the turn right after the change's command (2026-12-26; before, the change showed up to a second later).
 
 Unchanged revision checks avoid rendering; unrelated revisions with the same notes preserve existing DOM and scroll. Refreshes do not overlap, and closed window IDs reject late responses. Login/session teardown removes the windows and their timer/listeners. No window geometry or plaintext content is written to browser storage or persisted to disk.
 
@@ -743,7 +763,7 @@ Agreed 2026-11-22 (cases 1 to 6, with a window on "Trip plan" holding "Tickets",
 6. Not included: dragging between the list and a window, or between windows.
 
 - It is the list's own drag (`mouse-events.js`): a window keeps its presses to itself, so `floating-note-service.js` hands `mousedown`, `mousemove` and `mouseup` on its drawing to `beginMoveDragInWindow`, `continueMoveDragInWindow` and `finishMoveDragInWindow`, with the element really under the pointer (an event leaving the window's shadow root names only the window). During the drag, and until its move is made, the editor finds notes in that window's drawing (`editing-surface.js`, `startDraggingInWindow`).
-- The move itself is leaner than the list's (`moveDroppedNoteInWindow`): the list's moves also hold the page where the note landed and scroll it into view, which a window must not do to the page behind it. The window draws the move at its next refresh.
+- The move itself is leaner than the list's (`moveDroppedNoteInWindow`): the list's moves also hold the page where the note landed and scroll it into view, which a window must not do to the page behind it. The windows draw the move as soon as it is made (`showChange`).
 - The window's scroll during a drag (its edge, or the wheel) shifts where the drag is measured from by the distance scrolled, so the ghost stays under the pointer (`followWindowScroll`).
 - `BROWSER_TEST_SUITE=floating-drag`.
 

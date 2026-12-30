@@ -50,7 +50,7 @@
 
 ## Project Tracking
 - Known bugs: `docs/BUGS.md`
-- Open release blocker (hosted 0.38.0): [stalls expanding notes and switching searches on EFS](design/hosted-search-stall.md)
+- [Hosted stalls, EFS tests and browser round-trip measurements](design/hosted-search-stall.md)
 - Refactor notes: `docs/REFACTORS.md`
 - TODO list: `docs/TODO.md`
 - Future plan (jumping inside audio and video, left for later): `docs/future-plans/media-jump-playback.md`
@@ -92,7 +92,7 @@
 - Built on MetaList's side (nothing shown as Saved is ever lost: the autosave, the save when the page is hidden, the close warning, change IDs and revisions; on the hosted service, commits that wait for storage, the snapshots for its uploader, the snapshot at a stop, and a restarting vault shown as a lost connection; the hosted service's own tests are still to run): `docs/ready-to-build/commit-and-shutdown-protocol.md`
 - [Error reports and safe logs](ready-to-build/error-reports.md) include machine readings and the wait for a turn to change the vault on slow requests (§6a). The replay generator and hosted handling remain planned.
 - Ready to do (an audit of everything that only grows, on disk and in the databases: each gets a bound, an owner that enforces it, and a test): `docs/ready-to-build/unbounded-growth-audit.md`
-- Future plan (model-checking the save, backup, lock and linked-list protocols with TLA+, with Hypothesis stateful tests on the real code): `docs/future-plans/model-checking-protocols.md`
+- [TLA+ models](../models/README.md) of a retried batch, file cleanup beside backups, edit locks and note order, with code and test references for each rule. [What is still open](future-plans/model-checking-protocols.md): the rest of the commit protocol, and running them on GitHub.
 - Future plan (user-named styles, `@style=name`, a safe subset of CSS): `docs/future-plans/user-styles.md`
 - Being worked out, don't build yet (a bookmarklet that copies a page's title, address and selection for pasting into MetaList): `docs/future-plans/web-clipper.md`
 - Tried and rejected (dragging a note to any level by the note released on; needs a different control system): `docs/future-plans/drag-across-levels.md`

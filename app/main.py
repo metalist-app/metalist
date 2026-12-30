@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Annotated
 import json
 import secrets
+import sqlite3
 from app.api.upload_limits import UploadLimitMiddleware
 from app.services.requests_in_flight import RequestsInFlightMiddleware, interpreter_switch_seconds
 from app.presentation.templates import get_templates
@@ -31,7 +32,9 @@ from .db.schema import initialize_schema
 from .db.migrations import CURRENT_DATABASE_VERSION
 from .db.version import require_database_not_newer
 from .db.upgrade_snapshot import require_snapshot_before_upgrade
-from .db.vault_claim import require_claim_held, resolve_vault_claim
+from .db.storage_errors import is_storage_away
+from .db.vault_claim import ClaimWatch, require_claim_held, resolve_vault_claim
+from .db.vault_lock import locks_served_vault, this_process_holds
 from .services.hosted_snapshot import delete_unfinished_snapshots_at_start, served_vault_snapshots
 from .services.own_copy import delete_work_a_stop_left
 from .services.hosted_snapshot import snapshot_at_graceful_stop, snapshot_at_start_if_vault_changed
@@ -45,7 +48,7 @@ from .services.content_cache import populate_cache_from_db
 from .process_memory import release_freed_memory
 from .services.backup_service import back_up_before_passwordless_upgrade
 from .services.backup_service import trim_safety_backups_once_vault_is_current
-from .services.file_storage import bootstrap_file_registry, sweep_blob_leftovers
+from .services.file_storage import bootstrap_file_registry, sweep_blob_leftovers, wait_for_uploads_from_before_the_start
 from .services.auth import AuthService
 from .services.note_store import store as note_store
 from app.services import auth_cache_state
@@ -81,6 +84,7 @@ from app.services.namespace_switcher import build_namespace_catalog
 from app.services.namespace_switcher import NamespaceOpenResult
 from app.services.namespace_switcher import open_or_launch_namespace
 from app.services.namespace_runtime_guard import start_namespace_runtime_guard
+from app.services.storage_watch import storage_watch
 from app.services.diagnostics import configure_process_diagnostics
 from app.services.diagnostics import log_unexpected_exception
 from app.services.diagnostics import start_asyncio_diagnostics
@@ -89,6 +93,9 @@ from app.services import safe_log
 from app.services import request_history
 from app.api.request_auth import clear_auth_cookie
 from app.presentation.login_page import login_is_certainly_needed
+from app.api.routes.context_changes import router as api2_context_changes_router
+from app.api.routes.workspace_start import router as api2_workspace_start_router
+from app.api.routes.note_changes import router as api2_note_changes_router
 from app.api.routes.notes import router as api2_router
 from app.api.routes.auth import router as api2_auth_router
 from app.api.routes.app_updates import router as api2_app_updates_router
@@ -112,6 +119,7 @@ from app.config import API_PREFIX, TEST_MODE, V1_API_PREFIX
 from app.services.agent.scripted_inference import scripted_ai_script_path
 from app.services.native_folder_picker import answered_file_pick, answered_folder_pick
 from app.deployment_profile import (
+    HOSTED_DEPLOYMENT,
     backup_reminder_default, deployment_profile, derives_keys_in_the_browser, refuse_test_mode_when_hosted,
     sets_first_password_at_sign_in,
 )
@@ -122,6 +130,7 @@ from .models.database import SafeSession
 from loguru import logger
 import io
 import logging
+import threading
 import time
 import sys
 import types
@@ -238,10 +247,19 @@ async def discard_left_import_uploads():
 
 
 @app.on_event("startup")
+async def join_page_scripts():
+    # Beside the start: the first page then finds its scripts joined (combined_scripts.py).
+    threading.Thread(target=_static_files.join_scripts, name="metalist-join-scripts", daemon=True).start()
+
+
+@app.on_event("startup")
 async def start_diagnostics_watchdogs():
     start_asyncio_diagnostics(enabled=not TEST_MODE)
     # The first CPU reading only starts the measure; slow requests read the ones after it.
     request_history.prime_busy_numbers()
+    # Before the guard, which leaves the storage's errors to it.
+    if not SafeSession._use_memory and locks_served_vault(environ=os.environ):
+        storage_watch.start(vault_folder=SafeSession._db_path.parent)
     start_namespace_runtime_guard(
         namespace=ACTIVE_NAMESPACE,
         enabled=not TEST_MODE,
@@ -348,6 +366,24 @@ async def handle_unexpected_server_error(request: Request, exc: Exception):
         headers=headers,
     )
 
+async def handle_storage_error(request: Request, exc: Exception):
+    """Hosted only: the vault's storage failed the request. The page takes this answer as no
+    answer (restarting-answer.js): it keeps the change and sends it again with its change id, and
+    by now the vault has been read again (request_recovery.py). Any other error stays what it is."""
+    if not is_storage_away(exc):
+        raise exc
+    safe_log.log_event(
+        "ERROR", "vault.storage_failed", error_type=type(exc).__name__, frames=safe_log.safe_code_frames(exc.__traceback__),
+    )
+    storage_watch.doubt()
+    return JSONResponse(status_code=HTTPStatus.SERVICE_UNAVAILABLE, content={"restarting": True}, headers={"Cache-Control": "no-store"})
+
+
+if deployment_profile() == HOSTED_DEPLOYMENT:
+    app.add_exception_handler(sqlite3.OperationalError, handle_storage_error)
+    app.add_exception_handler(OSError, handle_storage_error)
+
+
 _startup_timing_enabled = True
 
 
@@ -436,7 +472,11 @@ if _setup_code is not None:
 
 file_registry_start = time.perf_counter()
 bootstrap_file_registry()
+if not SafeSession._use_memory:
+    # On hosted, a new vault's catalog exists from here on; the rest is held already (main.py).
+    this_process_holds.hold(SafeSession._db_path, environ=os.environ)
 sweep_blob_leftovers()
+wait_for_uploads_from_before_the_start()
 _log_startup_step("file registry bootstrap", time.perf_counter() - file_registry_start)
 
 
@@ -506,11 +546,8 @@ app.add_middleware(GZipMiddleware, minimum_size=_GZIP_MINIMUM_RESPONSE_BYTES)
 # Add authentication middleware
 app.add_middleware(AuthMiddleware)
 
-app.mount(
-    "/static",
-    MetaListStaticFiles(directory=str(STATIC_DIRECTORY), version=static_files_version),
-    name="static",
-)
+_static_files = MetaListStaticFiles(directory=str(STATIC_DIRECTORY), version=static_files_version)
+app.mount("/static", _static_files, name="static")
 
 templates = get_templates(
     template_directory=Path(__file__).resolve().parent / "templates",
@@ -520,6 +557,9 @@ allowed_request_hosts = resolve_allowed_request_hosts(environ=os.environ, bind_h
 
 # v2 routers mounted under configured API_PREFIX
 app.include_router(api2_router, prefix=API_PREFIX, tags=["api2"]) 
+app.include_router(api2_note_changes_router, prefix=API_PREFIX)
+app.include_router(api2_context_changes_router, prefix=API_PREFIX)
+app.include_router(api2_workspace_start_router, prefix=API_PREFIX)
 app.include_router(api2_auth_router, prefix=API_PREFIX)
 app.include_router(api2_app_updates_router, prefix=API_PREFIX)
 app.include_router(api2_health_router, prefix=API_PREFIX)
@@ -1058,6 +1098,16 @@ async def drop_fetches_waiting_their_turn():
 
 
 @app.on_event("startup")
+async def start_claim_watch():
+    """On hosted: a process that was replaced ends within half a minute, also when nobody uses it."""
+    if SafeSession._use_memory:
+        return
+    app.state.claim_watch = ClaimWatch.of_vault(SafeSession._db_path.parent)
+    if app.state.claim_watch is not None:
+        app.state.claim_watch.start()
+
+
+@app.on_event("startup")
 async def start_hosted_snapshots():
     if SafeSession._use_memory:
         return
@@ -1077,6 +1127,9 @@ async def take_the_last_hosted_snapshot():
     await run_in_threadpool(
         partial(snapshot_at_graceful_stop, database_path=SafeSession._db_path, environ=os.environ, now=datetime.now(timezone.utc)),
     )
+    # Until here a replaced process still finds out, and publishes no snapshot.
+    if app.state.claim_watch is not None:
+        app.state.claim_watch.stop()
 
 
 @app.exception_handler(ClipboardCapacityError)

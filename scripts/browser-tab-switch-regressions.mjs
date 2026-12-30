@@ -367,7 +367,7 @@ async function duringReplacement(page, action) {
     requestAnimationFrame(observe);
     window.fetch = async (resource, init) => {
       const reply = await original(resource, init);
-      if (reply.url.endsWith('/notes/view')) {
+      if (/\/notes\/(view|contexts-view)$/.test(reply.url)) {
         trace.views++;
         await frame();
         await frame();

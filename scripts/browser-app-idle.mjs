@@ -104,16 +104,17 @@ export async function installRequestMonitor(page) {
     // tabs, which is before it can change them. Judged as the request is sent: a change kept
     // back behind an unanswered one (tab-state-service.js) is judged then, not when asked for.
     // A suite's own request, sent from no module of MetaList's, is not the page's change.
-    // Every address tab-state-service.js sends a change to (config.js): the tabs', and the two
-    // of the folders tab.
-    const TAB_STATE = /\/tab-state(\/|$)|\/virtual-folders\/(folder-context|tree-shown)$/;
+    // Every address tab-state-service.js sends a change to (config.js): the tabs', the folders
+    // tab's, and the changes that go with a view.
+    const TAB_STATE = /\/tab-state(\/|$)|\/virtual-folders\/tree-shown$|\/notes\/contexts-view$/;
     const FRAMES_SAID = 8;
     const FRAMES_LOOKED_AT = 60;
     const SUITES_OWN = /pptr:|__puppeteer_evaluation_script__/;
     // fetch's own wrappers, MetaList's: the problem report's recorder, and the turning of a
     // restarting vault's answer into a lost connection (restarting-answer.js, 2026-12-03).
-    const FETCH_WRAPPERS = /input-recorder\.js|restarting-answer\.js/;
-    const PLUMBING = /input-recorder\.js|restarting-answer\.js|at (requestTabState|send|callTabStateApiAt) /;
+    // Known by their functions' names: a joined script's line names no module.
+    const FETCH_WRAPPERS = /recordedFetch|fetchUnlessRestarting/;
+    const PLUMBING = /recordedFetch|fetchUnlessRestarting|at (requestTabState|send|callTabStateApiAt) /;
     let gate = null;
     const noteTabChange = (resource, options) => {
       const path = pathOf(resource);
