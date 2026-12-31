@@ -19,7 +19,7 @@ MAX_ANSWER_WAIT_SECONDS = 30 * 60
 HOP_HEADERS = frozenset({'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
                          'te', 'trailer', 'trailers', 'transfer-encoding', 'upgrade'})
 RETRYABLE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
-# A bodyless safe request is tried once more after a transient upstream failure.
+# A bodyless safe request is tried once more after a transient upstream failure, never after a timeout.
 RETRYABLE_REQUEST_ATTEMPTS = 2
 
 
@@ -112,9 +112,11 @@ def make_proxy_handler(*, backend_host: str, backend_port: int, forward_headers)
                         connection, headers=headers, content_length=content_length, deadline=deadline,
                     )
                 # lint: allow-PY001 rationale="retry once, then re-raise the expected upstream transport failure"
-                except (OSError, http.client.HTTPException):
+                except (OSError, http.client.HTTPException) as error:
                     connection.close()
-                    if attempt + 1 == attempts or time.monotonic() >= deadline:
+                    # A try that timed out has had its wait, whatever the clock says: a socket's
+                    # timer can end a moment before the deadline, as Windows' does (2026-12-31).
+                    if attempt + 1 == attempts or isinstance(error, TimeoutError) or time.monotonic() >= deadline:
                         raise
                     continue
                 return connection, response
