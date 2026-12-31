@@ -224,3 +224,15 @@ def test_a_computer_with_a_long_name_gets_a_root_and_a_vault_certificate(certs, 
     assert _common_name(root).startswith("MetaList on Mac-")
     assert len(_common_name(server)) <= COMMON_NAME_MOST_CHARACTERS
     _handshake(folder=certs, server_hostname=long_local_name)
+
+
+@pytest.mark.parametrize(("detected", "listed"), [
+    ("10.0.0.225", "10.0.0.225"),
+    ("fd00::5", "[fd00::5]"),
+    # The certificate never names a public address, so the startup does not offer it.
+    ("203.0.113.7", None),
+    (None, None),
+])
+def test_the_startup_s_network_address_is_one_the_certificate_names(monkeypatch, detected, listed) -> None:
+    monkeypatch.setattr(server_runtime, "_detect_lan_ip", lambda *, environ: detected)
+    assert server_runtime.current_network_address(environ={}) == listed

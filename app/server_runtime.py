@@ -37,7 +37,7 @@ from app.security.shell_execution import SHELL_EXECUTION_ENV_NAME
 from app.services.input_errors import NamespaceInputRejected
 from app.security.own_addresses import multicast_dns_name, own_host_names
 from app.security.local_certificate_authority import IssuedPair, ROOT_CERT_FILE_NAME, ROOT_KEY_FILE_NAME
-from app.security.local_certificate_authority import certificate_pem, key_matches, make_root, make_server_certificate
+from app.security.local_certificate_authority import certificate_pem, is_permitted_address, key_matches, make_root, make_server_certificate
 from app.security.local_certificate_authority import private_key_pem, root_replace_reason, server_names, server_replace_reason
 
 if sys.platform == "win32":
@@ -1006,6 +1006,15 @@ def _probe_lan_ip() -> str:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe_socket:
         probe_socket.connect((_LAN_PROBE_HOST, _LAN_PROBE_PORT))
         return probe_socket.getsockname()[0]
+
+
+def current_network_address(*, environ: Mapping[str, str]) -> str | None:
+    """This computer's address on its home network now, as a URL's host, or None without one. A public address is
+    left out: MetaList's certificate never names it (local_certificate_authority.server_names)."""
+    address = _detect_lan_ip(environ=environ)
+    if address is None or not is_permitted_address(address):
+        return None
+    return _format_host_for_url(host=address)
 
 
 def _detect_lan_ip(*, environ: Mapping[str, str]) -> str | None:
