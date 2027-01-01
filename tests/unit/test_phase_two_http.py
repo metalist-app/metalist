@@ -415,6 +415,57 @@ def test_proxy_retries_one_bodyless_get_after_upstream_reset(monkeypatch):
     assert all(connection.is_closed for connection in connections)
 
 
+def test_a_read_that_timed_out_is_not_asked_again_when_the_timer_ends_early(monkeypatch):
+    """A socket's timer can end a moment before the clock reaches the deadline, as it did on Windows
+    (GitHub, 2026-12-31). Time looked left over, so the read MetaList had never answered went out again."""
+    connections = []
+    waits = []
+    answers = []
+
+    class Connection:
+        def __init__(self):
+            self.is_closed = False
+            self.sock = SimpleNamespace(settimeout=waits.append)
+            connections.append(self)
+
+        def putrequest(self, *args, **kwargs):
+            return None
+
+        def putheader(self, *args):
+            return None
+
+        def endheaders(self):
+            return None
+
+        def getresponse(self):
+            raise TimeoutError("timed out")
+
+        def close(self):
+            self.is_closed = True
+
+    monkeypatch.setattr(http.client, "HTTPConnection", lambda *args, **kwargs: Connection())
+    # The clock stands still, so the whole wait still seems to be left when the timer ends it.
+    monkeypatch.setattr(https_proxy, "time", SimpleNamespace(monotonic=lambda: 0.0))
+    handler_type = make_proxy_handler(
+        backend_host="127.0.0.1", backend_port=1,
+        forward_headers=partial(_build_https_proxy_forward_headers, trusted_proxies=NO_TRUSTED_PROXIES),
+    )
+    handler = object.__new__(handler_type)
+    handler.headers = Message()
+    handler.headers["Host"] = "localhost"
+    handler.command, handler.path = "GET", "/api2/notes/tab-state"
+    handler.client_address = ("127.0.0.1", 1)
+    handler.close_connection = False
+    handler.send_error = lambda status, reason: answers.append((status, reason))
+
+    handler._proxy()
+
+    assert waits == [https_proxy.MAX_ANSWER_WAIT_SECONDS]
+    assert answers == [(502, "Upstream transport failed")]
+    assert len(connections) == 1
+    assert connections[0].is_closed
+
+
 def test_proxy_does_not_replay_post_and_logs_sanitized_failure(monkeypatch):
     connections = []
     statuses = []

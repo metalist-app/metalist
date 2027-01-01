@@ -42,7 +42,12 @@ const browser = await puppeteer.launch({
   // Hosted Windows images may configure a system proxy that intermittently
   // intercepts private-LAN URLs. These origins are the local test server and
   // must be exercised directly; Firefox already bypasses local addresses.
-  args: browserName === 'firefox' ? [] : ['--no-proxy-server'],
+  // On Windows, Chrome and Edge ask for a random local port for each connection, and Windows now
+  // and then answers "no buffer space" with nearly every port free: 29 of 372,378 connections to
+  // a server that was not MetaList, none of 371,060 with this off (GitHub, 2026-12-30). A
+  // stylesheet lost that way failed a release run. Chromium tries again from version 161
+  // (crbug.com/572515601): remove this once both release browsers are there.
+  args: browserName === 'firefox' ? [] : ['--no-proxy-server', '--disable-features=TcpPortRandomizationWin'],
 });
 const version = await browser.version();
 console.log(`Release browser: ${browserName}; executable: ${executablePath}; version: ${version}`);

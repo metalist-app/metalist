@@ -50,6 +50,9 @@ SERVER_EXIT_POLL_SECONDS = 0.1
 REQUEST_TIMEOUT_SECONDS = 5
 ERROR_BODY_PREVIEW_BYTES = 500
 SEED_NAMESPACES_TIMEOUT_SECONDS = 30
+# A setup that takes this long says where it is before it is stopped: on 2026-12-30 one stopped at 30
+# seconds with nothing to show why, where 48 other fresh Windows machines took under two.
+SEED_NAMESPACES_STACKS_SECONDS = 20
 POWERSHELL_TIMEOUT_SECONDS = 30
 NAMESPACE_STOP_TIMEOUT_SECONDS = 15
 NAMESPACE_STOP_POLL_SECONDS = 0.2
@@ -175,11 +178,12 @@ def _assert_ports_are_free(profiles: list[tuple[str, int, int]]) -> None:
 def _seed_namespaces(*, directory: Path, environment: dict[str, str], profiles: list[tuple[str, int, int]]) -> None:
     subprocess.run(
         [sys.executable, "-I", "-X", "utf8", "-c", (
-            "import json, sys\n"
+            "import faulthandler, json, sys\n"
+            "faulthandler.dump_traceback_later(int(sys.argv[2]))\n"
             "from app.server_runtime import save_namespace_launch_profile\n"
             "for namespace, http_port, https_port in json.loads(sys.argv[1]):\n"
             "    save_namespace_launch_profile(namespace=namespace, port=http_port, https_port=https_port, mcp_port=None)\n"
-        ), json.dumps(profiles)],
+        ), json.dumps(profiles), str(SEED_NAMESPACES_STACKS_SECONDS)],
         cwd=directory, env=environment, check=True, timeout=SEED_NAMESPACES_TIMEOUT_SECONDS,
     )
 

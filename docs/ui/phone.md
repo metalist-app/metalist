@@ -61,10 +61,11 @@ Built 2026-11-28 (phone-same-app.md §3, step 2). ＋ does what Enter does on th
 
 ## Logging in on a phone
 - The vault's HTTPS address on the local network, at the computer's `.local` name, e.g.
-  `https://Thomass-MacBook-Air.local:9443` (each vault has its own port; MetaList's startup lists
-  it for each shared vault). The name stays the same on every network; the number
-  (`https://10.0.0.31:9443`) works too, once a start has signed a certificate for the current
-  one.
+  `https://Thomass-MacBook-Air.local:9443` (each vault has its own port). MetaList's startup lists
+  it for each shared vault, and under it the computer's number now (`https://10.0.0.31:9443`;
+  since 2026-12-30). The name stays the same on every network. The number works until the router
+  hands out a new one: then the browser warns until MetaList is restarted, which signs a
+  certificate for the new number.
 - **Trust MetaList once (built 2026-12-03).** An iPhone fully trusts only a certificate marked
   as an authority, so MetaList's old self-signed certificate warned at every visit however it was
   installed. MetaList now makes its own root (`certs/metalist-root-cert.pem`) and signs every

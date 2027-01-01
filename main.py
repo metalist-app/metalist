@@ -27,6 +27,7 @@ from app.server_runtime import https_listener_trusted_proxies
 from app.server_runtime import plain_listener_forwarded_allow_ips
 from app.server_runtime import plain_listener_host
 from app.server_runtime import CHOSEN_BIND_HOST_ENV_NAME
+from app.server_runtime import current_network_address
 from app.server_runtime import ensure_default_tls_pair
 from app.server_runtime import is_vault_shared_on_network
 from app.server_runtime import MainCliArgs
@@ -453,9 +454,10 @@ def _print_namespace_bootstrap_results(
 ) -> None:
     main_server_config = resolve_main_server_config(environ=environ)
     browser_host = resolve_local_browser_host(host=main_server_config.host)
-    # Where other devices open a shared vault: the computer's .local name, which the certificate
-    # names and which stays the same when the router hands out a new address.
+    # Where other devices open a shared vault: the computer's .local name, which stays the same
+    # when the router hands out a new address, and its address now.
     network_name = multicast_dns_name()
+    network_address = current_network_address(environ=environ)
     rows = []
     for result in launch_results:
         port = result.saved_profile.port
@@ -466,6 +468,7 @@ def _print_namespace_bootstrap_results(
             vault_urls(
                 local_host=browser_host, port=port, https_port=result.saved_profile.https_port,
                 is_shared=is_vault_shared_on_network(environ=environ, namespace=result.namespace), network_name=network_name,
+                network_address=network_address,
             ),
         ))
     console = make_startup_console(environ=os.environ)
