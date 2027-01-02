@@ -1,8 +1,8 @@
 """How much memory this server process uses, as the operating system reports it.
 
 Current resident memory comes from each OS's own call (Linux /proc/self/statm, macOS
-task_info, Windows GetProcessMemoryInfo); the peak comes from the same Windows call, or
-from getrusage on macOS and Linux. Standard library only, so every supported OS reports
+task_info, Windows GetProcessMemoryInfo); the peak comes from the same Windows call,
+from getrusage on macOS, or from Linux's /proc/self/status. Standard library only, so every supported OS reports
 both without an extra dependency.
 """
 
@@ -16,13 +16,13 @@ import time
 
 if sys.platform == "win32":
     from ctypes import wintypes
-else:
+elif sys.platform == "darwin":
     import resource
 
 BYTES_PER_MEGABYTE = 1024 * 1024
-# ru_maxrss is in bytes on macOS and in kilobytes on Linux (and the other Unixes).
-_RU_MAXRSS_BYTES_PER_UNIT_DARWIN = 1
-_RU_MAXRSS_BYTES_PER_UNIT_OTHER = 1024
+# /proc/self/status: "VmHWM:     12345 kB", the most this program has had resident.
+_PEAK_RESIDENT_LINE = "VmHWM:"
+_BYTES_PER_KILOBYTE = 1024
 # /proc/self/statm: "size resident shared ...", in pages.
 _STATM_RESIDENT_FIELD = 1
 # <mach/task_info.h>: MACH_TASK_BASIC_INFO, and its structure packed to 4 bytes.
@@ -118,15 +118,25 @@ def release_freed_memory() -> None:
     ctypes.CDLL(_GLIBC_PATH).malloc_trim(0)
 
 
+def _linux_peak_resident_bytes() -> int:
+    """Not getrusage's ru_maxrss: Linux carries that over from the program that started this one,
+    so a small process started by one of 2 GB said it had held 2 GB (2027-01-02)."""
+    with open("/proc/self/status", encoding="utf-8") as status:
+        for line in status:
+            if line.startswith(_PEAK_RESIDENT_LINE):
+                return int(line.removeprefix(_PEAK_RESIDENT_LINE).split()[0]) * _BYTES_PER_KILOBYTE
+    raise OSError(f"/proc/self/status has no {_PEAK_RESIDENT_LINE} line")
+
+
 def peak_resident_bytes() -> int:
     """The most memory this process has had resident at once, in bytes."""
     if sys.platform == "win32":
         peak = _windows_memory_counters().PeakWorkingSetSize
+    elif sys.platform == "darwin":
+        # In bytes on macOS.
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     else:
-        bytes_per_unit = _RU_MAXRSS_BYTES_PER_UNIT_OTHER
-        if sys.platform == "darwin":
-            bytes_per_unit = _RU_MAXRSS_BYTES_PER_UNIT_DARWIN
-        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * bytes_per_unit
+        peak = _linux_peak_resident_bytes()
     if peak <= 0:
         raise OSError(f"the OS reported a peak of {peak} bytes resident for a running process")
     return peak

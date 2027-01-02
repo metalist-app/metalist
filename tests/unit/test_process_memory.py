@@ -67,6 +67,26 @@ def test_memory_grows_with_what_a_process_holds_and_the_peak_follows():
         assert peak >= after - BYTES_PER_MEGABYTE, measured
 
 
+# Holds a lot itself, then starts a program that holds little.
+_STARTER_SCRIPT = """
+import subprocess, sys
+held_megabytes, page_bytes = int(sys.argv[1]), int(sys.argv[2])
+held = bytearray(held_megabytes * 1024 * 1024)
+held[::page_bytes] = b"x" * len(held[::page_bytes])
+child = "from app.process_memory import peak_process_memory_bytes as p, peak_resident_bytes as r; print(max(p(), r()))"
+subprocess.run([sys.executable, "-c", child], check=True)
+"""
+
+
+def test_the_peak_is_this_processs_own_and_not_that_of_the_one_that_started_it():
+    result = subprocess.run(
+        [sys.executable, "-c", _STARTER_SCRIPT, str(_HELD_MEGABYTES), str(_PAGE_BYTES)],
+        cwd=_REPOSITORY, capture_output=True, encoding="utf-8", timeout=_GROWTH_TIMEOUT_SECONDS,
+    )
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert int(result.stdout) < _SHOWN_SHARE * _HELD_MEGABYTES * BYTES_PER_MEGABYTE, result.stdout
+
+
 def test_the_measure_names_what_process_memory_reports():
     expected = "resident"
     if sys.platform == "darwin":

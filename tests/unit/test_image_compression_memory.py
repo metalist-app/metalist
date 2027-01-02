@@ -9,9 +9,11 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path, PurePosixPath
+import struct
 import subprocess
 import sys
 import threading
+import zlib
 
 from PIL import Image
 import pytest
@@ -22,6 +24,7 @@ from app.services.image_compression import (
     COMPRESSING_THREADS, IMAGE_LONGEST_SIDES, compressed_when_memory_allows, estimated_compressed_bytes,
     memory_to_compress, picture_memory_bytes,
 )
+from app.upload_limits import MAX_IN_MEMORY_FILE_BYTES
 from app.utils.byte_sizes import MIB
 
 _REPOSITORY = Path(__file__).resolve().parents[2]
@@ -39,10 +42,31 @@ _WAIT_SECONDS = 20
 
 
 def _flat(size: tuple[int, int], image_format: str, *, mode: str, **options: object) -> bytes:
-    """A picture of one colour: as large as any once opened, and quick to make."""
+    """A picture of one colour."""
     out = BytesIO()
     Image.new(mode, size).save(out, image_format, **options)
     return out.getvalue()
+
+
+def _header_of(size: tuple[int, int], image_format: str, **options: object) -> bytes:
+    """A small picture whose header says it has this size: what memory it needs is read from the
+    header alone, and making one that large took this process 2 GB."""
+    content = bytearray(_flat((16, 16), image_format, mode="RGB", **options))
+    width, height = size
+    if image_format == "JPEG":
+        # The frame's marker, its length and its precision come before the height and width.
+        frame = next(at for at in range(len(content)) if content[at:at + 2] in (b"\xff\xc0", b"\xff\xc2"))
+        content[frame + 5:frame + 9] = struct.pack(">HH", height, width)
+    elif image_format == "PNG":
+        # Length, name, then width and height; the chunk's checksum after its 13 bytes.
+        content[16:24] = struct.pack(">II", width, height)
+        content[29:33] = struct.pack(">I", zlib.crc32(content[12:29]))
+    else:
+        assert image_format == "WEBP" and content[12:16] == b"VP8L", "saved lossless"
+        # After the signature byte: 14 bits of width less one, 14 of height less one.
+        bits = struct.unpack("<I", content[21:25])[0] & ~((1 << 28) - 1)
+        content[21:25] = struct.pack("<I", bits | (height - 1) << 14 | (width - 1))
+    return bytes(content)
 
 
 @pytest.fixture
@@ -58,22 +82,28 @@ def test_a_server_has_a_little_memory_for_pictures_and_the_persons_computer_enou
         assert picture_memory_bytes() == 256 * MIB
     monkeypatch.delenv(DEPLOYMENT_VARIABLE_NAME)
     assert _LARGEST_OPENED[0] * _LARGEST_OPENED[1] <= 2 * Image.MAX_IMAGE_PIXELS
-    for content in (_flat(_LARGEST_OPENED, "WEBP", mode="RGB"), _flat(_LARGEST_OPENED, "JPEG", mode="RGB", progressive=True)):
-        assert len(content) + memory_to_compress(content, longest_side_px=_ULTRA_HD) <= picture_memory_bytes()
+    for content in (_header_of(_LARGEST_OPENED, "WEBP", lossless=True), _header_of(_LARGEST_OPENED, "JPEG", progressive=True)):
+        needed = memory_to_compress(content, longest_side_px=_ULTRA_HD)
+        # With the largest file compression reads whole.
+        assert 1024 * MIB < needed <= picture_memory_bytes() - MAX_IN_MEMORY_FILE_BYTES
 
 
 @pytest.mark.parametrize("size", [_PHOTO_12_MEGAPIXELS, _PHOTO_24_MEGAPIXELS, _PHOTO_48_MEGAPIXELS])
 def test_a_phones_photos_are_compressed_on_a_server_at_every_size(size: tuple[int, int], on_a_server: None) -> None:
-    content = _flat(size, "JPEG", mode="RGB")
+    content = _header_of(size, "JPEG")
+    assert memory_to_compress(content, longest_side_px=_ULTRA_HD) > 100 * MIB
     # As large as such a photo's file is.
     file_bytes = size[0] * size[1] // 2
     for side in IMAGE_LONGEST_SIDES:
         assert file_bytes + memory_to_compress(content, longest_side_px=side) <= picture_memory_bytes(), side
 
 
-def test_a_picture_needing_more_than_a_server_has_comes_in_as_it_is_and_is_counted_so(on_a_server: None) -> None:
+def test_a_picture_needing_more_than_a_server_has_comes_in_as_it_is_and_is_counted_so(
+    monkeypatch: pytest.MonkeyPatch, on_a_server: None,
+) -> None:
+    monkeypatch.setattr(image_compression, "compressed_image", lambda *_arguments, **_options: pytest.fail("it was opened"))
     path = PurePosixPath("Poster.png")
-    content = _flat((10000, 8000), "PNG", mode="RGB", compress_level=0)
+    content = _header_of((10000, 8000), "PNG")
     assert memory_to_compress(content, longest_side_px=_ULTRA_HD) > picture_memory_bytes()
 
     assert compressed_when_memory_allows(
