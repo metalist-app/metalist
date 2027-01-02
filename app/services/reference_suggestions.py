@@ -25,7 +25,6 @@ from typing import Callable, Dict, FrozenSet, Hashable, Iterable, List, Set, Tup
 
 from app.security.sensitive_cache import register_sensitive_cache, sensitive_caches_enabled
 from app.services.auth_cache_state import after_page_ready
-from app.services.content_cache import kept_copy_of_text
 from app.services.content_formatting import CREDENTIAL_MASK, find_global_credential_tag, text_shown_without_passwords
 from app.services.embedded_references import EMPTY_NOTE_PREVIEW, first_line_preview, sole_reference_token
 from app.services.note_store import NoteRecord, store
@@ -72,10 +71,10 @@ class ReferenceSuggestion:
 @dataclass(frozen=True, slots=True)
 class _Entry:
     record: NoteRecord
-    first_line: str
+    # What is typed is looked for in these. The first line and the text as written are worked out
+    # for the few notes the list shows: kept for every note, they were one more copy of the vault.
     first_line_casefold: str
-    # The note's text on one line, as written and casefolded.
-    text: str
+    # The note's text on one line, casefolded.
     text_casefold: str
     credential: str
     edited_at: datetime
@@ -83,6 +82,14 @@ class _Entry:
     @property
     def is_password(self) -> bool:
         return self.credential == _PASSWORD
+
+    @property
+    def first_line(self) -> str:
+        return _first_line(self.record)
+
+    @property
+    def text(self) -> str:
+        return _text(self.record)
 
 
 def _normalized(text: str) -> str:
@@ -102,17 +109,23 @@ def _edited_at(record: NoteRecord) -> datetime:
     return record.updated_at
 
 
+def _first_line(record: NoteRecord) -> str:
+    return text_shown_without_passwords(first_line_preview(record.content), record.tags)
+
+
+def _text(record: NoteRecord) -> str:
+    """The note's text with its passwords as MetaList draws them: never shown, matched or quoted around."""
+    return text_shown_without_passwords(strip_sanitized_html(record.content), record.tags)
+
+
 def _entry(record: NoteRecord) -> _Entry:
-    # The strings the vault holds already, wherever they are the same: the notes' text is most of
-    # what a vault takes, and two more copies of it took a hosted one past its memory (2026-12-25).
-    # Passwords in its text as MetaList draws them: never shown, matched or quoted around.
-    text = kept_copy_of_text(record.id, text_shown_without_passwords(strip_sanitized_html(record.content), record.tags))
-    text_casefold = search_index.kept_copy_of_casefolded_text(record.id, text.casefold())
+    # The string the search index holds already, wherever it is the same: the notes' text is most
+    # of what a vault takes, and more copies of it took a hosted one past its memory (2026-12-25).
+    text_casefold = search_index.kept_copy_of_casefolded_text(record.id, _text(record).casefold())
     # A note of one line: its first line is its text.
-    first_line = _one_string(text_shown_without_passwords(first_line_preview(record.content), record.tags), text)
-    first_line_casefold = _one_string(_normalized(first_line).casefold(), text_casefold)
+    first_line_casefold = _one_string(_normalized(_first_line(record)).casefold(), text_casefold)
     return _Entry(
-        record=record, first_line=first_line, first_line_casefold=first_line_casefold, text=text,
+        record=record, first_line_casefold=first_line_casefold,
         text_casefold=text_casefold, credential=_credential_of(record), edited_at=_edited_at(record),
     )
 
@@ -417,7 +430,7 @@ register_sensitive_cache(_view_order.clear)
 def _snippet(entry: _Entry, start: int, end: int) -> Tuple[str, int, int]:
     """The note's text around a match found in its casefolded text."""
     text = entry.text
-    if len(entry.text) != len(entry.text_casefold):
+    if len(text) != len(entry.text_casefold):
         # Casefolding lengthened a character (ß -> ss): the casefolded text shows the match.
         text = entry.text_casefold
     begin = max(0, start - _SNIPPET_CONTEXT)

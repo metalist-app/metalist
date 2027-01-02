@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from contextlib import nullcontext
 import os
 import random
 import re
@@ -51,7 +52,7 @@ def _cache_row(note_id: str, content: str, tags: str) -> dict[str, object]:
     }
 
 
-def test_cache_hydration_sanitizes_and_extracts_text_once_per_note(
+def test_cache_hydration_sanitizes_once_per_note(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rows = [
@@ -59,20 +60,16 @@ def test_cache_hydration_sanitizes_and_extracts_text_once_per_note(
         _cache_row("two", "<div>Two</div>", "beta"),
     ]
     sanitize_calls: list[str] = []
-    strip_calls: list[str] = []
 
     def sanitize_once(content: str) -> str:
         sanitize_calls.append(content)
         return content
 
-    def strip_once(content: str) -> str:
-        strip_calls.append(content)
-        return content.removeprefix("<div>").removesuffix("</div>")
-
     monkeypatch.setattr(content_cache, "iter_all_for_cache", lambda _connection: iter(rows))
     monkeypatch.setattr(content_cache, "count_notes", lambda _connection: len(rows))
     # The rows come from the stubs above; the fake connection is passed through as is.
     monkeypatch.setattr(content_cache, "raw_sqlite_connection", lambda connection: connection)
+    monkeypatch.setattr(content_cache, "reading_once", lambda _connection, *, environ: nullcontext())
     # A database not yet recorded as cleaned: this unlock cleans every note once.
     monkeypatch.setattr(content_cache, "is_content_migration_complete", lambda _connection, _migration_id: False)
     # Backup settings are not this test's: none to convert.
@@ -87,12 +84,10 @@ def test_cache_hydration_sanitizes_and_extracts_text_once_per_note(
         lambda renamed_tags, *, saved_searches: pytest.fail(f"renamed tags: {renamed_tags}") if renamed_tags else None,
     )
     monkeypatch.setattr(content_cache, "sanitize_note_html", sanitize_once)
-    monkeypatch.setattr(content_cache, "strip_sanitized_html", strip_once)
     monkeypatch.setattr(content_cache, "_CACHE_TIMING_ENABLED", False)
     monkeypatch.setattr(content_cache, "_search_cache", {})
     monkeypatch.setattr(content_cache, "_tag_cache", {})
     monkeypatch.setattr(content_cache, "_proposed_tag_cache", {})
-    monkeypatch.setattr(content_cache, "_text_cache", {})
 
     returned_rows = content_cache.populate_cache_from_db(_FakeDatabase(), saved_searches=tab_state_store)
 
@@ -105,13 +100,12 @@ def test_cache_hydration_sanitizes_and_extracts_text_once_per_note(
     assert sanitize_calls == ["<div>One</div>", "<div>Two</div>"]
     # Cleaning changed neither, so nothing is stored again.
     assert stored_cleaned == [{}]
-    assert strip_calls == ["<div>One</div>", "<div>Two</div>"]
     assert content_cache.get_cached_content("one") == "<div>One</div>"
     assert content_cache.get_cached_tags("two") == "beta"
     assert content_cache.get_cached_text("two") == "Two"
 
 
-def test_note_store_reuses_plain_text_created_during_cache_hydration(
+def test_note_store_takes_the_notes_text_from_the_content_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rows = [

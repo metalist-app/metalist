@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import os
+
+from app.db.cache_size import reading_once
+from app.db.raw_connection import raw_sqlite_connection
 from app.db.schema import NOTES_TABLE
 from app.models.database import SafeSession
 
 
 def assert_linked_list_integrity(db: SafeSession, operation: str) -> None:
-    with SafeSession.allow_reads("integrity:parent_ids"):
-        rows = db.connection().execute(
+    connection = db.connection()
+    # The links are read past every note's text: the whole database goes by.
+    with SafeSession.allow_reads("integrity:parent_ids"), reading_once(raw_sqlite_connection(connection), environ=os.environ):
+        rows = connection.execute(
             f"SELECT id, parent_id, prev_id, next_id FROM {NOTES_TABLE}"
         ).fetchall()
 

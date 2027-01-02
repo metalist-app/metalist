@@ -32,7 +32,10 @@ from app.services.import_uploads import (
     folder_as_the_person_knows_it, no_such_folder_message, open_import_folder, refuse_the_servers_own_disk,
 )
 from app.services.obsidian_import.import_folder import ImportFolder
-from app.services.image_compression import COMPRESSIBLE_SUFFIXES, CompressedImage, ImageChoice, compressed_image, estimated_compressed_bytes
+from app.services.image_compression import (
+    COMPRESSIBLE_SUFFIXES, COMPRESSING_THREADS, CompressedImage, ImageChoice, compressed_when_memory_allows,
+    estimated_compressed_bytes,
+)
 from app.services.file_view import plain_text_to_note_html
 from app.services.input_errors import InputRejected
 from app.services.obsidian_import.file_groups import (
@@ -86,9 +89,7 @@ _UNKNOWN_MIME_TYPE = "application/octet-stream"
 # How Obsidian shows a link to a heading without text of its own: "Note > Heading".
 _HEADING_LINK_TEXT_FORMAT = "{note} > {heading}"
 _EMBED_MARK = "!"
-# Images compressed at once while importing (each holds a decoded picture in memory), and
-# how many files are read ahead of the one being stored.
-_COMPRESSING_THREADS = 4
+# How many files are compressed ahead of the one being stored.
 _READ_AHEAD_FILES = 8
 # An import's progress: a part per file stored (as many as the files it says it imports).
 IMPORTING_LABEL = "Importing files"
@@ -599,7 +600,7 @@ def _store_files(
     file_ids: Dict[PurePosixPath, str] = {}
     fingerprints: Dict[PurePosixPath, str] = {}
     # A few at a time: compressing runs on threads, never far ahead of the storing.
-    with full_disk_is_rejected(), ThreadPoolExecutor(max_workers=_COMPRESSING_THREADS) as executor:
+    with full_disk_is_rejected(), ThreadPoolExecutor(max_workers=COMPRESSING_THREADS) as executor:
         for start in range(0, len(paths), _READ_AHEAD_FILES):
             batch = paths[start:start + _READ_AHEAD_FILES]
             compressed_files = executor.map(lambda path: _compressed_if_asked(folder, path, images=images), batch)
@@ -630,9 +631,12 @@ def _store_one_file(
 def _compressed_if_asked(folder: ImportFolder, path: PurePosixPath, *, images: ImageChoice) -> CompressedImage | None:
     """The image compressed when asked and it comes out smaller; None for anything else, which
     is stored as it is. Compressing holds the image in memory, so a huge one is left whole."""
-    if not images.compresses or folder.size(path) > MAX_IN_MEMORY_FILE_BYTES:
+    size_bytes = folder.size(path)
+    if not images.compresses or size_bytes > MAX_IN_MEMORY_FILE_BYTES:
         return None
-    return compressed_image(folder.read_bytes(path), path.name, longest_side_px=images.longest_side_px)
+    return compressed_when_memory_allows(
+        path, size_bytes=size_bytes, read_bytes=folder.read_bytes, longest_side_px=images.longest_side_px,
+    )
 
 
 def _file_note(

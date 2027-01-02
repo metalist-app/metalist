@@ -18,7 +18,6 @@ from app.services.content_cache import (
     cache_note,
     cache_note_proposed_tags,
     cache_note_tags,
-    cache_note_text,
 )
 
 from app.db.session import begin_writer
@@ -27,7 +26,6 @@ from app.db.notes_sql import update_links_preserving_updated_at as db_update_lin
 from app.security.encryption import encrypt
 from app.security.note_html import sanitize_note_html
 from app.services.tag_characters import clean_tag_text
-from app.utils.text_utils import strip_html
 
 
 # What one of the Add commands adds.
@@ -86,7 +84,6 @@ def apply_insert_note(
     cache_note(note_id, sanitized_content)
     cache_note_tags(note_id, tags)
     cache_note_proposed_tags(note_id, proposed_tags)
-    cache_note_text(note_id, strip_html(sanitized_content))
     store.insert_after(
         SimpleNamespace(
             id=note_id,

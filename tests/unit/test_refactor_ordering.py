@@ -105,7 +105,6 @@ def database_store(store, monkeypatch):
         content_cache.cache_note(note_id, '')
         content_cache.cache_note_tags(note_id, '')
         content_cache.cache_note_proposed_tags(note_id, '')
-        content_cache.cache_note_text(note_id, '')
     store.load_from_db(session, prefetched_rows=None)
     yield store, session
     session.close()

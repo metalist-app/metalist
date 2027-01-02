@@ -65,7 +65,6 @@ def _fill_content_cache(note_id: str) -> None:
     content_cache.cache_note(note_id, "")
     content_cache.cache_note_tags(note_id, "")
     content_cache.cache_note_proposed_tags(note_id, "")
-    content_cache.cache_note_text(note_id, "")
 
 
 def view(matched: set[str], *, is_filtered: bool) -> ResolvedViewScope:

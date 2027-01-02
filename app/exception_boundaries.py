@@ -66,6 +66,7 @@ CAPTURE_BOUNDARIES = {
     'app/services/file_view.py:_word_html:mammoth_capture': ('BadZipFile', 'OSError', 'ExpatError'),
     # An imported image that can't be read comes in uncompressed, as it is.
     'app/services/image_compression.py:compressed_image:image_capture': ('DecompressionBombError', 'OSError', 'SyntaxError', 'UnidentifiedImageError', 'ValueError'),
+    'app/services/image_compression.py:memory_to_compress:header_capture': ('DecompressionBombError', 'OSError', 'SyntaxError', 'UnidentifiedImageError', 'ValueError'),
     # Web retrieval translates only expected failures from untrusted remote targets.
     'app/services/agent/web_fetch.py:fetch_web_page:target_capture': ('PublicHttpTargetRejected',),
     'app/services/agent/web_fetch.py:_download_one_url:transport_capture': (

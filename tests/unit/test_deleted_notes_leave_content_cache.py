@@ -26,7 +26,7 @@ TREE = [
     ("A1", "A", None, None, "<p>Note A1 secret</p>", "@alpha-child"),
     ("B", None, "A", None, "<p>Note B stays</p>", "@beta"),
 ]
-CACHES = ("_search_cache", "_tag_cache", "_proposed_tag_cache", "_text_cache")
+CACHES = ("_search_cache", "_tag_cache", "_proposed_tag_cache")
 VIEWPORT = {"scrollY": 0, "scrollAnchor": None}
 
 
@@ -53,7 +53,6 @@ def note_store(monkeypatch: pytest.MonkeyPatch) -> NoteStore:
         content_cache.cache_note(note_id, content)
         content_cache.cache_note_tags(note_id, tags)
         content_cache.cache_note_proposed_tags(note_id, "")
-        content_cache.cache_note_text(note_id, content.removeprefix("<p>").removesuffix("</p>"))
     session.commit()
     store.load_from_db(session, prefetched_rows=None)
     yield store

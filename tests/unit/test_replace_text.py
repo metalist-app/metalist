@@ -15,7 +15,7 @@ from app.security import encryption
 from app.services import note_store as note_store_module
 from app.services import store as store_module
 from app.services import undo_state
-from app.services.content_cache import cache_note, cache_note_tags, cache_note_text, clear_cache
+from app.services.content_cache import cache_note, cache_note_tags, clear_cache
 from app.utils.text_utils import strip_html
 from app.services.input_errors import InputRejected
 from app.services.note_store import NoteStore
@@ -55,7 +55,6 @@ def note_store(monkeypatch: pytest.MonkeyPatch) -> NoteStore:
     session = SafeSession()
     for note_id, parent_id, prev_id, next_id, tags, content in TREE:
         cache_note(note_id, content)
-        cache_note_text(note_id, strip_html(content))
         cache_note_tags(note_id, tags)
         insert_note(
             session.connection(), note_id=note_id, content=content, encryption_nonce=None, encryption_tag=None,

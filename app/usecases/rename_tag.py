@@ -8,7 +8,7 @@ from app.db.session import GuardedConnection, begin_writer
 from app.db.notes_sql import update_note_fields_preserving_updated_at as db_update_note_fields_preserving_updated_at
 from app.db.settings_sql import fetch_settings
 from app.security.encryption import is_encryption_available, encrypt
-from app.services.content_cache import cache_note, cache_note_tags, cache_note_text
+from app.services.content_cache import cache_note, cache_note_tags
 from app.services.note_store import store as note_store
 from app.services.ontology_rules_store import rename_tag_everywhere
 from app.services.store import store
@@ -17,7 +17,6 @@ from app.security.note_html import sanitize_note_html
 from app.services.search_links import has_search_links, rename_tag_in_search, rename_tag_in_search_links, rewrite_searches_in_search_links
 from app.services.tab_state import tab_state_store
 from app.services.tag_rename import rename_tag_in_tag_bar
-from app.utils.text_utils import strip_html
 
 
 def _write_note_fields(connection: GuardedConnection, note_id: str, **fields: object) -> None:
@@ -117,7 +116,6 @@ def apply_rename_tag_everywhere(*, old: str, new: str, token: str) -> dict:
         if record.updated_at is None:
             raise RuntimeError(f"Cannot preserve missing updated_at while renaming a tag in search links: {note_id}")
         cache_note(note_id, content)
-        cache_note_text(note_id, strip_html(content))
         store.update_note_sources(note_id, content, record.tags, record.proposed_tags, updated_at=record.updated_at)
 
     update_uuid = generate_new_uuid()
@@ -150,7 +148,6 @@ def rewrite_searches_everywhere(*, rewrite: Callable[[str], str], token: str) ->
         if record.updated_at is None:
             raise RuntimeError(f"Cannot preserve missing updated_at while rewriting search links: {note_id}")
         cache_note(note_id, content)
-        cache_note_text(note_id, strip_html(content))
         store.update_note_sources(note_id, content, record.tags, record.proposed_tags, updated_at=record.updated_at)
     return len(content_updates), rewritten_search_count
 

@@ -501,6 +501,8 @@ if startup_has_password:
     guard_start = time.perf_counter()
     enable_read_guard()
     _log_startup_step("read guard enable", time.perf_counter() - guard_start)
+    # The wait for a sign-in can be long: without what starting used and dropped.
+    release_freed_memory()
     _log_startup_step("total startup", time.perf_counter() - overall_start)
 else:
     # Populate content cache on startup

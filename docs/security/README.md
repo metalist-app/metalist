@@ -607,7 +607,7 @@ tag-matching LRUs. Sensitive caches are disabled while locked; their calculation
 and clearing share a lock so a computation already underway cannot refill a
 purged cache. Unlock enables caching again (restoring a backup into a namespace
 without a password enables it once the restored notes are loaded). The `[[`
-suggestion catalog (every note's first line and text, `app/services/reference_suggestions.py`)
+suggestion catalog (every note's first line and text in lower case, `app/services/reference_suggestions.py`)
 is one of them: it fills under its own lock, so it checks after each fill and empties
 itself when caching is off. Session replacement clears the LRUs
 and AI state. Runtime generations cancel registered AI streams and prevent old

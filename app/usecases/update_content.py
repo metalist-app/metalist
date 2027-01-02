@@ -21,9 +21,7 @@ from app.services.content_cache import (
     cache_note,
     cache_note_proposed_tags,
     cache_note_tags,
-    cache_note_text,
 )
-from app.utils.text_utils import strip_html
 
 
 def apply_update_content(note_id: str, content: str, tags: str, token: str) -> None:
@@ -127,7 +125,6 @@ def apply_update_note_sources(
 
     if content_changed:
         cache_note(note_id, sanitized_content)
-        cache_note_text(note_id, strip_html(sanitized_content))
     if tags_changed:
         cache_note_tags(note_id, tags)
     if proposed_tags_changed:

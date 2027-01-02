@@ -53,6 +53,9 @@ class FileRegistry:
         self._titles_by_id: dict[str, str] | None = None
         # Real sizes by id, read with the names and known exactly when they are.
         self._sizes_by_id: dict[str, int] | None = None
+        # The SHA-256 of files' contents by id, each read from its file's seal once, the first time
+        # a file of its size is added. Forgotten with the names.
+        self._contents_hashes_by_id: dict[str, str] = {}
         self._details_loader: Callable[[], dict[str, FileDetails]] | None = None
         # How to read one file's stored bytes with the session's key (file_storage.read_stored_file).
         self._content_reader: Callable[[str], object] | None = None
@@ -141,6 +144,7 @@ class FileRegistry:
         self._titles_by_id = None
         self._sizes_by_id = None
         self._picture_sizes_by_id = {}
+        self._contents_hashes_by_id = {}
 
     def reset(self) -> None:
         with self._lock:
@@ -218,6 +222,8 @@ class FileRegistry:
                 raise KeyError(f"File {file_id} is not registered")
             if self._sizes_by_id is not None:
                 self._sizes_by_id[file_id] = size_bytes
+            if file_id in self._contents_hashes_by_id:
+                del self._contents_hashes_by_id[file_id]
 
     def names_generation(self) -> int:
         """Changes whenever a file is renamed."""
@@ -235,6 +241,8 @@ class FileRegistry:
                     del self._thumbnail_kinds_by_id[file_id]
                 if file_id in self._picture_sizes_by_id:
                     del self._picture_sizes_by_id[file_id]
+                if file_id in self._contents_hashes_by_id:
+                    del self._contents_hashes_by_id[file_id]
                 if self._titles_by_id is not None and file_id in self._titles_by_id:
                     assert self._sizes_by_id is not None
                     del self._titles_by_id[file_id]
@@ -326,6 +334,30 @@ class FileRegistry:
             for file_id in self._ids:
                 by_size.setdefault(self._sizes_by_id[file_id], set()).add(file_id)
             return by_size
+
+    def _ids_of_size_locked(self, size_bytes: int) -> list[str]:
+        self._ensure_details_locked()
+        assert self._sizes_by_id is not None
+        return [file_id for file_id, size in self._sizes_by_id.items() if size == size_bytes and file_id in self._ids]
+
+    def ids_with_unread_contents_hash(self, *, size_bytes: int) -> list[str]:
+        """The files of this size whose contents' hash is not known here yet."""
+        with self._lock:
+            return [file_id for file_id in self._ids_of_size_locked(size_bytes) if file_id not in self._contents_hashes_by_id]
+
+    def remember_contents_hash(self, file_id: str, *, sha256: str) -> None:
+        if not isinstance(sha256, str) or sha256 == "":
+            raise TypeError("sha256 must be a non-empty string")
+        with self._lock:
+            # Removed while its seal was read: there is nothing to remember.
+            if file_id in self._ids:
+                self._contents_hashes_by_id[file_id] = sha256
+
+    def ids_with_contents(self, *, size_bytes: int, sha256: str) -> list[str]:
+        """The files known to hold exactly these contents (remember_contents_hash)."""
+        with self._lock:
+            known = self._contents_hashes_by_id
+            return [file_id for file_id in self._ids_of_size_locked(size_bytes) if file_id in known and known[file_id] == sha256]
 
     def has_resizable_file(self, file_id: str) -> bool:
         """Embedded files whose rendered size can be changed with a size wrapper: images and diagrams."""

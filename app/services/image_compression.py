@@ -5,15 +5,21 @@ turned upright, without its photo data (location, camera). Only reads the bytes 
 from __future__ import annotations
 
 import warnings
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path, PurePosixPath
+from threading import Condition, Lock
 from typing import Callable, Dict, List, Tuple
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from app.deployment_profile import runs_on_the_persons_computer
+from app.process_memory import release_freed_memory
 from app.services.exception_capture import CapturedExceptionContext
+from app.utils.byte_sizes import MIB
 from app.utils.sampling import spread_sample
 
 # The longest sides a compressed image may keep (the maintainer, 2026-11-01: chosen by size,
@@ -29,8 +35,28 @@ WEBP_QUALITY = 82
 COMPRESSIBLE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp"})
 # How many images an estimate compresses (at each size): spread from the smallest to the largest.
 ESTIMATE_SAMPLE_COUNT = 8
-# Images an estimate compresses at once (each holds a decoded picture in memory).
-_ESTIMATE_THREADS = 4
+# Images compressed at once, as far as their memory allows (compressed_when_memory_allows).
+COMPRESSING_THREADS = 4
+
+# The memory the pictures being compressed may take together, whoever asked for them. On a server
+# it is little: a hosted vault has 1 GiB for everything, and four phone photos at once ended the
+# process of a new, empty one (2027-01-01). A picture needing more than all of it stays as it is.
+_SERVER_PICTURE_MEMORY_MIB = 256
+# On the person's own computer, room for the largest picture Pillow opens.
+_OWN_COMPUTER_PICTURE_MEMORY_MIB = 5120
+# A picture that took this much hands its memory back to the system before the next one counts on
+# it: glibc keeps what a thread freed for that thread, and each of the threads would keep its own.
+_WORTH_HANDING_BACK_MIB = 64
+# Pillow holds a colour picture at 4 bytes a pixel, whether or not it has transparency.
+_BYTES_PER_DECODED_PIXEL = 4
+# A progressive JPEG is read whole before it is drawn, at full size: 2 bytes for each colour.
+_BYTES_PER_PROGRESSIVE_COLOUR = 2
+# Pillow's WebP reader keeps its own four pictures beside the one it gives.
+_WEBP_READER_PICTURES = 4
+# Resizing with transparency works on a copy of the picture; so does changing how its colours are held.
+_CONVERTED_PICTURES = 1
+# What the format libraries take besides the pictures.
+_FORMAT_LIBRARY_MIB = 40
 
 _JPEG = "JPEG"
 _PNG = "PNG"
@@ -47,6 +73,9 @@ _ICC_PROFILE = "icc_profile"
 _CMYK = "CMYK"
 _GREY = "L"
 _SINGLE_FRAME = 1
+_PROGRESSIVE = "progressive"
+# Saved as they are held: any other mode is converted first.
+_HELD_AS_SAVED_MODES = frozenset({"RGB", "L"})
 
 
 @dataclass(frozen=True)
@@ -78,6 +107,132 @@ class _Shrunk:
 
 
 _NOT_SHRUNK = _Shrunk(content=None, image_format="")
+# What an image compression leaves alone needs: nothing beyond its file.
+_NO_MEMORY = 0
+
+
+class _SharedMemory:
+    """An amount of memory shared by the pictures compressed at once in this process.
+
+    One picture at a time is let in: its file is counted, then read, then the picture itself is
+    counted, each once there is room. Only the one being let in ever waits, and those already in
+    only give back, so they never wait for each other."""
+
+    def __init__(self) -> None:
+        self._entrance = Lock()
+        self._changed = Condition()
+        self._taken_bytes = 0
+
+    def _take(self, size_bytes: int, *, total_bytes: int) -> None:
+        assert 0 <= size_bytes <= total_bytes, "more than all of the memory is never waited for"
+        with self._changed:
+            self._changed.wait_for(lambda: self._taken_bytes + size_bytes <= total_bytes)
+            self._taken_bytes += size_bytes
+
+    def _give_back(self, size_bytes: int) -> None:
+        with self._changed:
+            self._taken_bytes -= size_bytes
+            assert self._taken_bytes >= 0, "a picture gives back what it took"
+            self._changed.notify_all()
+
+    @contextmanager
+    def admitted(
+        self, *, file_bytes: int, read: Callable[[], bytes], memory_needed: Callable[[bytes], int], total_bytes: int,
+    ) -> Iterator[bytes | None]:
+        """The file's content, its memory and its picture's taken until the block ends; None when
+        the two would take more than all there is."""
+        if file_bytes > total_bytes:
+            yield None
+            return
+        taken_bytes = 0
+        try:
+            content: bytes | None = None
+            with self._entrance:
+                self._take(file_bytes, total_bytes=total_bytes)
+                taken_bytes = file_bytes
+                content = read()
+                picture_bytes = memory_needed(content)
+                if file_bytes + picture_bytes <= total_bytes:
+                    self._take(picture_bytes, total_bytes=total_bytes)
+                    taken_bytes += picture_bytes
+                else:
+                    content = None
+            yield content
+        finally:
+            if taken_bytes >= _WORTH_HANDING_BACK_MIB * MIB:
+                release_freed_memory()
+            self._give_back(taken_bytes)
+
+
+_shared_memory = _SharedMemory()
+
+
+def picture_memory_bytes() -> int:
+    """How much memory the pictures being compressed may take together here."""
+    if runs_on_the_persons_computer():
+        return _OWN_COMPUTER_PICTURE_MEMORY_MIB * MIB
+    return _SERVER_PICTURE_MEMORY_MIB * MIB
+
+
+def compressed_when_memory_allows(
+    path: PurePosixPath, *, size_bytes: int, read_bytes: Callable[[PurePosixPath], bytes], longest_side_px: int,
+) -> CompressedImage | None:
+    """compressed_image for the file at path, once there is memory for it beside the pictures
+    compressed already. None, so the original is kept, for one that needs more than there ever is."""
+    if path.suffix.casefold() not in COMPRESSIBLE_SUFFIXES:
+        return None
+    with _shared_memory.admitted(
+        file_bytes=size_bytes, read=lambda: read_bytes(path),
+        memory_needed=lambda content: memory_to_compress(content, longest_side_px=longest_side_px),
+        total_bytes=picture_memory_bytes(),
+    ) as content:
+        if content is None:
+            return None
+        return compressed_image(content, path.name, longest_side_px=longest_side_px)
+
+
+def memory_to_compress(content: bytes, *, longest_side_px: int) -> int:
+    """The most memory compressing the image takes besides its file, from its header alone; 0 for
+    one compression leaves as it is. tests/unit/test_image_compression_memory.py measures it."""
+    header_capture = CapturedExceptionContext(
+        Image.DecompressionBombError,
+        OSError,
+        SyntaxError,
+        UnidentifiedImageError,
+        ValueError,
+    boundary='app/services/image_compression.py:memory_to_compress:header_capture')
+    needed = _NO_MEMORY
+    with header_capture:
+        needed = _memory_from_header(content, longest_side_px)
+    return needed
+
+
+def _memory_from_header(content: bytes, longest_side_px: int) -> int:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+        with Image.open(BytesIO(content)) as image:
+            if not _is_shrinkable(image):
+                return _NO_MEMORY
+            whole_pixels = image.width * image.height
+            reading_bytes = 0
+            if image.format == _JPEG:
+                if _PROGRESSIVE in image.info:
+                    reading_bytes = whole_pixels * len(image.getbands()) * _BYTES_PER_PROGRESSIVE_COLOUR
+                image.draft(image.mode, _fitted_size(image.size, longest_side_px))
+            # As drawn upright: the picture, resized across, then down.
+            width, height = image.size
+            final_width, final_height = _fitted_size(image.size, longest_side_px)
+            picture_bytes = width * height * _BYTES_PER_DECODED_PIXEL
+            across_bytes = max(final_width * height, width * final_height) * _BYTES_PER_DECODED_PIXEL
+            final_bytes = final_width * final_height * _BYTES_PER_DECODED_PIXEL
+            kept_bytes = 0
+            if image.format == _WEBP:
+                kept_bytes = _WEBP_READER_PICTURES * picture_bytes
+            if image.mode not in _HELD_AS_SAVED_MODES or _has_alpha(image):
+                kept_bytes += _CONVERTED_PICTURES * picture_bytes
+            # Turned upright, the picture is beside the one it was turned from.
+            drawing_bytes = picture_bytes + max(picture_bytes, across_bytes + final_bytes)
+            return _FORMAT_LIBRARY_MIB * MIB + kept_bytes + max(picture_bytes + reading_bytes, drawing_bytes)
 
 
 def compressed_image(content: bytes, filename: str, *, longest_side_px: int) -> CompressedImage | None:
@@ -130,7 +285,7 @@ def estimated_compressed_bytes(
         path, size, side = job
         return _compressed_size(path, size, side, read_bytes)
 
-    with ThreadPoolExecutor(max_workers=_ESTIMATE_THREADS) as executor:
+    with ThreadPoolExecutor(max_workers=COMPRESSING_THREADS) as executor:
         sizes = list(executor.map(compressed_size_of, jobs))
     after_by_side = {side: 0 for side in IMAGE_LONGEST_SIDES}
     for (_path, _size, side), compressed_size in zip(jobs, sizes):
@@ -141,10 +296,21 @@ def estimated_compressed_bytes(
 
 
 def _compressed_size(path: PurePosixPath, size: int, longest_side_px: int, read_bytes: Callable[[PurePosixPath], bytes]) -> int:
-    compressed = compressed_image(read_bytes(path), path.name, longest_side_px=longest_side_px)
+    compressed = compressed_when_memory_allows(path, size_bytes=size, read_bytes=read_bytes, longest_side_px=longest_side_px)
     if compressed is None:
         return size
     return len(compressed.content)
+
+
+def _is_shrinkable(image: Image.Image) -> bool:
+    """Whether compression shrinks this kind of image: one of its formats, and not animated."""
+    if image.format not in _KEPT_FORMATS | _CONVERTED_FORMATS:
+        return False
+    return not (hasattr(image, "n_frames") and image.n_frames > _SINGLE_FRAME)
+
+
+def _has_alpha(image: Image.Image) -> bool:
+    return any((image.mode in _ALPHA_MODES, _TRANSPARENCY in image.info))
 
 
 def _shrunk(content: bytes, longest_side_px: int) -> _Shrunk:
@@ -152,16 +318,17 @@ def _shrunk(content: bytes, longest_side_px: int) -> _Shrunk:
         # Pillow's own limit still refuses an image too large to open (DecompressionBombError).
         warnings.simplefilter("ignore", Image.DecompressionBombWarning)
         with Image.open(BytesIO(content)) as image:
+            if not _is_shrinkable(image):
+                return _NOT_SHRUNK
             source_format = image.format
-            if source_format not in _KEPT_FORMATS | _CONVERTED_FORMATS:
-                return _NOT_SHRUNK
-            if hasattr(image, "n_frames") and image.n_frames > _SINGLE_FRAME:
-                return _NOT_SHRUNK
+            assert source_format is not None, "an image compression shrinks has a format"
             if source_format == _JPEG:
                 # Decoded at a smaller scale when it is far larger than needed: much faster.
                 image.draft(image.mode, _fitted_size(image.size, longest_side_px))
-            upright = ImageOps.exif_transpose(image)
-    has_alpha = any((upright.mode in _ALPHA_MODES, _TRANSPARENCY in upright.info))
+            # In place, here and below: a decoded picture is held once, never beside a copy of it.
+            ImageOps.exif_transpose(image, in_place=True)
+            upright: Image.Image = image
+    has_alpha = _has_alpha(upright)
     output_format = source_format
     if source_format in _CONVERTED_FORMATS:
         output_format = _JPEG

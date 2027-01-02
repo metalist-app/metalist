@@ -52,7 +52,6 @@ from app.services.content_cache import (
     cache_note,
     cache_note_proposed_tags,
     cache_note_tags,
-    cache_note_text,
 )
 from app.services.file_storage import decrypt_all_files_for_plaintext, encrypt_all_files_for_active_dek
 from app.services.search_history import (
@@ -62,7 +61,6 @@ from app.services.search_history import (
 from app.services.link_icons import rewrite_persisted_link_icons
 from app.services.link_titles import rewrite_persisted_link_titles
 from app.services.reminders import reminder_store
-from app.utils.text_utils import strip_html
 from app.security.crypto_sizes import AES_256_KEY_BYTES, SALT_BYTES
 from app.services.encryption import EncryptionService
 from app.services.exception_capture import CapturedExceptionContext
@@ -800,7 +798,6 @@ class AuthService:
         for note_id, fields in updates.items():
             if 'content' in fields:
                 cache_note(note_id, fields['content'])
-                cache_note_text(note_id, strip_html(fields['content']))
             if 'tags' in fields:
                 cache_note_tags(note_id, fields['tags'])
             if 'proposed_tags' in fields:

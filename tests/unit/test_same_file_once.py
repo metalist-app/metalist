@@ -96,6 +96,35 @@ def test_other_contents_of_the_same_size_are_another_file(files) -> None:
     assert file_registry.list_ids() == {first.id, other.id}
 
 
+def test_each_files_contents_are_looked_up_once_however_many_of_its_size_follow(files, monkeypatch) -> None:
+    """1,420 files of one size took over two minutes to import: each was compared with every
+    one before it, read from the database again each time (2027-01-01)."""
+    read_ids: list[str] = []
+    read_hash = file_storage_module._contents_sha256
+
+    def reading(*, file_id: str, encryption_service: object) -> str:
+        read_ids.append(file_id)
+        return read_hash(file_id=file_id, encryption_service=encryption_service)
+
+    monkeypatch.setattr(file_storage_module, "_contents_sha256", reading)
+    first = _add("Lease 2026.pdf", LEASE, "application/pdf")
+    other = _add("Draft.pdf", OTHER_LEASE, "application/pdf")
+
+    for _again in range(3):
+        assert _add("lease.pdf", LEASE, "application/pdf").id == first.id
+        assert _add("draft again.pdf", OTHER_LEASE, "application/pdf").id == other.id
+
+    assert sorted(read_ids) == sorted([first.id, other.id])
+
+
+def test_a_deleted_files_contents_are_forgotten_with_it(files) -> None:
+    first = _add("Lease 2026.pdf", LEASE, "application/pdf")
+    assert _add("lease.pdf", LEASE, "application/pdf").id == first.id
+    file_registry.remove_many({first.id})
+
+    assert _add("Lease again.pdf", LEASE, "application/pdf").id != first.id
+
+
 def test_a_file_streamed_in_pieces_is_found_too(files) -> None:
     first = _add("Lease 2026.pdf", LEASE, "application/pdf")
     half = len(LEASE) // 2

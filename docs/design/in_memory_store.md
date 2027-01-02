@@ -20,9 +20,9 @@ Consequences accepted: memory use grows with the namespace, large encrypted name
 
 ## Core Components (As Implemented)
 - `app/services/note_store.py` (`store`): canonical in-memory graph holding decrypted note content, accepted/proposed tag sources, effective inherited terms, and ordering metadata.
-- `app/services/content_cache.py`: decrypts each note, sanitizes its HTML, extracts plain text once, then publishes the completed content/accepted-tag/proposed-tag/text caches in bulk.
+- `app/services/content_cache.py`: decrypts each note, sanitizes its HTML, then publishes the completed content/accepted-tag/proposed-tag caches in bulk. A note's plain text is not kept: `get_cached_text` works it out from the sanitized HTML each time (about 13 µs for a page of text), because kept it was one more copy of the whole vault (2027-01-01).
 - `app/services/search_index.py`: in-memory tag postings plus case-folded note text maintained from `NoteStore` mutations. Quoted-text queries directly scan the tag-filtered in-memory strings and cache results, avoiding an expensive eager trigram index during hydration.
-- `app/services/reference_suggestions.py`: the catalog behind `[[` suggestions. Its text and casefolded text are the very strings `content_cache` and `search_index` hold (`kept_copy_of_text`, `kept_copy_of_casefolded_text`), not copies: a vault's text is most of its memory. Only text shown differently (a masked password, a note with indexed file names) is the catalog's own.
+- `app/services/reference_suggestions.py`: the catalog behind `[[` suggestions. Its casefolded text is the very string `search_index` holds (`kept_copy_of_casefolded_text`), not a copy: a vault's text is most of its memory. A first line or snippet is worked out for the notes the list shows. Only text shown differently (a masked password, a note with indexed file names) is the catalog's own.
 - `app/services/note_image_tags.py`: infers the search-only `@image` tag with compiled markup detection and cheap Markdown/reference presence gates, so ordinary notes do not instantiate HTML/reference parsers during hydration.
 - `app/services/snapshot.py`: builds the view snapshot used by `POST /api2/notes/view`.
 - `app/db/session.py`: provides `begin_writer()`/`connect_reader()` and enforces the post-startup SELECT guard.
@@ -43,7 +43,7 @@ At a high level (`app/main.py`):
 2. If encryption is **disabled**:
    - Prefetch all note rows.
    - Populate the decrypted content cache in one sanitize/plain-text pass.
-   - Hydrate the in-memory note store from the prefetched rows and cached plain text.
+   - Hydrate the in-memory note store from the prefetched rows, giving the search index one note's text at a time.
    - Enable the read guard so accidental runtime `SELECT` crashes loudly.
 3. If encryption is **enabled**:
    - Skip cache + note-store hydration at startup.

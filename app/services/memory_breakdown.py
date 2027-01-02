@@ -167,7 +167,7 @@ class _Part:
 # is measured holding its own lock.
 _PARTS = (
     _Part("Note text cache", lambda: (
-        content_cache._search_cache, content_cache._text_cache,
+        content_cache._search_cache,
         content_cache._tag_cache, content_cache._proposed_tag_cache,
     ), nullcontext, False),
     _Part("Note store (tree, tags, references)", lambda: (note_store,), lambda: note_store._lock, True),

@@ -80,7 +80,6 @@ def note_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[NoteStore]:
     content_cache.cache_note("mine", "<div>My own note</div>")
     content_cache.cache_note_tags("mine", "")
     content_cache.cache_note_proposed_tags("mine", "")
-    content_cache.cache_note_text("mine", "My own note")
     vault.load_from_db(session, prefetched_rows=None)
     yield vault
     session.close()

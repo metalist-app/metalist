@@ -377,15 +377,17 @@ def _stored_file_with_same_contents(
     "The same file twice"). Diagrams are edited in place, so none is ever another file's copy."""
     if is_editable_file_kind(thumbnail_kind):
         return None
-    by_size = file_registry.ids_by_size()
-    if size_bytes not in by_size:
+    # Each file's hash is read from the database once: read again for every file added, 1,420 files
+    # of one size took over two minutes to import (2027-01-01).
+    for file_id in file_registry.ids_with_unread_contents_hash(size_bytes=size_bytes):
+        if not _is_diagram(file_id):
+            file_registry.remember_contents_hash(
+                file_id, sha256=_contents_sha256(file_id=file_id, encryption_service=encryption_service),
+            )
+    same_contents = file_registry.ids_with_contents(size_bytes=size_bytes, sha256=sha256)
+    if not same_contents:
         return None
-    for file_id in sorted(by_size[size_bytes]):
-        if _is_diagram(file_id):
-            continue
-        if _contents_sha256(file_id=file_id, encryption_service=encryption_service) == sha256:
-            return file_id
-    return None
+    return min(same_contents)
 
 
 def _is_diagram(file_id: str) -> bool:

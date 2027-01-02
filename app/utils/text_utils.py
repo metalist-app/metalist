@@ -170,6 +170,12 @@ _SANITIZED_TAG_RE = re.compile(r"</?[a-zA-Z][^\s/>]*" + _SANITIZED_TAG_BODY)
 _UNSANITIZED_MARKUP_RE = re.compile(r"<!--|<(?:" + "|".join(sorted(_IGNORE_TAGS)) + r")[\s/>]", re.IGNORECASE)
 
 
+def require_sanitizer_output(stored_html: str) -> None:
+    """Raises for a note stored around the sanitizer: markup it removes is in it."""
+    if _UNSANITIZED_MARKUP_RE.search(stored_html):
+        raise ValueError("A stored note is not the note sanitizer's output: found a comment, script or style")
+
+
 def strip_sanitized_html(sanitized_html: str) -> str:
     """strip_html's text for the note sanitizer's output (app/security/note_html.py),
     without Python's HTML parser: tags are well formed and lowercase, text holds no raw
@@ -178,8 +184,7 @@ def strip_sanitized_html(sanitized_html: str) -> str:
     whitespace collapsed. Unlocking extracts every note's text with it."""
     if not isinstance(sanitized_html, str):
         raise TypeError(f"sanitized_html must be a string, got {type(sanitized_html)}")
-    if _UNSANITIZED_MARKUP_RE.search(sanitized_html):
-        raise ValueError("strip_sanitized_html needs the note sanitizer's output: found a comment, script or style")
+    require_sanitizer_output(sanitized_html)
     text = _SANITIZED_TAG_RE.sub("", _SANITIZED_BLOCK_TAG_RE.sub(" ", sanitized_html))
     return " ".join(html.unescape(text).split())
 
@@ -202,8 +207,7 @@ def strip_sanitized_html_keeping_link_urls(sanitized_html: str) -> str:
         raise TypeError(f"sanitized_html must be a string, got {type(sanitized_html)}")
     if "href" not in sanitized_html:
         return strip_sanitized_html(sanitized_html)
-    if _UNSANITIZED_MARKUP_RE.search(sanitized_html):
-        raise ValueError("strip_sanitized_html_keeping_link_urls needs the note sanitizer's output: found a comment, script or style")
+    require_sanitizer_output(sanitized_html)
     pieces: list[str] = []
     open_links: list[tuple[str, int]] = []
     for token in _SANITIZED_TOKEN_RE.finditer(sanitized_html):

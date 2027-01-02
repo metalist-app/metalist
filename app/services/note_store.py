@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime
 from threading import RLock
-from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Mapping, Set, Tuple
+from typing import Dict, FrozenSet, Iterable, Iterator, List, Optional, Sequence, Mapping, Set, Tuple
 from types import SimpleNamespace
 import time
 
@@ -436,7 +436,7 @@ class NoteStore:
                         f"[startup] note_store query returned {len(rows)} rows in {fetch_duration:.2f}s"
                     )
 
-            note_map, content_text_by_id = self._hydrate_records(rows, timing_enabled=timing_enabled)
+            note_map = self._hydrate_records(rows, timing_enabled=timing_enabled)
 
             known_ids = set(note_map.keys())
             for record in note_map.values():
@@ -476,11 +476,11 @@ class NoteStore:
 
         ontology = get_ontology()
         tag_only_terms_by_id = self._rebuild_hydrated_search_index(
-            note_map, content_text_by_id, effective_tag_terms_by_id, ontology,
+            note_map, effective_tag_terms_by_id, ontology,
             timing_enabled=timing_enabled,
         )
         self._apply_hydrated_matchers(
-            note_map, content_text_by_id, tag_only_terms_by_id, ontology,
+            note_map, tag_only_terms_by_id, ontology,
             timing_enabled=timing_enabled,
         )
         # Stats terms in a search (@sum:calories>2000) read each note's subtree here, and
@@ -546,7 +546,7 @@ class NoteStore:
         return InheritedValues(from_ancestors=from_ancestors)
 
     def _apply_hydrated_matchers(
-        self, note_map: Mapping[str, NoteRecord], content_text_by_id: Mapping[str, str],
+        self, note_map: Mapping[str, NoteRecord],
         tag_only_terms_by_id: Mapping[str, FrozenSet[str]], ontology: TagOntology,
         *, timing_enabled: bool,
     ) -> None:
@@ -554,7 +554,7 @@ class NoteStore:
             return
 
         candidate_start = time.perf_counter()
-        candidate_note_ids = self._select_matcher_candidates(note_map, content_text_by_id, ontology)
+        candidate_note_ids = self._select_matcher_candidates(note_map, ontology)
         needs_plaintext = any(
             rule.required_text_patterns or rule.required_regexes for rule in ontology.matcher_rules
         )
@@ -584,11 +584,7 @@ class NoteStore:
             base_terms = tag_only_terms_by_id[note_id]
             inferred_plaintext = ""
             if needs_plaintext:
-                if note_id not in content_text_by_id:
-                    raise RuntimeError(
-                        f"Integrity failure: missing raw text for ontology inference note {note_id}"
-                    )
-                inferred_plaintext = content_text_by_id[note_id]
+                inferred_plaintext = get_cached_text(note_id)
             effective_with_ontology = ontology.infer_effective_tags(
                 base_tags=base_terms,
                 plaintext=inferred_plaintext,
@@ -613,9 +609,8 @@ class NoteStore:
 
     def _hydrate_records(
         self, rows: Sequence[Mapping[str, object]], *, timing_enabled: bool,
-    ) -> tuple[Dict[str, NoteRecord], Dict[str, str]]:
+    ) -> Dict[str, NoteRecord]:
         note_map: Dict[str, NoteRecord] = {}
-        content_text_by_id: Dict[str, str] = {}
 
         loop_start = time.perf_counter()
         processed = 0
@@ -634,7 +629,6 @@ class NoteStore:
             plaintext = get_cached_content(note.id)
             tags = get_cached_tags(note.id)
             proposed_tags = get_cached_proposed_tags(note.id)
-            content_text_by_id[note.id] = get_cached_text(note.id)
             for tag_string in (tags, proposed_tags):
                 if tag_string not in terms_by_tag_string:
                     terms_by_tag_string[tag_string] = _parse_tag_string_terms(tag_string)
@@ -678,17 +672,15 @@ class NoteStore:
 
         if timing_enabled:
             print(f"[startup] note_store hydrated {processed} notes in {time.perf_counter() - loop_start:.2f}s")
-        return note_map, content_text_by_id
+        return note_map
 
     def _rebuild_hydrated_search_index(
-        self, note_map: Mapping[str, NoteRecord], content_text_by_id: Mapping[str, str],
+        self, note_map: Mapping[str, NoteRecord],
         effective_tag_terms_by_id: Dict[str, FrozenSet[str]], ontology: TagOntology,
         *, timing_enabled: bool,
     ) -> Dict[str, FrozenSet[str]]:
-        search_records: List[SearchRecord] = []
         tag_only_terms_by_id: Dict[str, FrozenSet[str]] = {}
         tag_only_start = time.perf_counter()
-        search_text_seconds = 0.0
         if hydration_state.is_running():
             hydration_state.set_phase(
                 phase="tag_inference",
@@ -699,52 +691,54 @@ class NoteStore:
             if record.id not in effective_tag_terms_by_id:
                 raise RuntimeError(f"Integrity failure: missing effective tags for note {record.id}")
             effective_terms = effective_tag_terms_by_id[record.id]
-            if record.id not in content_text_by_id:
-                raise RuntimeError(f"Integrity failure: missing raw text for note {record.id}")
             tag_only_terms = ontology.infer_implication_only(base_tags=effective_terms)
             tag_only_terms_by_id[record.id] = tag_only_terms
-            step_started = time.perf_counter()
-            content_text = _search_text(record.content, content_text_by_id[record.id])
-            search_text_seconds += time.perf_counter() - step_started
-            search_records.append(
-                SearchRecord(
-                    note_id=record.id,
-                    content_text=content_text,
-                    tags=record.tags,
-                    tag_terms=tag_only_terms,
-                )
-            )
-            if len(search_records) % _HYDRATION_PROGRESS_INTERVAL_NOTES == 0 and hydration_state.is_running():
-                hydration_state.update(len(search_records))
+            if len(tag_only_terms_by_id) % _HYDRATION_PROGRESS_INTERVAL_NOTES == 0 and hydration_state.is_running():
+                hydration_state.update(len(tag_only_terms_by_id))
         if timing_enabled:
             print(
-                f"[startup] note_store tag-only inference for {len(search_records)} notes in "
+                f"[startup] note_store tag-only inference for {len(note_map)} notes in "
                 f"{time.perf_counter() - tag_only_start:.2f}s"
             )
         if hydration_state.is_running():
-            hydration_state.update(len(search_records))
+            hydration_state.update(len(note_map))
 
         if hydration_state.is_running():
             hydration_state.set_phase(
                 phase="search_index",
                 message="Building search index",
-                total=len(search_records),
+                total=len(note_map),
             )
         index_start = time.perf_counter()
+
+        search_text_seconds = 0.0
+
+        def read_search_records() -> Iterator[SearchRecord]:
+            # One note's text at a time: the index keeps its own, lowercase, and a vault's text
+            # held once more meanwhile is the most memory opening it takes.
+            nonlocal search_text_seconds
+            for record in note_map.values():
+                step_started = time.perf_counter()
+                content_text = _search_text(record.content, get_cached_text(record.id))
+                search_text_seconds += time.perf_counter() - step_started
+                yield SearchRecord(
+                    note_id=record.id, content_text=content_text, tags=record.tags,
+                    tag_terms=tag_only_terms_by_id[record.id],
+                )
 
         def _update_search_index_progress(processed: int) -> None:
             if hydration_state.is_running():
                 hydration_state.update(processed)
 
         index_steps = search_index.rebuild(
-            search_records,
+            read_search_records(),
             raw_tag_terms_by_id=effective_tag_terms_by_id,
             progress_update=_update_search_index_progress,
             progress_interval=_HYDRATION_PROGRESS_INTERVAL_NOTES,
         )
         if hydration_state.is_running():
             # Where the search index's time goes, for the Memory Usage dialog's Last unlock.
-            hydration_state.record_steps({"tag inference: text with link addresses": search_text_seconds, **index_steps})
+            hydration_state.record_steps({"search index: extract note text": search_text_seconds, **index_steps})
         if timing_enabled:
             print(
                 f"[startup] search index rebuild in {time.perf_counter() - index_start:.2f}s"
@@ -753,7 +747,7 @@ class NoteStore:
         return tag_only_terms_by_id
 
     def _select_matcher_candidates(
-        self, note_map: Mapping[str, NoteRecord], content_text_by_id: Mapping[str, str],
+        self, note_map: Mapping[str, NoteRecord],
         ontology: TagOntology,
     ) -> Set[str]:
         matcher_generated_tags = _collect_matcher_generated_tags(ontology)
@@ -778,11 +772,7 @@ class NoteStore:
             if rule.required_regexes:
                 filtered: Set[str] = set()
                 for note_id in rule_candidates:
-                    if note_id not in content_text_by_id:
-                        raise RuntimeError(
-                            f"Integrity failure: missing raw text for candidate note {note_id}"
-                        )
-                    raw_text = content_text_by_id[note_id]
+                    raw_text = get_cached_text(note_id)
                     matched = True
                     for regex in rule.required_regexes:
                         if regex.search(raw_text) is None:

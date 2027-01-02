@@ -72,6 +72,7 @@ from app.utils.time_units import MS_PER_SECOND
 _QUOTE_CHARS = {"'", '"'}
 # A backslash and the character it escapes.
 _ESCAPE_SEQUENCE_LENGTH = 2
+_ONE_ENTRY_PER_RECORD = "raw_tag_terms_by_id must contain exactly one entry per search record"
 # Walking one anchor-note term in Python costs roughly this many times less
 # than one C set intersection per suggestion candidate (measured on 107k notes).
 SUGGESTION_INTERSECT_COST_RATIO = 8
@@ -634,15 +635,11 @@ class SearchIndex:
         progress_update: Callable[[int], None],
         progress_interval: int,
     ) -> Dict[str, float]:
-        """Indexes the records in place of what it held; returns the seconds spent on
+        """Indexes the records, each taken as it is needed, in place of what it held; returns the seconds spent on
         the notes' text and on their tags, for the Memory Usage dialog's Last unlock."""
         if progress_interval <= 0:
             raise ValueError("progress_interval must be > 0")
         t0 = time.perf_counter()
-        materialized = list(records)
-        record_ids = {record.note_id for record in materialized}
-        if record_ids != set(raw_tag_terms_by_id):
-            raise ValueError("raw_tag_terms_by_id must contain exactly one entry per search record")
         with self._lock:
             self._uuid_to_id.clear()
             self._id_to_uuid.clear()
@@ -678,7 +675,9 @@ class SearchIndex:
             casefold_by_term: Dict[str, str] = {}
             text_seconds = 0.0
             tag_seconds = 0.0
-            for record in materialized:
+            for record in records:
+                if record.note_id not in raw_tag_terms_by_id or record.note_id in self._uuid_to_id:
+                    raise ValueError(_ONE_ENTRY_PER_RECORD)
                 step_started = time.perf_counter()
                 if record.tags not in explicit_terms_by_tags:
                     explicit_terms_by_tags[record.tags] = extract_tags_for_search(record.tags)
@@ -700,13 +699,15 @@ class SearchIndex:
                     last_reported = processed
                     progress_update(processed)
 
+            if processed != len(raw_tag_terms_by_id):
+                raise ValueError(_ONE_ENTRY_PER_RECORD)
             if processed != last_reported:
                 progress_update(processed)
 
         elapsed_ms = (time.perf_counter() - t0) * MS_PER_SECOND
         safe_log.log_event(
             "INFO", "search.index.rebuild",
-            elapsed_ms=elapsed_ms, notes=len(materialized), unique_tag_terms=len(self._tag_notes), revision=self._revision,
+            elapsed_ms=elapsed_ms, notes=processed, unique_tag_terms=len(self._tag_notes), revision=self._revision,
         )
         return {"search index: note text": text_seconds, "search index: tags": tag_seconds}
 

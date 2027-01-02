@@ -5,10 +5,11 @@ encrypted-at-rest storage. Cache is populated on startup and maintained
 manually by the sqlite helper layer and service hooks.
 """
 
+import os
 import time
-from threading import Lock
 from typing import Callable, Dict, Iterator, Mapping, Protocol, Sequence
 
+from app.db.cache_size import reading_once
 from app.db.content_migrations_sql import is_content_migration_complete
 from app.db.content_migrations_sql import record_content_migration_complete
 from app.db.notes_sql import count_notes, iter_all_for_cache
@@ -25,7 +26,7 @@ from app.services.backup_settings_service import (
 from app.services.meta_tag_renames import (
     META_TAG_RENAMES_MIGRATION_ID, META_TAG_RENAMES_PREFIX, rename_meta_tags_in_search, rename_meta_tags_in_tag_bar,
 )
-from app.utils.text_utils import strip_sanitized_html
+from app.utils.text_utils import require_sanitizer_output, strip_sanitized_html
 from app.security.note_html import sanitize_note_html, sanitizer_fingerprint
 
 from app.services import safe_log
@@ -34,11 +35,6 @@ from app.services import safe_log
 _search_cache: Dict[str, str] = {}  # shockharness: ignore[STATE001] reason="touched only by write requests, which run one at a time, and by the bulk apply, which holds bulk_operation_guard.lock like the requests let through beside it; filled at startup before serving and by the hydration worker under bulk_operation_guard.lock"
 _tag_cache: Dict[str, str] = {}  # shockharness: ignore[STATE001] reason="touched only by write requests, which run one at a time, and by the bulk apply, which holds bulk_operation_guard.lock like the requests let through beside it; filled at startup before serving and by the hydration worker under bulk_operation_guard.lock"
 _proposed_tag_cache: Dict[str, str] = {}  # shockharness: ignore[STATE001] reason="touched only by write requests, which run one at a time, and by the bulk apply, which holds bulk_operation_guard.lock like the requests let through beside it; filled at startup before serving and by the hydration worker under bulk_operation_guard.lock"
-_text_cache: Dict[str, str] = {}  # shockharness: ignore[STATE001] reason="touched only by write requests, which run one at a time, and by the bulk apply, which holds bulk_operation_guard.lock like the requests let through beside it; filled at startup before serving and by the hydration worker under bulk_operation_guard.lock"
-
-# Held while notes are forgotten and while a text is looked up beside the requests
-# (kept_copy_of_text): a note is not deleted between finding it and reading it.
-_forgetting_lock = Lock()
 
 _CACHE_TIMING_ENABLED = True
 # Startup timing is reported once per this many decrypted notes.
@@ -64,25 +60,9 @@ def get_cached_proposed_tags(note_id: str) -> str:
 
 
 def get_cached_text(note_id: str) -> str:
-    if note_id not in _text_cache:
-        raise RuntimeError(f"Cache missing raw text for note {note_id}")
-    return _text_cache[note_id]
-
-
-def kept_copy_of_text(note_id: str, text: str) -> str:
-    """`text`, as the very string kept here when it is the note's text: a list built from the
-    notes then holds no second copy of it. Another text is returned as it is.
-
-    Asked beside the requests (the reference catalog's background build), so the note may be
-    deleted, or the caches replaced, at any moment."""
-    texts = _text_cache
-    with _forgetting_lock:
-        if note_id not in texts:
-            return text
-        kept = texts[note_id]
-    if kept == text:
-        return kept
-    return text
+    """The note's visible text, worked out from its cleaned HTML each time. Kept as well, it was a
+    second copy of nearly every word in the vault (137 MB of 50,000 notes, 2027-01-01)."""
+    return strip_sanitized_html(get_cached_content(note_id))
 
 
 def cache_note(note_id: str, decrypted_content: str) -> None:
@@ -105,31 +85,25 @@ def cache_note_proposed_tags(note_id: str, proposed_tags: str) -> None:
     _proposed_tag_cache[note_id] = proposed_tags
 
 
-def cache_note_text(note_id: str, raw_text: str) -> None:
-    _text_cache[note_id] = raw_text
-
-
 def forget_notes(note_ids: Sequence[str]) -> None:
     """Drop deleted notes' decrypted text, tags and proposed tags.
 
     Undoing the delete restores the notes through apply_restore_records, which caches
     them again as a new note is cached.
     """
-    with _forgetting_lock:
-        for note_id in note_ids:
-            for cache in (_search_cache, _tag_cache, _proposed_tag_cache, _text_cache):
-                if note_id not in cache:
-                    raise RuntimeError(f"Cache missing deleted note {note_id}")
-                del cache[note_id]
+    for note_id in note_ids:
+        for cache in (_search_cache, _tag_cache, _proposed_tag_cache):
+            if note_id not in cache:
+                raise RuntimeError(f"Cache missing deleted note {note_id}")
+            del cache[note_id]
 
 
 def clear_cache() -> None:
     """Clear all cached content."""
-    global _search_cache, _tag_cache, _proposed_tag_cache, _text_cache
+    global _search_cache, _tag_cache, _proposed_tag_cache
     _search_cache = {}
     _tag_cache = {}
     _proposed_tag_cache = {}
-    _text_cache = {}
     safe_log.log_event("INFO", "cache.cleared")
 
 
@@ -177,10 +151,11 @@ def populate_cache_from_db(db: SafeSession, *, saved_searches: SavedSearches) ->
         rename_meta_tags = not is_content_migration_complete(raw, META_TAG_RENAMES_MIGRATION_ID)
         # Checked at every unlock: an older MetaList may have saved them in the old form again.
         convert_backup_settings = backup_settings_need_conversion(raw)
-        structures, cleaned_notes, renamed_tags = _populate_from_rows(
-            count_notes(raw), iter_all_for_cache(raw), clean_stored_html=clean_stored_html,
-            rename_meta_tags=rename_meta_tags,
-        )
+        with reading_once(raw, environ=os.environ):
+            structures, cleaned_notes, renamed_tags = _populate_from_rows(
+                count_notes(raw), iter_all_for_cache(raw), clean_stored_html=clean_stored_html,
+                rename_meta_tags=rename_meta_tags,
+            )
     if clean_stored_html:
         _store_cleaned_notes(cleaned_notes, migration_id=migration_id)
     if rename_meta_tags:
@@ -237,7 +212,7 @@ def _populate_from_rows(
     """The structure rows; when clean_stored_html, each note the cleaning changed with its
     cleaned content; when rename_meta_tags, each note whose tags or proposed tags name a
     renamed built-in tag, with both renamed (meta_tag_renames.py)."""
-    global _search_cache, _tag_cache, _proposed_tag_cache, _text_cache
+    global _search_cache, _tag_cache, _proposed_tag_cache
 
     if _CACHE_TIMING_ENABLED:
         print(f"[startup] cache populating {note_count} notes")
@@ -249,7 +224,6 @@ def _populate_from_rows(
     hydrated_content: Dict[str, str] = {}
     hydrated_tags: Dict[str, str] = {}
     hydrated_proposed_tags: Dict[str, str] = {}
-    hydrated_text: Dict[str, str] = {}
 
     if hydration_state.is_running():
         hydration_state.set_phase(
@@ -264,7 +238,6 @@ def _populate_from_rows(
     # Where unlocking spends its time, for the Memory Usage dialog's Last unlock.
     decrypt_seconds = 0.0
     sanitize_seconds = 0.0
-    text_seconds = 0.0
     read_seconds = 0.0
     tag_decrypt_seconds = 0.0
     cleaned_notes: Dict[str, str] = {}
@@ -389,14 +362,11 @@ def _populate_from_rows(
             sanitize_seconds += time.perf_counter() - step_started
             if sanitized_content != decrypted_content:
                 cleaned_notes[note_id] = sanitized_content
+        # Trusted as it is stored from here on, so one stored around the cleaning stops the unlock.
+        require_sanitizer_output(sanitized_content)
         hydrated_content[note_id] = sanitized_content
         hydrated_tags[note_id] = decrypted_tags
         hydrated_proposed_tags[note_id] = decrypted_proposed_tags
-        # The sanitizer's output: its text without Python's HTML parser, same result.
-        # It refuses a comment, script or style, which the sanitizer never writes.
-        step_started = time.perf_counter()
-        hydrated_text[note_id] = strip_sanitized_html(sanitized_content)
-        text_seconds += time.perf_counter() - step_started
         structures.append({field: note[field] for field in _NOTE_STRUCTURE_FIELDS})
 
         processed += 1
@@ -423,7 +393,6 @@ def _populate_from_rows(
                  "decrypt tags": tag_decrypt_seconds}
         if clean_stored_html:
             steps["sanitize note HTML (once)"] = sanitize_seconds
-        steps["extract note text"] = text_seconds
         hydration_state.record_steps(steps)
     if processed != note_count:
         raise RuntimeError(f"Cache population read {processed} notes but the database counted {note_count}")
@@ -431,7 +400,6 @@ def _populate_from_rows(
     _search_cache = hydrated_content
     _tag_cache = hydrated_tags
     _proposed_tag_cache = hydrated_proposed_tags
-    _text_cache = hydrated_text
 
     if _CACHE_TIMING_ENABLED:
         total_loop = time.perf_counter() - loop_started

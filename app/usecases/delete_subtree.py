@@ -19,8 +19,7 @@ from app.db.notes_sql import (
 )
 from app.security.encryption import encrypt
 from app.security.note_html import sanitize_note_html
-from app.services.content_cache import cache_note, cache_note_proposed_tags, cache_note_tags, cache_note_text, forget_notes
-from app.utils.text_utils import strip_html
+from app.services.content_cache import cache_note, cache_note_proposed_tags, cache_note_tags, forget_notes
 
 
 def _collect_subtree_ids(root_id: str) -> List[str]:
@@ -162,7 +161,6 @@ def apply_restore_records(records: Sequence[NodeRecord | SimpleNamespace], token
         cache_note(rec.id, rec.content)
         cache_note_tags(rec.id, rec.tags)
         cache_note_proposed_tags(rec.id, rec.proposed_tags)
-        cache_note_text(rec.id, strip_html(rec.content))
 
 
 @dataclass

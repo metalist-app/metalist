@@ -17,7 +17,7 @@ Switch between populated searches, then paste a match and a no-match. Only exist
 
 ## Transfers longer than half an hour
 
-Over HTTPS on a slow connection, or with the browser's network throttled, download a copy of a vault (or a stored file) large enough to take over 30 minutes. Expected: it arrives whole, and the copy restores. On the hosted service, import a folder that takes over 15 minutes. Expected: the wizard stays on "Importing…" with no error, then says what came in, once.
+Over HTTPS on a slow connection, or with the browser's network throttled, download a copy of a vault (or a stored file) large enough to take over 30 minutes. Expected: it arrives whole, and the copy restores. On the hosted service, import a folder that takes over 15 minutes. Expected: the wizard stays on "Importing…" with no error, then says what came in, once. The long import passed on the hosted service's test stack with 0.39.3 (its report, 2027-01-01: a 504 after 900 seconds, the page asked again with the same change ID, and exactly the folder's 600 notes came in). The long download passed there too (a copy of 161.9 MiB read over 38.5 minutes arrived complete); one read at about 28 KB a second was cut off by MetaList after 7 minutes, and the same speed then ran for 41 minutes.
 
 ## Saves that survive a bad connection (steps 1 and 2, checkpoint 6777a905)
 
@@ -287,6 +287,11 @@ On an iPhone, in a note nested five or six levels deep (a journal):
 4b. **A session that times out** (2026-12-27, `docs/ui/state-handling.md`, "A session that ends"): set the timeout to 1 minute. Leave one tab untouched. In another, type into a note and turn Wi-Fi off before it saves. After two minutes turn Wi-Fi on. Then once more with the computer put to sleep right after typing.
 
    Expected: the untouched tab goes to Session locked by itself. The other shows the login screen; after signing in, the text is saved, the note is still open with the caret where it was, and the other notes are back.
+
+   Passed on the hosted service's test stack with 0.39.3 (its report, 2027-01-01): the untouched tab, and the text typed offline. A computer that really slept is still to try; with the browser paused for 80 seconds instead, the text was saved.
+4c. **Photos imported into a hosted vault, and a vault of 50,000 notes opened** (2027-01-01; measured on a Mac only): with the container's 1 GiB, import a folder of phone photos of 12 and 24 megapixels with Compress at 3840 pixels, into an empty vault and into one of 20,000 notes; then open a vault of 50,000 long notes with a 64 MiB and a 256 MiB database cache.
+
+   Expected: the process never restarts; the photos come in compressed; the import's memory stays within about 300 MiB of what the vault held before it.
 5. **The limits on that vault** (10 notes, 1 MB of files): add notes until there are 8, reload; add two more, reload; press Enter for an eleventh; drop a file over 1 MB; open Storage… from the menu.
 
    Expected: at 8 notes a card says 80% of the room for notes is used, with a Storage… button, and it doesn't show again on the next reload; at 10 a card says 95%; the eleventh note and the large file are each refused in a calm card that says how much was needed and how much room is left; Storage… shows "10 of 10 notes" and the files figure. Deleting a note, editing and Undo all still work. Replace Password in Password Audit still works at 10 of 10 notes, and leaves 11.
